@@ -615,7 +615,7 @@ internal fun manualServerQuota(total: Int = ServerListCap.current()): Int =
 
 /**
  * REQ-RET-001 — cap [rows] at [cap] using the approved priority order:
- * **quality → protocol breadth → successful-connection history → recency**.
+ * **protocol breadth → successful-connection history → recency**.
  *
  * Manual/imported rows and the user's favourites are never pruned: they are
  * excluded from the ranking and kept in full. If they alone exceed [cap], all of
@@ -856,7 +856,7 @@ internal fun mergeFallback(
             item.copy(
                 // A returning server keeps the real retention history stored
                 // for it. lastSeenAt is NOT refreshed to `now` because the
-                // fallback is not a network observation, and no health score is computed.
+                // fallback is not a network observation, and no collector health score is calculated.
                 firstSeenAt = prev?.firstSeenAt ?: now,
                 lastSeenAt = prev?.lastSeenAt ?: now,
                 openVpnConfigData = openVpnConfigData,
