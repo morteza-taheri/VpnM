@@ -9,7 +9,7 @@ import vn.unlimit.vpngate.utils.DataUtil
 /**
  * BLOCK v1.0.86 — the operator-configurable server-list ceiling.
  *
- * The ceiling is 300 by default, lives in [10, 2000], and exactly half of it is
+ * The ceiling is 500 by default, lives in [10, 2000], and exactly half of it is
  * the manual/import quota. [ServerListCap] is injected with a resolver so these
  * rules are testable without Android/SharedPreferences.
  */
@@ -22,15 +22,15 @@ class ServerListCapTest {
 
     @Test
     fun defaults_and_bounds_match_the_operator_decision() {
-        assertEquals(300, ServerListCap.DEFAULT)
+        assertEquals(500, ServerListCap.DEFAULT)
         assertEquals(10, ServerListCap.MIN)
         assertEquals(2000, ServerListCap.MAX)
-        assertEquals(300, DataUtil.DEFAULT_SERVER_LIST_CAP)
+        assertEquals(500, DataUtil.DEFAULT_SERVER_LIST_CAP)
         assertEquals(10, DataUtil.MIN_SERVER_LIST_CAP)
         assertEquals(2000, DataUtil.MAX_SERVER_LIST_CAP)
         // No Android instance in a JVM test -> the resolver falls back to DEFAULT.
-        assertEquals(300, ServerListCap.current())
-        assertEquals(150, ServerListCap.manualQuota())
+        assertEquals(500, ServerListCap.current())
+        assertEquals(250, ServerListCap.manualQuota())
     }
 
     @Test
@@ -45,7 +45,7 @@ class ServerListCapTest {
 
     @Test
     fun the_manual_import_quota_is_exactly_half() {
-        for (cap in listOf(10, 17, 100, 300, 500, 1000, 2000)) {
+        for (cap in listOf(10, 17, 100, 500, 500, 1000, 2000)) {
             ServerListCap.resolver = { cap }
             assertEquals("manual quota for cap $cap", cap / 2, ServerListCap.manualQuota())
             // An odd capacity rounds the reserved share UP, so the manual
