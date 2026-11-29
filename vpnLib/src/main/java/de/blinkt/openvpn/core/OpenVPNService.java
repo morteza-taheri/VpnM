@@ -1193,8 +1193,8 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                 included6.add(parsed);
             }
 
-            RoutePlanner.Result result4 = RoutePlanner.INSTANCE.subtract(included4, ipv4Bypass);
-            RoutePlanner.Result result6 = RoutePlanner.INSTANCE.subtract(included6, ipv6Bypass);
+            RoutePlanner.Result result4 = RoutePlanner.INSTANCE.subtract(included4, ipv4Bypass, RoutePlanner.DEFAULT_MAX_ROUTES);
+            RoutePlanner.Result result6 = RoutePlanner.INSTANCE.subtract(included6, ipv6Bypass, RoutePlanner.DEFAULT_MAX_ROUTES);
             if (result4.getExceededLimit() || result6.getExceededLimit()) {
                 VpnStatus.logWarning("Split routing exceeded the route limit; preserving original VPN routes");
                 return;
