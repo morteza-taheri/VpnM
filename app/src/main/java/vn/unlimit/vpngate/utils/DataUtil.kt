@@ -832,6 +832,18 @@ class DataUtil(context: Context?) {
             AutoModeProtocol.MS_SSTP,
         )
 
+        /** Wi-Fi default: OpenVPN UDP only. */
+        val DEFAULT_AUTO_PROTOCOL_PRIORITY_WIFI: List<AutoModeProtocol> = listOf(
+            AutoModeProtocol.OPENVPN_UDP,
+        )
+
+        /** Cellular default: SoftEther UDP, OpenVPN UDP, Microsoft SSTP. */
+        val DEFAULT_AUTO_PROTOCOL_PRIORITY_CELLULAR: List<AutoModeProtocol> = listOf(
+            AutoModeProtocol.SOFTETHER_UDP,
+            AutoModeProtocol.OPENVPN_UDP,
+            AutoModeProtocol.MS_SSTP,
+        )
+
         /**
          * The one place the stored protocol-priority string is interpreted.
          *
