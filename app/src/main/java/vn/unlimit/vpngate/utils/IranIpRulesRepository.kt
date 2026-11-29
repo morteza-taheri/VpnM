@@ -3,6 +3,7 @@ package vn.unlimit.vpngate.utils
 import android.content.Context
 import android.util.AtomicFile
 import com.google.gson.Gson
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
@@ -125,6 +126,8 @@ class IranIpRulesRepository(
                     throw IllegalStateException("Untrusted final host: $finalHost")
                 }
                 return body to response.finalUrl
+            } catch (cancelled: CancellationException) {
+                throw cancelled
             } catch (error: Exception) {
                 lastFailure = error
             }
