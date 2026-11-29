@@ -3854,10 +3854,19 @@ val sstp = AutoModeCandidate(
 
         assertTrue("the retry must still reach Connected, got $s", s is AutoModeState.Connected)
         assertEquals(
-            "the wait must receive min(NATIVE_SLOT_AWAIT_MS, T), and exactly once before " +
-                "the retry: ${adapter.slotWaitTimeouts}",
-            listOf(minOf(AutoModeController.NATIVE_SLOT_AWAIT_MS, attemptBudget)),
-            adapter.slotWaitTimeouts.toList(),
+            "the slot wait must happen exactly once before the retry: ${adapter.slotWaitTimeouts}",
+            1,
+            adapter.slotWaitTimeouts.size,
+        )
+        // The controller passes the remaining attempt budget, not the original
+        // configured duration. A few milliseconds may elapse between start and
+        // the NATIVE_BUSY branch, so asserting exact equality with T is flaky.
+        // The meaningful cap contract is that the supplied timeout is positive
+        // and never exceeds min(NATIVE_SLOT_AWAIT_MS, T).
+        assertTrue(
+            "the wait must be capped to the remaining attempt budget: ${adapter.slotWaitTimeouts}",
+            adapter.slotWaitTimeouts.single() in
+                1L..minOf(AutoModeController.NATIVE_SLOT_AWAIT_MS, attemptBudget),
         )
         assertTrue(
             "the recorded budget must be strictly below the uncapped constant, otherwise " +
