@@ -108,7 +108,7 @@ class SstpVpnService : VpnService() {
         @JvmStatic
         fun setSplitRoutingBypassCidrs(cidrs: Collection<String>?) {
             val parsed = cidrs.orEmpty().mapNotNull { IpCidr.parse(it)?.toString() }.distinct()
-            splitRoutingBypassCidrs = if (parsed.size <= 256) parsed else emptyList()
+            splitRoutingBypassCidrs = if (parsed.size <= 1024) parsed else emptyList()
         }
 
         var notificationTargetActivity: Class<*>? = null
