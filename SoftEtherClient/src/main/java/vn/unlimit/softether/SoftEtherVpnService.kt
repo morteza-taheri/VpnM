@@ -1498,16 +1498,14 @@ if (sessionPolicy.isRunning) {
             return included
         }
 
-        val parsedBypass = bypass.mapNotNull { route ->
-            IpCidr.parse("${route.address}/${route.prefixLength}")?.takeIf { it.isIpv4 == ipv4 }
+        val parsedBypassAll = bypass.map { route ->
+            IpCidr.parse("${route.address}/${route.prefixLength}")
         }
-        val validFamilyCount = bypass.count { route ->
-            IpCidr.parse("${route.address}/${route.prefixLength}")?.isIpv4 == ipv4
-        }
-        if (parsedBypass.size != validFamilyCount) {
+        if (parsedBypassAll.any { it == null }) {
             Log.w(TAG, "Split routing skipped: invalid bypass CIDR; preserving VPN routes")
             return included
         }
+        val parsedBypass = parsedBypassAll.filterNotNull().filter { it.isIpv4 == ipv4 }
         if (parsedBypass.isEmpty() || Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return included
 
         val result = RoutePlanner.subtract(includedCidrs, parsedBypass)
