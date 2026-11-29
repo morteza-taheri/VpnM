@@ -1208,21 +1208,18 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                 String address = InetAddress.getByAddress(route.getAddressBytes()).getHostAddress();
                 planned4.add(new CIDRIP(address, route.getPrefixLength()));
             }
-            List<IpAddress> planned6 = new ArrayList<>();
+            List<Inet6Address> planned6Addresses = new ArrayList<>();
+            List<Integer> planned6Prefixes = new ArrayList<>();
             for (IpCidr route : result6.getRoutes()) {
-                Inet6Address address = (Inet6Address) InetAddress.getByAddress(route.getAddressBytes());
-                planned6.add(new IpAddress(address, route.getPrefixLength(), true));
+                planned6Addresses.add((Inet6Address) InetAddress.getByAddress(route.getAddressBytes()));
+                planned6Prefixes.add(route.getPrefixLength());
             }
 
             tc.mRoutes.clear();
             for (CIDRIP route : planned4) tc.mRoutes.addIP(route, true);
             tc.mRoutesv6.clear();
-            for (IpAddress route : planned6) {
-                tc.mRoutesv6.addIPv6(
-                    (Inet6Address) InetAddress.getByAddress(route.getIPv6Address().getBytes()),
-                    route.networkMask,
-                    true
-                );
+            for (int i = 0; i < planned6Addresses.size(); i++) {
+                tc.mRoutesv6.addIPv6(planned6Addresses.get(i), planned6Prefixes.get(i), true);
             }
         } catch (Exception e) {
             VpnStatus.logWarning("Split routing skipped; preserving original VPN routes: " + e.getMessage());
