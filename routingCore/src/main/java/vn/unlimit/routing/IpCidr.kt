@@ -27,6 +27,42 @@ class IpCidr private constructor(
         return mask(other.network, prefixLength).contentEquals(network)
     }
 
+    /** Returns the two canonical child networks, or an empty list for a host route. */
+    fun split(): List<IpCidr> {
+        val maxPrefix = network.size * 8
+        if (prefixLength >= maxPrefix) return emptyList()
+        val nextPrefix = prefixLength + 1
+        val left = network.clone()
+        val right = network.clone()
+        val byteIndex = prefixLength / 8
+        val bit = 7 - (prefixLength % 8)
+        right[byteIndex] = (right[byteIndex].toInt() or (1 shl bit)).toByte()
+        return listOf(IpCidr(left, nextPrefix), IpCidr(right, nextPrefix))
+    }
+
+    /**
+     * Subtracts one network from this network. The result is a minimal set of
+     * non-overlapping CIDRs representing this network minus [excluded].
+     */
+    fun subtract(excluded: IpCidr): List<IpCidr> {
+        if (network.size != excluded.network.size || !overlaps(excluded)) return listOf(this)
+        if (excluded.contains(this)) return emptyList()
+        if (!contains(excluded)) return listOf(this)
+
+        val children = split()
+        if (children.isEmpty()) return emptyList()
+        val containingChild = children.firstOrNull { it.contains(excluded) }
+            ?: return listOf(this)
+        val sibling = children.first { it != containingChild }
+        return listOf(sibling) + containingChild.subtract(excluded)
+    }
+
+    fun overlaps(other: IpCidr): Boolean {
+        if (network.size != other.network.size) return false
+        val commonPrefix = minOf(prefixLength, other.prefixLength)
+        return mask(network, commonPrefix).contentEquals(mask(other.network, commonPrefix))
+    }
+
     override fun equals(other: Any?): Boolean =
         other is IpCidr && prefixLength == other.prefixLength && network.contentEquals(other.network)
 
