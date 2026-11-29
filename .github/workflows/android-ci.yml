@@ -271,15 +271,17 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew :app:assembleProDebug -Parm64Fallback
-          mkdir -p release-assets
+          # `apk-artifacts/`, not `release-assets/`: this APK is a workflow
+          # artifact for branch testing and must never end up on a release page.
+          mkdir -p apk-artifacts
           cp app/build/outputs/apk/pro/debug/app-pro-debug.apk \
-            release-assets/VpnM-debug-arm64-android8.apk
+            apk-artifacts/VpnM-debug-arm64-android8.apk
 
       - name: Upload ARM64-compatible Pro Debug APK
         uses: actions/upload-artifact@v7
         with:
           name: vpnm-pro-arm64-android8-debug-apk
-          path: release-assets/VpnM-debug-arm64-android8.apk
+          path: apk-artifacts/VpnM-debug-arm64-android8.apk
           if-no-files-found: error
 
       - name: Upload unit-test reports
@@ -305,16 +307,16 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew :app:assembleProRelease -Parm64Fallback
-          mkdir -p release-assets
+          mkdir -p apk-artifacts
           cp app/build/outputs/apk/pro/release/app-pro-release.apk \
-            release-assets/VpnM-arm64-android8.apk
+            apk-artifacts/VpnM-arm64-android8.apk
 
       - name: Upload signed ARM64-compatible Pro APK
         if: ${{ success() && env.KEYSTORE_PASSPHRASE != '' }}
         uses: actions/upload-artifact@v7
         with:
           name: vpnm-pro-arm64-android8-release-apk
-          path: release-assets/VpnM-arm64-android8.apk
+          path: apk-artifacts/VpnM-arm64-android8.apk
           if-no-files-found: error
 
       - name: Bundle Pro Release AAB
@@ -355,7 +357,12 @@ jobs:
           rm -rf "$OUT"
           ./gradlew :app:assembleProRelease -Parm64Fallback
           cp "$OUT"/app-pro-release.apk "release-assets/VpnM-$VERSION-arm64-v8a.apk"
-          (cd release-assets && sha256sum *.apk > SHA256SUMS.txt)
+          (cd release-assets && sha256sum \
+            "VpnM-$VERSION-arm64-v8a.apk" \
+            "VpnM-$VERSION-armeabi-v7a.apk" \
+            "VpnM-$VERSION-x86.apk" \
+            "VpnM-$VERSION-x86_64.apk" \
+            "VpnM-$VERSION-universal.apk" > SHA256SUMS.txt)
 
       - name: Build release notes
         # The notes come from `app-update/version.json` — the same manifest the app
@@ -390,7 +397,16 @@ jobs:
           target_commitish: main
           name: "VpnM ${{ steps.assets.outputs.version }} (build ${{ steps.assets.outputs.code }})"
           body_path: release-notes.md
-          files: release-assets/*
+          # Explicit, not `release-assets/*`: a glob silently published a 46 MB
+          # debug APK on the v2.4.24 release because another step wrote its
+          # artifact into the same folder.
+          files: |
+            release-assets/VpnM-${{ steps.assets.outputs.version }}-arm64-v8a.apk
+            release-assets/VpnM-${{ steps.assets.outputs.version }}-armeabi-v7a.apk
+            release-assets/VpnM-${{ steps.assets.outputs.version }}-x86.apk
+            release-assets/VpnM-${{ steps.assets.outputs.version }}-x86_64.apk
+            release-assets/VpnM-${{ steps.assets.outputs.version }}-universal.apk
+            release-assets/SHA256SUMS.txt
           fail_on_unmatched_files: true
 
       - name: Upload Pro AAB
