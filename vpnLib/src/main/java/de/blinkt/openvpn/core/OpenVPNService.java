@@ -1200,15 +1200,29 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                 return;
             }
 
-            tc.mRoutes.clear();
+            // Materialize every replacement before mutating either route set.
+            // A conversion failure therefore cannot leave only one family or a
+            // partially rebuilt family installed in the tunnel.
+            List<CIDRIP> planned4 = new ArrayList<>();
             for (IpCidr route : result4.getRoutes()) {
                 String address = InetAddress.getByAddress(route.getAddressBytes()).getHostAddress();
-                tc.mRoutes.addIP(new CIDRIP(address, route.getPrefixLength()), true);
+                planned4.add(new CIDRIP(address, route.getPrefixLength()));
             }
-            tc.mRoutesv6.clear();
+            List<IpAddress> planned6 = new ArrayList<>();
             for (IpCidr route : result6.getRoutes()) {
                 Inet6Address address = (Inet6Address) InetAddress.getByAddress(route.getAddressBytes());
-                tc.mRoutesv6.addIPv6(address, route.getPrefixLength(), true);
+                planned6.add(new IpAddress(address, route.getPrefixLength(), true));
+            }
+
+            tc.mRoutes.clear();
+            for (CIDRIP route : planned4) tc.mRoutes.addIP(route, true);
+            tc.mRoutesv6.clear();
+            for (IpAddress route : planned6) {
+                tc.mRoutesv6.addIPv6(
+                    (Inet6Address) InetAddress.getByAddress(route.getIPv6Address().getBytes()),
+                    route.networkMask,
+                    true
+                );
             }
         } catch (Exception e) {
             VpnStatus.logWarning("Split routing skipped; preserving original VPN routes: " + e.getMessage());
