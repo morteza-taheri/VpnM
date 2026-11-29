@@ -121,9 +121,15 @@ class IranIpRulesRepository(
                 if (body.toByteArray(Charsets.UTF_8).size > MAX_RESPONSE_BYTES) {
                     throw IllegalStateException("Response exceeds size limit")
                 }
-                val finalHost = URI(response.finalUrl).host?.lowercase()
-                if (finalHost !in ALLOWED_HOSTS) {
-                    throw IllegalStateException("Untrusted final host: $finalHost")
+                val finalUri = URI(response.finalUrl)
+                val finalHost = finalUri.host?.lowercase()
+                val expectedPath = URI(url).path.substringAfterLast('/')
+                if (!finalUri.scheme.equals("https", ignoreCase = true) ||
+                    finalHost !in ALLOWED_HOSTS ||
+                    !finalUri.path.orEmpty().contains("/country/ir/") ||
+                    !finalUri.path.orEmpty().endsWith(expectedPath)
+                ) {
+                    throw IllegalStateException("Untrusted rule-source redirect: ${response.finalUrl}")
                 }
                 return body to response.finalUrl
             } catch (cancelled: CancellationException) {
@@ -156,7 +162,7 @@ class IranIpRulesRepository(
         }
         return MessageDigest.getInstance("SHA-256")
             .digest(canonical.toByteArray(Charsets.UTF_8))
-            .joinToString("") { "%02x".format(it) }
+            .joinToString("") { "%02x".format(it.toInt() and 0xff) }
     }
 
     companion object {
