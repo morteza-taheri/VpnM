@@ -54,7 +54,11 @@ data class ConnectionConfig(
     // Phase 17: manual override for half/full-duplex auto-selection.
     // null = auto-select by device tier; true = force full-duplex (all BOTH);
     // false = force half-duplex (directional C2S/S2C split).
-    val fullDuplex: Boolean? = null
+    val fullDuplex: Boolean? = null,
+    // Split routing is opt-in; defaults preserve the historical route set.
+    val splitRoutingEnabled: Boolean = false,
+    // Numeric IPv4/IPv6 CIDRs that should bypass the VPN when enabled.
+    val bypassRoutes: List<Route> = emptyList()
 ) : Parcelable {
 
     constructor(parcel: Parcel) : this(
@@ -96,7 +100,9 @@ data class ConnectionConfig(
                 1.toByte() -> true
                 else -> false
             }
-        }
+        },
+        splitRoutingEnabled = parcel.readByte() != 0.toByte(),
+        bypassRoutes = parcel.createTypedArrayList(Route.CREATOR) ?: emptyList()
     )
 
     override fun writeToParcel(parcel: Parcel, flags: Int) {
@@ -137,6 +143,8 @@ data class ConnectionConfig(
             true -> 1
             false -> 2
         })
+        parcel.writeByte(if (splitRoutingEnabled) 1 else 0)
+        parcel.writeTypedList(bypassRoutes)
     }
 
     override fun describeContents(): Int = 0

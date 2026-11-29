@@ -11,6 +11,7 @@ import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.net.ConnectivityManager
+import android.net.IpPrefix
 import android.net.Network
 import android.net.NetworkRequest
 import android.net.VpnService
@@ -35,6 +36,10 @@ import kotlinx.coroutines.withContext
 import vn.unlimit.softether.controller.ConnectionController
 import vn.unlimit.softether.model.ConnectionConfig
 import vn.unlimit.softether.model.ConnectionState
+import vn.unlimit.softether.model.Route
+import vn.unlimit.routing.IpCidr
+import vn.unlimit.routing.RoutePlanner
+import java.net.InetAddress
 
 /**
  * SoftEther VPN Service - Main VPN service implementation for Android
@@ -1475,6 +1480,46 @@ if (sessionPolicy.isRunning) {
      * establishment operation to [TunOwnershipCoordinator], which invokes it inside its
      * critical section.
      */
+    /**
+     * Subtract bypass CIDRs from one address family's included routes on API 24-32.
+     * Invalid input and route explosion fail closed to the original VPN routes.
+     * API 33+ uses native Builder.excludeRoute() and keeps positive routes intact.
+     */
+    private fun planSplitRoutes(
+        included: List<Route>,
+        bypass: List<Route>,
+        ipv4: Boolean
+    ): List<Route> {
+        val includedCidrs = included.mapNotNull { route ->
+            IpCidr.parse("${route.address}/${route.prefixLength}")?.takeIf { it.isIpv4 == ipv4 }
+        }
+        if (includedCidrs.size != included.size) {
+            Log.w(TAG, "Split routing skipped: invalid included route; preserving VPN routes")
+            return included
+        }
+
+        val parsedBypass = bypass.mapNotNull { route ->
+            IpCidr.parse("${route.address}/${route.prefixLength}")?.takeIf { it.isIpv4 == ipv4 }
+        }
+        val validFamilyCount = bypass.count { route ->
+            IpCidr.parse("${route.address}/${route.prefixLength}")?.isIpv4 == ipv4
+        }
+        if (parsedBypass.size != validFamilyCount) {
+            Log.w(TAG, "Split routing skipped: invalid bypass CIDR; preserving VPN routes")
+            return included
+        }
+        if (parsedBypass.isEmpty() || Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) return included
+
+        val result = RoutePlanner.subtract(includedCidrs, parsedBypass)
+        if (result.exceededLimit) {
+            Log.w(TAG, "Split routing exceeded route limit; preserving VPN routes")
+            return included
+        }
+        return result.routes.map { cidr ->
+            Route(InetAddress.getByAddress(cidr.addressBytes).hostAddress, cidr.prefixLength)
+        }
+    }
+
     private fun buildTun(config: ConnectionConfig): ParcelFileDescriptor? {
         val builder = Builder()
             .setSession(config.sessionName)
@@ -1487,8 +1532,11 @@ if (sessionPolicy.isRunning) {
             builder.addDnsServer(config.secondaryDnsServer)
         }
 
-        // Add routes
-        config.routes.forEach { route ->
+        // Split routing is opt-in; default configurations keep the original routes.
+        val ipv4Routes = if (config.splitRoutingEnabled) {
+            planSplitRoutes(config.routes, config.bypassRoutes, ipv4 = true)
+        } else config.routes
+        ipv4Routes.forEach { route ->
             builder.addRoute(route.address, route.prefixLength)
         }
 
@@ -1515,8 +1563,28 @@ if (sessionPolicy.isRunning) {
         if (config.dnsServerV6.isNotEmpty()) {
             builder.addDnsServer(config.dnsServerV6)
         }
-        config.routesV6.forEach { route ->
+        val ipv6Routes = if (config.splitRoutingEnabled) {
+            planSplitRoutes(config.routesV6, config.bypassRoutes, ipv4 = false)
+        } else config.routesV6
+        ipv6Routes.forEach { route ->
             builder.addRoute(route.address, route.prefixLength)
+        }
+
+        // Android 13+ supports native excluded prefixes. On API 24-32 the
+        // positive routes above already contain the complement from RoutePlanner.
+        if (config.splitRoutingEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            config.bypassRoutes.forEach { route ->
+                val cidr = IpCidr.parse("${route.address}/${route.prefixLength}")
+                if (cidr != null) {
+                    try {
+                        builder.excludeRoute(IpPrefix(InetAddress.getByAddress(cidr.addressBytes), cidr.prefixLength))
+                    } catch (e: Exception) {
+                        Log.w(TAG, "Ignoring invalid bypass route: ${route.address}/${route.prefixLength}", e)
+                    }
+                } else {
+                    Log.w(TAG, "Ignoring invalid bypass route: ${route.address}/${route.prefixLength}")
+                }
+            }
         }
 
         // Exclude apps from VPN tunnel (they will use normal network instead)
