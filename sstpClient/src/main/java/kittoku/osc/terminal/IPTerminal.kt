@@ -91,7 +91,10 @@ internal class IPTerminal(private val bridge: SharedBridge) {
         }
 
         if (doAddCustomRoutes) {
-            addCustomRoutes()
+            // A malformed custom route must not leave a partially configured TUN
+            // active. addCustomRoutes() reports the parsing error; abort setup so
+            // the caller can handle the failed initialization.
+            if (!addCustomRoutes()) return
         }
 
         if (doEnableAppBasedRule) {
