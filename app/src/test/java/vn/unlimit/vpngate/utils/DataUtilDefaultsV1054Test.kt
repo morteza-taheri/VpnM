@@ -45,6 +45,26 @@ class DataUtilDefaultsV1054Test {
     }
 
     @Test
+    fun `fresh Wi-Fi profile defaults to OpenVPN UDP only`() {
+        assertEquals(
+            listOf(AutoModeProtocol.OPENVPN_UDP),
+            dataUtil().getAutoModeProtocolPriority(NetworkType.WIFI),
+        )
+    }
+
+    @Test
+    fun `fresh cellular profile defaults to SoftEther UDP then OpenVPN UDP then SSTP`() {
+        assertEquals(
+            listOf(
+                AutoModeProtocol.SOFTETHER_UDP,
+                AutoModeProtocol.OPENVPN_UDP,
+                AutoModeProtocol.MS_SSTP,
+            ),
+            dataUtil().getAutoModeProtocolPriority(NetworkType.CELLULAR),
+        )
+    }
+
+    @Test
     fun `the default is the approved three protocols and nothing else`() {
         val default = DataUtil.DEFAULT_AUTO_PROTOCOL_PRIORITY
         assertEquals(3, default.size)
@@ -86,8 +106,8 @@ class DataUtilDefaultsV1054Test {
     }
 
     @Test
-    fun `server list cap defaults to 300 on a fresh install`() {
-        assertEquals(300, dataUtil().getServerListCap())
+    fun `server list cap defaults to 500 on a fresh install`() {
+        assertEquals(500, dataUtil().getServerListCap())
     }
 
     @Test
