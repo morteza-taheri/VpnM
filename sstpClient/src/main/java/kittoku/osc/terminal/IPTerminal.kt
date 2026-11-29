@@ -1,11 +1,15 @@
 package kittoku.osc.terminal
 
+import android.os.Build
+import android.net.IpPrefix
 import android.os.ParcelFileDescriptor
 import kittoku.osc.ControlMessage
 import kittoku.osc.Result
 import kittoku.osc.SharedBridge
 import kittoku.osc.Where
 import kittoku.osc.extension.toHexByteArray
+import vn.unlimit.routing.IpCidr
+import vn.unlimit.routing.RoutePlanner
 import kittoku.osc.preference.LIST_TYPE_ALLOWED
 import kittoku.osc.preference.OscPrefKey
 import kittoku.osc.preference.accessor.getBooleanPrefValue
@@ -18,6 +22,9 @@ import java.nio.ByteBuffer
 
 internal class IPTerminal(private val bridge: SharedBridge) {
     private var fd: ParcelFileDescriptor? = null
+
+    private val includedRoutesV4 = mutableListOf<IpCidr>()
+    private val includedRoutesV6 = mutableListOf<IpCidr>()
 
     private var inputStream: FileInputStream? = null
     private var outputStream: FileOutputStream? = null
@@ -97,6 +104,8 @@ internal class IPTerminal(private val bridge: SharedBridge) {
             if (!addCustomRoutes()) return
         }
 
+        installPlannedRoutes()
+
         if (doEnableAppBasedRule) {
             addAppBasedRules()
         }
@@ -118,23 +127,66 @@ internal class IPTerminal(private val bridge: SharedBridge) {
 
     private fun setIPv4BasedRouting() {
         if (doAddDefaultRoute) {
-            bridge.builder.addRoute("0.0.0.0", 0)
+            includedRoutesV4 += IpCidr.parse("0.0.0.0/0")!!
         }
 
         if (doRoutePrivateAddresses) {
-            bridge.builder.addRoute("10.0.0.0", 8)
-            bridge.builder.addRoute("172.16.0.0", 12)
-            bridge.builder.addRoute("192.168.0.0", 16)
+            includedRoutesV4 += listOf("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")
+                .mapNotNull { IpCidr.parse(it) }
         }
     }
 
     private fun setIPv6BasedRouting() {
         if (doAddDefaultRoute) {
-            bridge.builder.addRoute("::", 0)
+            includedRoutesV6 += IpCidr.parse("::/0")!!
         }
 
         if (doRoutePrivateAddresses) {
-            bridge.builder.addRoute("fc00::", 7)
+            includedRoutesV6 += IpCidr.parse("fc00::/7")!!
+        }
+    }
+
+    /**
+     * Install the complete SSTP route set once all base and custom routes have
+     * been collected. API 33+ uses native exclusions; API 24-32 gets a bounded
+     * positive-route complement. Invalid input or overflow keeps the original
+     * included routes, so the VPN remains the safe default.
+     */
+    private fun installPlannedRoutes() {
+        val bypass = bridge.service.getSplitRoutingBypassCidrs().map { IpCidr.parse(it) }
+        if (bypass.any { it == null }) {
+            includedRoutesV4.forEach { bridge.builder.addRoute(InetAddress.getByAddress(it.addressBytes), it.prefixLength) }
+            includedRoutesV6.forEach { bridge.builder.addRoute(InetAddress.getByAddress(it.addressBytes), it.prefixLength) }
+            return
+        }
+        val bypass4 = bypass.filterNotNull().filter { it.isIpv4 }
+        val bypass6 = bypass.filterNotNull().filterNot { it.isIpv4 }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            includedRoutesV4.forEach {
+                bridge.builder.addRoute(InetAddress.getByAddress(it.addressBytes), it.prefixLength)
+            }
+            includedRoutesV6.forEach {
+                bridge.builder.addRoute(InetAddress.getByAddress(it.addressBytes), it.prefixLength)
+            }
+            if (includedRoutesV4.isNotEmpty()) bypass4.forEach {
+                bridge.builder.excludeRoute(IpPrefix(InetAddress.getByAddress(it.addressBytes), it.prefixLength))
+            }
+            if (includedRoutesV6.isNotEmpty()) bypass6.forEach {
+                bridge.builder.excludeRoute(IpPrefix(InetAddress.getByAddress(it.addressBytes), it.prefixLength))
+            }
+            return
+        }
+
+        val result4 = RoutePlanner.subtract(includedRoutesV4, bypass4)
+        val result6 = RoutePlanner.subtract(includedRoutesV6, bypass6)
+        val routes4 = if (result4.exceededLimit || result6.exceededLimit) includedRoutesV4 else result4.routes
+        val routes6 = if (result4.exceededLimit || result6.exceededLimit) includedRoutesV6 else result6.routes
+        routes4.forEach {
+            bridge.builder.addRoute(InetAddress.getByAddress(it.addressBytes), it.prefixLength)
+        }
+        routes6.forEach {
+            bridge.builder.addRoute(InetAddress.getByAddress(it.addressBytes), it.prefixLength)
         }
     }
 
@@ -170,19 +222,12 @@ internal class IPTerminal(private val bridge: SharedBridge) {
                 return false
             }
 
-            val address = parsed[0]
-            val prefix = parsed[1].toIntOrNull()
-            if (prefix == null){
+            val cidr = IpCidr.parse(it)
+            if (cidr == null) {
                 bridge.controlMailbox.send(ControlMessage(Where.ROUTE, Result.ERR_PARSING_FAILED))
                 return false
             }
-
-            try {
-                bridge.builder.addRoute(address, prefix)
-            } catch (_: IllegalArgumentException) {
-                bridge.controlMailbox.send(ControlMessage(Where.ROUTE, Result.ERR_PARSING_FAILED))
-                return false
-            }
+            if (cidr.isIpv4) includedRoutesV4 += cidr else includedRoutesV6 += cidr
         }
 
         return true

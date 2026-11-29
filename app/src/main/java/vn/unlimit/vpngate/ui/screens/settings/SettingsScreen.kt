@@ -681,7 +681,7 @@ fun SettingsScreen(
                                 value = splitRoutingCidrs,
                                 onValueChange = { splitRoutingCidrs = it },
                                 modifier = Modifier.fillMaxWidth(),
-                                placeholder = { Text("10.0.0.0/8\\n192.168.0.0/16\\n2001:db8::/32") },
+                                placeholder = { Text("10.0.0.0/8\n192.168.0.0/16\n2001:db8::/32") },
                                 minLines = 3,
                                 maxLines = 6,
                                 shape = RoundedCornerShape(12.dp),
@@ -711,7 +711,7 @@ fun SettingsScreen(
                                     } else {
                                         val canonical = entries.mapNotNull { IpCidr.parse(it)?.toString() }
                                             .distinct()
-                                            .joinToString("\\n")
+                                            .joinToString("\n")
                                         splitRoutingCidrs = canonical
                                         dataUtil.setStringSetting(DataUtil.SETTING_SPLIT_ROUTING_BYPASS_CIDRS, canonical)
                                         scope.launch {

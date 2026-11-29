@@ -931,6 +931,7 @@ class AndroidConnectionAdapter(
             .putString(OscPrefKey.HOME_HOSTNAME_IP.toString(), resolvedAddress.orEmpty())
             .putStringSet(OscPrefKey.ROUTE_EXCLUDED_APPS.toString(), emptySet())
             .apply()
+        SplitRoutingSettings.applySstp(dataUtil)
         SstpVpnService.notificationTargetActivity =
             vn.unlimit.vpngate.activities.MainActivity::class.java
         NotificationPolicy.applyNotificationPreferences(dataUtil, context)

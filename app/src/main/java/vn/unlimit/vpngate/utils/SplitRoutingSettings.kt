@@ -1,6 +1,7 @@
 package vn.unlimit.vpngate.utils
 
 import de.blinkt.openvpn.core.OpenVPNService
+import kittoku.osc.service.SstpVpnService
 import vn.unlimit.routing.IpCidr
 import vn.unlimit.softether.model.Route
 import java.net.InetAddress
@@ -18,6 +19,10 @@ object SplitRoutingSettings {
 
     fun applyOpenVpn(dataUtil: DataUtil) {
         OpenVPNService.setSplitRoutingBypassCidrs(bypassCidrs(dataUtil))
+    }
+
+    fun applySstp(dataUtil: DataUtil) {
+        SstpVpnService.setSplitRoutingBypassCidrs(bypassCidrs(dataUtil))
     }
 
     fun softEtherBypassRoutes(dataUtil: DataUtil): List<Route> =

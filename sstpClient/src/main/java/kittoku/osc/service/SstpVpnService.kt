@@ -26,6 +26,7 @@ import androidx.core.app.NotificationManagerCompat
 import androidx.documentfile.provider.DocumentFile
 import androidx.preference.PreferenceManager
 import kittoku.osc.R
+import vn.unlimit.routing.IpCidr
 import kittoku.osc.SharedBridge
 import kittoku.osc.control.Controller
 import kittoku.osc.control.LogWriter
@@ -75,6 +76,8 @@ class SstpVpnService : VpnService() {
         fun onSstpTrafficUpdated(snapshot: SstpTrafficSnapshot)
     }
 
+    internal fun getSplitRoutingBypassCidrs(): List<String> = splitRoutingBypassCidrs
+
     private lateinit var prefs: SharedPreferences
     private lateinit var listener: SharedPreferences.OnSharedPreferenceChangeListener
     private lateinit var notificationManager: NotificationManagerCompat
@@ -97,6 +100,16 @@ class SstpVpnService : VpnService() {
         private const val TRAFFIC_PREFS_SUFFIX = "_preferences"
         private const val DOWNLOADED_DATA_KEY = "downloaded_data"
         private const val UPLOADED_DATA_KEY = "uploaded_data"
+
+        @Volatile
+        private var splitRoutingBypassCidrs: List<String> = emptyList()
+
+        /** Replace the immutable CIDR snapshot used by the next SSTP tunnel setup. */
+        @JvmStatic
+        fun setSplitRoutingBypassCidrs(cidrs: Collection<String>?) {
+            val parsed = cidrs.orEmpty().mapNotNull { IpCidr.parse(it)?.toString() }.distinct()
+            splitRoutingBypassCidrs = if (parsed.size <= 256) parsed else emptyList()
+        }
 
         var notificationTargetActivity: Class<*>? = null
         var currentTrafficSnapshot: SstpTrafficSnapshot = SstpTrafficSnapshot.EMPTY

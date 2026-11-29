@@ -316,6 +316,7 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
 
     private fun startVpnSSTPService(action: String) {
         if (action == ACTION_VPN_CONNECT) {
+            SplitRoutingSettings.applySstp(dataUtil)
             val isStartUpDetail = dataUtil.getIntSetting(DataUtil.SETTING_STARTUP_SCREEN, 0) == 0
             val targetClass = if (isStartUpDetail) DetailActivity::class.java else MainActivity::class.java
             SstpVpnService.notificationTargetActivity = targetClass
