@@ -676,9 +676,6 @@ internal fun capRetainedServers(
  *   - A server the app has seen before keeps its existing `firstSeenAt` (the
  *     moment it was first observed) and simply has `lastSeenAt` refreshed to
  *     `now`.
- *   - Every surviving row gets a freshly recomputed phase-1 `healthScore`
- *     (see [retentionHealthScore]); the score is a property of the latest
- *     observation, so it is always recomputed, never carried forward.
  *
  * [withManualRows] runs first so the user's own servers survive the merge
  * exactly as they do on the replace path. The merge is computed in memory from
@@ -778,7 +775,6 @@ internal fun mergeAll(
  *   - `firstSeenAt`  ← stored (the real first-observation moment)
  *   - `lastSeenAt`   ← stored (the real last-observation moment; never forged
  *                       into `now`)
- *   - `healthScore`  ← stored (a property of the last real observation)
  *
  * A host that is genuinely new to storage has no retention history to preserve,
  * so it follows the same init rules as [mergeAll]: `firstSeenAt = now`,
