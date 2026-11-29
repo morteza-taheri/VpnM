@@ -438,7 +438,11 @@ class DataUtil(context: Context?) {
         if (stored != null) return parseAutoModeProtocolPriority(stored)
 
         val legacy = getStringSetting(SETTING_AUTO_PROTOCOL_PRIORITY, null)
-            ?: return DEFAULT_AUTO_PROTOCOL_PRIORITY
+            ?: return when (networkType) {
+                NetworkType.WIFI -> DEFAULT_AUTO_PROTOCOL_PRIORITY_WIFI
+                NetworkType.CELLULAR -> DEFAULT_AUTO_PROTOCOL_PRIORITY_CELLULAR
+                NetworkType.UNKNOWN -> DEFAULT_AUTO_PROTOCOL_PRIORITY
+            }
         setStringSetting(profileKey, legacy)
         return parseAutoModeProtocolPriority(legacy)
     }
@@ -474,7 +478,7 @@ class DataUtil(context: Context?) {
     /**
      * BLOCK v1.0.86: the user-configurable server-list ceiling. Clamped at the
      * boundary so a corrupt preference can never make the retention cap 0 or
-     * 2 000 000. Default 300, range 10..2000.
+     * 2 000 000. Default 500, range 10..2000.
      */
     fun getServerListCap(): Int =
         getIntSetting(SETTING_SERVER_LIST_CAP, DEFAULT_SERVER_LIST_CAP)
@@ -791,7 +795,7 @@ class DataUtil(context: Context?) {
     const val SETTING_SERVER_LIST_CAP: String = "SETTING_SERVER_LIST_CAP"
     /** Exclude Russian VPN Gate servers from the retained server list by default. */
     const val SETTING_EXCLUDE_RUSSIA: String = "SETTING_EXCLUDE_RUSSIA"
-    const val DEFAULT_SERVER_LIST_CAP: Int = 300
+    const val DEFAULT_SERVER_LIST_CAP: Int = 500
     const val MIN_SERVER_LIST_CAP: Int = 10
     const val MAX_SERVER_LIST_CAP: Int = 2000
         const val SETTING_NOTIFY_SPEED: String = "SETTING_NOTIFY_SPEED"
@@ -819,10 +823,8 @@ class DataUtil(context: Context?) {
 
         /**
          * v1.0.54 (§1.6.47) PART 2.4: the profile a fresh install starts with.
-         * The fresh-install order is SoftEther UDP, OpenVPN UDP, then MS-SSTP.
-         * It is an ORDER, so the first
-         * entry is attempted first on every server; a stored user choice always
-         * wins over this default.
+         * Unknown-network/legacy fallback. Fresh Wi-Fi and cellular profiles
+         * use their own defaults below; an explicit saved choice always wins.
          */
         val DEFAULT_AUTO_PROTOCOL_PRIORITY: List<AutoModeProtocol> = listOf(
             AutoModeProtocol.SOFTETHER_UDP,

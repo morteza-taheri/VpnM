@@ -22,7 +22,7 @@ object ServerListCap {
     const val MAX: Int = 2000
     // Keep the initial retained list manageable while allowing expansion
     // when the user needs more candidates. Configurable within [MIN, MAX].
-    const val DEFAULT: Int = 300
+    const val DEFAULT: Int = 500
 
     /** Injected by tests; production falls through to the app's DataUtil. */
     @Volatile

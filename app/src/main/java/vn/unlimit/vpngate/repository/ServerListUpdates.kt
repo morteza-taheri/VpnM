@@ -387,7 +387,7 @@ object ServerListUpdates {
                 // bundled seed) is not a network observation, but it must not
                 // erase the retention metadata already stored for a server.
                 // `VPNGateConnection.toVPNGateItem()` never carries
-                // firstSeenAt / lastSeenAt / healthScore, so a raw replaceAll
+                // firstSeenAt / lastSeenAt, so a raw replaceAll
                 // would reset them to 0; mergeFallback preserves the stored
                 // values instead.
                 mergeFallback(dao, allowedItems, allowedManualRows, System.currentTimeMillis(), successCounts)
@@ -649,8 +649,7 @@ internal fun capRetainedServers(
     val room = (cap - manual.size).coerceAtLeast(0)
     if (network.size <= room) return rows
     val kept = network.sortedWith(
-        compareByDescending<VPNGateItem> { it.healthScore }
-            .thenByDescending { VPNGateItem.connectOptions(it) }
+        compareByDescending<VPNGateItem> { VPNGateItem.connectOptions(it) }
             .thenByDescending { successCounts[it.hostName.trim()] ?: 0 }
             .thenByDescending { it.lastSeenAt }
             .thenBy { it.hostName.trim() },
@@ -732,7 +731,6 @@ internal fun mergeAll(
                     // one is stamped now.
                     firstSeenAt = prev?.firstSeenAt ?: now,
                     lastSeenAt = now,
-                    healthScore = retentionHealthScore(item, now),
                     // BLOCK v1.0.75 FIX (server-list update): a feed fetched
                     // WITHOUT a tunnel cannot carry OpenVPN profile bytes (the
                     // profile API is tunnel-only). Overwriting a stored profile
@@ -772,7 +770,7 @@ internal fun mergeAll(
  * This is the G-F29-1 fix for the cache branch of [DaoStore.replaceAll]. The
  * fallback is explicitly classified as **not** representing a new network
  * observation, so unlike [mergeAll] it must not refresh `lastSeenAt` to `now`
- * or recompute `healthScore` as if the server had just been measured on the
+ * or forge a new observation time as if the server had just been measured on the
  * network.
  *
  * For a host that already exists in storage the stored retention values are
@@ -784,7 +782,7 @@ internal fun mergeAll(
  *
  * A host that is genuinely new to storage has no retention history to preserve,
  * so it follows the same init rules as [mergeAll]: `firstSeenAt = now`,
- * `lastSeenAt = now`, `healthScore = retentionHealthScore(item, now)`.
+ * `lastSeenAt = now`.
  *
  * As in [mergeAll], stored rows absent from the fallback are retained unchanged
  * (a quiet server is never pruned), and the write goes through the
@@ -858,11 +856,9 @@ internal fun mergeFallback(
             item.copy(
                 // A returning server keeps the real retention history stored
                 // for it. lastSeenAt is NOT refreshed to `now` because the
-                // fallback is not a network observation, and healthScore is
-                // preserved rather than recomputed.
+                // fallback is not a network observation, and no health score is computed.
                 firstSeenAt = prev?.firstSeenAt ?: now,
                 lastSeenAt = prev?.lastSeenAt ?: now,
-                healthScore = prev?.healthScore ?: retentionHealthScore(item, now),
                 openVpnConfigData = openVpnConfigData,
                 openVpnDownloadSid = downloadSid,
                 openVpnDownloadHid = downloadHid,
@@ -894,27 +890,3 @@ internal fun mergeFallback(
     )
 }
 
-/**
- * Phase-1 retention health score (brief STEP 5): a minimal, explicit ranking
- * of the latest observation, so the §9 retention-priority prune that arrives
- * in phase 2 has a monotonic signal to work with.
- *
- *   - 0   — `lastSeenAt == 0`: an unknown / never-refreshed row (a server that
- *     pre-dates this schema and has not yet been observed by a merge). Reserved
- *     sentinel; an incoming row is always stamped `now`, so it never hits this.
- *   - 100 — `score > 0 && ping > 0`: a server the collector measured as
- *     reachable and ranked.
- *   - 50  — `score > 0 || ping > 0`: measured on one axis only.
- *   - 25  — neither axis measured.
- *
- * This is intentionally the brief's minimal formula; the richer §9
- * retention-priority model is phase 2.
- */
-private fun retentionHealthScore(item: VPNGateItem, lastSeenAt: Long): Int {
-    if (lastSeenAt == 0L) return 0
-    return when {
-        item.score > 0 && item.ping > 0 -> 100
-        item.score > 0 || item.ping > 0 -> 50
-        else -> 25
-    }
-}
