@@ -14,19 +14,27 @@ object SplitRoutingSettings {
     fun enabled(dataUtil: DataUtil): Boolean =
         dataUtil.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_ENABLED, false)
 
-    fun bypassCidrs(dataUtil: DataUtil): List<String> =
-        if (enabled(dataUtil)) dataUtil.getSplitRoutingBypassCidrs() else emptyList()
-
-    fun applyOpenVpn(dataUtil: DataUtil) {
-        OpenVPNService.setSplitRoutingBypassCidrs(bypassCidrs(dataUtil))
+    fun bypassCidrs(dataUtil: DataUtil, context: android.content.Context): List<String> {
+        if (!enabled(dataUtil)) return emptyList()
+        val manual = dataUtil.getSplitRoutingBypassCidrs()
+        val iran = if (dataUtil.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_USE_IRAN_IPS, false)) {
+            IranIpRulesRepository(context).loadCachedSnapshot()?.allCidrs.orEmpty()
+        } else {
+            emptyList()
+        }
+        return (manual + iran).distinct().take(1024)
     }
 
-    fun applySstp(dataUtil: DataUtil) {
-        SstpVpnService.setSplitRoutingBypassCidrs(bypassCidrs(dataUtil))
+    fun applyOpenVpn(dataUtil: DataUtil, context: android.content.Context) {
+        OpenVPNService.setSplitRoutingBypassCidrs(bypassCidrs(dataUtil, context))
     }
 
-    fun softEtherBypassRoutes(dataUtil: DataUtil): List<Route> =
-        bypassCidrs(dataUtil).mapNotNull { value ->
+    fun applySstp(dataUtil: DataUtil, context: android.content.Context) {
+        SstpVpnService.setSplitRoutingBypassCidrs(bypassCidrs(dataUtil, context))
+    }
+
+    fun softEtherBypassRoutes(dataUtil: DataUtil, context: android.content.Context): List<Route> =
+        bypassCidrs(dataUtil, context).mapNotNull { value ->
             val cidr = IpCidr.parse(value) ?: return@mapNotNull null
             try {
                 Route(InetAddress.getByAddress(cidr.addressBytes).hostAddress, cidr.prefixLength)
