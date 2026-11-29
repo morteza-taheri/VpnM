@@ -7,7 +7,7 @@ import java.util.Locale
  * A normalized hostname rule. Suffix rules match the apex and its subdomains
  * on DNS-label boundaries (never arbitrary string suffixes).
  */
-data class DomainRule private constructor(
+class DomainRule private constructor(
     val value: String,
     val match: Match
 ) {
@@ -20,6 +20,13 @@ data class DomainRule private constructor(
             Match.SUFFIX -> host == value || host.endsWith(".$value")
         }
     }
+
+    override fun equals(other: Any?): Boolean =
+        other is DomainRule && value == other.value && match == other.match
+
+    override fun hashCode(): Int = 31 * value.hashCode() + match.hashCode()
+
+    override fun toString(): String = "${match.name.lowercase()}:$value"
 
     companion object {
         fun exact(hostname: String): DomainRule? =

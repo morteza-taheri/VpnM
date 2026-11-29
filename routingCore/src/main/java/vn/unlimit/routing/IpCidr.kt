@@ -137,7 +137,12 @@ data class SplitRoutingRules(
         enabled && ipRules.any { it.contains(address) }
 
     fun bypassesIpLiteral(address: String): Boolean {
+        // This API is for a single numeric address, not a CIDR network. A
+        // CIDR must be evaluated against an actual destination address.
+        if (address.contains('/')) return false
         val cidr = IpCidr.parse(address) ?: return false
+        val hostPrefix = if (cidr.isIpv4) 32 else 128
+        if (cidr.prefixLength != hostPrefix) return false
         val hostAddress = try {
             InetAddress.getByAddress(cidr.addressBytes)
         } catch (_: Exception) {
