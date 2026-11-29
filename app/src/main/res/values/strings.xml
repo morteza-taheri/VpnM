@@ -512,4 +512,12 @@
     <string name="setting_auto_protocol_priority_wifi">Wi-Fi protocol priority</string>
     <string name="setting_auto_protocol_priority_mobile_data">Mobile data protocol priority</string>
     <string name="setting_auto_protocol_priority_none">No protocols enabled</string>
+    <string name="setting_split_routing_title">Split routing</string>
+    <string name="setting_split_routing_enabled">Bypass selected IP networks</string>
+    <string name="setting_split_routing_hint">Selected IPv4/IPv6 networks use the device's direct connection instead of the VPN. Disabled by default.</string>
+    <string name="setting_split_routing_cidrs_label">Bypass CIDR list</string>
+    <string name="setting_split_routing_cidrs_hint">Enter one numeric IPv4 or IPv6 CIDR per line. Domain rules and country IP feeds will be added after DNS-aware routing is implemented.</string>
+    <string name="setting_split_routing_too_many">A maximum of 256 CIDR entries is supported.</string>
+    <string name="setting_split_routing_invalid">Invalid IP network: %1$s</string>
+    <string name="setting_split_routing_saved">Split-routing CIDR list saved.</string>
 </resources>

@@ -102,6 +102,7 @@ import vn.unlimit.vpngate.repository.ServerListUpdateScheduler
 import vn.unlimit.vpngate.utils.DataUtil
 import vn.unlimit.vpngate.utils.NotificationPolicy
 import vn.unlimit.vpngate.utils.DnsPresets
+import vn.unlimit.routing.IpCidr
 import vn.unlimit.vpngate.utils.ExcludeAppsManager
 import vn.unlimit.vpngate.viewmodels.ConnectionListViewModel
 import java.text.DateFormat
@@ -186,6 +187,12 @@ fun SettingsScreen(
     // Which preset the current address pair corresponds to (CUSTOM when hand-typed).
     var dnsPresetId by remember { mutableStateOf(DnsPresets.idFor(dns1, dns2)) }
     var useDomain by remember { mutableStateOf(dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)) }
+    var splitRoutingEnabled by remember {
+        mutableStateOf(dataUtil.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_ENABLED, false))
+    }
+    var splitRoutingCidrs by remember {
+        mutableStateOf(dataUtil.getStringSetting(DataUtil.SETTING_SPLIT_ROUTING_BYPASS_CIDRS, "") ?: "")
+    }
     var startupScreenIndex by remember {
         mutableStateOf(dataUtil.getIntSetting(DataUtil.SETTING_STARTUP_SCREEN, 0).coerceIn(0, 2))
     }
@@ -636,6 +643,86 @@ fun SettingsScreen(
                                 ) {
                                     Text(stringResource(R.string.apply))
                                 }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // ---------------- Split routing section
+            item {
+                SettingsSection(
+                    title = stringResource(R.string.setting_split_routing_title),
+                    icon = Icons.Outlined.Settings,
+                ) {
+                    SettingSwitchRow(
+                        title = stringResource(R.string.setting_split_routing_enabled),
+                        subtitle = stringResource(R.string.setting_split_routing_hint),
+                        icon = Icons.Outlined.Settings,
+                        checked = splitRoutingEnabled,
+                        onChecked = {
+                            splitRoutingEnabled = it
+                            dataUtil.setBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_ENABLED, it)
+                        },
+                    )
+                    AnimatedVisibility(visible = splitRoutingEnabled) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 16.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            Text(
+                                stringResource(R.string.setting_split_routing_cidrs_label),
+                                style = MaterialTheme.typography.labelLarge,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            OutlinedTextField(
+                                value = splitRoutingCidrs,
+                                onValueChange = { splitRoutingCidrs = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                placeholder = { Text("10.0.0.0/8\\n192.168.0.0/16\\n2001:db8::/32") },
+                                minLines = 3,
+                                maxLines = 6,
+                                shape = RoundedCornerShape(12.dp),
+                            )
+                            Text(
+                                stringResource(R.string.setting_split_routing_cidrs_hint),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Button(
+                                onClick = {
+                                    val entries = splitRoutingCidrs
+                                        .split(Regex("[,;\\r\\n]+"))
+                                        .map { it.trim() }
+                                        .filter { it.isNotEmpty() }
+                                    val invalid = entries.filter { IpCidr.parse(it) == null }
+                                    if (entries.size > DataUtil.MAX_SPLIT_ROUTING_CIDRS) {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(context.getString(R.string.setting_split_routing_too_many))
+                                        }
+                                    } else if (invalid.isNotEmpty()) {
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                context.getString(R.string.setting_split_routing_invalid, invalid.first()),
+                                            )
+                                        }
+                                    } else {
+                                        val canonical = entries.mapNotNull { IpCidr.parse(it)?.toString() }
+                                            .distinct()
+                                            .joinToString("\\n")
+                                        splitRoutingCidrs = canonical
+                                        dataUtil.setStringSetting(DataUtil.SETTING_SPLIT_ROUTING_BYPASS_CIDRS, canonical)
+                                        scope.launch {
+                                            snackbarHostState.showSnackbar(context.getString(R.string.setting_split_routing_saved))
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.align(Alignment.End),
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Text(stringResource(R.string.save))
                             }
                         }
                     }

@@ -66,6 +66,7 @@ import vn.unlimit.vpngate.utils.ExcludeAppsManager
 import vn.unlimit.vpngate.utils.Ipv6Ula
 import vn.unlimit.vpngate.utils.NotificationUtil
 import vn.unlimit.vpngate.utils.OpenVpnAuthDefaults
+import vn.unlimit.vpngate.utils.SplitRoutingSettings
 import java.io.ByteArrayInputStream
 import java.io.File
 import java.io.FileOutputStream
@@ -1187,6 +1188,7 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
             vpnProfile.mOverrideDNS = true
             vpnProfile.mDNS1 = resolvePrimaryDns()
             vpnProfile.mDNS2 = resolveSecondaryDns()
+            SplitRoutingSettings.applyOpenVpn(dataUtil)
             excludeAppsManager.configureSplitTunneling(vpnProfile)
             ProfileManager.setTemporaryProfile(applicationContext, vpnProfile)
         } catch (e: IOException) {
@@ -1519,6 +1521,8 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
                 clientVersion = BuildConfig.VERSION_NAME,
                 clientBuild = BuildConfig.VERSION_CODE,
                 maxConnections = dataUtil.getSoftEtherMaxConnections(),
+                splitRoutingEnabled = SplitRoutingSettings.enabled(dataUtil),
+                bypassRoutes = SplitRoutingSettings.softEtherBypassRoutes(dataUtil),
             )
 
             val isStartUpDetail = dataUtil.getIntSetting(DataUtil.SETTING_STARTUP_SCREEN, 0) == 0

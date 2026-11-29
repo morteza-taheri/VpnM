@@ -21,6 +21,7 @@ import vn.unlimit.vpngate.data.remote.SourceUrl
 import vn.unlimit.vpngate.history.NetworkType
 import vn.unlimit.vpngate.models.VPNGateConnection
 import vn.unlimit.vpngate.models.VPNGateConnectionList
+import vn.unlimit.routing.IpCidr
 import java.io.File
 
 /**
@@ -143,6 +144,15 @@ class DataUtil(context: Context?) {
 
     fun getStringSetting(key: String?, defVal: String?): String? {
         return sharedPreferencesSetting!!.getString(key, defVal)
+    }
+
+    /** Returns the validated, canonical CIDR bypass list (maximum 256 entries). */
+    fun getSplitRoutingBypassCidrs(): List<String> {
+        val raw = getStringSetting(SETTING_SPLIT_ROUTING_BYPASS_CIDRS, "").orEmpty()
+        return raw.split(Regex("[,;\\r\\n]+"))
+            .mapNotNull { token -> IpCidr.parse(token)?.toString() }
+            .distinct()
+            .take(MAX_SPLIT_ROUTING_CIDRS)
     }
 
     /**
@@ -795,6 +805,9 @@ class DataUtil(context: Context?) {
     const val SETTING_SERVER_LIST_CAP: String = "SETTING_SERVER_LIST_CAP"
     /** Exclude Russian VPN Gate servers from the retained server list by default. */
     const val SETTING_EXCLUDE_RUSSIA: String = "SETTING_EXCLUDE_RUSSIA"
+    const val SETTING_SPLIT_ROUTING_ENABLED: String = "SETTING_SPLIT_ROUTING_ENABLED"
+    const val SETTING_SPLIT_ROUTING_BYPASS_CIDRS: String = "SETTING_SPLIT_ROUTING_BYPASS_CIDRS"
+    const val MAX_SPLIT_ROUTING_CIDRS: Int = 256
     const val DEFAULT_SERVER_LIST_CAP: Int = 500
     const val MIN_SERVER_LIST_CAP: Int = 10
     const val MAX_SERVER_LIST_CAP: Int = 2000

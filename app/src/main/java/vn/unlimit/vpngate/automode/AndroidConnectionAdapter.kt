@@ -32,6 +32,7 @@ import vn.unlimit.vpngate.utils.AppConfig
 import vn.unlimit.vpngate.utils.DataUtil
 import vn.unlimit.vpngate.utils.NotificationPolicy
 import vn.unlimit.vpngate.utils.OpenVpnAuthDefaults
+import vn.unlimit.vpngate.utils.SplitRoutingSettings
 import java.io.ByteArrayInputStream
 import java.io.InputStreamReader
 
@@ -835,6 +836,8 @@ class AndroidConnectionAdapter(
             maxConnections = dataUtil.getSoftEtherMaxConnections(),
             excludedApps = (App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList())
                 .map { it.packageName },
+            splitRoutingEnabled = SplitRoutingSettings.enabled(dataUtil),
+            bypassRoutes = SplitRoutingSettings.softEtherBypassRoutes(dataUtil),
         )
         SoftEtherVpnService.notificationTargetActivity =
             vn.unlimit.vpngate.activities.MainActivity::class.java
@@ -896,6 +899,7 @@ class AndroidConnectionAdapter(
                 Log.i(TAG, "Enabled VPN Gate user/password auth for ${conn.hostName}")
             }
             profile.mCompatMode = App.VPN_PROFILE_COMPAT_MODE_24X
+            SplitRoutingSettings.applyOpenVpn(dataUtil)
             vn.unlimit.vpngate.utils.ExcludeAppsManager(context).configureSplitTunneling(profile)
             profile.mOverrideDNS = true
             profile.mDNS1 = resolvePrimaryDns()

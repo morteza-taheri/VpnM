@@ -442,4 +442,12 @@
     <string name="setting_auto_protocol_priority_wifi">اولویت پروتکل‌ها در وای‌فای</string>
     <string name="setting_auto_protocol_priority_mobile_data">اولویت پروتکل‌ها در دیتای سیم‌کارت</string>
     <string name="setting_auto_protocol_priority_none">هیچ پروتکلی فعال نیست</string>
+    <string name="setting_split_routing_title">مسیریابی تفکیکی</string>
+    <string name="setting_split_routing_enabled">عبور مستقیم شبکه‌های IP انتخاب‌شده</string>
+    <string name="setting_split_routing_hint">شبکه‌های IPv4 و IPv6 انتخاب‌شده به‌جای VPN از اتصال مستقیم دستگاه استفاده می‌کنند. این قابلیت به‌صورت پیش‌فرض خاموش است.</string>
+    <string name="setting_split_routing_cidrs_label">فهرست CIDRهای مستثنا</string>
+    <string name="setting_split_routing_cidrs_hint">در هر خط یک CIDR عددی IPv4 یا IPv6 وارد کنید. قوانین دامنه و فهرست‌های کشوری پس از تکمیل مسیریابی آگاه از DNS اضافه خواهند شد.</string>
+    <string name="setting_split_routing_too_many">حداکثر ۲۵۶ ورودی CIDR پشتیبانی می‌شود.</string>
+    <string name="setting_split_routing_invalid">شبکه IP نامعتبر است: %1$s</string>
+    <string name="setting_split_routing_saved">فهرست CIDRهای مسیریابی تفکیکی ذخیره شد.</string>
 </resources>
