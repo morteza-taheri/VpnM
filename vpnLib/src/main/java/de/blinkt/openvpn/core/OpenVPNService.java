@@ -1176,7 +1176,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         try {
             List<IpCidr> included4 = new ArrayList<>();
             for (IpAddress route : tc.mRoutes.getPositiveIPList()) {
-                IpCidr parsed = IpCidr.Companion.parse(route.getIPv4Address() + "/" + route.networkMask);
+                IpCidr parsed = IpCidr.Companion.parse(route.getPrefix().getAddress().getHostAddress() + "/" + route.networkMask);
                 if (parsed == null || !parsed.isIpv4()) {
                     VpnStatus.logWarning("Split routing skipped: malformed existing IPv4 route");
                     return;
@@ -1185,7 +1185,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             }
             List<IpCidr> included6 = new ArrayList<>();
             for (IpAddress route : tc.mRoutesv6.getPositiveIPList()) {
-                IpCidr parsed = IpCidr.Companion.parse(route.getIPv6Address() + "/" + route.networkMask);
+                IpCidr parsed = IpCidr.Companion.parse(route.getPrefix().getAddress().getHostAddress() + "/" + route.networkMask);
                 if (parsed == null || parsed.isIpv4()) {
                     VpnStatus.logWarning("Split routing skipped: malformed existing IPv6 route");
                     return;
