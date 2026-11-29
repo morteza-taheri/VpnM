@@ -1579,8 +1579,11 @@ if (sessionPolicy.isRunning) {
                 // ruleset when one entry is malformed.
                 Log.w(TAG, "Split routing skipped: malformed bypass CIDR set")
             } else {
+                val activeBypass = parsedBypass.filterNotNull().filter { cidr ->
+                    if (cidr.isIpv4) ipv4Routes.isNotEmpty() else ipv6Routes.isNotEmpty()
+                }
                 val prefixes = try {
-                    parsedBypass.filterNotNull().map { cidr ->
+                    activeBypass.map { cidr ->
                         IpPrefix(InetAddress.getByAddress(cidr.addressBytes), cidr.prefixLength)
                     }
                 } catch (e: Exception) {

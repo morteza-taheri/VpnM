@@ -1159,13 +1159,27 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
             try {
-                for (IpCidr cidr : ipv4Bypass) {
-                    String address = InetAddress.getByAddress(cidr.getAddressBytes()).getHostAddress();
-                    tc.mRoutes.addIPOverride(new CIDRIP(address, cidr.getPrefixLength()), false);
+                // Do not add exclusions for a family that the profile does not
+                // route through this VPN. Materialize both families first so a
+                // conversion failure cannot leave a partial exclusion set.
+                List<CIDRIP> planned4 = new ArrayList<>();
+                if (!tc.mRoutes.getPositiveIPList().isEmpty()) {
+                    for (IpCidr cidr : ipv4Bypass) {
+                        String address = InetAddress.getByAddress(cidr.getAddressBytes()).getHostAddress();
+                        planned4.add(new CIDRIP(address, cidr.getPrefixLength()));
+                    }
                 }
-                for (IpCidr cidr : ipv6Bypass) {
-                    Inet6Address address = (Inet6Address) InetAddress.getByAddress(cidr.getAddressBytes());
-                    tc.mRoutesv6.addIPv6Override(address, cidr.getPrefixLength(), false);
+                List<Inet6Address> planned6 = new ArrayList<>();
+                if (!tc.mRoutesv6.getPositiveIPList().isEmpty()) {
+                    for (IpCidr cidr : ipv6Bypass) {
+                        planned6.add((Inet6Address) InetAddress.getByAddress(cidr.getAddressBytes()));
+                    }
+                }
+                for (int i = 0; i < planned4.size(); i++) {
+                    tc.mRoutes.addIPOverride(planned4.get(i), false);
+                }
+                for (int i = 0; i < planned6.size(); i++) {
+                    tc.mRoutesv6.addIPv6Override(planned6.get(i), ipv6Bypass.get(i).getPrefixLength(), false);
                 }
             } catch (Exception e) {
                 VpnStatus.logWarning("Split routing could not add bypass CIDRs: " + e.getMessage());

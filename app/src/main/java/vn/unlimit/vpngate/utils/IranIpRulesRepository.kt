@@ -53,6 +53,11 @@ class IranIpRulesRepository(
             ipv4.await() to ipv6.await()
         }
 
+        // Verify source identity as well as syntax. A valid but unrelated
+        // country feed must not become an Iranian route snapshot.
+        requireFeedIdentity(ipv4Body.first, "IPv4")
+        requireFeedIdentity(ipv6Body.first, "IPv6")
+
         // Validate both families before replacing the cache. A partial refresh
         // must never overwrite the last-known-good snapshot.
         val ipv4 = CidrListParser.parse(
@@ -104,6 +109,13 @@ class IranIpRulesRepository(
             snapshot.copy(ipv4Cidrs = ipv4, ipv6Cidrs = ipv6)
         } catch (_: Exception) {
             null
+        }
+    }
+
+    private fun requireFeedIdentity(body: String, family: String) {
+        val header = body.lineSequence().take(5).map { it.trim() }.toSet()
+        require("# Country: Iran (IR)" in header && "# Address family: $family" in header) {
+            "Unexpected Iranian IP feed identity for $family"
         }
     }
 
