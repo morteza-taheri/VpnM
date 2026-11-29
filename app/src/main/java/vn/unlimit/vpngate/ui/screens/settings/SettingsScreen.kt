@@ -178,10 +178,10 @@ fun SettingsScreen(
     // *applied* to the tunnel when Custom DNS is ON, so a fresh install keeps
     // the app's existing default DNS behavior.
     var dns1 by remember {
-        mutableStateOf(dataUtil.getStringSetting(DataUtil.CUSTOM_DNS_IP_1, DnsPresets.GOOGLE.primary) ?: "")
+        mutableStateOf(dataUtil.getStringSetting(DataUtil.CUSTOM_DNS_IP_1, DnsPresets.DEFAULT.primary) ?: "")
     }
     var dns2 by remember {
-        mutableStateOf(dataUtil.getStringSetting(DataUtil.CUSTOM_DNS_IP_2, DnsPresets.GOOGLE.secondary) ?: "")
+        mutableStateOf(dataUtil.getStringSetting(DataUtil.CUSTOM_DNS_IP_2, DnsPresets.DEFAULT.secondary) ?: "")
     }
     // Which preset the current address pair corresponds to (CUSTOM when hand-typed).
     var dnsPresetId by remember { mutableStateOf(DnsPresets.idFor(dns1, dns2)) }
@@ -505,11 +505,11 @@ fun SettingsScreen(
                                         putBoolean(kittoku.osc.preference.OscPrefKey.DNS_DO_USE_CUSTOM_SERVER.toString(), true)
                                         putString(
                                             kittoku.osc.preference.OscPrefKey.DNS_CUSTOM_ADDRESS.toString(),
-                                            dns1.ifEmpty { DnsPresets.GOOGLE.primary },
+                                            dns1.ifEmpty { DnsPresets.DEFAULT.primary },
                                         )
                                         putString(
                                             kittoku.osc.preference.OscPrefKey.DNS_CUSTOM_ADDRESS_SECONDARY.toString(),
-                                            dns2.ifEmpty { DnsPresets.GOOGLE.secondary },
+                                            dns2.ifEmpty { DnsPresets.DEFAULT.secondary },
                                         )
                                     } else {
                                         remove(kittoku.osc.preference.OscPrefKey.DNS_CUSTOM_ADDRESS.toString())
@@ -578,7 +578,7 @@ fun SettingsScreen(
                                         dnsPresetId = DnsPresets.idFor(it, dns2)
                                     },
                                     label = { Text(stringResource(R.string.dns_ip_1)) },
-                                    placeholder = { Text("8.8.8.8") },
+                                    placeholder = { Text("9.9.9.9") },
                                     modifier = Modifier.fillMaxWidth(),
                                     singleLine = true,
                                     shape = RoundedCornerShape(12.dp),
@@ -591,7 +591,7 @@ fun SettingsScreen(
                                         dnsPresetId = DnsPresets.idFor(dns1, it)
                                     },
                                     label = { Text(stringResource(R.string.dns_ip_2)) },
-                                    placeholder = { Text("8.8.4.4") },
+                                    placeholder = { Text("149.112.112.112") },
                                     modifier = Modifier.fillMaxWidth(),
                                     singleLine = true,
                                     shape = RoundedCornerShape(12.dp),
@@ -617,7 +617,7 @@ fun SettingsScreen(
                                                 .putString(kittoku.osc.preference.OscPrefKey.DNS_CUSTOM_ADDRESS.toString(), dns1)
                                                 .putString(
                                                     kittoku.osc.preference.OscPrefKey.DNS_CUSTOM_ADDRESS_SECONDARY.toString(),
-                                                    dns2.ifEmpty { DnsPresets.GOOGLE.secondary },
+                                                    dns2.ifEmpty { DnsPresets.DEFAULT.secondary },
                                                 )
                                                 .apply()
                                             scope.launch {

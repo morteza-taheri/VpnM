@@ -1036,17 +1036,17 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
         // behaviour that applied when ads blocking was OFF.
         return when {
             dataUtil.getBooleanSetting(DataUtil.USE_CUSTOM_DNS, false) ->
-                dataUtil.getStringSetting(DataUtil.CUSTOM_DNS_IP_1, "8.8.8.8") ?: "8.8.8.8"
-            else -> "8.8.8.8"
+                dataUtil.getStringSetting(DataUtil.CUSTOM_DNS_IP_1, "9.9.9.9") ?: "9.9.9.9"
+            else -> "9.9.9.9"
         }
     }
 
     private fun resolveSecondaryDns(): String {
         return when {
             dataUtil.getBooleanSetting(DataUtil.USE_CUSTOM_DNS, false) ->
-                dataUtil.getStringSetting(DataUtil.CUSTOM_DNS_IP_2, "8.8.4.4")
-                    ?.takeIf { it.isNotEmpty() } ?: "8.8.4.4"
-            else -> "8.8.4.4"
+                dataUtil.getStringSetting(DataUtil.CUSTOM_DNS_IP_2, "149.112.112.112")
+                    ?.takeIf { it.isNotEmpty() } ?: "149.112.112.112"
+            else -> "149.112.112.112"
         }
     }
 
