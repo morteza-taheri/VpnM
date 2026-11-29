@@ -102,6 +102,8 @@ import vn.unlimit.vpngate.repository.ServerListUpdateScheduler
 import vn.unlimit.vpngate.utils.DataUtil
 import vn.unlimit.vpngate.utils.NotificationPolicy
 import vn.unlimit.vpngate.utils.DnsPresets
+import vn.unlimit.vpngate.utils.IranIpRulesRepository
+import kotlinx.coroutines.CancellationException
 import vn.unlimit.routing.IpCidr
 import vn.unlimit.vpngate.utils.ExcludeAppsManager
 import vn.unlimit.vpngate.viewmodels.ConnectionListViewModel
@@ -193,6 +195,12 @@ fun SettingsScreen(
     var splitRoutingCidrs by remember {
         mutableStateOf(dataUtil.getStringSetting(DataUtil.SETTING_SPLIT_ROUTING_BYPASS_CIDRS, "") ?: "")
     }
+    val iranIpRulesRepository = remember { IranIpRulesRepository(context) }
+    var useIranIpSource by remember {
+        mutableStateOf(dataUtil.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_USE_IRAN_IPS, false))
+    }
+    var iranIpSnapshot by remember { mutableStateOf(iranIpRulesRepository.loadCachedSnapshot()) }
+    var iranIpRefreshBusy by remember { mutableStateOf(false) }
     var startupScreenIndex by remember {
         mutableStateOf(dataUtil.getIntSetting(DataUtil.SETTING_STARTUP_SCREEN, 0).coerceIn(0, 2))
     }
@@ -672,6 +680,63 @@ fun SettingsScreen(
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
+                            SettingSwitchRow(
+                                title = stringResource(R.string.setting_iran_ip_source_enabled),
+                                subtitle = stringResource(R.string.setting_iran_ip_source_hint),
+                                icon = Icons.Outlined.Dns,
+                                checked = useIranIpSource,
+                                onChecked = {
+                                    useIranIpSource = it
+                                    dataUtil.setBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_USE_IRAN_IPS, it)
+                                },
+                            )
+                            Text(
+                                iranIpSnapshot?.let { snapshot ->
+                                    context.getString(
+                                        R.string.setting_iran_ip_cache_summary,
+                                        snapshot.ipv4Cidrs.size,
+                                        snapshot.ipv6Cidrs.size,
+                                        DateFormat.getDateTimeInstance().format(java.util.Date(snapshot.fetchedAtMillis)),
+                                    )
+                                } ?: stringResource(R.string.setting_iran_ip_cache_empty),
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Button(
+                                enabled = !iranIpRefreshBusy,
+                                onClick = {
+                                    scope.launch {
+                                        iranIpRefreshBusy = true
+                                        try {
+                                            iranIpSnapshot = iranIpRulesRepository.refresh()
+                                            snackbarHostState.showSnackbar(
+                                                context.getString(R.string.setting_iran_ip_refresh_success),
+                                            )
+                                        } catch (cancelled: CancellationException) {
+                                            throw cancelled
+                                        } catch (error: Exception) {
+                                            snackbarHostState.showSnackbar(
+                                                context.getString(
+                                                    R.string.setting_iran_ip_refresh_failed,
+                                                    error.message ?: error.javaClass.simpleName,
+                                                ),
+                                            )
+                                        } finally {
+                                            iranIpRefreshBusy = false
+                                        }
+                                    }
+                                },
+                                modifier = Modifier.align(Alignment.End),
+                                shape = RoundedCornerShape(10.dp),
+                            ) {
+                                Text(
+                                    if (iranIpRefreshBusy) {
+                                        stringResource(R.string.setting_iran_ip_refreshing)
+                                    } else {
+                                        stringResource(R.string.setting_iran_ip_refresh)
+                                    },
+                                )
+                            }
                             Text(
                                 stringResource(R.string.setting_split_routing_cidrs_label),
                                 style = MaterialTheme.typography.labelLarge,
