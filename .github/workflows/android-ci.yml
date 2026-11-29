@@ -252,6 +252,12 @@ jobs:
       - name: Unit tests
         run: ./gradlew :app:testProDebugUnitTest
 
+      - name: Split-routing and SoftEther unit tests
+        # The app test task does not execute tests belonging to sibling Gradle
+        # modules. Run the pure routing-core suite and SoftEther's JVM tests
+        # explicitly so CIDR planner regressions cannot remain invisible.
+        run: ./gradlew :routingCore:test :SoftEtherClient:testDebugUnitTest
+
       - name: Assemble installable Pro Debug APK
         # Always produce a phone-installable artifact on feature branches,
         # independently of the private release-signing secrets.
