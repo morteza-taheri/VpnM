@@ -7,7 +7,7 @@ import org.junit.Test
 class CidrListParserTest {
     @Test fun parsesCommentsCanonicalizesAndDeduplicates() {
         val result = CidrListParser.parse(
-            "# Iran IPv4 feed\\n192.0.2.129/24\\n192.0.2.0/24\\n\\n198.51.100.0/24",
+            "# Iran IPv4 feed\n192.0.2.129/24\n192.0.2.0/24\n\n198.51.100.0/24",
             ipv4 = true,
             minEntries = 2,
         )
@@ -16,7 +16,7 @@ class CidrListParserTest {
 
     @Test fun rejectsMalformedAndCrossFamilyEntriesAsOneFeed() {
         assertThrows(IllegalArgumentException::class.java) {
-            CidrListParser.parse("192.0.2.0/24\\nnot-an-ip", ipv4 = true)
+            CidrListParser.parse("192.0.2.0/24\nnot-an-ip", ipv4 = true)
         }
         assertThrows(IllegalArgumentException::class.java) {
             CidrListParser.parse("2001:db8::/32", ipv4 = true)
@@ -29,7 +29,7 @@ class CidrListParserTest {
         }
         assertThrows(IllegalArgumentException::class.java) {
             CidrListParser.parse(
-                "192.0.2.0/24\\n198.51.100.0/24",
+                "192.0.2.0/24\n198.51.100.0/24",
                 ipv4 = true,
                 maxEntries = 1,
             )
