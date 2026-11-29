@@ -37,6 +37,9 @@ object DnsPresets {
     val SHECAN = Preset(ID_SHECAN, vn.unlimit.vpngate.R.string.dns_preset_shecan, "178.22.122.100", "185.51.200.2")
     val QUAD9 = Preset(ID_QUAD9, vn.unlimit.vpngate.R.string.dns_preset_quad9, "9.9.9.9", "149.112.112.112")
 
+    /** Quad9 is the fresh-install/default resolver. */
+    val DEFAULT = QUAD9
+
     /** Selectable presets, in display order. */
     val all: List<Preset> = listOf(GOOGLE, CLOUDFLARE, SHECAN, QUAD9)
 

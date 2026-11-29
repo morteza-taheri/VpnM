@@ -124,6 +124,7 @@ class App : Application() {
             // Version 12 -> 13: the download host that belongs to those
             // identifiers. Additive and nullable for the same reason.
             .addMigrations(AppDatabase.MIGRATION_12_13)
+            .addMigrations(AppDatabase.MIGRATION_13_14)
             .allowMainThreadQueries() // Allow main thread queries for VPN profile configuration
             .build()
         vpnGateItemDao = appDatabase.vpnGateItemDao()

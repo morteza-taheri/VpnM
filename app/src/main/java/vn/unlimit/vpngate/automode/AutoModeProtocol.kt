@@ -17,7 +17,7 @@ enum class AutoModeProtocol(val id: String) {
 
     companion object {
         /** §24 default when the user never changed the setting. */
-        const val DEFAULT_ID = "SOFTETHER_UDP"
+        const val DEFAULT_ID = "OPENVPN_UDP"
 
         /**
          * BLOCK v1.0.75 (D-3) — maps a GlobalVpnTracker protocol label to a

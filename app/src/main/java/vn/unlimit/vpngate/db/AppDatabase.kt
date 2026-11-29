@@ -27,7 +27,7 @@ import vn.unlimit.vpngate.models.VPNGateItem
         ServerProtocolSummary::class,
         ServerHistoryEvent::class,
     ],
-    version = 13,
+    version = 14,
 )
 abstract class AppDatabase: RoomDatabase() {
     abstract fun vpnGateItemDao() : VPNGateItemDao
@@ -364,6 +364,41 @@ abstract class AppDatabase: RoomDatabase() {
         val MIGRATION_12_13 = object : Migration(12, 13) {
             override fun migrate(database: SupportSQLiteDatabase) {
                 database.execSQL("ALTER TABLE `VPNGateItem` ADD COLUMN `openVpnDownloadHost` TEXT")
+            }
+        }
+
+        /** Room 13 → 14: remove the unreliable collector-derived healthScore. */
+        val MIGRATION_13_14 = object : Migration(13, 14) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `VPNGateItem_new` (" +
+                        "`hostName` TEXT NOT NULL, `ip` TEXT, `score` INTEGER NOT NULL, " +
+                        "`ping` INTEGER NOT NULL, `speed` INTEGER NOT NULL, " +
+                        "`countryLong` TEXT, `countryShort` TEXT, " +
+                        "`numVpnSession` INTEGER NOT NULL, `uptime` INTEGER NOT NULL, " +
+                        "`totalUser` INTEGER NOT NULL, `totalTraffic` INTEGER NOT NULL, " +
+                        "`logType` TEXT, `operator` TEXT, `message` TEXT, " +
+                        "`openVpnConfigData` TEXT, `tcpPort` INTEGER NOT NULL, " +
+                        "`udpPort` INTEGER NOT NULL, `isL2TPSupport` INTEGER NOT NULL, " +
+                        "`isSSTPSupport` INTEGER NOT NULL, `sstpPort` INTEGER NOT NULL, " +
+                        "`sstpPortSource` TEXT NOT NULL, `seTcpPort` INTEGER NOT NULL, " +
+                        "`seUdpPort` INTEGER NOT NULL, `seUdpSupported` INTEGER NOT NULL, " +
+                        "`firstSeenAt` INTEGER NOT NULL DEFAULT 0, `lastSeenAt` INTEGER NOT NULL DEFAULT 0, " +
+                        "`openVpnSid` TEXT, `openVpnHid` TEXT, `openVpnDownloadHost` TEXT, " +
+                        "PRIMARY KEY(`hostName`))"
+                )
+                database.execSQL(
+                    "INSERT INTO `VPNGateItem_new` SELECT " +
+                        "`hostName`, `ip`, `score`, `ping`, `speed`, `countryLong`, " +
+                        "`countryShort`, `numVpnSession`, `uptime`, `totalUser`, " +
+                        "`totalTraffic`, `logType`, `operator`, `message`, " +
+                        "`openVpnConfigData`, `tcpPort`, `udpPort`, `isL2TPSupport`, " +
+                        "`isSSTPSupport`, `sstpPort`, `sstpPortSource`, `seTcpPort`, " +
+                        "`seUdpPort`, `seUdpSupported`, `firstSeenAt`, `lastSeenAt`, " +
+                        "`openVpnSid`, `openVpnHid`, `openVpnDownloadHost` FROM `VPNGateItem`"
+                )
+                database.execSQL("DROP TABLE `VPNGateItem`")
+                database.execSQL("ALTER TABLE `VPNGateItem_new` RENAME TO `VPNGateItem`")
             }
         }
     }
