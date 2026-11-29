@@ -244,7 +244,6 @@ object ManualCsvImport {
             byHost[host] = item.copy(
                 firstSeenAt = now,
                 lastSeenAt = now,
-                healthScore = 0,
             )
         }
         if (byHost.isEmpty()) return Result.Failure(Reason.NO_VALID_ROWS)
