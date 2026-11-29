@@ -17,8 +17,7 @@ import vn.unlimit.vpngate.models.VPNGateItem
  * The cap is exercised through the pure [capRetainedServers] helper and through
  * [mergeAll] with an in-memory DAO. No Android/Room runtime is required.
  *
- * Priority order under test: **quality (`healthScore`) → protocol breadth →
- * successful-connection history → recency**, with a deterministic host-name
+ * Priority order under test: **protocol breadth → successful-connection history → recency**, with a deterministic host-name
  * tie-break. Manual rows are never pruned.
  */
 class ServerRetentionCapTest {
@@ -60,7 +59,6 @@ class ServerRetentionCapTest {
 
     private fun item(
         host: String,
-        health: Int = 0,
         lastSeen: Long = 0L,
         profile: String? = null,
         seTcp: Int = 0,
@@ -95,32 +93,31 @@ class ServerRetentionCapTest {
         seUdpSupported = seUdpSupported,
         firstSeenAt = 0L,
         lastSeenAt = lastSeen,
-        healthScore = health,
     )
 
     // ── size boundaries ───────────────────────────────────────────────────
 
     @Test
     fun `a dataset below the cap is returned unchanged`() {
-        val rows = (1..10).map { item("h$it", health = it) }
+        val rows = (1..10).map { item("h$it") }
         assertEquals(rows, capRetainedServers(rows, emptySet()))
     }
 
     @Test
     fun `exactly 500 is returned unchanged`() {
-        val rows = (1..500).map { item("h$it", health = it) }
+        val rows = (1..500).map { item("h$it") }
         assertEquals(500, capRetainedServers(rows, emptySet()).size)
     }
 
     @Test
-    fun `more than 500 keeps the 500 highest-quality rows`() {
-        val rows = (1..600).map { item("h$it", health = it) }
+    fun `more than 500 uses deterministic host-name tie-break when ranks match` {
+        val rows = (1..600).map { item("h%03d".format(it)) }
         val kept = capRetainedServers(rows, emptySet())
 
         assertEquals(500, kept.size)
         assertEquals(
-            "the 100 lowest-health rows must be dropped",
-            (101..600).map { "h$it" }.toSet(),
+            "the deterministic host-name order keeps the first 500",
+            (1..500).map { "h%03d".format(it) }.toSet(),
             kept.map { it.hostName }.toSet(),
         )
     }
@@ -128,9 +125,9 @@ class ServerRetentionCapTest {
     // ── priority order ────────────────────────────────────────────────────
 
     @Test
-    fun `protocol breadth breaks a quality tie`() {
-        val narrow = item("narrow", health = 10, seTcp = 443)
-        val broad = item("broad", health = 10, seTcp = 443, seUdpSupported = true, sstp = true, sstpPort = 443, l2tp = true)
+    fun `protocol breadth is the first retention priority`() {
+        val narrow = item("narrow", seTcp = 443)
+        val broad = item("broad", seTcp = 443, seUdpSupported = true, sstp = true, sstpPort = 443, l2tp = true)
 
         val kept = capRetainedServers(listOf(narrow, broad), emptySet(), cap = 1)
 
@@ -138,9 +135,9 @@ class ServerRetentionCapTest {
     }
 
     @Test
-    fun `successful-connection history breaks a quality and breadth tie`() {
-        val a = item("a", health = 10, seTcp = 443)
-        val b = item("b", health = 10, seTcp = 443)
+    fun `successful-connection history breaks a protocol-breadth tie`() {
+        val a = item("a", seTcp = 443)
+        val b = item("b", seTcp = 443)
 
         val kept = capRetainedServers(
             listOf(a, b),
@@ -154,8 +151,8 @@ class ServerRetentionCapTest {
 
     @Test
     fun `recency breaks the remaining tie`() {
-        val old = item("old", health = 10, seTcp = 443, lastSeen = 1_000L)
-        val recent = item("recent", health = 10, seTcp = 443, lastSeen = 9_000L)
+        val old = item("old", seTcp = 443, lastSeen = 1_000L)
+        val recent = item("recent", seTcp = 443, lastSeen = 9_000L)
 
         val kept = capRetainedServers(listOf(old, recent), emptySet(), cap = 1)
 
@@ -164,7 +161,7 @@ class ServerRetentionCapTest {
 
     @Test
     fun `a full tie is broken deterministically by host name`() {
-        val rows = (1..600).map { item("h%03d".format(it), health = 5) }
+        val rows = (1..600).map { item("h%03d".format(it)) }
 
         val first = capRetainedServers(rows, emptySet()).map { it.hostName }
         val second = capRetainedServers(rows.shuffled(), emptySet()).map { it.hostName }
@@ -177,7 +174,7 @@ class ServerRetentionCapTest {
 
     @Test
     fun `manual rows are never pruned`() {
-        val network = (1..600).map { item("n$it", health = it) }
+        val network = (1..600).map { item("n$it") }
         val manual = listOf(item("manual-a"), item("manual-b"), item("manual-c"))
         val manualHosts = manual.map { it.hostName }.toSet()
 
@@ -204,8 +201,8 @@ class ServerRetentionCapTest {
 
     @Test
     fun `mergeAll caps the retained union of stored and incoming rows`() {
-        val stored = (1..400).map { item("s$it", health = it) }
-        val incoming = (1..400).map { item("i$it", health = it) }
+        val stored = (1..400).map { item("s$it") }
+        val incoming = (1..400).map { item("i$it") }
         val dao = FakeDao(stored)
 
         mergeAll(dao, incoming, manualRows = emptyList(), now = 1_000L)

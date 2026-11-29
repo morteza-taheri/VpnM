@@ -23,6 +23,13 @@ class DnsPresetsTest {
     }
 
     @Test
+    fun defaultResolver_isQuad9() {
+        assertEquals(DnsPresets.QUAD9, DnsPresets.DEFAULT)
+        assertEquals("9.9.9.9", DnsPresets.DEFAULT.primary)
+        assertEquals("149.112.112.112", DnsPresets.DEFAULT.secondary)
+    }
+
+    @Test
     fun publishedAddresses_areCorrect() {
         assertEquals("8.8.8.8", DnsPresets.GOOGLE.primary)
         assertEquals("8.8.4.4", DnsPresets.GOOGLE.secondary)

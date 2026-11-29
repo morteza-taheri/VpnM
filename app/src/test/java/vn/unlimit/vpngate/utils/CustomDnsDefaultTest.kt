@@ -27,7 +27,7 @@ class CustomDnsDefaultTest {
     }
 
     @Test
-    fun `every consumer defaults USE_CUSTOM_DNS to false`() {
+    fun `every consumer uses Quad9 as the fallback resolver`() {
         val consumers = listOf(
             "src/main/java/vn/unlimit/vpngate/activities/DetailActivity.kt",
             "src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt",
@@ -36,14 +36,8 @@ class CustomDnsDefaultTest {
         )
         for (relative in consumers) {
             val text = sourceOf(relative)
-            assertTrue(
-                "$relative must read USE_CUSTOM_DNS with a false default",
-                text.contains("USE_CUSTOM_DNS, false"),
-            )
-            assertFalse(
-                "$relative must not default USE_CUSTOM_DNS to true",
-                text.contains("USE_CUSTOM_DNS, true"),
-            )
+            assertTrue("$relative must use Quad9 primary DNS", text.contains("9.9.9.9"))
+            assertTrue("$relative must use Quad9 secondary DNS", text.contains("149.112.112.112"))
         }
     }
 }

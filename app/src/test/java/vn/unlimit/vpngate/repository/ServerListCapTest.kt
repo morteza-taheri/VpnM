@@ -86,14 +86,9 @@ class ServerListCapTest {
                 seUdpSupported = false,
                 firstSeenAt = 0L,
                 lastSeenAt = 0L,
-                healthScore = i,
             )
         }
         val capped = capRetainedServers(rows, emptySet())
         assertEquals("the configured ceiling is the hard limit", 30, capped.size)
-        assertTrue(
-            "the highest-quality rows must survive",
-            capped.all { it.healthScore >= 51 },
-        )
     }
 }

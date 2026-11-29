@@ -63,7 +63,6 @@ class ServerListRetentionTest {
         l2tp: Boolean = false,
         firstSeen: Long = 0L,
         lastSeen: Long = 0L,
-        health: Int = 0,
     ): VPNGateItem = VPNGateItem(
         hostName = host,
         ip = ip,
@@ -91,7 +90,6 @@ class ServerListRetentionTest {
         seUdpSupported = seUdpSupported,
         firstSeenAt = firstSeen,
         lastSeenAt = lastSeen,
-        healthScore = health,
     )
 
     @Test
@@ -124,47 +122,6 @@ class ServerListRetentionTest {
         val row = dao.rows[0]
         assertEquals(1000L, row.firstSeenAt) // preserved
         assertEquals(now, row.lastSeenAt) // refreshed
-    }
-
-    @Test
-    fun `T-NEW-25 phase-1 health score ranks connectability`() {
-        val dao = FakeDao()
-        val now = 1_000L
-        // Brief STEP 5 formula: 0 if lastSeenAt == 0 (reserved sentinel; an
-        // incoming row is always stamped `now`, so it never lands here);
-        // 100 if score > 0 && ping > 0; 50 if score > 0 || ping > 0;
-        // 25 otherwise.
-        mergeAll(
-            dao,
-            listOf(
-                item("p100", score = 1, ping = 1), // both axes -> 100
-                item("p50a", score = 1, ping = 0), // score only -> 50
-                item("p50b", score = 0, ping = 1), // ping only -> 50
-                item("p25", score = 0, ping = 0), // neither -> 25
-            ),
-            emptyList(),
-            now,
-        )
-        val byHost = dao.rows.associateBy { it.hostName }
-        assertEquals(100, byHost["p100"]!!.healthScore)
-        assertEquals(50, byHost["p50a"]!!.healthScore)
-        assertEquals(50, byHost["p50b"]!!.healthScore)
-        assertEquals(25, byHost["p25"]!!.healthScore)
-    }
-
-    @Test
-    fun `T-NEW-25b the 0 health sentinel is reserved for never-refreshed rows`() {
-        // A pre-phase-1 row that has never been observed by a merge keeps
-        // lastSeenAt == 0 and is retained (not recomputed) by `mergeAll`, so
-        // its healthScore carries forward at 0 — the brief's reserved sentinel.
-        val dao = FakeDao()
-        dao.rows = listOf(item("legacy.vpngate.net", firstSeen = 0L, lastSeen = 0L, health = 0))
-        val now = 1_000L
-        mergeAll(dao, listOf(item("feed.vpngate.net")), emptyList(), now)
-
-        val legacy = dao.rows.first { it.hostName == "legacy.vpngate.net" }
-        assertEquals(0L, legacy.lastSeenAt)
-        assertEquals(0, legacy.healthScore)
     }
 
     @Test
@@ -221,10 +178,10 @@ class ServerListRetentionTest {
     // ---------------------------------------------------------------------
 
     @Test
-    fun `T-GF291-A fallback retains existing firstSeenAt, lastSeenAt and healthScore`() {
+    fun `T-GF291-A fallback retains existing firstSeenAt and lastSeenAt`() {
         val dao = FakeDao()
         dao.rows = listOf(
-            item("a.vpngate.net", firstSeen = 1000L, lastSeen = 2000L, health = 100),
+            item("a.vpngate.net", firstSeen = 1000L, lastSeen = 2000L),
         )
         val now = 9_000L
         // The fallback object comes from VPNGateConnection.toVPNGateItem(),
@@ -236,14 +193,13 @@ class ServerListRetentionTest {
         val row = dao.rows[0]
         assertEquals(1000L, row.firstSeenAt)
         assertEquals(2000L, row.lastSeenAt)
-        assertEquals(100, row.healthScore)
     }
 
     @Test
     fun `T-GF291-B fallback does not forge lastSeenAt to now`() {
         val dao = FakeDao()
         dao.rows = listOf(
-            item("a.vpngate.net", firstSeen = 1000L, lastSeen = 2000L, health = 100),
+            item("a.vpngate.net", firstSeen = 1000L, lastSeen = 2000L),
         )
         val now = 9_000L
         mergeFallback(dao, listOf(item("a.vpngate.net")), emptyList(), now)
@@ -253,9 +209,8 @@ class ServerListRetentionTest {
         // The fallback is not a network observation, so lastSeenAt must stay at
         // the real last observation, not `now`.
         assertEquals(2000L, row.lastSeenAt)
-        // The other two are likewise preserved, not reset to 0.
+        // firstSeenAt is likewise preserved, not reset to 0.
         assertEquals(1000L, row.firstSeenAt)
-        assertEquals(100, row.healthScore)
     }
 
     @Test
@@ -263,7 +218,7 @@ class ServerListRetentionTest {
         val dao = FakeDao()
         dao.rows = emptyList()
         val now = 9_000L
-        // New host, both axes measured (score > 0 && ping > 0) -> health 100.
+        // New host receives first/last observation timestamps.
         mergeFallback(
             dao,
             listOf(item("new.vpngate.net", score = 1, ping = 1)),
@@ -277,14 +232,13 @@ class ServerListRetentionTest {
         // init rules as mergeAll.
         assertEquals(now, row.firstSeenAt)
         assertEquals(now, row.lastSeenAt)
-        assertEquals(100, row.healthScore)
     }
 
     @Test
-    fun `T-GF291-D network mergeAll still refreshes lastSeenAt and recomputes health`() {
+    fun `T-GF291-D network mergeAll still refreshes lastSeenAt`() {
         val dao = FakeDao()
         dao.rows = listOf(
-            item("a.vpngate.net", firstSeen = 1000L, lastSeen = 2000L, health = 100),
+            item("a.vpngate.net", firstSeen = 1000L, lastSeen = 2000L),
         )
         val now = 9_000L
         // The network path is deliberately NOT changed by G-F29-1.
@@ -294,7 +248,6 @@ class ServerListRetentionTest {
         val row = dao.rows[0]
         assertEquals(1000L, row.firstSeenAt) // preserved
         assertEquals(now, row.lastSeenAt) // refreshed (network observation)
-        assertEquals(100, row.healthScore) // recomputed from the observation
     }
 
     @Test
@@ -303,8 +256,8 @@ class ServerListRetentionTest {
         // Stored host carries surrounding whitespace; the fallback mentions the
         // same host without it — identity is by trimmed hostName.
         dao.rows = listOf(
-            item(" a.vpngate.net ", firstSeen = 1000L, lastSeen = 2000L, health = 100),
-            item("b.vpngate.net", firstSeen = 500L, lastSeen = 500L, health = 50),
+            item(" a.vpngate.net ", firstSeen = 1000L, lastSeen = 2000L),
+            item("b.vpngate.net", firstSeen = 500L, lastSeen = 500L),
         )
         val now = 9_000L
         mergeFallback(dao, listOf(item("a.vpngate.net")), emptyList(), now)
@@ -315,11 +268,9 @@ class ServerListRetentionTest {
         val a = byHost["a.vpngate.net"]!!
         assertEquals(1000L, a.firstSeenAt)
         assertEquals(2000L, a.lastSeenAt)
-        assertEquals(100, a.healthScore)
         // "b" was not mentioned by the fallback -> retained unchanged.
         val b = byHost["b.vpngate.net"]!!
         assertEquals(500L, b.firstSeenAt)
         assertEquals(500L, b.lastSeenAt)
-        assertEquals(50, b.healthScore)
     }
 }
