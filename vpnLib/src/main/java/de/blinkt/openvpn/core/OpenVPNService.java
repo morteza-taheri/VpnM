@@ -1161,11 +1161,11 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             try {
                 for (IpCidr cidr : ipv4Bypass) {
                     String address = InetAddress.getByAddress(cidr.getAddressBytes()).getHostAddress();
-                    tc.mRoutes.addIP(new CIDRIP(address, cidr.getPrefixLength()), false);
+                    tc.mRoutes.addIPOverride(new CIDRIP(address, cidr.getPrefixLength()), false);
                 }
                 for (IpCidr cidr : ipv6Bypass) {
                     Inet6Address address = (Inet6Address) InetAddress.getByAddress(cidr.getAddressBytes());
-                    tc.mRoutesv6.addIPv6(address, cidr.getPrefixLength(), false);
+                    tc.mRoutesv6.addIPv6Override(address, cidr.getPrefixLength(), false);
                 }
             } catch (Exception e) {
                 VpnStatus.logWarning("Split routing could not add bypass CIDRs: " + e.getMessage());

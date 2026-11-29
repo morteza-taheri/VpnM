@@ -1571,17 +1571,23 @@ if (sessionPolicy.isRunning) {
         // Android 13+ supports native excluded prefixes. On API 24-32 the
         // positive routes above already contain the complement from RoutePlanner.
         if (config.splitRoutingEnabled && Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            config.bypassRoutes.forEach { route ->
-                val cidr = IpCidr.parse("${route.address}/${route.prefixLength}")
-                if (cidr != null) {
-                    try {
-                        builder.excludeRoute(IpPrefix(InetAddress.getByAddress(cidr.addressBytes), cidr.prefixLength))
-                    } catch (e: Exception) {
-                        Log.w(TAG, "Ignoring invalid bypass route: ${route.address}/${route.prefixLength}", e)
+            val parsedBypass = config.bypassRoutes.map { route ->
+                IpCidr.parse("${route.address}/${route.prefixLength}")
+            }
+            if (parsedBypass.any { it == null }) {
+                // Reject the complete exclusion set; never install a partial
+                // ruleset when one entry is malformed.
+                Log.w(TAG, "Split routing skipped: malformed bypass CIDR set")
+            } else {
+                val prefixes = try {
+                    parsedBypass.filterNotNull().map { cidr ->
+                        IpPrefix(InetAddress.getByAddress(cidr.addressBytes), cidr.prefixLength)
                     }
-                } else {
-                    Log.w(TAG, "Ignoring invalid bypass route: ${route.address}/${route.prefixLength}")
+                } catch (e: Exception) {
+                    Log.w(TAG, "Split routing skipped: could not materialize bypass CIDRs", e)
+                    emptyList()
                 }
+                prefixes.forEach { builder.excludeRoute(it) }
             }
         }
 
