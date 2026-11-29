@@ -1,5 +1,6 @@
 package vn.unlimit.vpngate.utils
 
+import android.os.Build
 import de.blinkt.openvpn.core.OpenVPNService
 import kittoku.osc.service.SstpVpnService
 import vn.unlimit.routing.IpCidr
@@ -18,7 +19,10 @@ object SplitRoutingSettings {
     fun bypassCidrs(dataUtil: DataUtil, context: android.content.Context): List<String> {
         if (!enabled(dataUtil)) return emptyList()
         val manual = dataUtil.getSplitRoutingBypassCidrs()
-        val iran = if (dataUtil.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_USE_IRAN_IPS, false)) {
+        val iran = if (
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            dataUtil.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_USE_IRAN_IPS, false)
+        ) {
             IranIpRulesRepository(context).loadCachedSnapshot()?.allCidrs.orEmpty()
         } else {
             emptyList()
