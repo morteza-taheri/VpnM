@@ -233,6 +233,7 @@ kotlin {
 
 ext.composeBomVersion = '2026.08.00'
 dependencies {
+    implementation project(':routingCore')
     implementation fileTree(include: ['*.jar', '*.so'], dir: 'libs')
     implementation 'androidx.appcompat:appcompat:1.8.0'
     implementation 'com.google.android.material:material:1.13.0'
