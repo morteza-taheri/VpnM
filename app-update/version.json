@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
-  "versionCode": 157,
-  "versionName": "2.4.23",
+  "versionCode": 158,
+  "versionName": "2.4.24",
   "releasePageUrl": "https://github.com/morteza-taheri/VpnM/releases",
-  "notes": "Server list refreshes daily by default (24 h; the 168 h option is still available). The emergency source now ships enabled and its list is published as Servers.csv at the repository root, with the retired emergency-sources URL migrated on upgrade. Source discovery now stops below the refresh deadline, so a blocked link falls through to the emergency dataset instead of discarding the whole run. Release assets are named VpnM-<version>-<abi>.apk. SoftEther: the foreground slot is taken with a stub notification before the real one, removing the startForegroundService() crash window. Auto Mode: a user stop can no longer be undone by the pending network retry."
+  "notes": "Retention no longer uses the collector health score: servers are kept by protocol breadth, successful-connection history, and last-seen time. The default retained server capacity is 500. Quad9 is the default DNS resolver. Auto Mode defaults: Wi-Fi uses OpenVPN UDP; cellular uses SoftEther UDP, OpenVPN UDP, then Microsoft SSTP."
 }

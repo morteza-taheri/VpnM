@@ -135,8 +135,8 @@ android {
             // VpnM-<version>-<abi> release asset names, and the SoftEther
             // module's foreground-service hardening (stub notification before
             // the real one, network callback registered off the FGS deadline).
-            versionCode 157
-            versionName "2.4.23"
+            versionCode 158
+            versionName "2.4.24"
         }
     }
 
