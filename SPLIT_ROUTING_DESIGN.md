@@ -1,6 +1,6 @@
 # Split Routing Design
 
-Status: implementation plan for `feature/split-routing-v2rayng-style`
+Status: implementation in progress on `feature/split-routing-v2rayng-style`. CIDR routing is integrated into all three engines; domain-to-IP routing and device verification remain open.
 
 ## Goal
 
@@ -94,3 +94,11 @@ Do not implement domain rules as a one-time startup DNS lookup. If a reliable DN
 4. Add the settings screen and source-management UI.
 5. Implement DNS-aware domain bypass only after the DNS path is proven for all supported engines; otherwise ship the CIDR portion first and disclose the domain limitation.
 6. Run CI and protocol-specific device verification before enabling the feature in a release.
+
+## Current implementation notes
+
+- The active Iranian IP feed is ipverse/country-ip-blocks (country/ir/ipv4-aggregated.txt and country/ir/ipv6-aggregated.txt), CC0-1.0. The current feed contains 1,750 IPv4 and 577 IPv6 prefixes.
+- The country-wide complement currently expands to approximately 8,203 IPv4 and 4,439 IPv6 positive routes. This exceeds the 1,024-route planner bound on API 24-32, so the country feed is gated to API 33+; manual CIDRs remain subject to the normal bound.
+- The Chocolate4U domain list is a text feed using domain: entries, but it is not yet activated. The repository's .dat files are binary V2Ray rule assets and are not parsed by this app.
+- Settings changes are read when a new tunnel is built. Existing live tunnels are not modified in place.
+- Device tests, Always-on/lockdown checks, and full CI verification are still outstanding.
