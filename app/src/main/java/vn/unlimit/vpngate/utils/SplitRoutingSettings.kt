@@ -11,6 +11,7 @@ import java.net.InetAddress
  * adapters. Domain rules are not approximated with one-time DNS lookups.
  */
 object SplitRoutingSettings {
+    private const val MAX_EFFECTIVE_CIDRS = 4096
     fun enabled(dataUtil: DataUtil): Boolean =
         dataUtil.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_ENABLED, false)
 
@@ -22,7 +23,11 @@ object SplitRoutingSettings {
         } else {
             emptyList()
         }
-        return (manual + iran).distinct().take(1024)
+        val combined = (manual + iran).distinct()
+        // Never truncate a country feed into a silently incomplete ruleset.
+        // Oversized snapshots are rejected as a whole; the tunnel keeps its
+        // ordinary full-VPN route policy.
+        return combined.takeIf { it.size <= MAX_EFFECTIVE_CIDRS } ?: emptyList()
     }
 
     fun applyOpenVpn(dataUtil: DataUtil, context: android.content.Context) {

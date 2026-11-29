@@ -123,8 +123,8 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         for (String cidr : cidrs) {
             if (cidr == null || cidr.trim().isEmpty()) continue;
             snapshot.add(cidr.trim());
-            if (snapshot.size() > 1024) {
-                VpnStatus.logWarning("Split routing ignored: more than 1024 bypass CIDRs");
+            if (snapshot.size() > 4096) {
+                VpnStatus.logWarning("Split routing ignored: more than 4096 bypass CIDRs");
                 splitRoutingBypassCidrs = Collections.emptyList();
                 return;
             }
