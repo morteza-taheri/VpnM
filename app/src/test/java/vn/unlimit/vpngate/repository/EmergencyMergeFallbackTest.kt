@@ -61,7 +61,6 @@ class EmergencyMergeFallbackTest {
         openVpnConfigData: String? = null,
         firstSeenAt: Long = 0L,
         lastSeenAt: Long = 0L,
-        healthScore: Int = 0,
         seUdpSupported: Boolean = false,
     ) = VPNGateItem(
         hostName = host,
@@ -74,7 +73,6 @@ class EmergencyMergeFallbackTest {
         openVpnConfigData = openVpnConfigData,
         firstSeenAt = firstSeenAt,
         lastSeenAt = lastSeenAt,
-        healthScore = healthScore,
         seUdpSupported = seUdpSupported,
     )
 
@@ -87,7 +85,6 @@ class EmergencyMergeFallbackTest {
                 openVpnConfigData = "client\nproto tcp\nremote 203.0.113.1 443\n",
                 firstSeenAt = 100L,
                 lastSeenAt = 900L,
-                healthScore = 7,
             ),
         )
         // The emergency excerpt for the same host carries no profile.
@@ -120,7 +117,7 @@ class EmergencyMergeFallbackTest {
     fun `mergeFallback preserves retention timestamps for a stored host`() {
         val dao = FakeDao()
         dao.rows = listOf(
-            item("vpn-1", firstSeenAt = 100L, lastSeenAt = 900L, healthScore = 7),
+            item("vpn-1", firstSeenAt = 100L, lastSeenAt = 900L),
         )
         val emergency = listOf(item("vpn-1"))
 
@@ -130,7 +127,6 @@ class EmergencyMergeFallbackTest {
         // Never forged to `now`; the real observation moments are kept verbatim.
         assertEquals(100L, stored.firstSeenAt)
         assertEquals(900L, stored.lastSeenAt)
-        assertEquals(7, stored.healthScore)
     }
 
     @Test

@@ -263,7 +263,14 @@ class ManualServerQuotaTest {
 
     // ===================================================== F. total capacity
 
-    private fun row(name: String, score: Int = 0) = VPNGateItem(
+    private fun row(
+        name: String,
+        seTcpPort: Int = 0,
+        seUdpSupported: Boolean = false,
+        isSstpSupport: Boolean = false,
+        sstpPort: Int = 0,
+        isL2tpSupport: Boolean = false,
+    ) = VPNGateItem(
         hostName = name,
         ip = name,
         countryLong = null,
@@ -272,12 +279,17 @@ class ManualServerQuotaTest {
         operator = null,
         message = null,
         openVpnConfigData = null,
-    ).copy(healthScore = score)
+        seTcpPort = seTcpPort,
+        seUdpSupported = seUdpSupported,
+        isSSTPSupport = isSstpSupport,
+        sstpPort = sstpPort,
+        isL2TPSupport = isL2tpSupport,
+    )
 
     @Test
     fun `F the retained list never exceeds the total capacity`() {
         val manual = (0 until 250).map { row(host(it)) }
-        val network = (0 until 500).map { row("net-$it.example", score = it) }
+        val network = (0 until 500).map { row("net-$it.example") }
         val capped = capRetainedServers(
             rows = network + manual,
             manualHostNames = manual.mapTo(HashSet()) { it.hostName.trim() },
@@ -314,11 +326,11 @@ class ManualServerQuotaTest {
     }
 
     @Test
-    fun `F collected rows are still ranked by quality inside the cap`() {
+    fun `F collected rows are ranked by protocol breadth inside the cap`() {
         val rows = listOf(
-            row("low.example", score = 1),
-            row("high.example", score = 90),
-            row("mid.example", score = 50),
+            row("low.example", seTcpPort = 443),
+            row("high.example", seTcpPort = 443, seUdpSupported = true, isL2tpSupport = true),
+            row("mid.example", seTcpPort = 443, seUdpSupported = true),
         )
         val capped = capRetainedServers(rows = rows, manualHostNames = emptySet(), cap = 2)
 

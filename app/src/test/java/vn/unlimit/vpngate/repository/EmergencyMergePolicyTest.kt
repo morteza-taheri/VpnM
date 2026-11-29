@@ -25,7 +25,7 @@ import vn.unlimit.vpngate.repository.SourceCapability
  *  - Protocol/port facts (SoftEther/SSTP/L2TP/OpenVPN ports, support flags):
  *    the §10.2 emergency CSV always carries these columns, so the incoming
  *    value is authoritative and wins (no "absent" signal exists for them).
- *  - Retention (firstSeenAt/lastSeenAt/healthScore): preserved for a matched
+ *  - Retention timestamps (firstSeenAt/lastSeenAt): preserved for a matched
  *    host, initialised at `now` only for a genuinely new host.
  */
 class EmergencyMergePolicyTest {
@@ -81,7 +81,6 @@ class EmergencyMergePolicyTest {
         isL2tpSupport: Boolean = false,
         firstSeenAt: Long = 0L,
         lastSeenAt: Long = 0L,
-        healthScore: Int = 0,
     ) = VPNGateItem(
         hostName = host,
         ip = ip,
@@ -106,7 +105,6 @@ class EmergencyMergePolicyTest {
         isL2TPSupport = isL2tpSupport,
         firstSeenAt = firstSeenAt,
         lastSeenAt = lastSeenAt,
-        healthScore = healthScore,
     )
 
     // ── §4.1 OpenVPN configuration ────────────────────────────────────────
@@ -115,7 +113,7 @@ class EmergencyMergePolicyTest {
     fun `stored openvpn profile preserved when the emergency row omits it`() {
         val dao = FakeDao()
         dao.rows = listOf(
-            item("vpn-1", openVpnConfigData = "PROFILE-A", firstSeenAt = 100, lastSeenAt = 900, healthScore = 7),
+            item("vpn-1", openVpnConfigData = "PROFILE-A", firstSeenAt = 100, lastSeenAt = 900),
         )
         mergeFallback(dao, listOf(item("vpn-1", openVpnConfigData = null)), emptyList(), now = 5000)
         assertEquals("PROFILE-A", dao.rows.single().openVpnConfigData)
@@ -195,7 +193,7 @@ class EmergencyMergePolicyTest {
                 "vpn-1",
                 score = 500, ping = 10, speed = 1, uptime = 2,
                 numVpnSession = 3, totalTraffic = 4L,
-                firstSeenAt = 100, lastSeenAt = 900, healthScore = 7,
+                firstSeenAt = 100, lastSeenAt = 900,
             ),
         )
         val emergency = listOf(
@@ -212,7 +210,6 @@ class EmergencyMergePolicyTest {
         assertEquals(4L, r.totalTraffic)
         // Retention also preserved.
         assertEquals(900, r.lastSeenAt)
-        assertEquals(7, r.healthScore)
     }
 
     // ── §4.7 incoming quality used for a new emergency-only host ──────────
@@ -305,7 +302,7 @@ class EmergencyMergePolicyTest {
     fun `primary mergeAll refreshes lastSeenAt and takes incoming quality`() {
         val dao = FakeDao()
         dao.rows = listOf(
-            item("vpn-1", score = 500, lastSeenAt = 900, firstSeenAt = 100, healthScore = 7),
+            item("vpn-1", score = 500, lastSeenAt = 900, firstSeenAt = 100),
         )
         mergeAll(dao, listOf(item("vpn-1", score = 999)), emptyList(), now = 5000)
         val r = dao.rows.single()
@@ -322,7 +319,7 @@ class EmergencyMergePolicyTest {
         val hosts = (1..12).map { "stored-$it" }
         val dao = FakeDao()
         dao.rows = hosts.map {
-            item(it, score = 500, lastSeenAt = 900, firstSeenAt = 100, healthScore = 7)
+            item(it, score = 500, lastSeenAt = 900, firstSeenAt = 100)
         }
         val NOW = 5000L
 

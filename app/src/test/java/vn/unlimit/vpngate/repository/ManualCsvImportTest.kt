@@ -203,12 +203,11 @@ class ManualCsvImportTest {
     }
 
     @Test
-    fun `every accepted row carries the injected timestamp`() {
+    fun `every accepted row carries the injected timestamps`() {
         val result = success(ManualCsvImport.parse(appCsv(appRow()), now))
         val item = result.items.single()
         assertEquals(now, item.firstSeenAt)
         assertEquals(now, item.lastSeenAt)
-        assertEquals(0, item.healthScore)
     }
 
     @Test

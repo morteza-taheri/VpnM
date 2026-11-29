@@ -110,7 +110,7 @@ class ServerRetentionCapTest {
     }
 
     @Test
-    fun `more than 500 uses deterministic host-name tie-break when ranks match` {
+    fun `more than 500 uses deterministic host-name tie-break when ranks match`() {
         val rows = (1..600).map { item("h%03d".format(it)) }
         val kept = capRetainedServers(rows, emptySet())
 

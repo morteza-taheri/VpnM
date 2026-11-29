@@ -134,7 +134,6 @@ class ManualImportStoreTest {
             isSSTPSupport = true,
             firstSeenAt = 111L,
             lastSeenAt = 222L,
-            healthScore = 50,
         )
         store.add(listOf(original))
         assertEquals(original, store.items().single())
