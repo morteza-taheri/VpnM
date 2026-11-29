@@ -683,9 +683,9 @@ internal fun capRetainedServers(
  * process-wide mutex already prevents a concurrent write from racing the
  * read-then-write.
  *
- * Phases 2–3 (the max-server cap and the §9.3 retention-priority prune) are
- * explicitly out of scope for phase 1; this function only ever *adds* and
- * *refreshes*, never *prunes*.
+ * After merging, the retained union is capped. Non-protected network servers
+ * are ranked by protocol breadth, successful-connection count, last-seen time,
+ * then host name; lower-ranked rows are pruned when the cap is exceeded.
  *
  * @param now the observation timestamp; injected so callers and tests share
  *   one clock.
@@ -782,7 +782,8 @@ internal fun mergeAll(
  *
  * As in [mergeAll], stored rows absent from the fallback are retained unchanged
  * (a quiet server is never pruned), and the write goes through the
- * `@Transaction` [VPNGateItemDao.replaceAll]. [mergeAll] itself is unchanged.
+ * `@Transaction` [VPNGateItemDao.replaceAll]. The same capacity ranking used
+ * by [mergeAll] is applied to fallback merges.
  *
  * @param now the record timestamp; injected so callers and tests share one
  *   clock. Used only to initialise brand-new rows, never to overwrite a stored
