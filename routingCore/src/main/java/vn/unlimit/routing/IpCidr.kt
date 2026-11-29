@@ -1,7 +1,5 @@
 package vn.unlimit.routing
 
-import java.math.BigInteger
-import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 
@@ -100,7 +98,12 @@ class IpCidr private constructor(
             val values = IntArray(4)
             for (i in 0..3) {
                 val part = octets[i]
-                if (part.isEmpty() || part.length > 3 || !part.all { it in '0'..'9' }) return null
+                // Leading zeroes are ambiguous across IP parsers (octal vs
+                // decimal). Reject them rather than silently changing a rule.
+                if (part.isEmpty() || part.length > 3 ||
+                    (part.length > 1 && part[0] == '0') ||
+                    !part.all { it in '0'..'9' }
+                ) return null
                 values[i] = part.toIntOrNull()?.takeIf { it in 0..255 } ?: return null
             }
             return ByteArray(4) { values[it].toByte() }

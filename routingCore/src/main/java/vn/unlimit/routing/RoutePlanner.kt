@@ -17,20 +17,28 @@ object RoutePlanner {
         maxRoutes: Int = DEFAULT_MAX_ROUTES
     ): Result {
         require(maxRoutes > 0) { "maxRoutes must be positive" }
-        var current = includedRoutes.distinct()
+
+        val original = includedRoutes.distinct()
+        // Enforce the bound even when there are no exclusions. Otherwise a
+        // caller can accidentally pass an already oversized route set through
+        // this planner and assume it has been validated.
+        if (original.size > maxRoutes) return Result(original, true)
+
+        var current = original
         for (excluded in bypassRoutes.distinct()) {
-            val next = ArrayList<IpCidr>()
+            val next = LinkedHashSet<IpCidr>()
             for (route in current) {
-                next += route.subtract(excluded)
-                if (next.size > maxRoutes) {
-                    // Fail closed: return the original VPN routes rather than
-                    // accidentally sending more traffic outside the tunnel.
-                    return Result(includedRoutes.distinct(), true)
+                for (fragment in route.subtract(excluded)) {
+                    next.add(fragment)
+                    // Check while accumulating rather than after expanding an
+                    // entire intermediate list. This keeps memory bounded and
+                    // preserves fail-closed behaviour on route explosion.
+                    if (next.size > maxRoutes) return Result(original, true)
                 }
             }
-            current = next
+            current = next.toList()
         }
-        return Result(current.distinct(), false)
+        return Result(current, false)
     }
 
     const val DEFAULT_MAX_ROUTES = 1024

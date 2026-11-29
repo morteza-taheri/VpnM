@@ -30,6 +30,8 @@ class IpCidrTest {
         assertNull(IpCidr.parse("192.0.2.1/33"))
         assertNull(IpCidr.parse("192.0.2/24"))
         assertNull(IpCidr.parse("192.0.2.1/-1"))
+        assertNull(IpCidr.parse("192.000.2.1/24"))
+        assertNull(IpCidr.parse("010.0.0.1/8"))
     }
 
     @Test fun containsNetworkOnlyWhenEntireNetworkIsCovered() {

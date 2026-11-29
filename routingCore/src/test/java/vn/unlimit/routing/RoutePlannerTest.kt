@@ -45,4 +45,14 @@ class RoutePlannerTest {
         assertTrue(result.exceededLimit)
         assertEquals(included, result.routes)
     }
+
+    @Test fun rejectsAlreadyOversizedInputEvenWithoutExclusions() {
+        val included = listOf(
+            IpCidr.parse("10.0.0.0/8")!!,
+            IpCidr.parse("192.0.2.0/24")!!
+        )
+        val result = RoutePlanner.subtract(included, emptyList(), maxRoutes = 1)
+        assertTrue(result.exceededLimit)
+        assertEquals(included, result.routes)
+    }
 }
