@@ -58,12 +58,18 @@ class ReadCappedUtf8Test {
     }
 
     @Test
-    fun `a read failure returns null instead of throwing`() {
+    fun `a read failure propagates so the UI can report an IO error`() {
         val broken = object : InputStream() {
             override fun read(): Int = throw IOException("device gone")
             override fun read(b: ByteArray, off: Int, len: Int): Int = throw IOException("device gone")
         }
-        assertNull(readCappedUtf8(broken, 1024))
+        var thrown: IOException? = null
+        try {
+            readCappedUtf8(broken, 1024)
+        } catch (error: IOException) {
+            thrown = error
+        }
+        assertEquals("device gone", thrown?.message)
     }
 
     @Test
