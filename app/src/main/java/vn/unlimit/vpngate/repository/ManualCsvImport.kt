@@ -130,7 +130,9 @@ object ManualCsvImport {
         val format = detect(text)
         if (format == Format.UNKNOWN) return Result.Failure(Reason.UNRECOGNIZED)
 
-        val joined = joinWrappedRows(text)
+        // RFC-4180 app CSV already supports quoted multiline fields; only apply
+        // transport hard-wrap repair to pasted VPN Gate API feeds.
+        val joined = if (format == Format.APP_CSV) text else joinWrappedRows(text)
         val lines = joined.lines()
         val start = headerIndex(lines)
         if (start < 0) return Result.Failure(Reason.UNRECOGNIZED)
@@ -160,6 +162,26 @@ object ManualCsvImport {
             return Result.Failure(Reason.PARSE_ERROR, parsed.reason)
         }
         val records = EmergencyCsvParser.recordsOrEmpty(parsed)
+        // The record layer intentionally normalizes free-text values for
+        // collector feeds. A user-owned RFC-4180 file, however, must retain
+        // the exact Operator/Message text (including quoted embedded newlines).
+        // Keep those two fields from the RFC parser and restore them after the
+        // shared record-to-entity mapping.
+        val csvRecords = VpnGateApiParser.splitCsvRecords(text)
+        val header = csvRecords.firstOrNull().orEmpty().map { it.trim() }
+        val hostIndex = header.indexOf("HostName")
+        val operatorIndex = header.indexOf("Operator")
+        val messageIndex = header.indexOf("Message")
+        val exactTextByHost = if (hostIndex >= 0 && operatorIndex >= 0 && messageIndex >= 0) {
+            csvRecords.drop(1).mapNotNull { row ->
+                val host = row.getOrNull(hostIndex)?.trim().orEmpty()
+                if (host.isEmpty()) null else host to (
+                    row.getOrNull(operatorIndex).orEmpty() to row.getOrNull(messageIndex).orEmpty()
+                )
+            }.toMap()
+        } else {
+            emptyMap()
+        }
         val rejected = when (parsed) {
             is EmergencyCsvParser.Result.Partial -> parsed.rejectedCount
             else -> 0
@@ -173,7 +195,7 @@ object ManualCsvImport {
                     .map { "${it.key.name} x${it.value}" }
             else -> emptyList()
         }
-        return toItems(Format.APP_CSV, records, rejected, reasons, now)
+        return toItems(Format.APP_CSV, records, rejected, reasons, now, exactTextByHost)
     }
 
     private fun parseApiCsv(text: String, dataRows: Int, now: Long): Result {
@@ -199,6 +221,7 @@ object ManualCsvImport {
         rejectedCount: Int,
         reasons: List<String>,
         now: Long,
+        exactTextByHost: Map<String, Pair<String, String>> = emptyMap(),
     ): Result {
         if (records.isEmpty()) return Result.Failure(Reason.NO_VALID_ROWS)
 
@@ -241,7 +264,10 @@ object ManualCsvImport {
                 }
                 continue
             }
+            val exactText = exactTextByHost[host]
             byHost[host] = item.copy(
+                operator = exactText?.first ?: item.operator,
+                message = exactText?.second ?: item.message,
                 firstSeenAt = now,
                 lastSeenAt = now,
             )
@@ -322,6 +348,10 @@ object ManualCsvImport {
                 continue
             }
             if (fields(buffer.toString()) < expected && fields(line) < expected) {
+                // Preserve a real RFC-4180 newline inside a quoted field.
+                // Only remove hard-wrap boundaries when the CSV parser is
+                // currently outside quotes (e.g. a messenger-wrapped Base64).
+                if (isInsideQuotedField(buffer)) buffer.append('\n')
                 buffer.append(line)
             } else {
                 flush()
@@ -330,6 +360,23 @@ object ManualCsvImport {
         }
         flush()
         return out.joinToString("\n")
+    }
+
+    /** True when the accumulated CSV fragment has an open quoted field. */
+    private fun isInsideQuotedField(value: CharSequence): Boolean {
+        var quoted = false
+        var index = 0
+        while (index < value.length) {
+            if (value[index] == '"') {
+                if (quoted && index + 1 < value.length && value[index + 1] == '"') {
+                    index++
+                } else {
+                    quoted = !quoted
+                }
+            }
+            index++
+        }
+        return quoted
     }
 
     /**

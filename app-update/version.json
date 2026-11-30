@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
-  "versionCode": 158,
-  "versionName": "2.4.24",
+  "versionCode": 159,
+  "versionName": "2.4.25",
   "releasePageUrl": "https://github.com/morteza-taheri/VpnM/releases",
-  "notes": "Retention no longer uses the collector health score: servers are kept by protocol breadth, successful-connection history, and last-seen time. The default retained server capacity is 500. Quad9 is the default DNS resolver. Auto Mode defaults: Wi-Fi uses OpenVPN UDP; cellular uses SoftEther UDP, OpenVPN UDP, then Microsoft SSTP."
+  "notes": "CSV import/export hardening: preserve quoted commas, quotes, and multiline Operator/Message fields exactly; improve single-server CSV export reliability; validate the checked-in emergency Servers.csv against the publisher/parser contract."
 }
