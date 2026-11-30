@@ -331,23 +331,20 @@ fun HomeScreen(
                         } else {
                             TopAppBar(
                                 title = {
-                                    Column {
-                                        Text(stringResource(R.string.app_name))
-                                        val updatedFormatted = if (lastUpdatedTime > 0L) {
-                                            DateTimeFormatterUtil.formatLastUpdated(lastUpdatedTime)
-                                        } else ""
-                                        val subtitleText = when {
-                                            isLoading && discoveryStage.isNotBlank() -> discoveryStage
-                                            updatedFormatted.isNotEmpty() ->
-                                                stringResource(R.string.server_list_last_updated, updatedFormatted)
-                                            else -> stringResource(R.string.server_list_never_updated)
-                                        }
-                                        Text(
-                                            text = subtitleText,
-                                            style = MaterialTheme.typography.labelSmall,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
+                                    val updatedFormatted = if (lastUpdatedTime > 0L) {
+                                        DateTimeFormatterUtil.formatLastUpdated(lastUpdatedTime)
+                                    } else ""
+                                    val subtitleText = when {
+                                        isLoading && discoveryStage.isNotBlank() -> discoveryStage
+                                        updatedFormatted.isNotEmpty() ->
+                                            stringResource(R.string.server_list_last_updated, updatedFormatted)
+                                        else -> stringResource(R.string.server_list_never_updated)
                                     }
+                                    Text(
+                                        text = subtitleText,
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
                                 },
                                 actions = {
                                     IconButton(
