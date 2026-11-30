@@ -102,7 +102,7 @@ object ServerActions {
             (connection.isL2TPSupport > 0).toString(), // L2TP_Supported
             (connection.isSSTPSupport > 0).toString(), // SSTP_Supported
             connection.hostName.orEmpty(),           // SSTP_Hostname
-            connection.sstpConnectPort.toString(),   // SSTP_Port
+            connection.sstpPort.toString(),          // SSTP_Port
             "false",                                 // Has_IPv6 (not stored per row)
             "0",                                     // FirstSeenAt
             "0",                                     // LastSeenAt
