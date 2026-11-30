@@ -142,6 +142,45 @@ class ServerActionsTest {
     }
 
     @Test
+    fun `all independent protocol ports and support flags round-trip`() {
+        val original = connection().apply {
+            seTcpPort = 443
+            seUdpSupported = true
+            seUdpPort = 0
+            tcpPort = 1194
+            udpPort = 1195
+            isL2TPSupport = 1
+            isSSTPSupport = 1
+            sstpConnectPort = 8443
+        }
+
+        val result = ManualCsvImport.parse(ServerActions.toCsv(original), now = 1_000L)
+        assertTrue("parse must succeed: $result", result is ManualCsvImport.Result.Success)
+        val item = (result as ManualCsvImport.Result.Success).items.single()
+        assertEquals(443, item.seTcpPort)
+        assertTrue(item.seUdpSupported)
+        assertEquals(0, item.seUdpPort)
+        assertEquals(1194, item.tcpPort)
+        assertEquals(1195, item.udpPort)
+        assertEquals(1, item.isL2TPSupport)
+        assertEquals(1, item.isSSTPSupport)
+        assertEquals(8443, item.sstpConnectPort)
+    }
+
+    @Test
+    fun `quoted multiline text survives export and import`() {
+        val original = connection().apply {
+            operator = "Operator, Inc."
+            message = "first line, with comma\nsecond line with \"quotes\""
+        }
+        val result = ManualCsvImport.parse(ServerActions.toCsv(original), now = 1_000L)
+        assertTrue("parse must succeed: $result", result is ManualCsvImport.Result.Success)
+        val item = (result as ManualCsvImport.Result.Success).items.single()
+        assertEquals(original.operator, item.operator)
+        assertEquals(original.message, item.message)
+    }
+
+    @Test
     fun `filename is sanitized and always ends with csv`() {
         assertEquals("vpn123456789.csv", ServerActions.fileNameFor(connection()))
         val nasty = connection().apply { hostName = "../a b:c\\d" }
