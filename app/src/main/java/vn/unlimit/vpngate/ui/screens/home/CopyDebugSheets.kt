@@ -127,19 +127,9 @@ fun CopySheet(
                     onClick = onExportFile,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    androidx.compose.material3.Icon(
-                        imageVector = androidx.compose.material.icons.Icons.Outlined.FileDownload,
-                        contentDescription = null,
-                    )
-                    androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
                     Text(stringResource(R.string.server_export_file))
                 }
                 OutlinedButton(onClick = onExportClipboard, modifier = Modifier.fillMaxWidth()) {
-                    androidx.compose.material3.Icon(
-                        imageVector = androidx.compose.material.icons.Icons.Outlined.ContentCopy,
-                        contentDescription = null,
-                    )
-                    androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
                     Text(stringResource(R.string.server_export_clipboard))
                 }
             }
@@ -154,11 +144,6 @@ fun CopySheet(
                     contentColor = MaterialTheme.colorScheme.error,
                 ),
             ) {
-                androidx.compose.material3.Icon(
-                    imageVector = androidx.compose.material.icons.Icons.Outlined.DeleteOutline,
-                    contentDescription = null,
-                )
-                androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
                 Text(stringResource(R.string.server_delete))
             }
         }
