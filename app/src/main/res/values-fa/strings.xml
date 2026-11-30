@@ -442,4 +442,20 @@
     <string name="setting_auto_protocol_priority_wifi">اولویت پروتکل‌ها در وای‌فای</string>
     <string name="setting_auto_protocol_priority_mobile_data">اولویت پروتکل‌ها در دیتای سیم‌کارت</string>
     <string name="setting_auto_protocol_priority_none">هیچ پروتکلی فعال نیست</string>
+    <string name="setting_split_routing_title">مسیریابی تفکیکی</string>
+    <string name="setting_split_routing_enabled">عبور مستقیم شبکه‌های IP انتخاب‌شده</string>
+    <string name="setting_split_routing_hint">شبکه‌های IPv4 و IPv6 انتخاب‌شده به‌جای VPN از اتصال مستقیم دستگاه استفاده می‌کنند. این قابلیت به‌صورت پیش‌فرض خاموش است و تغییرات در اتصال بعدی اعمال می‌شوند.</string>
+    <string name="setting_split_routing_cidrs_label">فهرست CIDRهای مستثنا</string>
+    <string name="setting_split_routing_cidrs_hint">در هر خط یک CIDR عددی IPv4 یا IPv6 وارد کنید. قوانین دامنه و فهرست‌های کشوری پس از تکمیل مسیریابی آگاه از DNS اضافه خواهند شد.</string>
+    <string name="setting_split_routing_too_many">حداکثر ۲۵۶ ورودی CIDR پشتیبانی می‌شود.</string>
+    <string name="setting_split_routing_invalid">شبکه IP نامعتبر است: %1$s</string>
+    <string name="setting_split_routing_saved">فهرست CIDRهای مسیریابی تفکیکی ذخیره شد.</string>
+    <string name="setting_iran_ip_source_enabled">استفاده از محدوده‌های IP ایران</string>
+    <string name="setting_iran_ip_source_hint">پیشوندهای IPv4 و IPv6 ایران را از کش محلی به قوانین اضافه می‌کند. این فهرست روی Android 13 به بعد اعمال می‌شود؛ در نسخه‌های قدیمی‌تر به‌دلیل تعداد زیاد مسیرهای لازم، فقط CIDRهای دستی استفاده می‌شوند. داده با مجوز CC0 منتشر شده و ثبت مالکیت معادل مکان‌یابی قطعی نیست.</string>
+    <string name="setting_iran_ip_cache_empty">هنوز فهرست محدوده‌های IP ایران دریافت نشده است.</string>
+    <string name="setting_iran_ip_cache_summary">محدوده‌های ذخیره‌شده: %1$d عدد IPv4 و %2$d عدد IPv6. زمان بروزرسانی: %3$s</string>
+    <string name="setting_iran_ip_refresh">دریافت / بروزرسانی محدوده‌های IP ایران</string>
+    <string name="setting_iran_ip_refreshing">در حال بروزرسانی…</string>
+    <string name="setting_iran_ip_refresh_success">محدوده‌های IPv4 و IPv6 ایران اعتبارسنجی و ذخیره شدند.</string>
+    <string name="setting_iran_ip_refresh_failed">بروزرسانی ناموفق بود؛ کش معتبر قبلی حفظ شد. %1$s</string>
 </resources>

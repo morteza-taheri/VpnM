@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.navigation.NavHostController
 import androidx.navigation.compose.NavHost
@@ -155,7 +156,16 @@ fun AppRoot(
                                 contentDescription = stringResource(dest.labelRes),
                             )
                         },
-                        label = { Text(stringResource(dest.labelRes)) },
+                        label = {
+                            if (selected) {
+                                Text(
+                                    text = stringResource(dest.labelRes),
+                                    maxLines = 1,
+                                    softWrap = false,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        },
                     )
                 }
             }

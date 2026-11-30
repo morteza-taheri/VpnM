@@ -52,6 +52,7 @@ The version above describes the checked-in source configuration. A locally built
 - Auto Mode with user-configurable protocol order, attempt timeout and per-server retry budget.
 - Temporary quarantine for servers that repeatedly establish a tunnel and then drop quickly.
 - Per-app VPN routing (split tunneling).
+- Experimental, opt-in CIDR split routing for selected IPv4/IPv6 destinations.
 - Material 3 Jetpack Compose interface, Android theme support and localized resources.
 - Optional notification controls for traffic statistics, disconnect/error alerts and Auto Mode progress.
 
@@ -157,6 +158,20 @@ Other rules:
 - If all candidates are cooling down, Auto Mode can wait for the cooldown window rather than rapidly dialing the same unstable endpoint again.
 
 These safeguards reduce repeated attempts against unstable servers, but they cannot guarantee that a public VPN Gate endpoint will remain reachable or accept a connection. Remote availability, authentication, server load and the user's network still affect the outcome.
+
+## Experimental CIDR split routing
+
+The development branch includes an opt-in CIDR split-routing implementation shared by SoftEther, OpenVPN and SSTP. It is intentionally disabled by default. The Settings screen currently supports manual IPv4/IPv6 CIDRs and an optional Iranian country-IP feed.
+
+- The Iranian IPv4/IPv6 feed is downloaded from [ipverse/country-ip-blocks](https://github.com/ipverse/country-ip-blocks), which publishes the data under CC0-1.0. Its prefixes are based on Regional Internet Registry records; registration country is not a guarantee of geolocation or the actual path taken by traffic.
+- The complete IPv4 and IPv6 feed is validated together and stored as one atomic last-known-good snapshot. A failed download, malformed line, wrong address family, unexpectedly small feed, checksum mismatch or oversized response does not replace the previous cache.
+- On Android 13 (API 33) and later, the engines use native excluded routes. On Android 7–12, the app calculates positive-route complements with a strict 1,024-route safety bound. The current full Iranian feed expands to more than that bound, so the country-wide feed is deliberately not applied on those older versions; manually entered CIDRs remain available when their route expansion fits the bound.
+- If route planning exceeds its limit, the original VPN routes are preserved. The implementation does not install a truncated or partially parsed ruleset.
+- Changes are applied when the next VPN tunnel is built; changing the settings does not rewrite an already-established TUN interface.
+
+**Domain routing is not implemented yet.** Android's VPN builder accepts IP prefixes, not hostnames. The .ir suffix and the category-ir.txt domain list from [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules) are not treated as active bypass rules until DNS-aware mapping can be implemented without one-time DNS lookups or destabilizing the three VPN engines. Do not assume this experimental CIDR feature covers all Iranian domains or every Iranian-hosted service.
+
+The feature has not yet completed device-level verification, including Always-on VPN / lockdown behavior. Keep it disabled unless you are testing it.
 
 ## Manual servers and CSV import/export
 
@@ -345,3 +360,7 @@ Before opening an issue, include:
 Do not publish VPN credentials, private profiles, signing material or personal connection details in public issue reports.
 
 Source code: [github.com/morteza-taheri/VpnM](https://github.com/morteza-taheri/VpnM)
+
+### Responsive UI verification
+
+When changing Compose settings rows or the bottom navigation, verify the layout at 320, 360, 393 and 412 dp content widths, in portrait and landscape, with both the default and enlarged Android font scales. Long setting labels and values must remain readable without horizontal scrolling or clipping; all navigation destinations must remain reachable. Narrow layouts may stack setting labels and values vertically while wider layouts retain the horizontal arrangement.

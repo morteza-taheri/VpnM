@@ -260,6 +260,17 @@ public class NetworkSpace {
         mIpAddresses.add(new IpAddress(cidrIp, include));
     }
 
+    /**
+     * Replace an equal prefix's include/exclude state. TreeSet ordering treats
+     * the included flag as non-key metadata, so a plain add() cannot override
+     * an existing server route with an explicit split-routing exclusion.
+     */
+    void addIPOverride(CIDRIP cidrIp, boolean include) {
+        IpAddress address = new IpAddress(cidrIp, include);
+        mIpAddresses.remove(address);
+        mIpAddresses.add(address);
+    }
+
     public void addIPSplit(CIDRIP cidrIp, boolean include) {
         IpAddress newIP = new IpAddress(cidrIp, include);
         IpAddress[] splitIps = newIP.split();
@@ -269,6 +280,12 @@ public class NetworkSpace {
 
     void addIPv6(Inet6Address address, int mask, boolean included) {
         mIpAddresses.add(new IpAddress(address, mask, included));
+    }
+
+    void addIPv6Override(Inet6Address address, int mask, boolean included) {
+        IpAddress ip = new IpAddress(address, mask, included);
+        mIpAddresses.remove(ip);
+        mIpAddresses.add(ip);
     }
 
     TreeSet<IpAddress> generateIPList() {

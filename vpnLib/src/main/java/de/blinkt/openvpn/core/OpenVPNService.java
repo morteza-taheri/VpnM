@@ -64,7 +64,10 @@ import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.nio.charset.Charset;
+import java.util.ArrayList;
 import java.util.Collection;
+import java.util.Collections;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Vector;
@@ -77,6 +80,8 @@ import de.blinkt.openvpn.api.ExternalAppDatabase;
 import de.blinkt.openvpn.core.VpnStatus.ByteCountListener;
 import de.blinkt.openvpn.core.VpnStatus.StateListener;
 import de.blinkt.openvpn.utils.TotalTraffic;
+import vn.unlimit.routing.IpCidr;
+import vn.unlimit.routing.RoutePlanner;
 
 public class OpenVPNService extends VpnService implements StateListener, Callback, ByteCountListener, IOpenVPNServiceInternal {
     public static final String START_SERVICE = "de.blinkt.openvpn.START_SERVICE";
@@ -101,6 +106,31 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     private static final String RESUME_VPN = "de.blinkt.openvpn.RESUME_VPN";
     public static boolean mDisplaySpeed = true;
     public static boolean mShowDisconnectNotifications = false;
+
+    /**
+     * Optional CIDR destinations that should bypass the OpenVPN tunnel.
+     * The app replaces this immutable snapshot immediately before launching
+     * its VPN Gate profile. An empty snapshot preserves upstream behaviour.
+     */
+    private static volatile List<String> splitRoutingBypassCidrs = Collections.emptyList();
+
+    public static void setSplitRoutingBypassCidrs(Collection<String> cidrs) {
+        if (cidrs == null || cidrs.isEmpty()) {
+            splitRoutingBypassCidrs = Collections.emptyList();
+            return;
+        }
+        List<String> snapshot = new ArrayList<>();
+        for (String cidr : cidrs) {
+            if (cidr == null || cidr.trim().isEmpty()) continue;
+            snapshot.add(cidr.trim());
+            if (snapshot.size() > 4096) {
+                VpnStatus.logWarning("Split routing ignored: more than 4096 bypass CIDRs");
+                splitRoutingBypassCidrs = Collections.emptyList();
+                return;
+            }
+        }
+        splitRoutingBypassCidrs = Collections.unmodifiableList(snapshot);
+    }
 
     public static void cancelDisconnectNotifications(Context context) {
         NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
@@ -980,6 +1010,8 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         String release = Build.VERSION.RELEASE;
         builder.setMtu(tc.mMtu);
 
+        applySplitRoutingBypassRoutes(tc);
+
         Collection<IpAddress> positiveIPv4Routes = tc.mRoutes.getPositiveIPList();
         Collection<IpAddress> positiveIPv6Routes = tc.mRoutesv6.getPositiveIPList();
 
@@ -1098,6 +1130,114 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             return null;
         }
 
+    }
+
+    /**
+     * Adds the app's split-routing CIDRs to the existing OpenVPN route policy.
+     *
+     * Android 13+ uses NetworkSpace's native include/exclude representation.
+     * Older Android versions have no Builder.excludeRoute(), so the existing
+     * effective positive routes (including server/local exclusions) are
+     * converted to strict CIDRs and reduced with the bounded shared planner.
+     * On malformed input or overflow the original route sets are untouched.
+     */
+    private void applySplitRoutingBypassRoutes(TunConfig tc) {
+        List<String> configured = splitRoutingBypassCidrs;
+        if (configured.isEmpty()) return;
+
+        List<IpCidr> ipv4Bypass = new ArrayList<>();
+        List<IpCidr> ipv6Bypass = new ArrayList<>();
+        for (String value : configured) {
+            IpCidr cidr = IpCidr.Companion.parse(value);
+            if (cidr == null) {
+                VpnStatus.logWarning("Split routing skipped: invalid CIDR " + value);
+                return;
+            }
+            if (cidr.isIpv4()) ipv4Bypass.add(cidr);
+            else ipv6Bypass.add(cidr);
+        }
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            try {
+                // Do not add exclusions for a family that the profile does not
+                // route through this VPN. Materialize both families first so a
+                // conversion failure cannot leave a partial exclusion set.
+                List<CIDRIP> planned4 = new ArrayList<>();
+                if (!tc.mRoutes.getPositiveIPList().isEmpty()) {
+                    for (IpCidr cidr : ipv4Bypass) {
+                        String address = InetAddress.getByAddress(cidr.getAddressBytes()).getHostAddress();
+                        planned4.add(new CIDRIP(address, cidr.getPrefixLength()));
+                    }
+                }
+                List<Inet6Address> planned6 = new ArrayList<>();
+                if (!tc.mRoutesv6.getPositiveIPList().isEmpty()) {
+                    for (IpCidr cidr : ipv6Bypass) {
+                        planned6.add((Inet6Address) InetAddress.getByAddress(cidr.getAddressBytes()));
+                    }
+                }
+                for (int i = 0; i < planned4.size(); i++) {
+                    tc.mRoutes.addIPOverride(planned4.get(i), false);
+                }
+                for (int i = 0; i < planned6.size(); i++) {
+                    tc.mRoutesv6.addIPv6Override(planned6.get(i), ipv6Bypass.get(i).getPrefixLength(), false);
+                }
+            } catch (Exception e) {
+                VpnStatus.logWarning("Split routing could not add bypass CIDRs: " + e.getMessage());
+            }
+            return;
+        }
+
+        try {
+            List<IpCidr> included4 = new ArrayList<>();
+            for (IpAddress route : tc.mRoutes.getPositiveIPList()) {
+                IpCidr parsed = IpCidr.Companion.parse(route.getPrefix().getAddress().getHostAddress() + "/" + route.networkMask);
+                if (parsed == null || !parsed.isIpv4()) {
+                    VpnStatus.logWarning("Split routing skipped: malformed existing IPv4 route");
+                    return;
+                }
+                included4.add(parsed);
+            }
+            List<IpCidr> included6 = new ArrayList<>();
+            for (IpAddress route : tc.mRoutesv6.getPositiveIPList()) {
+                IpCidr parsed = IpCidr.Companion.parse(route.getPrefix().getAddress().getHostAddress() + "/" + route.networkMask);
+                if (parsed == null || parsed.isIpv4()) {
+                    VpnStatus.logWarning("Split routing skipped: malformed existing IPv6 route");
+                    return;
+                }
+                included6.add(parsed);
+            }
+
+            RoutePlanner.Result result4 = RoutePlanner.INSTANCE.subtract(included4, ipv4Bypass, RoutePlanner.DEFAULT_MAX_ROUTES);
+            RoutePlanner.Result result6 = RoutePlanner.INSTANCE.subtract(included6, ipv6Bypass, RoutePlanner.DEFAULT_MAX_ROUTES);
+            if (result4.getExceededLimit() || result6.getExceededLimit()) {
+                VpnStatus.logWarning("Split routing exceeded the route limit; preserving original VPN routes");
+                return;
+            }
+
+            // Materialize every replacement before mutating either route set.
+            // A conversion failure therefore cannot leave only one family or a
+            // partially rebuilt family installed in the tunnel.
+            List<CIDRIP> planned4 = new ArrayList<>();
+            for (IpCidr route : result4.getRoutes()) {
+                String address = InetAddress.getByAddress(route.getAddressBytes()).getHostAddress();
+                planned4.add(new CIDRIP(address, route.getPrefixLength()));
+            }
+            List<Inet6Address> planned6Addresses = new ArrayList<>();
+            List<Integer> planned6Prefixes = new ArrayList<>();
+            for (IpCidr route : result6.getRoutes()) {
+                planned6Addresses.add((Inet6Address) InetAddress.getByAddress(route.getAddressBytes()));
+                planned6Prefixes.add(route.getPrefixLength());
+            }
+
+            tc.mRoutes.clear();
+            for (CIDRIP route : planned4) tc.mRoutes.addIP(route, true);
+            tc.mRoutesv6.clear();
+            for (int i = 0; i < planned6Addresses.size(); i++) {
+                tc.mRoutesv6.addIPv6(planned6Addresses.get(i), planned6Prefixes.get(i), true);
+            }
+        } catch (Exception e) {
+            VpnStatus.logWarning("Split routing skipped; preserving original VPN routes: " + e.getMessage());
+        }
     }
 
     private void installRoutesExcluded(Builder builder, NetworkSpace routes)

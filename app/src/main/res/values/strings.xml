@@ -512,4 +512,20 @@
     <string name="setting_auto_protocol_priority_wifi">Wi-Fi protocol priority</string>
     <string name="setting_auto_protocol_priority_mobile_data">Mobile data protocol priority</string>
     <string name="setting_auto_protocol_priority_none">No protocols enabled</string>
+    <string name="setting_split_routing_title">Split routing</string>
+    <string name="setting_split_routing_enabled">Bypass selected IP networks</string>
+    <string name="setting_split_routing_hint">Selected IPv4/IPv6 networks use the device\'s direct connection instead of the VPN. Disabled by default; changes apply on the next connection.</string>
+    <string name="setting_split_routing_cidrs_label">Bypass CIDR list</string>
+    <string name="setting_split_routing_cidrs_hint">Enter one numeric IPv4 or IPv6 CIDR per line. Domain rules and country IP feeds will be added after DNS-aware routing is implemented.</string>
+    <string name="setting_split_routing_too_many">A maximum of 256 CIDR entries is supported.</string>
+    <string name="setting_split_routing_invalid">Invalid IP network: %1$s</string>
+    <string name="setting_split_routing_saved">Split-routing CIDR list saved.</string>
+    <string name="setting_iran_ip_source_enabled">Use Iranian IP ranges</string>
+    <string name="setting_iran_ip_source_hint">Include cached Iranian IPv4/IPv6 prefixes (CC0 data). Applied on Android 13+; older Android versions use manual CIDRs because the country-wide route expansion exceeds the safe route budget. Registration data is not perfect geolocation.</string>
+    <string name="setting_iran_ip_cache_empty">Iran IP ranges have not been downloaded yet.</string>
+    <string name="setting_iran_ip_cache_summary">Cached ranges: %1$d IPv4, %2$d IPv6. Updated: %3$s</string>
+    <string name="setting_iran_ip_refresh">Download / update Iranian IP ranges</string>
+    <string name="setting_iran_ip_refreshing">Updating…</string>
+    <string name="setting_iran_ip_refresh_success">Iranian IPv4 and IPv6 ranges were validated and cached.</string>
+    <string name="setting_iran_ip_refresh_failed">Update failed; the previous valid cache was preserved. %1$s</string>
 </resources>
