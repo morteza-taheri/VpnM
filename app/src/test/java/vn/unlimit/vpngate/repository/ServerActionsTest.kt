@@ -162,8 +162,8 @@ class ServerActionsTest {
         assertEquals(0, item.seUdpPort)
         assertEquals(1194, item.tcpPort)
         assertEquals(1195, item.udpPort)
-        assertEquals(1, item.isL2TPSupport)
-        assertEquals(1, item.isSSTPSupport)
+        assertTrue(item.isL2TPSupport)
+        assertTrue(item.isSSTPSupport)
         assertEquals(8443, item.sstpPort)
     }
 
