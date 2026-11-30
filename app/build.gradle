@@ -135,8 +135,10 @@ android {
             // VpnM-<version>-<abi> release asset names, and the SoftEther
             // module's foreground-service hardening (stub notification before
             // the real one, network callback registered off the FGS deadline).
-            versionCode 158
-            versionName "2.4.24"
+            // v2.4.25 (159) — robust RFC-4180 CSV import/export, exact preservation
+            // of quoted multiline Operator/Message fields, and emergency CSV audit.
+            versionCode 159
+            versionName "2.4.25"
         }
     }
 
