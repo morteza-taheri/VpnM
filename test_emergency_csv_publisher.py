@@ -2,6 +2,8 @@
 No network is used; "servers" are local listening sockets on 127.0.0.x."""
 import argparse
 import base64
+import csv
+import io
 import socket
 import tempfile
 import unittest
@@ -40,6 +42,28 @@ def default_args(**over):
         skip_health_check=False, verbose=False, log_file=None)
     base.update(over)
     return argparse.Namespace(**base)
+
+
+class PublishedAsset(unittest.TestCase):
+    def test_repository_servers_csv_matches_the_publisher_schema(self):
+        path = Path(__file__).with_name("Servers.csv")
+        data = path.read_bytes()
+        self.assertTrue(data, "Servers.csv must not be empty")
+        self.assertFalse(data.startswith(b"\\xef\\xbb\\xbf"), "UTF-8 BOM is not allowed")
+        self.assertNotIn(b"\\r", data, "published CSV must use LF line endings")
+        self.assertTrue(data.endswith(b"\\n"), "published CSV must end with LF")
+        self.assertLessEqual(len(data), 1_048_576, "app import limit is 1 MiB")
+
+        text = data.decode("utf-8", errors="strict")
+        records = list(csv.reader(io.StringIO(text, newline="")))
+        self.assertEqual(records[0], pub.COLUMNS)
+        self.assertGreater(len(records), 1)
+        self.assertTrue(all(len(row) == len(pub.COLUMNS) for row in records[1:]))
+
+        parsed = pub.parse_emergency_csv(text)
+        self.assertIsNone(parsed.malformed_reason)
+        self.assertEqual(parsed.rejected, 0)
+        self.assertEqual(len(parsed.rows), len(records) - 1)
 
 
 class ParseApi(unittest.TestCase):
