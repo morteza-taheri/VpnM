@@ -151,7 +151,7 @@ class ServerActionsTest {
             udpPort = 1195
             isL2TPSupport = 1
             isSSTPSupport = 1
-            sstpConnectPort = 8443
+            sstpPort = 8443
         }
 
         val result = ManualCsvImport.parse(ServerActions.toCsv(original), now = 1_000L)
@@ -164,7 +164,7 @@ class ServerActionsTest {
         assertEquals(1195, item.udpPort)
         assertEquals(1, item.isL2TPSupport)
         assertEquals(1, item.isSSTPSupport)
-        assertEquals(8443, item.sstpConnectPort)
+        assertEquals(8443, item.sstpPort)
     }
 
     @Test
