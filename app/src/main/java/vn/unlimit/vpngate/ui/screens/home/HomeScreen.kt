@@ -185,7 +185,7 @@ fun HomeScreen(
     val csvSaver = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/csv"),
     ) { uri ->
-        val exportFile = pendingExportFilePath?.let(::java.io.File)
+        val exportFile = pendingExportFilePath?.let { java.io.File(it) }
         pendingExportFilePath = null
         if (uri == null || exportFile == null) {
             exportFile?.delete()
