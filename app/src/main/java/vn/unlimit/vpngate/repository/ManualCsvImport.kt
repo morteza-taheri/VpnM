@@ -130,7 +130,7 @@ object ManualCsvImport {
         val format = detect(text)
         if (format == Format.UNKNOWN) return Result.Failure(Reason.UNRECOGNIZED)
 
-        // The app dialect is RFC-4180 CSV and its parser already supports\n        // quoted fields spanning physical lines. Do not run the transport\n        // hard-wrap repair over it: that repair is only for API-feed paste\n        // artefacts and can misclassify a legitimate multiline field.\n        val joined = if (format == Format.APP_CSV) text else joinWrappedRows(text)
+        // RFC-4180 app CSV already supports quoted multiline fields; only apply\n        // transport hard-wrap repair to pasted VPN Gate API feeds.\n        val joined = if (format == Format.APP_CSV) text else joinWrappedRows(text)
         val lines = joined.lines()
         val start = headerIndex(lines)
         if (start < 0) return Result.Failure(Reason.UNRECOGNIZED)
