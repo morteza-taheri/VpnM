@@ -360,3 +360,7 @@ Before opening an issue, include:
 Do not publish VPN credentials, private profiles, signing material or personal connection details in public issue reports.
 
 Source code: [github.com/morteza-taheri/VpnM](https://github.com/morteza-taheri/VpnM)
+
+### Responsive UI verification
+
+When changing Compose settings rows or the bottom navigation, verify the layout at 320, 360, 393 and 412 dp content widths, in portrait and landscape, with both the default and enlarged Android font scales. Long setting labels and values must remain readable without horizontal scrolling or clipping; all navigation destinations must remain reachable. Narrow layouts may stack setting labels and values vertically while wider layouts retain the horizontal arrangement.
