@@ -53,6 +53,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
@@ -119,7 +120,7 @@ fun HomeScreen(
     // SERVER-ACTIONS: the row awaiting a destructive confirmation, and the CSV
     // text waiting for the SAF document picker to return a Uri.
     var deleteTarget by remember { mutableStateOf<VPNGateConnection?>(null) }
-    var pendingExportCsv by remember { mutableStateOf<String?>(null) }
+    var pendingExportFilePath by rememberSaveable { mutableStateOf<String?>(null) }
     var noNetwork by remember { mutableStateOf(false) }
     var contentVisible by remember { mutableStateOf(false) }
 
@@ -184,14 +185,19 @@ fun HomeScreen(
     val csvSaver = rememberLauncherForActivityResult(
         ActivityResultContracts.CreateDocument("text/csv"),
     ) { uri ->
-        val csv = pendingExportCsv
-        pendingExportCsv = null
-        if (uri == null || csv == null) return@rememberLauncherForActivityResult
+        val exportFile = pendingExportFilePath?.let(::java.io.File)
+        pendingExportFilePath = null
+        if (uri == null || exportFile == null) {
+            exportFile?.delete()
+            return@rememberLauncherForActivityResult
+        }
         val ok = runCatching {
+            if (!exportFile.isFile) return@runCatching false
             context.contentResolver.openOutputStream(uri)?.use { out ->
-                out.write(csv.toByteArray(Charsets.UTF_8))
+                exportFile.inputStream().use { input -> input.copyTo(out) }
             } != null
         }.getOrDefault(false)
+        exportFile.delete()
         Toast.makeText(
             context,
             context.getString(
@@ -668,11 +674,27 @@ fun HomeScreen(
                     copyTarget = null
                 },
                 onExportFile = {
-                    pendingExportCsv =
-                        vn.unlimit.vpngate.repository.ServerActions.toCsv(target)
-                    csvSaver.launch(
-                        vn.unlimit.vpngate.repository.ServerActions.fileNameFor(target),
-                    )
+                    runCatching {
+                        // Keep the payload in cache rather than Compose's in-memory
+                        // state: the system picker may recreate the Activity, and a
+                        // large CSV should not be placed in the saved-instance Bundle.
+                        pendingExportFilePath?.let { java.io.File(it).delete() }
+                        val payload = vn.unlimit.vpngate.repository.ServerActions.toCsv(target)
+                        val temp = java.io.File.createTempFile("server-export-", ".csv", context.cacheDir)
+                        temp.writeText(payload, Charsets.UTF_8)
+                        pendingExportFilePath = temp.absolutePath
+                        csvSaver.launch(
+                            vn.unlimit.vpngate.repository.ServerActions.fileNameFor(target),
+                        )
+                    }.onFailure {
+                        pendingExportFilePath?.let { java.io.File(it).delete() }
+                        pendingExportFilePath = null
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.server_export_failed),
+                            Toast.LENGTH_SHORT,
+                        ).show()
+                    }
                     copyTarget = null
                 },
                 onDismiss = { copyTarget = null },
