@@ -382,17 +382,32 @@ fun SettingsScreen(
         importBusy = true
         scope.launch {
             try {
-                val text = withContext(Dispatchers.IO) {
-                    runCatching {
-                        context.contentResolver.openInputStream(uri)?.use { input ->
-                            readCappedUtf8(input, ManualCsvImport.MAX_BYTES)?.toString(Charsets.UTF_8)
+                val readOutcome = withContext(Dispatchers.IO) {
+                    try {
+                        val input = context.contentResolver.openInputStream(uri)
+                            ?: throw java.io.IOException("The selected document could not be opened")
+                        val bytes = input.use {
+                            readCappedUtf8(it, ManualCsvImport.MAX_BYTES)
                         }
-                    }.getOrNull()
+                        if (bytes == null) {
+                            null // The only null result is a confirmed size-limit violation.
+                        } else {
+                            val decoder = Charsets.UTF_8.newDecoder()
+                                .onMalformedInput(java.nio.charset.CodingErrorAction.REPORT)
+                                .onUnmappableCharacter(java.nio.charset.CodingErrorAction.REPORT)
+                            Result.success(decoder.decode(java.nio.ByteBuffer.wrap(bytes)).toString())
+                        }
+                    } catch (error: Exception) {
+                        Result.failure<String>(error)
+                    }
                 }
-                importSummary = if (text == null) {
-                    context.getString(R.string.manual_server_too_large)
-                } else {
-                    runImport(text)
+                importSummary = when {
+                    readOutcome == null ->
+                        context.getString(R.string.manual_server_too_large)
+                    readOutcome.isFailure ->
+                        context.getString(R.string.manual_server_import_error) +
+                            (readOutcome.exceptionOrNull()?.javaClass?.simpleName?.let { ": $it" } ?: "")
+                    else -> runImport(readOutcome.getOrThrow())
                 }
             } finally {
                 // A provider failure or parser/storage exception must never
@@ -1589,25 +1604,15 @@ internal fun readCappedUtf8(input: java.io.InputStream, maxBytes: Int): ByteArra
     val buffer = java.io.ByteArrayOutputStream(minOf(maxBytes, 8192))
     val chunk = ByteArray(8192)
     var total = 0
-    return try {
-        var over = false
-        while (!over) {
-            val read = input.read(chunk)
-            if (read <= 0) break
-            total += read
-            if (total > maxBytes) {
-                over = true
-            } else {
-                buffer.write(chunk, 0, read)
-            }
-        }
-        if (over) null else buffer.toByteArray()
-    } catch (e: java.io.IOException) {
-        // A picker stream can fail mid-read when the provider is a cloud app
-        // that lost its network. The caller shows one "unusable file" line;
-        // throwing here would surface as a crash instead.
-        null
+    while (true) {
+        val read = input.read(chunk)
+        if (read < 0) break
+        if (read == 0) continue
+        total += read
+        if (total > maxBytes) return null
+        buffer.write(chunk, 0, read)
     }
+    return buffer.toByteArray()
 }
 
 /**
