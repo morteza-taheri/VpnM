@@ -48,51 +48,117 @@ fun CopySheet(
 ) {
     val app = LocalContext.current.applicationContext as vn.unlimit.vpngate.App
     val baseUrl = app.dataUtil?.baseUrl ?: "https://www.vpngate.net"
+    val title = connection.hostName?.takeIf { it.isNotBlank() } ?: connection.ip.orEmpty()
+
     ModalBottomSheet(onDismissRequest = onDismiss) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .heightIn(max = 680.dp)
+                .verticalScroll(rememberScrollState())
                 .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp),
+                .padding(bottom = 28.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(14.dp),
             ) {
                 vn.unlimit.vpngate.ui.components.FlagImage(
                     url = "$baseUrl/images/flags/${connection.countryShort?.uppercase() ?: ""}.png",
                     countryCode = connection.countryShort,
                     modifier = Modifier.padding(top = 4.dp),
                 )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(title, style = MaterialTheme.typography.titleLarge)
+                    Text(
+                        connection.ip.orEmpty(),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val country = connection.countryLong?.takeIf { it.isNotBlank() }
+                    if (country != null) {
+                        Text(
+                            listOfNotNull(country, connection.countryShort?.takeIf { it.isNotBlank() })
+                                .joinToString(" · "),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+            }
+
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = MaterialTheme.shapes.large,
+                color = MaterialTheme.colorScheme.surfaceContainer,
+            ) {
+                Column(
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                ) {
+                    Text(
+                        stringResource(R.string.copy_label),
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                    Text(
+                        stringResource(R.string.copy_ip) + "  ·  " + stringResource(R.string.copy_hostname),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        OutlinedButton(onClick = onCopyIp, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.copy_ip))
+                        }
+                        OutlinedButton(onClick = onCopyHostname, modifier = Modifier.weight(1f)) {
+                            Text(stringResource(R.string.copy_hostname))
+                        }
+                    }
+                }
+            }
+
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Text(
-                    connection.ip ?: "",
-                    style = MaterialTheme.typography.titleLarge,
+                    stringResource(R.string.server_export_file),
+                    style = MaterialTheme.typography.titleSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                androidx.compose.material3.Button(
+                    onClick = onExportFile,
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    androidx.compose.material3.Icon(
+                        imageVector = androidx.compose.material.icons.Icons.Outlined.FileDownload,
+                        contentDescription = null,
+                    )
+                    androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+                    Text(stringResource(R.string.server_export_file))
+                }
+                OutlinedButton(onClick = onExportClipboard, modifier = Modifier.fillMaxWidth()) {
+                    androidx.compose.material3.Icon(
+                        imageVector = androidx.compose.material.icons.Icons.Outlined.ContentCopy,
+                        contentDescription = null,
+                    )
+                    androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
+                    Text(stringResource(R.string.server_export_clipboard))
+                }
             }
-            OutlinedButton(onClick = onCopyIp, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.copy_ip))
-            }
-            OutlinedButton(onClick = onCopyHostname, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.copy_hostname))
-            }
+
             TextButton(onClick = onDebugInfo, modifier = Modifier.fillMaxWidth()) {
                 Text(stringResource(R.string.collector_debug_source))
             }
-            // SERVER-ACTIONS: both outputs describe exactly this one row.
-            OutlinedButton(onClick = onExportClipboard, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.server_export_clipboard))
-            }
-            OutlinedButton(onClick = onExportFile, modifier = Modifier.fillMaxWidth()) {
-                Text(stringResource(R.string.server_export_file))
-            }
-            androidx.compose.material3.Button(
+            androidx.compose.material3.OutlinedButton(
                 onClick = onDelete,
                 modifier = Modifier.fillMaxWidth(),
-                colors = androidx.compose.material3.ButtonDefaults.buttonColors(
-                    containerColor = MaterialTheme.colorScheme.error,
-                    contentColor = MaterialTheme.colorScheme.onError,
+                colors = androidx.compose.material3.ButtonDefaults.outlinedButtonColors(
+                    contentColor = MaterialTheme.colorScheme.error,
                 ),
             ) {
+                androidx.compose.material3.Icon(
+                    imageVector = androidx.compose.material.icons.Icons.Outlined.DeleteOutline,
+                    contentDescription = null,
+                )
+                androidx.compose.foundation.layout.Spacer(Modifier.size(8.dp))
                 Text(stringResource(R.string.server_delete))
             }
         }
