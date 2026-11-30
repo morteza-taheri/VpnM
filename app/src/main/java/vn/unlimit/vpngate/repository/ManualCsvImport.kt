@@ -322,6 +322,10 @@ object ManualCsvImport {
                 continue
             }
             if (fields(buffer.toString()) < expected && fields(line) < expected) {
+                // Preserve a real RFC-4180 newline inside a quoted field.
+                // Only remove hard-wrap boundaries when the CSV parser is
+                // currently outside quotes (e.g. a messenger-wrapped Base64).
+                if (isInsideQuotedField(buffer)) buffer.append('\n')
                 buffer.append(line)
             } else {
                 flush()
@@ -330,6 +334,23 @@ object ManualCsvImport {
         }
         flush()
         return out.joinToString("\n")
+    }
+
+    /** True when the accumulated CSV fragment has an open quoted field. */
+    private fun isInsideQuotedField(value: CharSequence): Boolean {
+        var quoted = false
+        var index = 0
+        while (index < value.length) {
+            if (value[index] == '"') {
+                if (quoted && index + 1 < value.length && value[index + 1] == '"') {
+                    index++
+                } else {
+                    quoted = !quoted
+                }
+            }
+            index++
+        }
+        return quoted
     }
 
     /**
