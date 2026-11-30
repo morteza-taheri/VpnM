@@ -1595,10 +1595,9 @@ fun SettingsScreen(
  * limit" by truncating: it returns the bytes only when the whole stream fit.
  * Silently importing a truncated profile list would be worse than refusing it.
  *
- * Returns null both for oversize and for a read failure; the caller reports a
- * single "too large / unreadable" line, because from the user's point of view
- * the file could not be used either way and a precise distinction would only
- * invite them to retry the same file.
+ * Returns null only when the byte limit is exceeded. IO failures propagate
+ * to the caller so a cloud-provider/network error is not misreported as an
+ * oversized file; UTF-8 decoding is also performed strictly by the caller.
  */
 internal fun readCappedUtf8(input: java.io.InputStream, maxBytes: Int): ByteArray? {
     val buffer = java.io.ByteArrayOutputStream(minOf(maxBytes, 8192))
