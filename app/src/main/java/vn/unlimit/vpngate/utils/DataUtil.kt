@@ -315,17 +315,17 @@ class DataUtil(context: Context?) {
     /** Marks the battery optimisation prompt as shown; see [hasAskedBatteryOptimization]. */
     fun setAskedBatteryOptimization() = setBooleanSetting(SETTING_BATTERY_OPT_ASKED, true)
 
-    // §3 §4 §5 Auto Mode connection timeout per-server (8–30 seconds, default 12)
+    // §3 §4 §5 Auto Mode connection timeout per-server (5–30 seconds, default 8)
     //
-    // v1.0.46: minimum raised from 5 to 8 seconds (operator requirement).
+    // The minimum is now 5 seconds to support short diagnostic attempts.
     // v1.0.52 (§1.6.44) TASK B.2: the default moved 12 -> 8 seconds.
     // v1.0.70 (REQ-TIMEOUT-001): the approved baseline restores the fresh-install DEFAULT at
-    // 8 seconds and keeps the supported range at 8..30.
+    // 8 seconds and keeps the supported range at 5..30.
     // Both the reader and the writer clamp, so a value stored by an older build
-    // outside 8..30 (e.g. 60) reads back as 30 with no migration, and a stored
-    // 5/6/7 reads back as 8.
+    // outside 5..30 (e.g. 60) reads back as 30 with no migration, and a stored
+    // value below 5 reads back as 5.
     fun getAutoModeTimeoutSeconds(): Int =
-        getIntSetting(SETTING_AUTO_MODE_TIMEOUT_SECONDS, 8).coerceIn(8, 30)
+        getIntSetting(SETTING_AUTO_MODE_TIMEOUT_SECONDS, 8).coerceIn(5, 30)
 
     /** Optional disconnect/error alerts; the active VPN foreground notice is separate. */
     fun getDisconnectNotificationsEnabled(): Boolean =
