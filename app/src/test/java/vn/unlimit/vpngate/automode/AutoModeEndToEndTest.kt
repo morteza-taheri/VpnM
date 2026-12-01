@@ -245,4 +245,46 @@ class AutoModeEndToEndTest {
                 text.contains("select<Boolean>"),
         )
     }
+
+    @Test
+    fun eachProtocolReceivesItsOwnFullTimeoutBudget() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val timeouts = mutableListOf<Long>()
+        val protocols = mutableListOf<AutoModeProtocol>()
+        val adapter = object : AutoModeController.ConnectionAdapter {
+            override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol) {
+                protocols += protocol
+            }
+            override suspend fun disconnect() = Unit
+            override suspend fun awaitTunnel(protocol: AutoModeProtocol, timeoutMs: Long): Boolean {
+                timeouts += timeoutMs
+                // First protocol fails; the second succeeds. Both must receive
+                // the full configured budget rather than sharing one server timer.
+                return timeouts.size == 2
+            }
+            override fun log(message: String) = Unit
+        }
+        val controller = AutoModeController(
+            scope = scope,
+            adapter = adapter,
+            protocolPriorityProvider = {
+                listOf(AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_TCP)
+            },
+            serverProvider = {
+                listOf(server("dual-protocol", 1_000_000L, seTcp = true, seUdp = true))
+            },
+            attemptTimeoutMsProvider = { 200L },
+        )
+
+        controller.start()
+        controller.settle()
+
+        assertTrue("second protocol should connect", controller.state.value is AutoModeState.Connected)
+        assertEquals(
+            listOf(AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_TCP),
+            protocols,
+        )
+        assertEquals("each protocol gets the full independent timeout", listOf(200L, 200L), timeouts)
+        scope.cancel()
+    }
 }
