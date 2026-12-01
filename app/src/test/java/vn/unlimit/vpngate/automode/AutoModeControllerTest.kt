@@ -34,6 +34,7 @@ class AutoModeControllerTest {
         // ConcurrentModificationException under that load (flaky 2 of 4 full runs).
         val logs = java.util.concurrent.CopyOnWriteArrayList<String>()
         val failing = mutableSetOf<String>()
+        val failingProtocols = mutableSetOf<Pair<String, AutoModeProtocol>>()
         val connectThrowing = mutableSetOf<String>()
         val slow = mutableSetOf<String>()
         /** BLOCK v1.0.75 (D-1): hosts whose FIRST awaitTunnel hangs, later waits fail fast. */
@@ -198,7 +199,7 @@ class AutoModeControllerTest {
                 }
             }
             if (delayMs > 0) kotlinx.coroutines.delay(delayMs)
-            return hostname !in failing
+            return hostname !in failing && (hostname to protocol) !in failingProtocols
         }
 
         /**
@@ -4446,6 +4447,29 @@ val sstp = AutoModeCandidate(
             2,
             adapter.connects.size,
         )
+    }
+
+    @Test
+    fun `fastPathFailureContinuesWithNextEnabledProtocolOnSameServer`() = runBlocking {
+        adapter.failingProtocols += "known" to AutoModeProtocol.SOFTETHER_UDP
+        val c = controller(
+            servers = listOf(server("known", seUdp = true), server("other")),
+            priorities = listOf(AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_TCP),
+            networkType = NetworkType.WIFI,
+            history = mapOf(
+                "known" to knownGood("known", NetworkType.WIFI, protocol = AutoModeProtocol.SOFTETHER_TCP.id),
+            ),
+        )
+
+        val terminal = c.awaitTerminalAfterStart()
+
+        assertTrue("expected Connected, got $terminal", terminal is AutoModeState.Connected)
+        assertEquals("the fast path must honor the first user-priority protocol", AutoModeProtocol.SOFTETHER_UDP, adapter.connects[0].second)
+        assertEquals("the same server must continue with the next enabled protocol", listOf(
+            "known" to AutoModeProtocol.SOFTETHER_UDP,
+            "known" to AutoModeProtocol.SOFTETHER_TCP,
+        ), adapter.connects.take(2))
+        assertEquals("the second protocol on the same server should connect", "known", (terminal as AutoModeState.Connected).hostname)
     }
 
     @Test
