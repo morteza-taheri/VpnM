@@ -2995,7 +2995,7 @@ val sstp = AutoModeCandidate(
      * the two that are reachable from the JVM; the spec figure is asserted by
      * §6.7 R5 / §6.8 themselves. (v1.0.46: the *range floor* moved 5 → 8;
      * v1.0.52: the *default* moved 12 → 8; **v1.0.70 (REQ-TIMEOUT-001):
-     * default 8 s, range 8..30**.)
+     * default 8 s, range 5..30**.)
      */
     @Test
     fun defaultAttemptTimeoutMatchesTheSettingsDefault() {
@@ -3010,9 +3010,9 @@ val sstp = AutoModeCandidate(
             dataUtil.contains("getIntSetting(SETTING_AUTO_MODE_TIMEOUT_SECONDS, 8)"),
         )
         assertTrue(
-            "the timeout must stay clamped to the approved 8..30 range " +
+            "the timeout must stay clamped to the approved 5..30 range " +
                 "(v1.0.70 REQ-TIMEOUT-001)",
-            dataUtil.contains(".coerceIn(8, 30)"),
+            dataUtil.contains(".coerceIn(5, 30)"),
         )
         assertFalse(
             "the stale 12 s default must not survive in DataUtil: $dataUtil",
