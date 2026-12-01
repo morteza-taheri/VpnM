@@ -53,9 +53,9 @@ class AutoModeController(
     private val serverProvider: suspend () -> List<AutoModeCandidate>,
     /** Called when a tunnel is verified so the caller can persist it (Â§19). */
     private val onSuccess: (AutoModeCandidate, AutoModeProtocol) -> Unit = { _, _ -> },
-    /** Total per-server dial budget in ms, shared across protocols (Â§11). */
+    /** Timeout budget in ms for EACH protocol attempt (Â§11). */
     /**
-     * v1.0.42 (§1.6.35 / F1): per-server timeout in ms, read through a
+     * v1.0.42 (§1.6.35 / F1): per-protocol timeout in ms, read through a
      * **provider** instead of being frozen at construction.
      *
      * `AutoModeEngine.ensure()` builds this controller exactly once (the
@@ -2740,7 +2740,7 @@ enum class AttemptOutcome {
                     "skipping them instead of waiting for a timeout",
             )
         }
-        adapter.log("[AUTO] Connection budget = ${attemptTimeoutMs() / 1000} seconds per server (shared across protocols)")
+        adapter.log("[AUTO] Connection budget = ${attemptTimeoutMs() / 1000} seconds per protocol")
 
         val requested = overrideServers ?: serverProvider()
         // BLOCK v1.0.75 (C3): a Next/continuation run (overrideServers set) must
@@ -3161,7 +3161,6 @@ enum class AttemptOutcome {
                 adapter.log("[AUTO] Skipping ${server.hostname ?: server.ip}: no supported protocol")
                 continue
             }
-            val serverDeadlineMs = System.currentTimeMillis() + attemptTimeoutMs()
             val serverTargets = probeTargets(listOf(server), priorities)
             if (reachabilityFilter != null && serverTargets.isNotEmpty()) {
                 val probeStartedAt = System.currentTimeMillis()
@@ -3235,12 +3234,11 @@ enum class AttemptOutcome {
             var lastAttemptStartedAt: Long? = null
             for (protocol in protocolOrder) {
                 if (!currentCoroutineContext().isActive) return
-                val remainingServerBudgetMs = serverDeadlineMs - System.currentTimeMillis()
-                if (remainingServerBudgetMs <= 0L) {
-                    adapter.log("[AUTO] Server budget exhausted for ${server.hostname ?: server.ip}; moving on")
-                    break
-                }
-                val protocolTimeoutMs = minOf(attemptTimeoutMs(), remainingServerBudgetMs)
+                // The configured timeout is a PER-PROTOCOL attempt budget.
+                // Do not share one deadline across the server's protocols: with
+                // three usable protocols and T=8s, each protocol receives its
+                // own 8s window (up to 24s total, excluding probe/teardown time).
+                val protocolTimeoutMs = attemptTimeoutMs()
 
                 // F.29: measured from here, so `durationMs` describes the attempt
                 // rather than the run. The network type is read per attempt — the
@@ -3659,11 +3657,9 @@ enum class AttemptOutcome {
                         // its turn rather than being skipped.
                         continue
                     }
-                    val retryBudgetMs = (serverDeadlineMs - System.currentTimeMillis()).coerceAtLeast(0L)
-                    if (retryBudgetMs <= 0L) {
-                        adapter.log("[AUTO] Server budget exhausted before native retry")
-                        break
-                    }
+                    // A native-slot retry belongs to this protocol attempt;
+                    // it must not consume the next protocol's independent budget.
+                    val retryBudgetMs = protocolTimeoutMs
                     val retryOutcome = adapter.awaitArmedOutcome(protocol, retryBudgetMs)
                     if (!currentCoroutineContext().isActive) return
                     if (retryOutcome == AttemptOutcome.TUNNEL_UP) {
