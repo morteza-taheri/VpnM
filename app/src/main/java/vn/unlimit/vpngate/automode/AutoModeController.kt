@@ -1706,7 +1706,9 @@ enum class AttemptOutcome {
         } else {
             synchronized(reconnectLock) {
                 val next = (attemptsPerProtocol[protocolKey] ?: 0) + 1
-                attemptsPerProtocol[protocolKey] = next.coerceAtMost(perProtocolLimit)
+                // Keep the exhausted marker (limit + 1) so subsequent drops
+                // cannot make the protocol eligible again accidentally.
+                attemptsPerProtocol[protocolKey] = next.coerceAtMost(perProtocolLimit + 1)
                 next
             }
         }
@@ -2969,6 +2971,26 @@ enum class AttemptOutcome {
             .sortedForAutoConnect(history, runNetworkType)
         adapter.log("[AUTO] Servers available = ${all.size}")
         adapter.log("[AUTO] Sorted by quality")
+
+        // If every currently usable server/protocol pair has consumed its
+        // reconnect allowance, begin a fresh Auto Mode cycle rather than
+        // ending in ERROR_NO_SERVER. Within a cycle, exhausted protocols stay
+        // skipped while the remaining protocols/servers are attempted.
+        if (runOrigin == ConnectionOrigin.AUTO_RECONNECT) {
+            val retryLimit = maxAttemptsPerServer().coerceAtLeast(1)
+            val anyProtocolRemaining = qualitySorted.any { candidate ->
+                usableProtocols(candidate, priorities).any { protocol ->
+                    val key = "${serverKey(candidate)}|${protocol.id}"
+                    synchronized(reconnectLock) {
+                        (attemptsPerProtocol[key] ?: 0) <= retryLimit
+                    }
+                }
+            }
+            if (!anyProtocolRemaining) {
+                synchronized(reconnectLock) { attemptsPerProtocol.clear() }
+                adapter.log("[AUTO] All server/protocol reconnect allowances exhausted; starting a fresh cycle")
+            }
+        }
 
         // Protocol retry allowances are enforced in each server's protocol
         // list below. Keep the server quality ranking unchanged.
