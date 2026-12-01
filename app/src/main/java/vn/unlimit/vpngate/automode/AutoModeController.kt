@@ -2962,9 +2962,25 @@ enum class AttemptOutcome {
             }
         }
 
-        val qualitySorted = throughputRanked
+        val qualitySortedByQuality = throughputRanked
             .withActiveRtt(priorities)
             .sortedForAutoConnect(history, runNetworkType)
+        // An unexpected drop seeds its server as the recovery target. Preserve
+        // that target at the head after quality sorting so the remaining
+        // protocols on that server are tested before a different server.
+        val qualitySorted = if (runOrigin == ConnectionOrigin.AUTO_RECONNECT && reconnectTarget != null) {
+            val targetKey = serverKey(reconnectTarget)
+            val targetIndex = qualitySortedByQuality.indexOfFirst { serverKey(it) == targetKey }
+            if (targetIndex > 0) {
+                adapter.log("[AUTO] Recovery target ${reconnectTarget.hostname ?: reconnectTarget.ip} moved ahead of quality-ranked servers")
+                listOf(qualitySortedByQuality[targetIndex]) +
+                    qualitySortedByQuality.filterIndexed { index, _ -> index != targetIndex }
+            } else {
+                qualitySortedByQuality
+            }
+        } else {
+            qualitySortedByQuality
+        }
         adapter.log("[AUTO] Servers available = ${all.size}")
         adapter.log("[AUTO] Sorted by quality")
 
