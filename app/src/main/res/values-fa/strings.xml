@@ -233,10 +233,10 @@
     <string name="setting_auto_protocol_priority_hint">پروتکل‌ها را فعال و مرتب کنید؛ اتصال خودکار روی هر سرور به‌ترتیب از بالا آن‌ها را امتحان می‌کند.</string>
     <string name="setting_auto_protocol_priority_default">هیچ‌کدام فعال نیست</string>
     <string name="setting_auto_protocol_priority_rank">اولویت #%1$d</string>
-    <string name="setting_auto_timeout_label">مهلت اتصال به هر سرور در حالت خودکار</string>
+    <string name="setting_auto_timeout_label">مهلت تلاش برای هر پروتکل در حالت خودکار</string>
     <string name="setting_auto_timeout_subtitle">این زمان بودجهٔ کل هر سرور است و بین پروتکل‌های فعال آن مشترک است.</string>
-    <string name="setting_auto_max_attempts_label">تعداد تلاش روی هر سرور</string>
-    <string name="setting_auto_max_attempts_subtitle">بعد از این تعداد تلاش روی یک سرور، حالت خودکار سراغ سرور بعدی می‌رود.</string>
+    <string name="setting_auto_max_attempts_label">تعداد تلاش مجدد برای هر پروتکل</string>
+    <string name="setting_auto_max_attempts_subtitle">پس از این تعداد قطع اتصال غیرمنتظره روی یک پروتکل در یک سرور، آن پروتکل موقتاً کنار گذاشته می‌شود و پروتکل بعدی امتحان می‌شود.</string>
     <string name="setting_auto_max_attempts_value">تا %1$d بار</string>
     <string name="setting_auto_reconnect_label">اتصال همیشکی اتوکانکت</string>
     <string name="setting_auto_reconnect_hint">در صورت قطع غیرمنتظره اتصال در حالت خودکار، به‌طور خودکار تلاش به reconnect می‌شود.</string>
