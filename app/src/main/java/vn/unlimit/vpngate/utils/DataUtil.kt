@@ -315,7 +315,7 @@ class DataUtil(context: Context?) {
     /** Marks the battery optimisation prompt as shown; see [hasAskedBatteryOptimization]. */
     fun setAskedBatteryOptimization() = setBooleanSetting(SETTING_BATTERY_OPT_ASKED, true)
 
-    // §3 §4 §5 Auto Mode connection timeout per-server (5–30 seconds, default 8)
+    // §3 §4 §5 Auto Mode timeout per protocol (5–30 seconds, default 8)
     //
     // The minimum is now 5 seconds to support short diagnostic attempts.
     // v1.0.52 (§1.6.44) TASK B.2: the default moved 12 -> 8 seconds.
@@ -821,7 +821,7 @@ class DataUtil(context: Context?) {
         const val SETTING_AUTO_MODE_TIMEOUT_SECONDS: String = "SETTING_AUTO_MODE_TIMEOUT_SECONDS"
 
         /**
-         * v1.0.88 — per-server reconnect budget for Auto Mode. See
+         * Auto Mode per-protocol reconnect-attempt limit. See
          * [getAutoMaxAttemptsPerServer].
          */
         const val SETTING_AUTO_MAX_ATTEMPTS_PER_SERVER: String =
