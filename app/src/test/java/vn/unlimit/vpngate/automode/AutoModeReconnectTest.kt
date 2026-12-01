@@ -179,19 +179,19 @@ class AutoModeReconnectTest {
         controller.awaitConnected()
         assertNotNull("precondition: a tunnel is owned", controller.state.value)
 
-        val beforeBeta = adapter.connects.count { it.first == "beta" }
-        // Simulate the armed-path loss. The reconnect must rotate to another
-        // candidate before retrying the server that just dropped.
+        val beforeAlpha = adapter.connects.count { it.first == "alpha" }
+        // The first reconnect must continue with the dropped protocol on the
+        // same server while that protocol still has retry allowance.
         invokeArmedTunnelLost(controller)
 
         val deadline = System.currentTimeMillis() + 5_000
         while (System.currentTimeMillis() < deadline) {
-            if (adapter.connects.count { it.first == "beta" } > beforeBeta) break
+            if (adapter.connects.count { it.first == "alpha" } > beforeAlpha) break
             delay(10)
         }
         assertTrue(
-            "expected reconnect to rotate to beta before alpha; connects=${adapter.connects}",
-            adapter.connects.count { it.first == "beta" } > beforeBeta,
+            "expected the same server/protocol to be retried first; connects=${adapter.connects}",
+            adapter.connects.count { it.first == "alpha" } > beforeAlpha,
         )
         assertTrue(
             "expected the reconnect log line; logs=${adapter.logs}",
