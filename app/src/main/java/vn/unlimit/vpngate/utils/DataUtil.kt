@@ -332,7 +332,7 @@ class DataUtil(context: Context?) {
         getBooleanSetting(SETTING_NOTIFY_DISCONNECT_ERRORS, DEFAULT_NOTIFY_DISCONNECT_ERRORS)
 
     fun setAutoModeTimeoutSeconds(seconds: Int) {
-        setIntSetting(SETTING_AUTO_MODE_TIMEOUT_SECONDS, seconds.coerceIn(8, 30))
+        setIntSetting(SETTING_AUTO_MODE_TIMEOUT_SECONDS, seconds.coerceIn(5, 30))
     }
 
     /**
