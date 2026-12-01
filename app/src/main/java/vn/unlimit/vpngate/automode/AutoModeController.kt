@@ -1760,7 +1760,11 @@ enum class AttemptOutcome {
         // Keep the dropped server first while its other enabled protocols
         // still have reconnect allowance. Exhausted protocols are filtered
         // individually in runAutoMode; skip the server only when none remain.
-        val rotateAway = plan.rotateAwayFromDropped
+        // Do not rotate away merely because the session-wide backoff advanced:
+        // this recovery cycle must continue through this server's enabled
+        // protocols in user priority order. A protocol is skipped only after
+        // its own configured reconnect allowance is consumed.
+        val rotateAway = false
         val tail = remaining.filterNot { serverKey(it) == droppedKey }
         // BLOCK v1.0.86 — an exhausted session must not become a dead end.
         //
