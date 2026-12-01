@@ -2583,8 +2583,7 @@ enum class AttemptOutcome {
     /**
      * BLOCK v1.0.75 (C3/D-5) — the best known-good server and the protocol to
      * dial it with, or null when the fast path does not apply. "Best" is the
-     * same quality comparator; the protocol is the REMEMBERED one (D-6) when it
-     * is still enabled and usable, else the first usable one.
+     * same quality comparator; the first usable protocol in the user's current priority list.
      */
     private fun knownGoodFastTarget(
         all: List<AutoModeCandidate>,
@@ -2854,7 +2853,7 @@ enum class AttemptOutcome {
 
         // BLOCK v1.0.75 (C3/D-5) — the last-known-good fast path. A USER-STARTED
         // run (not a Next continuation, not a reconnect override) first dials the
-        // best known-good server with its remembered protocol, BEFORE the quality
+        // best known-good server with its first user-priority usable protocol, BEFORE the quality
         // sort and the reachability probe. One attempt, the normal per-attempt
         // timeout; on failure the server is marked attempted and the normal
         // pipeline runs. The log names the path and the elapsed time.
