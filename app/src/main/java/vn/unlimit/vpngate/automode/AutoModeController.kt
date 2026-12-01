@@ -2601,25 +2601,19 @@ enum class AttemptOutcome {
             .firstOrNull() ?: return null
         val usable = usableProtocols(best, priorities)
         if (usable.isEmpty()) return null
-        val remembered = history.viewOf(best)?.lastSuccessProtocol
-            ?.let { id -> usable.firstOrNull { it.id == id } }
-        return best to (remembered ?: usable.first())
+        // The user's current Wi-Fi/Cellular priority is authoritative.
+        // Connection history may rank servers, but must never reorder protocols.
+        return best to usable.first()
     }
 
     /**
-     * BLOCK v1.0.75 (C4/D-6) — a server WITH history tries its last successful
-     * protocol first. Only the order changes: a protocol the user disabled is
-     * never introduced (the input list is already the enabled+usable set), and
-     * every other protocol keeps its relative order.
+     * The user-configured protocol order is authoritative on every run.
+     * History may influence server ranking, but never protocol priority.
      */
     internal fun orderWithRememberedProtocol(
         supported: List<AutoModeProtocol>,
         view: ServerHistoryView?,
-    ): List<AutoModeProtocol> {
-        val rememberedId = view?.lastSuccessProtocol ?: return supported
-        val remembered = supported.firstOrNull { it.id == rememberedId } ?: return supported
-        return listOf(remembered) + supported.filterNot { it === remembered }
-    }
+    ): List<AutoModeProtocol> = supported
 
     /**
      * F.29 §10: reorder **only within** `[from, to)` — one run of candidates the
@@ -3183,9 +3177,8 @@ enum class AttemptOutcome {
                         "in ${System.currentTimeMillis() - probeStartedAt}ms",
                 )
             }
-            // BLOCK v1.0.75 (C4/D-6): a server WITH history tries its last
-            // successful protocol first; enablement and the user's relative
-            // order are otherwise untouched.
+            // The enabled protocol list already follows the user's saved
+            // Wi-Fi/Cellular priority; history must not reorder this sequence.
             val protocolOrder = orderWithRememberedProtocol(supported, history.viewOf(server))
             attempt++
             sessionAttempts++
