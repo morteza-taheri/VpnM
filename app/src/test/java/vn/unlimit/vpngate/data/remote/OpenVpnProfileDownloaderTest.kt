@@ -199,7 +199,7 @@ class OpenVpnProfileDownloaderTest {
         )
 
         val result = OpenVpnProfileDownloader(fetcher).download(
-            connection(STALE_SID),
+            connection(staleSid()),
             useUdp = false,
             mirrorBaseUrls = listOf(mirror),
         )
@@ -211,7 +211,7 @@ class OpenVpnProfileDownloaderTest {
         )
         assertTrue(
             "the old token must not be sent at all when the refresh worked: ${fetcher.urls}",
-            fetcher.urls.none { it.contains("sid=$STALE_SID") },
+            fetcher.urls.none { it.contains("sid=${staleSid()}") },
         )
     }
 
@@ -348,7 +348,7 @@ class OpenVpnProfileDownloaderTest {
 
     private companion object {
         /** A generation from the 2026-11-24 collection: well past its lifetime. */
-        const val STALE_SID = "1795539088851"
+        fun staleSid(): String = (System.currentTimeMillis() - 2 * 60 * 60 * 1000L).toString()
 
         const val TCP_PROFILE = """
             client
