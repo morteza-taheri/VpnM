@@ -1712,7 +1712,7 @@ enum class AttemptOutcome {
                 next
             }
         }
-        val protocolBudgetSpent = protocolKey != null && attemptsOnDropped >= perProtocolLimit
+        val protocolBudgetSpent = protocolKey != null && attemptsOnDropped > perProtocolLimit
 
         adapter.log(
             "[AUTO] Unexpected disconnect: ${droppedServer?.hostname ?: droppedServer?.ip ?: "unknown"}; " +
@@ -1725,7 +1725,7 @@ enum class AttemptOutcome {
             adapter.log(
                 "[AUTO] ${droppedServer?.hostname ?: droppedServer?.ip ?: "unknown"}/" +
                     "${droppedProtocol?.id} reached $perProtocolLimit reconnect attempt(s); " +
-                    "this protocol is exhausted for the current Auto Mode session",
+                    "this protocol has used its configured reconnect allowance",
             )
         }
 
@@ -2970,42 +2970,9 @@ enum class AttemptOutcome {
         adapter.log("[AUTO] Servers available = ${all.size}")
         adapter.log("[AUTO] Sorted by quality")
 
-        // v1.0.88 — the per-server budget must survive the quality sort.
-        //
-        // The reconnect path puts a spent server LAST in the override list
-        // (`tail + listOf(droppedServer)`), but that order was thrown away two
-        // lines above: `sortedForAutoConnect` ranks by quality, and an unstable
-        // server that just dropped is usually still one of the fastest — so it
-        // went straight back to position #1 and the loop continued. Device log
-        // 2026-11-25 with the budget set to 1:
-        //
-        //   10:40:46  public-vpn-102 reached 1 attempt(s) on this server; moving to the next one
-        //   10:40:59  Trying #1 public-vpn-102          <-- rotation undone by the sort
-        //
-        // Moving them to the tail AFTER the sort is the smallest change that
-        // makes the setting mean what it says: quality still ranks everything
-        // the user has not exhausted, and an exhausted server is only dialled
-        // when nothing else is left. `quarantine` covers the rapid-drop case
-        // separately; this covers the "used its allowance" case, which needs no
-        // second drop to trigger.
-        val budgetLimit = maxAttemptsPerServer().coerceAtLeast(1)
-        val spentKeys = synchronized(reconnectLock) {
-            attemptsPerServer.filterValues { it >= budgetLimit }.keys.toSet()
-        }
-        val ranked = if (spentKeys.isEmpty()) {
-            qualitySorted
-        } else {
-            val (exhausted, rest) = qualitySorted.partition { serverKey(it) in spentKeys }
-            if (exhausted.isNotEmpty() && rest.isNotEmpty()) {
-                adapter.log(
-                    "[AUTO] Deferring ${exhausted.size} server(s) that used their " +
-                        "$budgetLimit attempt(s): " +
-                        exhausted.take(3).joinToString(", ") { it.hostname ?: it.ip ?: "?" } +
-                        if (exhausted.size > 3) ", …" else "",
-                )
-            }
-            rest + exhausted
-        }
+        // Protocol retry allowances are enforced in the per-server protocol
+        // list below. Keep the server quality ranking unchanged.
+        val ranked = qualitySorted
 
         // Reachability is lazy: test only the server about to be dialled.
         // The first connection no longer waits for probes across the full catalogue.
@@ -3156,12 +3123,12 @@ enum class AttemptOutcome {
                 } else {
                     val protocolKey = "${serverKey(server)}|${protocol.id}"
                     synchronized(reconnectLock) {
-                        (attemptsPerProtocol[protocolKey] ?: 0) >= maxAttemptsPerServer().coerceAtLeast(1)
+                        (attemptsPerProtocol[protocolKey] ?: 0) > maxAttemptsPerServer().coerceAtLeast(1)
                     }
                 }
             }
             if (supported.isEmpty()) {
-                adapter.log("[AUTO] Skipping ${server.hostname ?: server.ip}: no supported protocol")
+                adapter.log("[AUTO] Skipping ${server.hostname ?: server.ip}: no enabled protocol with remaining reconnect allowance")
                 continue
             }
             val serverTargets = probeTargets(listOf(server), priorities)
