@@ -254,6 +254,7 @@ class AutoModeEndToEndTest {
         val adapter = object : AutoModeController.ConnectionAdapter {
             override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol) {
                 protocols += protocol
+                kotlinx.coroutines.delay(100L) // connect setup consumes this protocol's own deadline
             }
             override suspend fun disconnect() = Unit
             override suspend fun awaitTunnel(protocol: AutoModeProtocol, timeoutMs: Long): Boolean {
@@ -273,7 +274,7 @@ class AutoModeEndToEndTest {
             serverProvider = {
                 listOf(server("dual-protocol", 1_000_000L, seTcp = true, seUdp = true))
             },
-            attemptTimeoutMsProvider = { 200L },
+            attemptTimeoutMsProvider = { 2_000L },
         )
 
         controller.start()
@@ -284,7 +285,11 @@ class AutoModeEndToEndTest {
             listOf(AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_TCP),
             protocols,
         )
-        assertEquals("each protocol gets the full independent timeout", listOf(200L, 200L), timeouts)
+        assertEquals(2, timeouts.size)
+        assertTrue(
+            "each protocol must retain its own ~2-second budget after its 100 ms connect setup: $timeouts",
+            timeouts.all { it in 1_500L..2_000L },
+        )
         scope.cancel()
     }
 }
