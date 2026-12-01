@@ -1575,7 +1575,7 @@ enum class AttemptOutcome {
         // below closes all three, but two of them can fire in the same instant
         // before it runs. That was harmless when the only consumer was a
         // session-wide backoff ladder; it is NOT harmless now that a
-        // per-server attempt counter is incremented here — a double report
+        // per-protocol attempt counter is incremented here — a double report
         // would spend two of the server's attempts for one drop and move on
         // early. Compare-and-set, so exactly one caller wins.
         if (!lossReported.compareAndSet(false, true)) {
@@ -1688,11 +1688,11 @@ enum class AttemptOutcome {
         // leaves Auto Mode permanently dead.
         val plan = recoveryPolicy.recordFailure()
 
-        // v1.0.88 — the per-server budget the operator can now set.
+        // The configured reconnect allowance is tracked independently per protocol.
         //
         // `plan` above is a SESSION-wide backoff ladder: it bounds how hard the
         // whole run retries, but it cannot answer "this one host has flapped
-        // three times, stop dialling it". That question needs a per-server
+        // three times, stop dialling it". That question needs a server/protocol
         // counter, which is this one. When a server spends its allowance it is
         // pushed to the back of the queue (never removed — removing it would
         // turn "move on" into ERROR_NO_SERVER when it is the only candidate)
@@ -1860,7 +1860,7 @@ enum class AttemptOutcome {
      * Set by the first [reportArmedTunnelLoss] for an established tunnel and
      * cleared when a new tunnel is published, so the three armed loss sources
      * (OS callback, 1 s poll, liveness watchdog) cannot each advance the
-     * per-server attempt budget for one drop. See the comment at the
+     * per-protocol attempt budget for one drop. See the comment at the
      * compare-and-set for why that matters.
      */
     private val lossReported = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -1894,7 +1894,7 @@ enum class AttemptOutcome {
      * v1.0.88 — how many times each server has been re-dialled since it last
      * produced a working tunnel, keyed by [serverKey].
      *
-     * This is the per-server budget behind the "max attempts per server"
+     * This is the per-protocol retry budget behind the "max attempts per protocol"
      * setting. It is deliberately NOT [AutoModeRecoveryPolicy]'s counter:
      * that one is a session-wide backoff ladder, while this one answers the
      * operator's question — "how many times am I willing to sit through this
@@ -2160,7 +2160,7 @@ enum class AttemptOutcome {
      */
     private fun resetReconnectBudget() {
         synchronized(reconnectLock) { reconnectTimestamps.clear() }
-        // v1.0.88: a user-initiated start or stop ends the per-server budget
+        // A user-initiated start or stop ends the per-protocol retry budget
         // session too. Without this, a server that had already used its
         // attempts would stay deprioritised after the user pressed the button
         // again, which is not what "start" means.
@@ -2970,7 +2970,7 @@ enum class AttemptOutcome {
         adapter.log("[AUTO] Servers available = ${all.size}")
         adapter.log("[AUTO] Sorted by quality")
 
-        // Protocol retry allowances are enforced in the per-server protocol
+        // Protocol retry allowances are enforced in each server's protocol
         // list below. Keep the server quality ranking unchanged.
         val ranked = qualitySorted
 
