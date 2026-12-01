@@ -2885,8 +2885,19 @@ enum class AttemptOutcome {
                 adapter.armTunnelWatch(fastProtocol)
                 var fastOutcome: AttemptOutcome? = null
                 try {
-                    adapter.connect(fastServer, fastProtocol)
-                    fastOutcome = adapter.awaitArmedOutcome(fastProtocol, attemptTimeoutMs())
+                    val fastDeadlineMs = fastStartedAt + attemptTimeoutMs()
+                    val fastConnectCompleted = withTimeoutOrNull(
+                        (fastDeadlineMs - System.currentTimeMillis()).coerceAtLeast(0L),
+                    ) {
+                        adapter.connect(fastServer, fastProtocol)
+                        true
+                    } ?: false
+                    val fastRemainingMs = (fastDeadlineMs - System.currentTimeMillis()).coerceAtLeast(0L)
+                    fastOutcome = if (fastConnectCompleted && fastRemainingMs > 0L) {
+                        adapter.awaitArmedOutcome(fastProtocol, fastRemainingMs)
+                    } else {
+                        AttemptOutcome.TIMED_OUT
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -3250,6 +3261,9 @@ enum class AttemptOutcome {
                 // user can move between Wi-Fi and mobile data mid-run, and the
                 // record should say which one this attempt actually used.
                 val attemptStartedAt = System.currentTimeMillis()
+                val protocolDeadlineMs = attemptStartedAt + protocolTimeoutMs
+                fun remainingProtocolBudgetMs(): Long =
+                    (protocolDeadlineMs - System.currentTimeMillis()).coerceAtLeast(0L)
                 val attemptToken = historyToken(runToken, server, protocol)
                 val attemptNetwork = safeNetworkType()
                 // Mirrored for the success funnel, which runs after this loop
@@ -3293,8 +3307,12 @@ enum class AttemptOutcome {
                     adapter.log("[AUTO] Reconnect dial $dialNumber/$retryLimit for ${protocol.id}")
                 }
 
+                var connectCompleted = false
                 try {
-                    adapter.connect(server, protocol)
+                    connectCompleted = withTimeoutOrNull(remainingProtocolBudgetMs()) {
+                        adapter.connect(server, protocol)
+                        true
+                    } ?: false
                 } catch (e: VpnPermissionMissingException) {
                     adapter.log("[AUTO] VPN permission missing; stopping Auto Mode")
                     // F.29 §8.4: a local failure. Recorded so the attempt is not
@@ -3352,7 +3370,12 @@ enum class AttemptOutcome {
                     )
                     continue
                 }
-                val outcome = adapter.awaitArmedOutcome(protocol, protocolTimeoutMs)
+                val remainingAfterConnectMs = remainingProtocolBudgetMs()
+                val outcome = if (connectCompleted && remainingAfterConnectMs > 0L) {
+                    adapter.awaitArmedOutcome(protocol, remainingAfterConnectMs)
+                } else {
+                    AttemptOutcome.TIMED_OUT
+                }
 
                 if (!currentCoroutineContext().isActive) return
 
@@ -3564,7 +3587,7 @@ enum class AttemptOutcome {
                     // as the slot is free, so a normal rotation pays nothing for the cap.
                     // Only an actually-held slot hits the budget, and the cap makes the
                     // "stuck" verdict arrive sooner rather than later.
-                    val slotWaitBudget = minOf(nativeSlotAwaitMs(), protocolTimeoutMs)
+                    val slotWaitBudget = minOf(nativeSlotAwaitMs(), remainingProtocolBudgetMs())
                     val released = adapter.awaitNativeSlotRelease(slotWaitBudget)
                     if (!released) {
                         // v1.0.37 (AUTOCONNECT-FIX-7, Fix-2): a slot-wait timeout no longer
@@ -3653,8 +3676,12 @@ enum class AttemptOutcome {
                                 "${server.hostname ?: server.ip}",
                     )
                     adapter.armTunnelWatch(protocol)
+                    val retryConnectCompleted: Boolean
                     try {
-                        adapter.connect(server, protocol)
+                        retryConnectCompleted = withTimeoutOrNull(remainingProtocolBudgetMs()) {
+                            adapter.connect(server, protocol)
+                            true
+                        } ?: false
                     } catch (e: VpnPermissionMissingException) {
                         adapter.log("[AUTO] VPN permission missing; stopping Auto Mode")
                         adapter.disconnect()
@@ -3676,10 +3703,14 @@ enum class AttemptOutcome {
                         // its turn rather than being skipped.
                         continue
                     }
-                    // A native-slot retry belongs to this protocol attempt;
-                    // it must not consume the next protocol's independent budget.
-                    val retryBudgetMs = protocolTimeoutMs
-                    val retryOutcome = adapter.awaitArmedOutcome(protocol, retryBudgetMs)
+                    // The native-slot retry shares the remaining deadline of
+                    // this protocol; it never receives a fresh timeout window.
+                    val retryBudgetMs = remainingProtocolBudgetMs()
+                    val retryOutcome = if (retryConnectCompleted && retryBudgetMs > 0L) {
+                        adapter.awaitArmedOutcome(protocol, retryBudgetMs)
+                    } else {
+                        AttemptOutcome.TIMED_OUT
+                    }
                     if (!currentCoroutineContext().isActive) return
                     if (retryOutcome == AttemptOutcome.TUNNEL_UP) {
                         connectedProtocol = protocol
@@ -3823,7 +3854,7 @@ enum class AttemptOutcome {
                 //
                 // NATIVE_ERROR short-circuits the wait entirely (no slot was ever
                 // acquired), so the cap only affects the outcomes that really hold the slot.
-                val postWaitBudget = minOf(nativeSlotAwaitMs(), protocolTimeoutMs)
+                val postWaitBudget = minOf(nativeSlotAwaitMs(), remainingProtocolBudgetMs())
                 val slotReleased =
                     outcome == AttemptOutcome.NATIVE_ERROR ||
                             adapter.awaitNativeSlotRelease(postWaitBudget)
