@@ -3147,7 +3147,7 @@ enum class AttemptOutcome {
                 alreadyTriedByFastPath || reconnectAllowanceSpent
             }
             if (supported.isEmpty()) {
-                adapter.log("[AUTO] Skipping ${server.hostname ?: server.ip}: no enabled protocol with remaining reconnect allowance")
+                adapter.log("[AUTO] Skipping ${server.hostname ?: server.ip}: no supported protocol with remaining reconnect allowance")
                 continue
             }
             val serverTargets = probeTargets(listOf(server), priorities)
