@@ -115,10 +115,11 @@ class AutoModeReconnectTest {
         recoveryPauseDelayMs: Long = 50L,
         /** v1.0.88: how many dials one server gets before Auto Mode moves on. */
         maxAttemptsPerServer: () -> Int = { 2 },
+        protocols: List<AutoModeProtocol> = listOf(AutoModeProtocol.SOFTETHER_UDP),
     ) = AutoModeController(
         scope = scope,
         adapter = adapter,
-        protocolPriorityProvider = { listOf(AutoModeProtocol.SOFTETHER_UDP) },
+        protocolPriorityProvider = { protocols },
         serverProvider = { servers },
         attemptTimeoutMsProvider = { 500 },
         autoReconnectEnabled = autoReconnectEnabled,
@@ -444,105 +445,106 @@ class AutoModeReconnectTest {
         )
     }
 
+
     // ==================================================================
-    // v1.0.88 — configurable attempts per server.
+    // Per-protocol reconnect allowance.
     //
-    // Operator report: "it keeps connecting and reconnecting on one unstable
-    // server". The reconnect budget used to be a session-wide counter that
-    // always re-dialled the same host exactly once (`rotateAwayFromDropped =
-    // consecutiveFailures > 1`), and the number was not configurable at all.
-    // These three cases pin the replacement: a per-server allowance that the
-    // setting controls, after which Auto Mode moves to the next candidate.
+    // The configured value is the number of reconnect dials permitted after
+    // unexpected tunnel drops for each server/protocol pair. Exhausting one
+    // protocol must not exhaust the other protocols on the same server.
     // ==================================================================
 
-    /** Wait until [host] has been dialled at least [times] times in total. */
-    private suspend fun awaitDialCount(host: String, times: Int) {
+    private suspend fun awaitDialCount(host: String, protocol: AutoModeProtocol, times: Int) {
         val deadline = System.currentTimeMillis() + 5_000
         while (System.currentTimeMillis() < deadline) {
-            if (adapter.connects.count { it.first == host } >= times) return
+            if (adapter.connects.count { it.first == host && it.second == protocol } >= times) return
             delay(10)
         }
-        error("expected $host to be dialled $times time(s); connects=${adapter.connects}")
+        error("expected $host/$protocol to be dialled $times time(s); connects=${adapter.connects}")
     }
 
     @Test
-    fun t14_limitOneMovesToTheNextServerAfterTheFirstDrop() = runBlocking {
+    fun oneRetryAllowanceAppliesToEachProtocolIndependently() = runBlocking {
         val servers = listOf(candidate("alpha"), candidate("beta"))
-        val controller = controller(servers = servers, maxAttemptsPerServer = { 1 })
+        val controller = controller(
+            servers = servers,
+            maxAttemptsPerServer = { 1 },
+            protocols = listOf(AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_TCP),
+        )
 
         controller.start()
         controller.awaitConnected()
-        assertEquals("precondition: the run starts on alpha", "alpha", adapter.connects.last().first)
+        assertEquals(AutoModeProtocol.SOFTETHER_UDP, adapter.connects.last().second)
 
+        // UDP drops: its first reconnect is allowed and stays on alpha.
         invokeArmedTunnelLost(controller)
+        awaitDialCount("alpha", AutoModeProtocol.SOFTETHER_UDP, 2)
+        controller.awaitConnected()
 
-        // With a limit of 1 the dropped server must NOT be re-dialled: the
-        // very next dial has to be a different host.
-        awaitDialCount("beta", 1)
+        // UDP drops again: its allowance is now spent, so TCP on the SAME
+        // server must be tried instead of moving to beta.
+        invokeArmedTunnelLost(controller)
+        awaitDialCount("alpha", AutoModeProtocol.SOFTETHER_TCP, 1)
+        controller.awaitConnected()
+
         assertEquals(
-            "alpha reached its 1-attempt allowance and must not be re-dialled: ${adapter.connects}",
-            1,
-            adapter.connects.count { it.first == "alpha" },
-        )
-        assertTrue(
-            "the move-on must be logged; logs=${adapter.logs}",
-            adapter.logs.any { it.contains("reached 1 attempt(s) on this server") },
+            listOf(
+                "alpha" to AutoModeProtocol.SOFTETHER_UDP,
+                "alpha" to AutoModeProtocol.SOFTETHER_UDP,
+                "alpha" to AutoModeProtocol.SOFTETHER_TCP,
+            ),
+            adapter.connects.take(3),
         )
     }
 
     @Test
-    fun t15_limitTwoRedialsTheSameServerOnceThenMovesOn() = runBlocking {
+    fun exhaustedProtocolsDoNotPreventMovingToNextServer() = runBlocking {
         val servers = listOf(candidate("alpha"), candidate("beta"))
-        val controller = controller(servers = servers, maxAttemptsPerServer = { 2 })
+        val controller = controller(
+            servers = servers,
+            maxAttemptsPerServer = { 1 },
+            protocols = listOf(AutoModeProtocol.SOFTETHER_UDP),
+        )
 
         controller.start()
         controller.awaitConnected()
-
-        // First loss: the server still has allowance, so alpha is re-dialled.
         invokeArmedTunnelLost(controller)
-        awaitDialCount("alpha", 2)
+        awaitDialCount("alpha", AutoModeProtocol.SOFTETHER_UDP, 2)
+        controller.awaitConnected()
+
+        // The second drop exhausts alpha/UDP. With no other enabled protocol
+        // on alpha, Auto Mode must skip alpha and reach beta.
+        invokeArmedTunnelLost(controller)
+        awaitDialCount("beta", AutoModeProtocol.SOFTETHER_UDP, 1)
         assertEquals(
-            "the first loss must re-dial the same server; connects=${adapter.connects}",
+            "alpha must not receive a third UDP dial",
             2,
-            adapter.connects.count { it.first == "alpha" },
-        )
-        assertTrue(
-            "alpha must have reconnected before the second loss",
-            controller.state.value is AutoModeState.Connected,
-        )
-
-        // Second loss: the allowance is spent, so Auto Mode must move on.
-        invokeArmedTunnelLost(controller)
-        awaitDialCount("beta", 1)
-        assertEquals(
-            "alpha used its 2 attempts and must not be re-dialled a third time: ${adapter.connects}",
-            2,
-            adapter.connects.count { it.first == "alpha" },
+            adapter.connects.count { it.first == "alpha" && it.second == AutoModeProtocol.SOFTETHER_UDP },
         )
     }
 
     @Test
-    fun t16_aVerifiedTunnelRestoresTheServersAllowance() = runBlocking {
+    fun successfulReconnectDoesNotResetThatProtocolRetryAllowance() = runBlocking {
         val servers = listOf(candidate("alpha"), candidate("beta"))
-        val controller = controller(servers = servers, maxAttemptsPerServer = { 2 })
+        val controller = controller(
+            servers = servers,
+            maxAttemptsPerServer = { 1 },
+            protocols = listOf(AutoModeProtocol.SOFTETHER_UDP),
+        )
 
         controller.start()
         controller.awaitConnected()
 
-        // Spend one of alpha's two attempts, then let it come back. The
-        // successful connection clears the counter, so the NEXT loss must again
-        // be allowed to re-dial alpha — otherwise a server that flaps once an
-        // hour would be demoted for the rest of the session.
+        // A successful reconnect still consumes one of the configured retries.
         invokeArmedTunnelLost(controller)
-        awaitDialCount("alpha", 2)
+        awaitDialCount("alpha", AutoModeProtocol.SOFTETHER_UDP, 2)
         controller.awaitConnected()
 
+        // The next loss must exhaust alpha/UDP and move to beta. A verified
+        // tunnel must not silently reset the retry counter.
         invokeArmedTunnelLost(controller)
-        awaitDialCount("alpha", 3)
-        assertEquals(
-            "a verified tunnel must reset the per-server budget; connects=${adapter.connects}",
-            3,
-            adapter.connects.count { it.first == "alpha" },
-        )
+        awaitDialCount("beta", AutoModeProtocol.SOFTETHER_UDP, 1)
+        assertEquals(2, adapter.connects.count { it.first == "alpha" })
     }
+
 }
