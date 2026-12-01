@@ -1693,11 +1693,9 @@ enum class AttemptOutcome {
         // `plan` above is a SESSION-wide backoff ladder: it bounds how hard the
         // whole run retries, but it cannot answer "this one host has flapped
         // three times, stop dialling it". That question needs a server/protocol
-        // counter, which is this one. When a server spends its allowance it is
-        // pushed to the back of the queue (never removed — removing it would
-        // turn "move on" into ERROR_NO_SERVER when it is the only candidate)
-        // and the log names the exact numbers so the behaviour is auditable
-        // from a log instead of inferred from the UI.
+        // counter, which is this one. Once a protocol spends its allowance it
+        // is filtered from that server's protocol list; other enabled protocols
+        // remain eligible. The log names the exact numbers for auditability.
         val droppedKey = droppedServer?.let { serverKey(it) }
         val protocolKey = if (droppedKey != null && droppedProtocol != null) {
             "$droppedKey|${droppedProtocol.id}"
@@ -1884,10 +1882,9 @@ enum class AttemptOutcome {
      * R8 (§11.13.3): the server Auto Mode was connected to when the unexpected
      * disconnect happened.
      *
-     * Seeded as the FIRST candidate of the reconnect run while that server still
-     * has attempts left on its budget, so "up to N attempts on this server" is
-     * literal; once the budget is spent the run is seeded with the rest of the
-     * list and the server is deferred to the tail. Set by
+     * Seeded as the FIRST candidate of the reconnect run so remaining enabled
+     * protocols on that server are retried before moving to other servers.
+     * Individual exhausted protocols are filtered by [attemptsPerProtocol]. Set by
      * [onUnexpectedDisconnect] and consumed (and nulled) at the top of
      * [runAutoMode].
      */
@@ -1895,8 +1892,8 @@ enum class AttemptOutcome {
     private var pendingReconnectServer: AutoModeCandidate? = null
 
     /**
-     * v1.0.88 — how many times each server has been re-dialled since it last
-     * produced a working tunnel, keyed by [serverKey].
+     * How many reconnect dials have been consumed for each server/protocol pair,
+     * keyed by server identity plus [AutoModeProtocol.id].
      *
      * This is the per-protocol retry budget behind the "max attempts per protocol"
      * setting. It is deliberately NOT [AutoModeRecoveryPolicy]'s counter:
@@ -1904,9 +1901,8 @@ enum class AttemptOutcome {
      * operator's question — "how many times am I willing to sit through this
      * particular server flapping before you try someone else?".
      *
-     * A server is removed from the map the moment it produces a verified
-     * tunnel ([publishConnected]), so a host that recovers is treated as fresh
-     * the next time it drops. Cleared wholesale by [resetReconnectBudget],
+     * A successful tunnel does NOT clear this counter: repeated drops of the
+     * same protocol must consume its allowance. Cleared by [resetReconnectBudget],
      * i.e. on every user-initiated start and every stop.
      *
      * Guarded by [reconnectLock]: losses arrive from the OS callback, the 1 s
