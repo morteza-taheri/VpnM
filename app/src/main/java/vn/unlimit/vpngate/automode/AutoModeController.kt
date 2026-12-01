@@ -1786,8 +1786,10 @@ enum class AttemptOutcome {
             rotateAway -> tail + listOf(droppedServer)
             else -> listOf(droppedServer) + tail
         }
-        pendingReconnectServer =
-            if (exhausted || rotateAway) null else droppedServer
+        // Even when the current candidate tail is exhausted and a fresh
+        // catalogue cycle is started, keep the dropped server as the first
+        // recovery target so its remaining enabled protocols get their turn.
+        pendingReconnectServer = if (rotateAway) null else droppedServer
         runOrigin = ConnectionOrigin.AUTO_RECONNECT
         detachSelfFromRecoverySlot()
         start()
