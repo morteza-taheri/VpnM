@@ -77,7 +77,7 @@ class AutoModeController(
      * operation to release the process-wide slot, before the run is declared stuck.
      *
      * Injected so the JVM suite can drive the "genuinely stuck" branch without a
-     * real 30 s wait. Production derives it from the per-server budget; see
+     * real 30 s wait. Production derives it from the per-protocol timeout; see
      * [NATIVE_SLOT_AWAIT_MS] for why the factor is five.
      *
      * v1.0.42 (§1.6.35 / B-3): also a **provider**, for the same reason as
@@ -2899,7 +2899,7 @@ enum class AttemptOutcome {
                 // that landed inside the fast attempt was silently swallowed by
                 // that reset — the operator's tap did nothing at all. The press
                 // now cancels the fast attempt (neutral history), and the server
-                // is not re-dialled by the pipeline below (fastFailedKey).
+                // is skipped for this run as an explicit user request.
                 val fastSkipped = skipRequested.get()
                 if (fastSkipped) skipRequested.set(false)
                 if (!fastSkipped && fastOutcome == AttemptOutcome.TUNNEL_UP) {
