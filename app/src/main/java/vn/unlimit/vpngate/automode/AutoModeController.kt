@@ -1706,10 +1706,10 @@ enum class AttemptOutcome {
         } else {
             synchronized(reconnectLock) {
                 val alreadyUsed = attemptsPerProtocol[protocolKey] ?: 0
-                val nextAttempt = alreadyUsed + 1
-                val spent = alreadyUsed >= perProtocolLimit
-                if (!spent) attemptsPerProtocol[protocolKey] = nextAttempt
-                nextAttempt to spent
+                // Count a retry only when its protocol is actually dialled below.
+                // A network outage or a competing manual connection during
+                // backoff must not consume the user's retry allowance.
+                (alreadyUsed + 1) to (alreadyUsed >= perProtocolLimit)
             }
         }
         val attemptsOnDropped = retryDecision.first
@@ -3278,6 +3278,20 @@ enum class AttemptOutcome {
                 // i.e. after connect() had already been issued, so a fast
                 // CONNECTED could arrive with nobody listening and be lost.
                 adapter.armTunnelWatch(protocol)
+
+                // Reconnect allowance is consumed at the actual protocol dial,
+                // not when the tunnel-loss callback fires. If the network is
+                // unavailable during backoff, no retry has happened yet.
+                if (runOrigin == ConnectionOrigin.AUTO_RECONNECT) {
+                    val retryKey = "${serverKey(server)}|${protocol.id}"
+                    val retryLimit = maxAttemptsPerServer().coerceAtLeast(1)
+                    val dialNumber = synchronized(reconnectLock) {
+                        val used = attemptsPerProtocol[retryKey] ?: 0
+                        if (used < retryLimit) attemptsPerProtocol[retryKey] = used + 1
+                        used + 1
+                    }
+                    adapter.log("[AUTO] Reconnect dial $dialNumber/$retryLimit for ${protocol.id}")
+                }
 
                 try {
                     adapter.connect(server, protocol)
