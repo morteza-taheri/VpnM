@@ -4461,7 +4461,8 @@ val sstp = AutoModeCandidate(
             ),
         )
 
-        val terminal = c.awaitTerminalAfterStart()
+        c.start()
+        val terminal = c.awaitTerminal()
 
         assertTrue("expected Connected, got $terminal", terminal is AutoModeState.Connected)
         assertEquals("the fast path must honor the first user-priority protocol", AutoModeProtocol.SOFTETHER_UDP, adapter.connects[0].second)
