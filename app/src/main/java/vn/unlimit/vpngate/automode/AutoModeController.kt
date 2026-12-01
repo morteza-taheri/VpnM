@@ -2857,7 +2857,8 @@ enum class AttemptOutcome {
         // sort and the reachability probe. One attempt, the normal per-attempt
         // timeout; on failure the server is marked attempted and the normal
         // pipeline runs. The log names the path and the elapsed time.
-        var fastFailedKey: String? = null
+        var fastFailedProtocol: Pair<String, AutoModeProtocol>? = null
+        var fastSkippedKey: String? = null
         if (runOrigin == ConnectionOrigin.AUTO_CONNECT && !wasOverride && !wasReconnect) {
             val fastTarget = knownGoodFastTarget(throughputRanked, history, runNetworkType, priorities, System.currentTimeMillis())
             if (fastTarget != null) {
@@ -2928,10 +2929,10 @@ enum class AttemptOutcome {
                 }
                 withContext(NonCancellable) { adapter.disconnect() }
                 sessionTriedKeys.add(serverKey(fastServer))
-                // One failed fast attempt is not a server verdict: recorded as a
-                // NEUTRAL attempt, and the server is not re-dialled by this run.
-                // A user skip is NEUTRAL by the same rule (F.29 §8.4) — a cancel
-                // teaches us nothing about the server, so it is never a failure.
+                // A failed fast attempt is not a server verdict. Continue on the
+                // same server with its next enabled protocol; only the protocol
+                // already tested by the fast path is excluded from this run.
+                // A user skip remains a server-level skip for this run.
                 if (fastSkipped) {
                     recordHistory(
                         server = fastServer,
@@ -2955,7 +2956,8 @@ enum class AttemptOutcome {
                         startedAt = fastStartedAt,
                     )
                 }
-                fastFailedKey = wedgeKey(fastServer)
+                if (fastSkipped) fastSkippedKey = wedgeKey(fastServer)
+                else fastFailedProtocol = serverKey(fastServer) to fastProtocol
             }
         }
 
@@ -3003,7 +3005,7 @@ enum class AttemptOutcome {
         val attempted = mutableSetOf<String>()
         // BLOCK v1.0.75 (C3): a server the fast path already dialled and lost is
         // not re-dialled by this run's normal walk.
-        fastFailedKey?.let { attempted.add(it) }
+        fastSkippedKey?.let { attempted.add(it) }
         var attempt = 0
         // BLOCK v1.0.81: a continuation run (Try Next / Auto-Reconnect) keeps the
         // session position; only a fresh start begins a new one.
@@ -3133,7 +3135,8 @@ enum class AttemptOutcome {
             // with no valid protocol-specific connection information are dropped here,
             // before the attempt, instead of being entered and then waited out.
             val supported = usableProtocols(server, priorities).filterNot { protocol ->
-                if (runOrigin != ConnectionOrigin.AUTO_RECONNECT) {
+                val alreadyTriedByFastPath = fastFailedProtocol == (serverKey(server) to protocol)
+                val reconnectAllowanceSpent = if (runOrigin != ConnectionOrigin.AUTO_RECONNECT) {
                     false
                 } else {
                     val protocolKey = "${serverKey(server)}|${protocol.id}"
@@ -3141,6 +3144,7 @@ enum class AttemptOutcome {
                         (attemptsPerProtocol[protocolKey] ?: 0) > maxAttemptsPerServer().coerceAtLeast(1)
                     }
                 }
+                alreadyTriedByFastPath || reconnectAllowanceSpent
             }
             if (supported.isEmpty()) {
                 adapter.log("[AUTO] Skipping ${server.hostname ?: server.ip}: no enabled protocol with remaining reconnect allowance")
