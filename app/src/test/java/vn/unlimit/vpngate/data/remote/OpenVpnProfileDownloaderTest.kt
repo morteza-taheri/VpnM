@@ -233,7 +233,7 @@ class OpenVpnProfileDownloaderTest {
         )
 
         val result = OpenVpnProfileDownloader(fetcher).download(
-            connection(STALE_SID),
+            connection(storedSid),
             useUdp = false,
             mirrorBaseUrls = listOf(mirror),
         )
@@ -241,7 +241,7 @@ class OpenVpnProfileDownloaderTest {
         assertNull(result)
         assertTrue(
             "the old token must still be tried as a last resort: ${fetcher.urls}",
-            fetcher.urls.any { it.contains("sid=$STALE_SID") },
+            fetcher.urls.any { it.contains("sid=$storedSid") },
         )
     }
 
