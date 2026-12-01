@@ -1701,18 +1701,19 @@ enum class AttemptOutcome {
             "$droppedKey|${droppedProtocol.id}"
         } else null
         val perProtocolLimit = maxAttemptsPerServer().coerceAtLeast(1)
-        val attemptsOnDropped = if (protocolKey == null) {
-            0
+        val retryDecision = if (protocolKey == null) {
+            0 to false
         } else {
             synchronized(reconnectLock) {
-                val next = (attemptsPerProtocol[protocolKey] ?: 0) + 1
-                // Keep the exhausted marker (limit + 1) so subsequent drops
-                // cannot make the protocol eligible again accidentally.
-                attemptsPerProtocol[protocolKey] = next.coerceAtMost(perProtocolLimit + 1)
-                next
+                val alreadyUsed = attemptsPerProtocol[protocolKey] ?: 0
+                val nextAttempt = alreadyUsed + 1
+                val spent = alreadyUsed >= perProtocolLimit
+                if (!spent) attemptsPerProtocol[protocolKey] = nextAttempt
+                nextAttempt to spent
             }
         }
-        val protocolBudgetSpent = protocolKey != null && attemptsOnDropped > perProtocolLimit
+        val attemptsOnDropped = retryDecision.first
+        val protocolBudgetSpent = retryDecision.second
 
         adapter.log(
             "[AUTO] Unexpected disconnect: ${droppedServer?.hostname ?: droppedServer?.ip ?: "unknown"}; " +
@@ -1725,7 +1726,7 @@ enum class AttemptOutcome {
             adapter.log(
                 "[AUTO] ${droppedServer?.hostname ?: droppedServer?.ip ?: "unknown"}/" +
                     "${droppedProtocol?.id} reached $perProtocolLimit reconnect attempt(s); " +
-                    "this protocol has used its configured reconnect allowance",
+                    "this protocol has used its configured reconnect allowance; skipping it",
             )
         }
 
@@ -2977,7 +2978,7 @@ enum class AttemptOutcome {
                 usableProtocols(candidate, priorities).any { protocol ->
                     val key = "${serverKey(candidate)}|${protocol.id}"
                     synchronized(reconnectLock) {
-                        (attemptsPerProtocol[key] ?: 0) <= retryLimit
+                        (attemptsPerProtocol[key] ?: 0) < retryLimit
                     }
                 }
             }
@@ -3141,7 +3142,7 @@ enum class AttemptOutcome {
                 } else {
                     val protocolKey = "${serverKey(server)}|${protocol.id}"
                     synchronized(reconnectLock) {
-                        (attemptsPerProtocol[protocolKey] ?: 0) > maxAttemptsPerServer().coerceAtLeast(1)
+                        (attemptsPerProtocol[protocolKey] ?: 0) >= maxAttemptsPerServer().coerceAtLeast(1)
                     }
                 }
                 alreadyTriedByFastPath || reconnectAllowanceSpent
