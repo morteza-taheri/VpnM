@@ -4339,7 +4339,7 @@ val sstp = AutoModeCandidate(
     }
 
     @Test
-    fun `fastPathUsesTheRememberedProtocol`() = runBlocking {
+    fun `fastPathHonoursUserConfiguredProtocolPriorityOverHistory`() = runBlocking {
         val c = controller(
             servers = listOf(server("known")),
             priorities = listOf(AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_TCP),
@@ -4353,8 +4353,8 @@ val sstp = AutoModeCandidate(
         assertTrue(c.awaitTerminal() is AutoModeState.Connected)
 
         assertEquals(
-            "D-6: the remembered protocol must be dialled first: ${adapter.connects}",
-            AutoModeProtocol.SOFTETHER_TCP,
+            "the first enabled protocol in the user's priority list must be dialled first: ${adapter.connects}",
+            AutoModeProtocol.SOFTETHER_UDP,
             adapter.connects.first().second,
         )
     }
