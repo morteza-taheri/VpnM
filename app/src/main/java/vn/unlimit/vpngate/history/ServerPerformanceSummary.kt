@@ -23,14 +23,14 @@ data class ServerPerformanceSummary(
     val totalTrafficBytes: Long = 0L,
     val measuredDurationMs: Long = 0L,
     val averageTrafficBps: Long = 0L,
-    val peakDownloadBps: Long = 0L,
+    val peakTrafficBps: Long = 0L,
     val lastTrafficAt: Long? = null,
 ) {
     fun addSample(
         inboundBytes: Long,
         outboundBytes: Long,
         durationMs: Long,
-        downloadBps: Long,
+        trafficBps: Long,
         qualifiesSession: Boolean,
         at: Long,
     ): ServerPerformanceSummary {
@@ -50,8 +50,8 @@ data class ServerPerformanceSummary(
             totalOutboundBytes = nextOut,
             totalTrafficBytes = totalTrafficBytes + safeIn + safeOut,
             measuredDurationMs = nextDuration,
-            averageDownloadBps = average,
-            peakDownloadBps = maxOf(peakDownloadBps, downloadBps.coerceAtLeast(0L)),
+            averageTrafficBps = average,
+            peakTrafficBps = maxOf(peakTrafficBps, trafficBps.coerceAtLeast(0L)),
             lastTrafficAt = at,
         )
     }
@@ -64,7 +64,7 @@ data class ServerPerformanceView(
     val networkType: String,
     val trafficSessionCount: Int,
     val totalTrafficBytes: Long,
-    val averageDownloadBps: Long,
-    val peakDownloadBps: Long,
+    val averageTrafficBps: Long,
+    val peakTrafficBps: Long,
     val lastTrafficAt: Long?,
 )
