@@ -38,7 +38,12 @@ object HistoryCounters {
         return when (record.eventType) {
             HistoryEventType.SERVER_FIRST_SEEN -> base.copy(firstObservedAt = firstObservedAt)
 
-            HistoryEventType.CONNECTED -> base.copy(
+            HistoryEventType.CONNECTED -> if (!record.trafficSessionQualified) {
+                // A verified handshake is provisional, not a behavioural success.
+                // Only the traffic monitor's qualified CONNECTED record may
+                // update success counters or known-good promotion.
+                base.copy(firstObservedAt = firstObservedAt, lastAttemptAt = record.at)
+            } else base.copy(
                 firstObservedAt = firstObservedAt,
                 lastAttemptAt = record.at,
                 lastSuccessAt = record.at,
@@ -154,12 +159,17 @@ object HistoryCounters {
         val protocol = record.protocol ?: return null
         return when (record.eventType) {
             HistoryEventType.CONNECTED -> {
-                val base = current ?: ServerProtocolSummary(record.hostName, protocol)
-                base.copy(
-                    successCount = base.successCount + 1,
-                    lastSuccessAt = record.at,
-                    lastOutcome = HistoryEventType.CONNECTED.name,
-                )
+                if (!record.trafficSessionQualified) {
+                    // Do not create or increment protocol success from handshake alone.
+                    current
+                } else {
+                    val base = current ?: ServerProtocolSummary(record.hostName, protocol)
+                    base.copy(
+                        successCount = base.successCount + 1,
+                        lastSuccessAt = record.at,
+                        lastOutcome = HistoryEventType.CONNECTED.name,
+                    )
+                }
             }
 
             HistoryEventType.PROTOCOL_ATTEMPT -> {
