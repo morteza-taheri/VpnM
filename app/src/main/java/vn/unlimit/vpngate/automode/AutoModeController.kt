@@ -2518,7 +2518,7 @@ enum class AttemptOutcome {
      * Extracted from the attempt loop so the last-known-good fast path and the
      * normal walk share every consequence of a success: wedge clearance, the
      * remaining-candidates snapshot, ownership (R8), the Connected state (with
-     * its origin), the connected watcher, and the durable CONNECTED record.
+     * its origin), the connected watcher, and the start of traffic monitoring; history success is deferred until traffic qualification.
      */
     private suspend fun publishConnected(
         server: AutoModeCandidate,
@@ -4024,7 +4024,7 @@ enum class AttemptOutcome {
     private suspend fun loadThroughputHistory(network: NetworkType): Map<String, ThroughputRankingSample> = try {
         val samples = withTimeoutOrNull(1_500L) { throughputHistoryProvider(network) }
             ?: run {
-                adapter.log("[THROUGHPUT] read timed out; using advertised server speeds")
+                adapter.log("[THROUGHPUT] read timed out; using neutral unknown behavioural ranking")
                 emptyMap()
             }
         adapter.log("[THROUGHPUT] loaded ${samples.size} measured server/protocol rates for ${network.name}")
@@ -4034,7 +4034,7 @@ enum class AttemptOutcome {
     } catch (e: Exception) {
         adapter.log(
             "[THROUGHPUT] read failed: ${e.javaClass.simpleName}: ${e.message}; " +
-                "using advertised server speeds",
+                "no measured behavioural history available",
         )
         emptyMap()
     }
