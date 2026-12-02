@@ -128,19 +128,26 @@ internal class AutoModeThroughputMonitor(
         val bps = if (elapsedMs > 0L) {
             (totalBytes.toDouble() * 8_000.0 / elapsedMs.toDouble()).toLong()
         } else 0L
-        val valid = elapsedMs <= MAX_WINDOW_GAP_MS &&
+        val validForSession = elapsedMs <= MAX_WINDOW_GAP_MS &&
             bytesIn >= MIN_INBOUND_SAMPLE_BYTES &&
             bytesOut >= MIN_OUTBOUND_SAMPLE_BYTES &&
             bps in MIN_REASONABLE_BPS..MAX_REASONABLE_BPS &&
             totalBytes >= MIN_TOTAL_SAMPLE_BYTES
 
-        if (valid) {
+        if (validForSession) {
             consecutiveValidWindows++
-            val qualifiesNow = !qualifiedThisSession && consecutiveValidWindows >= REQUIRED_CONSECUTIVE_WINDOWS
-            if (qualifiesNow) qualifiedThisSession = true
-            onSample(bps, elapsedMs, bytesIn, bytesOut, qualifiesNow)
         } else {
             consecutiveValidWindows = 0
+        }
+        val qualifiesNow = !qualifiedThisSession &&
+            consecutiveValidWindows >= REQUIRED_CONSECUTIVE_WINDOWS
+        if (qualifiesNow) qualifiedThisSession = true
+
+        // Persist every real non-empty window, including low-rate or one-way
+        // traffic. Thresholds gate only the session-success counter, not the
+        // cumulative traffic volume or measured rate.
+        if (totalBytes > 0L && bps in 1L..MAX_REASONABLE_BPS) {
+            onSample(bps, elapsedMs, bytesIn, bytesOut, qualifiesNow)
         }
         resetWindow()
     }
@@ -156,7 +163,6 @@ internal class AutoModeThroughputMonitor(
         const val MAX_WINDOW_GAP_MS = 10_000L
         const val MIN_INBOUND_SAMPLE_BYTES = 16L * 1024L
         const val MIN_OUTBOUND_SAMPLE_BYTES = 1L * 1024L
-        const val MIN_TOTAL_SAMPLE_BYTES = 17L * 1024L
         const val REQUIRED_CONSECUTIVE_WINDOWS = 2
         const val MIN_REASONABLE_BPS = 32_000L
         const val MAX_REASONABLE_BPS = 10_000_000_000L
