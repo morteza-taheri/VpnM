@@ -2350,6 +2350,7 @@ enum class AttemptOutcome {
         .minOrNull()
 
     /** [candidates] carrying their aggregated active RTT, ready for ranking. */
+    /** Attach the best observed profile across the currently usable protocols. */
     private fun List<AutoModeCandidate>.withMeasuredThroughput(
         priorities: List<AutoModeProtocol>,
         history: Map<String, ServerHistoryView>,
@@ -2357,16 +2358,21 @@ enum class AttemptOutcome {
     ): List<AutoModeCandidate> = map { candidate ->
         val identity = candidate.hostname?.trim()?.takeIf { it.isNotEmpty() }
             ?: candidate.ip?.trim().orEmpty()
-        val firstProtocol = orderWithRememberedProtocol(
-            usableProtocols(candidate, priorities),
-            history.viewOf(candidate),
-        ).firstOrNull()
-        val measured = if (identity.isNotEmpty() && firstProtocol != null) {
-            samples[throughputSampleKey(identity, firstProtocol.id)]
+        val measured = if (identity.isNotEmpty()) {
+            usableProtocols(candidate, priorities)
+                .mapNotNull { protocol -> samples[throughputSampleKey(identity, protocol.id)] }
+                .maxWithOrNull(
+                    compareBy<ThroughputRankingSample> { it.successfulTrafficSessions }
+                        .thenBy { it.totalTrafficBytes }
+                        .thenBy { it.averageTrafficBps }
+                        .thenBy { it.peakTrafficBps },
+                )
         } else null
         candidate.copy(
-            measuredDownloadBps = measured?.medianDownloadBps?.takeIf { it > 0L },
-            peakDownloadBps = measured?.peakDownloadBps?.takeIf { it > 0L },
+            measuredTrafficBps = measured?.averageTrafficBps?.takeIf { it > 0L },
+            peakTrafficBps = measured?.peakTrafficBps?.takeIf { it > 0L },
+            successfulTrafficSessions = measured?.successfulTrafficSessions ?: 0,
+            totalTrafficBytes = measured?.totalTrafficBytes ?: 0L,
         )
     }
 
@@ -2415,7 +2421,7 @@ enum class AttemptOutcome {
             while (runEnd < ordered.size && byQuality.compare(ordered[runStart], ordered[runEnd]) == 0) {
                 runEnd++
             }
-            applyRttTieBreak(ordered, runStart, runEnd)
+            // Behavioural ranking is based only on real traffic; RTT is diagnostic, not a rank input.
             // F.29 §10.2: history runs LAST inside the same equal-quality window,
             // so it refines the RTT order instead of replacing it. The sort is
             // stable, which is what makes "RTT first, then history, ties keep
@@ -4441,15 +4447,10 @@ enum class AttemptOutcome {
      * any decision. It remains a field on the candidate for diagnostics.
      */
     private val byQuality =
-        compareByDescending<AutoModeCandidate> { it.rankingDownloadBps > 0L }
-            .thenByDescending { it.rankingDownloadBps }
-            .thenByDescending { it.measuredDownloadBps ?: it.speed }
-            .thenByDescending { it.peakDownloadBps ?: it.speed }
-            .thenByDescending { it.speed }
-            .thenByDescending<AutoModeCandidate> { it.ping > 0 }
-            .thenBy { it.ping }
-            .thenBy { it.sessions }
-            .thenByDescending { it.score }
+        compareByDescending<AutoModeCandidate> { it.successfulTrafficSessions }
+            .thenByDescending { it.totalTrafficBytes }
+            .thenByDescending { it.rankingTrafficBps }
+            .thenByDescending { it.peakTrafficBps ?: 0L }
 
     /**
      * v1.0.67 feature 4: after this many consecutive failures with no success, a
