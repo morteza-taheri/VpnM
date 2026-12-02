@@ -228,9 +228,9 @@ data class ServerHistoryEvent(
 
     /** Numeric download throughput for THROUGHPUT_SAMPLE; null for other events. */
     val qualityResult: String? = null,
-    val inboundBytes: Long = 0L,
-    val outboundBytes: Long = 0L,
-    val trafficSessionQualified: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val inboundBytes: Long = 0L,
+    @ColumnInfo(defaultValue = "0") val outboundBytes: Long = 0L,
+    @ColumnInfo(defaultValue = "0") val trafficSessionQualified: Boolean = false,
 
     val createdAt: Long,
 ) {
