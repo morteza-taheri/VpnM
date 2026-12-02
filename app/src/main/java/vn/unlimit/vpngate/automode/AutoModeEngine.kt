@@ -231,8 +231,8 @@ object AutoModeEngine {
                                     throughputSampleKey(row.hostName, row.protocol) to ThroughputRankingSample(
                                         successfulTrafficSessions = row.trafficSessionCount,
                                         totalTrafficBytes = row.totalTrafficBytes,
-                                        medianDownloadBps = row.averageDownloadBps,
-                                        peakDownloadBps = row.peakDownloadBps,
+                                        averageTrafficBps = row.averageDownloadBps,
+                                        peakTrafficBps = row.peakTrafficBps,
                                     )
                                 }
                         }.getOrDefault(emptyMap())
