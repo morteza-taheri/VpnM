@@ -49,7 +49,7 @@ data class ServerHistorySummary(
     /** Last protocol attempt of any kind, successful or not. */
     val lastAttemptAt: Long? = null,
 
-    /** Last **verified** tunnel. */
+    /** Last session that passed the sustained real-traffic qualification. */
     val lastSuccessAt: Long? = null,
 
     /** Last server-attributable failure. Never set by a timeout. */
@@ -66,7 +66,7 @@ data class ServerHistorySummary(
     /** Timeouts with no verdict (F.29 §8.3) — never folded into [failureCount]. */
     val timeoutCount: Int = 0,
 
-    /** Server-attributable failures since the last verified tunnel. */
+    /** Server-attributable failures since the last traffic-qualified session. */
     val consecutiveFailures: Int = 0,
 
     val lastSuccessProtocol: String? = null,
@@ -165,7 +165,7 @@ data class ServerHistorySummary(
 /**
  * One row per `(serverIdentity, protocol)`.
  *
- * Answers the operator's "how often did each protocol succeed or fail" without
+ * Answers the operator's "how often did each protocol pass traffic qualification or fail" without
  * widening the summary, and **never** reorders protocol attempts: the user's
  * Protocol Priority profile remains the only authority on attempt order
  * (F.29 §2 / OD-4). This table is diagnostic.
