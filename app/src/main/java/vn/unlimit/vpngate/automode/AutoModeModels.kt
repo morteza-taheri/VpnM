@@ -89,24 +89,24 @@ data class AutoModeCandidate(
     val activeRttMs: Long? = null,
     val payload: Any? = null,
     /** Median observed inbound rate from recent real-traffic windows, bits/second. */
-    val measuredDownloadBps: Long? = null,
+    val measuredTrafficBps: Long? = null,
     /** Highest observed 3-second inbound-rate window among the retained samples, bits/second. */
-    val peakDownloadBps: Long? = null,
+    val peakTrafficBps: Long? = null,
     /** Sessions that passed the sustained real-traffic qualification, on this network. */
     val successfulTrafficSessions: Int = 0,
     /** Cumulative inbound + outbound bytes observed on this network. */
     val totalTrafficBytes: Long = 0L,
 ) {
     /** No VPN Gate-advertised speed fallback: unknown behaviour stays unknown. */
-    val rankingDownloadBps: Long
-        get() = measuredDownloadBps?.takeIf { it > 0L } ?: 0L
+    val rankingTrafficBps: Long
+        get() = measuredTrafficBps?.takeIf { it > 0L } ?: 0L
 }
 
 data class ThroughputRankingSample(
     val successfulTrafficSessions: Int,
     val totalTrafficBytes: Long,
-    val medianDownloadBps: Long,
-    val peakDownloadBps: Long,
+    val averageTrafficBps: Long,
+    val peakTrafficBps: Long,
 )
 
 /**
