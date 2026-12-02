@@ -1586,7 +1586,7 @@ val sstp = AutoModeCandidate(
 
     private val seOnly = listOf(AutoModeProtocol.SOFTETHER_TCP)
 
-    /** Rank through the real production ordering used by Auto Connect. */
+    /** Rank through the real production ordering; these candidates have no measured traffic history. */
     private fun rank(
         protocol: AutoModeProtocol = AutoModeProtocol.SOFTETHER_TCP,
         vararg candidates: AutoModeCandidate,
@@ -1602,36 +1602,52 @@ val sstp = AutoModeCandidate(
         assertEquals(listOf("slow", "fast"), rank(AutoModeProtocol.SOFTETHER_TCP, slow, fast))
     }
 
-    /** TEST 2 — RTT must not override speed. */
+    /** Advertised speed is ignored; with no measured traffic, input order remains. */
     @Test
-    fun rttCannotOverrideSpeed() {
+    fun advertisedSpeedDoesNotAffectRanking() {
         val fastServer = candidateWith("fastServer", speed = 500_000_000, seTcp = 443, rtt = 500)
         val slowServer = candidateWith("slowServer", speed = 100_000_000, seTcp = 443, rtt = 10)
         assertEquals(listOf("slowServer", "fastServer"), rank(AutoModeProtocol.SOFTETHER_TCP, slowServer, fastServer))
     }
 
-    /** TEST 3 — RTT must not override the feed ping. */
+    /** Advertised ping is ignored; it is not an Auto Mode quality measurement. */
     @Test
-    fun rttCannotOverrideFeedPing() {
+    fun advertisedPingDoesNotAffectRanking() {
         val lowPing = candidateWith("lowPing", ping = 20, seTcp = 443, rtt = 500)
         val highPing = candidateWith("highPing", ping = 50, seTcp = 443, rtt = 10)
         assertEquals(listOf("highPing", "lowPing"), rank(AutoModeProtocol.SOFTETHER_TCP, highPing, lowPing))
     }
 
-    /** TEST 4 — RTT must not override the session count. */
+    /** Advertised connected-session count is ignored. */
     @Test
-    fun rttCannotOverrideSessions() {
+    fun advertisedSessionCountDoesNotAffectRanking() {
         val fewer = candidateWith("fewer", sessions = 5, seTcp = 443, rtt = 500)
         val more = candidateWith("more", sessions = 10, seTcp = 443, rtt = 10)
         assertEquals(listOf("more", "fewer"), rank(AutoModeProtocol.SOFTETHER_TCP, more, fewer))
     }
 
-    /** TEST 5 — RTT must not override the feed score. */
+    /** Publisher/source score is ignored. */
     @Test
-    fun rttCannotOverrideFeedScore() {
+    fun advertisedSourceScoreDoesNotAffectRanking() {
         val highScore = candidateWith("highScore", score = 90, seTcp = 443, rtt = 500)
         val lowScore = candidateWith("lowScore", score = 80, seTcp = 443, rtt = 10)
         assertEquals(listOf("lowScore", "highScore"), rank(AutoModeProtocol.SOFTETHER_TCP, lowScore, highScore))
+    }
+
+    @Test
+    fun advertisedMetadataNeverChangesCandidateOrder() {
+        val untrustedFast = candidateWith(
+            "untrusted-fast", speed = 900_000_000L, ping = 1, sessions = 99_999, score = 99_999,
+            seTcp = 443, rtt = 1,
+        )
+        val untrustedSlow = candidateWith(
+            "untrusted-slow", speed = 1L, ping = 9_999, sessions = 0, score = 0,
+            seTcp = 443, rtt = 9_999,
+        )
+        assertEquals(
+            listOf("untrusted-slow", "untrusted-fast"),
+            rank(AutoModeProtocol.SOFTETHER_TCP, untrustedSlow, untrustedFast),
+        )
     }
 
     /**
@@ -1703,7 +1719,8 @@ val sstp = AutoModeCandidate(
         assertEquals(many.size, ranked.size)
         assertEquals(many.map { it.hostname }.toSet(), ranked.map { it.hostname }.toSet())
         // No measured traffic exists, so the original order is preserved.
-        assertTrue(ranked.first().speed >= ranked.last().speed)
+        assertEquals(many.first().hostname, ranked.first().hostname)
+        assertEquals(many.last().hostname, ranked.last().hostname)
     }
 
     /**
