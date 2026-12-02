@@ -13,6 +13,7 @@ import vn.unlimit.vpngate.data.remote.ManualServerEntity
 import vn.unlimit.vpngate.history.ServerHistoryDao
 import vn.unlimit.vpngate.history.ServerHistoryEvent
 import vn.unlimit.vpngate.history.ServerHistorySummary
+import vn.unlimit.vpngate.history.ServerPerformanceSummary
 import vn.unlimit.vpngate.history.ServerProtocolSummary
 import vn.unlimit.vpngate.models.ExcludedApp
 import vn.unlimit.vpngate.models.VPNGateItem
@@ -26,8 +27,9 @@ import vn.unlimit.vpngate.models.VPNGateItem
         ServerHistorySummary::class,
         ServerProtocolSummary::class,
         ServerHistoryEvent::class,
+        ServerPerformanceSummary::class,
     ],
-    version = 14,
+    version = 15,
 )
 abstract class AppDatabase: RoomDatabase() {
     abstract fun vpnGateItemDao() : VPNGateItemDao
@@ -399,6 +401,39 @@ abstract class AppDatabase: RoomDatabase() {
                 )
                 database.execSQL("DROP TABLE `VPNGateItem`")
                 database.execSQL("ALTER TABLE `VPNGateItem_new` RENAME TO `VPNGateItem`")
+            }
+        }
+
+        /**
+         * Room 14 -> 15: durable, per-network/per-protocol behavioural performance.
+         * Old CSV/HTML-derived values are deliberately NOT backfilled: they are
+         * untrusted and must not masquerade as observations made by this app.
+         */
+        val MIGRATION_14_15 = object : Migration(14, 15) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `server_history_event` ADD COLUMN `inboundBytes` INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE `server_history_event` ADD COLUMN `outboundBytes` INTEGER NOT NULL DEFAULT 0")
+                database.execSQL("ALTER TABLE `server_history_event` ADD COLUMN `trafficSessionQualified` INTEGER NOT NULL DEFAULT 0")
+                // Pre-v15 success counters meant "handshake completed", not
+                // "sustained real traffic". Do not let those legacy successes
+                // influence known-good promotion or history tie-breaks.
+                database.execSQL(
+                    "UPDATE `server_history_summary` SET successCount = 0, lastSuccessAt = NULL, " +
+                        "lastSuccessProtocol = NULL, lastSuccessNetwork = NULL, wifiSuccessCount = 0, " +
+                        "cellularSuccessCount = 0, unknownNetworkSuccessCount = 0, qualityRejectionCount = 0",
+                )
+                database.execSQL(
+                    "UPDATE `server_history_protocol` SET successCount = 0, lastSuccessAt = NULL",
+                )
+                database.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `server_performance_summary` (" +
+                        "`hostName` TEXT NOT NULL, `protocol` TEXT NOT NULL, `networkType` TEXT NOT NULL, " +
+                        "`trafficSessionCount` INTEGER NOT NULL, `totalInboundBytes` INTEGER NOT NULL, " +
+                        "`totalOutboundBytes` INTEGER NOT NULL, `totalTrafficBytes` INTEGER NOT NULL, " +
+                        "`measuredDurationMs` INTEGER NOT NULL, `averageTrafficBps` INTEGER NOT NULL, " +
+                        "`peakTrafficBps` INTEGER NOT NULL, `lastTrafficAt` INTEGER, " +
+                        "PRIMARY KEY(`hostName`, `protocol`, `networkType`))"
+                )
             }
         }
     }
