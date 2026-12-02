@@ -11,7 +11,8 @@ import vn.unlimit.softether.SoftEtherVpnService
  * Observes real user traffic crossing an established Auto Mode tunnel.
  *
  * A tunnel is not counted as a successful behavioural session merely because
- * its handshake completed. Two consecutive valid traffic windows are required.
+ * its handshake completed. It must live for at least 60 seconds and produce two
+ * consecutive valid bidirectional traffic windows.
  * No synthetic traffic is generated; actual inbound and outbound byte counters
  * from each VPN implementation are used.
  */
