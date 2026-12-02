@@ -116,6 +116,12 @@ interface ServerHistoryDao {
     @Query("SELECT COUNT(*) FROM server_history_event WHERE attemptToken = :token AND eventType = :eventType")
     fun countToken(token: String, eventType: String): Int
 
+    @Query(
+        "SELECT COUNT(*) FROM server_history_event WHERE attemptToken = :token " +
+            "AND eventType = 'THROUGHPUT_SAMPLE' AND trafficSessionQualified = 1",
+    )
+    fun countQualifiedTrafficSession(token: String): Int
+
     /** Keep only the latest five throughput windows for one server/protocol/network tuple. */
     @Query(
         "DELETE FROM server_history_event WHERE eventType = 'THROUGHPUT_SAMPLE' " +
@@ -171,6 +177,20 @@ interface ServerHistoryDao {
 
         if (record.eventType == HistoryEventType.THROUGHPUT_SAMPLE) {
             val protocol = record.protocol ?: return
+            // The second consecutive real-traffic window qualifies the session.
+            // Update behavioural success counters in this same transaction as
+            // the traffic aggregate, once per monitor session token.
+            val alreadyQualified = record.token?.let(::countQualifiedTrafficSession) ?: 0
+            if (record.trafficSessionQualified && alreadyQualified == 0) {
+                val success = record.copy(
+                    eventType = HistoryEventType.CONNECTED,
+                    outcome = HistoryOutcome.SUCCESS,
+                    failureReason = null,
+                )
+                upsertSummary(HistoryCounters.nextSummary(summary(record.hostName), success))
+                val previousProtocol = protocolSummary(record.hostName, protocol)
+                HistoryCounters.nextProtocol(previousProtocol, success)?.let { upsertProtocol(it) }
+            }
             insertEvent(ServerHistoryEvent.fromRecord(record))
             val current = performanceSummary(record.hostName, protocol, record.networkType.name)
                 ?: ServerPerformanceSummary(
@@ -184,7 +204,7 @@ interface ServerHistoryDao {
                     outboundBytes = record.outboundBytes,
                     durationMs = record.durationMs ?: 0L,
                     trafficBps = record.qualityResult?.toLongOrNull() ?: 0L,
-                    qualifiesSession = record.trafficSessionQualified,
+                    qualifiesSession = record.trafficSessionQualified && alreadyQualified == 0,
                     at = record.at,
                 ),
             )
