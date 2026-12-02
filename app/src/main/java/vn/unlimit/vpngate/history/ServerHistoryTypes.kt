@@ -57,7 +57,7 @@ enum class NetworkType {
  * wired to the wrong event by accident.
  */
 enum class HistoryEventType {
-    /** A tunnel passed the sustained real-traffic qualification. */
+    /** A tunnel was verified; only trafficSessionQualified records count as behavioural success. */
     CONNECTED,
 
     /**
