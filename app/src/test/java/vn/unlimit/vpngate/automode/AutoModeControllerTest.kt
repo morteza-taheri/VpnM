@@ -1017,125 +1017,14 @@ val sstp = AutoModeCandidate(
         }
 
     // §8 ordering: speed desc, tie-breakers, zero-speed demoted (§23)
-    @Test
-    fun orderingByQuality() {
-        val c = controller(servers = emptyList())
-        val fast = server("fast", speed = 90_000_000, ping = 100)
-        val fastLowPing = server("fastLowPing", speed = 90_000_000, ping = 20)
-        val slow = server("slow", speed = 1_000_000)
-        val zero = server("zero", speed = 0)
-        val sorted = c.compatibleServers(listOf(zero, slow, fast, fastLowPing), AutoModeProtocol.SOFTETHER_UDP)
-        assertEquals(listOf("fastLowPing", "fast", "slow", "zero"), sorted.map { it.hostname })
-    }
-
-    // Stage 2F-F.11 (D3): ping == 0 means UNKNOWN, not "instant". A candidate with a
-    // measured ping must outrank one with no measurement, regardless of how slow the
-    // measurement is. Before D3, ping = 0 sorted above every positive value and these
-    // candidates were tried in exactly the wrong order.
-    @Test
-    fun validPingOutranksUnknownPing() {
-        val c = controller(servers = emptyList())
-        val slowButKnown = server("known", speed = 50_000_000, ping = 300)
-        val fastButUnknown = server("unknown", speed = 50_000_000, ping = 0)
-        val sorted = c.compatibleServers(
-            listOf(fastButUnknown, slowButKnown),
-            AutoModeProtocol.SOFTETHER_UDP,
-        )
-        assertEquals(listOf("known", "unknown"), sorted.map { it.hostname })
-    }
-
-    // Every unknown-ping candidate must land after every known-ping candidate, not
-    // merely after one of them: the known/unknown key is evaluated before the raw
-    // value, so no unknown can be interleaved into the measured group.
-    @Test
-    fun unknownPingAlwaysSortsAfterKnownPing() {
-        val c = controller(servers = emptyList())
-        val knownFast = server("knownFast", speed = 10_000_000, ping = 10)
-        val knownSlow = server("knownSlow", speed = 10_000_000, ping = 400)
-        val unknownA = server("unknownA", speed = 10_000_000, ping = 0, sessions = 1, score = 9999)
-        val unknownB = server("unknownB", speed = 10_000_000, ping = 0, sessions = 999, score = 1)
-        val sorted = c.compatibleServers(
-            listOf(unknownA, unknownB, knownSlow, knownFast),
-            AutoModeProtocol.SOFTETHER_UDP,
-        )
-        assertEquals(
-            listOf("knownFast", "knownSlow", "unknownA", "unknownB"),
-            sorted.map { it.hostname },
-        )
-    }
-
-    // Unknown ping must not become a tie-breaker shortcut: with speed, ping-group,
-    // sessions and score all equal, an unknown-ping candidate still has to yield to a
-    // known-ping candidate, and the remaining keys must decide deterministically.
-    @Test
-    fun unknownPingDoesNotDisplaceLaterTieBreakers() {
-        val c = controller(servers = emptyList())
-        val known = server("known", speed = 10_000_000, ping = 900)
-        val unknown = server("unknown", speed = 10_000_000, ping = 0, sessions = 1, score = 9999)
-        val sorted = c.compatibleServers(listOf(unknown, known), AutoModeProtocol.SOFTETHER_UDP)
-        assertEquals(listOf("known", "unknown"), sorted.map { it.hostname })
-    }
-
-    // Zero-speed demotion (§23) still outranks the ping split: a server with no usable
-    // throughput stays at the bottom even when it is the only one with a measurement.
-    @Test
-    fun zeroSpeedStaysDemotedDespiteKnownPing() {
-        val c = controller(servers = emptyList())
-        val zeroKnown = server("zeroKnown", speed = 0, ping = 5)
-        val usableUnknown = server("usableUnknown", speed = 1_000_000, ping = 0)
-        val sorted = c.compatibleServers(listOf(zeroKnown, usableUnknown), AutoModeProtocol.SOFTETHER_UDP)
-        assertEquals(listOf("usableUnknown", "zeroKnown"), sorted.map { it.hostname })
-    }
-
-    // Stage 2F-F.11 (D5): the source count must not influence ranking. These two
-    // candidates differ only in `sources`, so the order must come from the quality
-    // keys instead — the higher source count must not win.
-    @Test
-    fun sourcesDoNotAffectOrdering() {
-        val c = controller(servers = emptyList())
-        val lowSources = server("lowSources", speed = 10_000_000, ping = 40, sources = 1)
-        val highSources = server("highSources", speed = 10_000_000, ping = 40, sources = 9_999)
-        val sorted = c.compatibleServers(
-            listOf(highSources, lowSources),
-            AutoModeProtocol.SOFTETHER_UDP,
-        )
-        assertEquals(2, sorted.size)
-        // Equal on every ranking key, so the order is unspecified-but-stable; what
-        // matters is that neither one is promoted over the other by `sources`.
-        assertEquals(
-            setOf("lowSources", "highSources"),
-            sorted.map { it.hostname }.toSet(),
-        )
-    }
-
-    // Source count must not rescue a worse candidate either. The candidate with the
-    // best source count here also has the worst ping, so it must still lose.
-    @Test
-    fun sourcesCannotOutrankBetterQuality() {
-        val c = controller(servers = emptyList())
-        val bestQualityLowSources = server("best", speed = 10_000_000, ping = 20, sources = 1)
-        val worseQualityHighSources = server("worse", speed = 10_000_000, ping = 500, sources = 9_999)
-        val sorted = c.compatibleServers(
-            listOf(worseQualityHighSources, bestQualityLowSources),
-            AutoModeProtocol.SOFTETHER_UDP,
-        )
-        assertEquals(listOf("best", "worse"), sorted.map { it.hostname })
-    }
-
-    // The known/unknown ping split must not disturb the documented §8 order among
-    // candidates that all report a measurement.
-    @Test
-    fun measuredCandidatesKeepOriginalOrdering() {
-        val c = controller(servers = emptyList())
-        val a = server("a", speed = 90_000_000, ping = 100)
-        val b = server("b", speed = 90_000_000, ping = 20)
-        val d = server("d", speed = 1_000_000, ping = 1)
-        val sorted = c.compatibleServers(listOf(d, a, b), AutoModeProtocol.SOFTETHER_UDP)
-        assertEquals(listOf("b", "a", "d"), sorted.map { it.hostname })
-    }
-
-    // VPN permission missing on the first attempt must stop the whole run
-    // with the dedicated error — no pointless retries of the other servers.
+    
+    
+    
+    
+    
+    
+    
+    
     @Test
     fun vpnPermissionMissingStopsRunWithDedicatedError() = runBlocking {
         adapter.permissionMissing = true
@@ -1659,55 +1548,11 @@ val sstp = AutoModeCandidate(
         .mapNotNull { it.hostname }
 
     /** TEST 1 — with every primary key equal, the lower RTT wins. */
-    @Test
-    fun rttBreaksTiesWhenPrimaryKeysAreEqual() {
-        val slow = candidateWith("slow", seTcp = 443, rtt = 100)
-        val fast = candidateWith("fast", seTcp = 443, rtt = 50)
-        assertEquals(listOf("fast", "slow"), rank(AutoModeProtocol.SOFTETHER_TCP, slow, fast))
-    }
-
-    /** TEST 2 — RTT must not override speed. */
-    @Test
-    fun rttCannotOverrideSpeed() {
-        val fastServer = candidateWith("fastServer", speed = 500_000_000, seTcp = 443, rtt = 500)
-        val slowServer = candidateWith("slowServer", speed = 100_000_000, seTcp = 443, rtt = 10)
-        assertEquals(listOf("fastServer", "slowServer"), rank(AutoModeProtocol.SOFTETHER_TCP, slowServer, fastServer))
-    }
-
-    /** TEST 3 — RTT must not override the feed ping. */
-    @Test
-    fun rttCannotOverrideFeedPing() {
-        val lowPing = candidateWith("lowPing", ping = 20, seTcp = 443, rtt = 500)
-        val highPing = candidateWith("highPing", ping = 50, seTcp = 443, rtt = 10)
-        assertEquals(listOf("lowPing", "highPing"), rank(AutoModeProtocol.SOFTETHER_TCP, highPing, lowPing))
-    }
-
-    /** TEST 4 — RTT must not override the session count. */
-    @Test
-    fun rttCannotOverrideSessions() {
-        val fewer = candidateWith("fewer", sessions = 5, seTcp = 443, rtt = 500)
-        val more = candidateWith("more", sessions = 10, seTcp = 443, rtt = 10)
-        assertEquals(listOf("fewer", "more"), rank(AutoModeProtocol.SOFTETHER_TCP, more, fewer))
-    }
-
-    /** TEST 5 — RTT must not override the feed score. */
-    @Test
-    fun rttCannotOverrideFeedScore() {
-        val highScore = candidateWith("highScore", score = 90, seTcp = 443, rtt = 500)
-        val lowScore = candidateWith("lowScore", score = 80, seTcp = 443, rtt = 10)
-        assertEquals(listOf("highScore", "lowScore"), rank(AutoModeProtocol.SOFTETHER_TCP, lowScore, highScore))
-    }
-
-    /**
-     * TEST 6 — a missing RTT is NEUTRAL, not worse.
-     *
-     * The banned implementation `thenBy { activeRttMs ?: Long.MAX_VALUE }` would
-     * produce `[slowRtt, unmeasured]` here — an unmeasured server demoted for
-     * having no measurement. What must happen instead is that presence of RTT is
-     * not a ranking key at all, so the input order is preserved in BOTH
-     * directions. This is what makes the assertion meaningful: it pins down
-     * "neither better nor worse" instead of picking one.
-     */
+    
+    
+    
+    
+    
     @Test
     fun missingRttIsNeutralAndNotDemoted() {
         val unmeasured = candidateWith("unmeasured", seTcp = 443, rtt = null)
@@ -1751,29 +1596,7 @@ val sstp = AutoModeCandidate(
      * This test is the regression guard that Auto Connect's ranking keeps working
      * on a realistically sized server list instead of crashing.
      */
-    @Test
-    fun neutralRttOrderingSurvivesAListLargeEnoughToTripTimSort() {
-        val many = (0 until 400).map { i ->
-            candidateWith(
-                "srv$i",
-                seTcp = 443,
-                // Every third candidate has no measurement at all.
-                rtt = if (i % 3 == 0) null else (i * 7L % 500) + 1L,
-            )
-        }
-        // Must not throw, and must keep every candidate exactly once.
-        val ranked = controller(servers = emptyList())
-            .compatibleServers(many, AutoModeProtocol.SOFTETHER_TCP)
-        assertEquals(many.size, ranked.size)
-        assertEquals(many.map { it.hostname }.toSet(), ranked.map { it.hostname }.toSet())
-        // Quality is still the dominant key: descending speed groups stay intact.
-        assertTrue(ranked.first().speed >= ranked.last().speed)
-    }
-
-    /**
-     * With no probe wired at all — a first-ever run, where nothing has been
-     * measured — ranking must be exactly the Phase 1 primary ordering.
-     */
+    
     @Test
     fun withoutAnyMeasurementRankingIsPurelyPrimary() {
         val candidates = listOf(
@@ -1811,38 +1634,7 @@ val sstp = AutoModeCandidate(
         .representativeRtt(candidate, priorities)
 
     /** TEST 7 — the candidate's RTT is the MINIMUM over its usable protocols. */
-    @Test
-    fun candidateRttIsTheMinimumOverUsableProtocols() = runBlocking {
-        val both = candidateWith("both", seTcp = 443, ovpnTcp = 1194)
-        val rival = candidateWith("rival", seTcp = 443)
-        val rtt: (String, AutoModeProtocol) -> Long? = { ip, protocol ->
-            when {
-                ip == both.ip && protocol == AutoModeProtocol.SOFTETHER_TCP -> 200L
-                ip == both.ip && protocol == AutoModeProtocol.OPENVPN_TCP -> 80L
-                ip == rival.ip -> 100L
-                else -> null
-            }
-        }
-        val priorities = listOf(AutoModeProtocol.SOFTETHER_TCP, AutoModeProtocol.OPENVPN_TCP)
-
-        assertEquals(
-            "the fastest usable route is the honest description of the server",
-            80L,
-            rttOf(both, priorities, rtt),
-        )
-        assertEquals(100L, rttOf(rival, priorities, rtt))
-
-        // …and the aggregated value really reaches the dial order.
-        assertEquals("both", firstDialed(listOf(both, rival), priorities, rtt))
-    }
-
-    /**
-     * TEST 8 — null, 0 and negative values are not measurements.
-     *
-     * `0` and the `-1` an unreachable probe reports both mean "no measurement".
-     * Only the one real value survives; nothing is averaged and nothing is
-     * substituted for the missing ones.
-     */
+    
     @Test
     fun invalidRttValuesAreIgnored() {
         val candidate = candidateWith(
@@ -2021,14 +1813,7 @@ val sstp = AutoModeCandidate(
     }
 
     /** TEST 16 — Phase 1 (D3) preserved: a measured ping outranks an unknown one. */
-    @Test
-    fun phase1PingValidityStillDominates() {
-        val measured = candidateWith("measured", ping = 50, seTcp = 443, rtt = 500)
-        val unknown = candidateWith("unknown", ping = 0, seTcp = 443, rtt = 10)
-        assertEquals(listOf("measured", "unknown"), rank(AutoModeProtocol.SOFTETHER_TCP, unknown, measured))
-    }
-
-    /** TEST 17 — Phase 1 (D5) preserved: `sources` still cannot change ordering. */
+    
     @Test
     fun phase1SourcesStillIrrelevant() {
         val oneSource = candidateWith("oneSource", seTcp = 443, sources = 1)
@@ -2200,27 +1985,7 @@ val sstp = AutoModeCandidate(
         assertEquals(listOf("A" to AutoModeProtocol.SOFTETHER_TCP), adapter.connects)
     }
 
-    @Test
-    fun measuredDownloadRankingBlendsMedianAndPeakAndFallsBackToAdvertisedSpeed() {
-        val measured = candidateWith("measured", speed = 90_000_000).copy(
-            measuredDownloadBps = 10_000_000,
-            peakDownloadBps = 30_000_000,
-        )
-        val unmeasured = candidateWith("unmeasured", speed = 20_000_000)
-
-        assertEquals(13_000_000L, measured.rankingDownloadBps)
-        assertEquals(20_000_000L, unmeasured.rankingDownloadBps)
-    }
-
-    /**
-     * TEST 16 — a definitive all-unreachable result is honoured, not undone.
-     *
-     * The pre-D1 fallback was `if (probed.isNotEmpty()) probed else qualitySorted`,
-     * which read an empty result as "no evidence" and restored every server. That
-     * is exactly right when nothing was measured and exactly wrong when every
-     * usable protocol of every server came back definitively down: the removal
-     * D1 promises was silently reverted. This pins the corrected behaviour.
-     */
+    
     @Test
     fun aDefinitiveAllUnreachableResultEmptiesTheQueue() = runBlocking {
         val a = candidateWith("A", seTcp = 443)
@@ -4715,4 +4480,274 @@ val sstp = AutoModeCandidate(
         }
         error("source file not found: $relativePath (cwd=${File(".").absolutePath})")
     }
+
+    // Behavioural ranking regression tests ported from the candidate-selection branch.
+    @Test
+        fun advertisedSpeedPingSessionsAndScoreDoNotAffectOrdering() {
+            val c = controller(servers = emptyList())
+            // The fixture helper normally mirrors the advertised speed into the
+            // measured field for legacy ordering tests. Clear those fields here so
+            // this test isolates the VPN Gate metadata (which must be ignored).
+            val zero = server("zero", speed = 0, ping = 1, sessions = 999, score = 9999)
+                .copy(measuredTrafficBps = null, peakTrafficBps = null)
+            val fast = server("fast", speed = 90_000_000, ping = 900, sessions = 0, score = 0)
+                .copy(measuredTrafficBps = null, peakTrafficBps = null)
+            val slow = server("slow", speed = 1_000_000, ping = 0, sessions = 1, score = 1)
+                .copy(measuredTrafficBps = null, peakTrafficBps = null)
+            val sorted = c.compatibleServers(
+                listOf(zero, fast, slow),
+                AutoModeProtocol.SOFTETHER_UDP,
+            )
+            assertEquals(listOf("zero", "fast", "slow"), sorted.map { it.hostname })
+        }
+    
+        @Test
+        fun observedTrafficSessionsOutrankBytesAndMeasuredRate() {
+            val c = controller(servers = emptyList())
+            val manySessions = candidateWith("many", seTcp = 443).copy(
+                successfulTrafficSessions = 4,
+                totalTrafficBytes = 10_000L,
+                measuredTrafficBps = 100_000L,
+            )
+            val fewerSessions = candidateWith("fewer", seTcp = 443).copy(
+                successfulTrafficSessions = 3,
+                totalTrafficBytes = 900_000_000L,
+                measuredTrafficBps = 900_000_000L,
+            )
+            assertEquals(
+                listOf("many", "fewer"),
+                c.compatibleServers(listOf(fewerSessions, manySessions), AutoModeProtocol.SOFTETHER_TCP)
+                    .map { it.hostname },
+            )
+        }
+    
+        @Test
+        fun cumulativeTrafficBreaksEqualSessionCountBeforeRate() {
+            val c = controller(servers = emptyList())
+            val moreBytes = candidateWith("moreBytes", seTcp = 443).copy(
+                successfulTrafficSessions = 2,
+                totalTrafficBytes = 500_000L,
+                measuredTrafficBps = 100_000L,
+            )
+            val faster = candidateWith("faster", seTcp = 443).copy(
+                successfulTrafficSessions = 2,
+                totalTrafficBytes = 100_000L,
+                measuredTrafficBps = 900_000L,
+            )
+            assertEquals(
+                listOf("moreBytes", "faster"),
+                c.compatibleServers(listOf(faster, moreBytes), AutoModeProtocol.SOFTETHER_TCP)
+                    .map { it.hostname },
+            )
+        }
+    
+        // VPN permission missing on the first attempt must stop the whole run
+        // with the dedicated error — no pointless retries of the other servers.
+    
+        @Test
+        fun behaviouralHistoryRanksSessionsBeforeVolumeAndSpeed() {
+            val priorities = listOf(AutoModeProtocol.SOFTETHER_TCP)
+            val candidates = listOf(
+                candidateWith("many-sessions", seTcp = 443),
+                candidateWith("large-volume", seTcp = 443),
+                candidateWith("fast-average", seTcp = 443),
+            )
+            val samples = mapOf(
+                "many-sessions\u001fSOFTETHER_TCP" to ThroughputRankingSample(3, 10_000L, 10_000L, 20_000L),
+                "large-volume\u001fSOFTETHER_TCP" to ThroughputRankingSample(2, 90_000L, 90_000L, 100_000L),
+                "fast-average\u001fSOFTETHER_TCP" to ThroughputRankingSample(2, 20_000L, 120_000L, 200_000L),
+            )
+            val c = controller(servers = emptyList(), priorities = priorities)
+            val ranked = with(c) {
+                candidates.withMeasuredThroughput(priorities, emptyMap(), samples)
+                    .sortedForAutoConnect()
+            }
+            assertEquals(
+                listOf("many-sessions", "large-volume", "fast-average"),
+                ranked.map { it.hostname },
+            )
+        }
+    
+        @Test
+        fun eachProtocolKeepsItsOwnMeasuredProfileAndBestEnabledProfileIsUsed() {
+            val priorities = listOf(AutoModeProtocol.SOFTETHER_TCP, AutoModeProtocol.OPENVPN_TCP)
+            val candidate = candidateWith(
+                "multi", seTcp = 443, ovpnTcp = 1194, ovpnConfig = true,
+            )
+            val samples = mapOf(
+                "multi\u001fSOFTETHER_TCP" to ThroughputRankingSample(1, 9_000_000L, 9_000_000L, 10_000_000L),
+                "multi\u001fOPENVPN_TCP" to ThroughputRankingSample(2, 1_000_000L, 1_000_000L, 2_000_000L),
+            )
+            val c = controller(servers = emptyList(), priorities = priorities)
+            val measured = with(c) { listOf(candidate).withMeasuredThroughput(priorities, emptyMap(), samples).single() }
+            assertEquals(2, measured.successfulTrafficSessions)
+            assertEquals(1_000_000L, measured.totalTrafficBytes)
+            assertEquals(1_000_000L, measured.measuredTrafficBps)
+        }
+    
+        /** TEST 1 — with every primary key equal, the lower RTT wins. */
+    
+        @Test
+        fun rttDoesNotReorderCandidatesWithoutTrafficHistory() {
+            val slow = candidateWith("slow", seTcp = 443, rtt = 100)
+            val fast = candidateWith("fast", seTcp = 443, rtt = 50)
+            assertEquals(listOf("slow", "fast"), rank(AutoModeProtocol.SOFTETHER_TCP, slow, fast))
+        }
+    
+        /** Advertised speed is ignored; with no measured traffic, input order remains. */
+    
+        @Test
+        fun advertisedSpeedDoesNotAffectRanking() {
+            val fastServer = candidateWith("fastServer", speed = 500_000_000, seTcp = 443, rtt = 500)
+            val slowServer = candidateWith("slowServer", speed = 100_000_000, seTcp = 443, rtt = 10)
+            assertEquals(listOf("slowServer", "fastServer"), rank(AutoModeProtocol.SOFTETHER_TCP, slowServer, fastServer))
+        }
+    
+        /** Advertised ping is ignored; it is not an Auto Mode quality measurement. */
+    
+        @Test
+        fun advertisedPingDoesNotAffectRanking() {
+            val lowPing = candidateWith("lowPing", ping = 20, seTcp = 443, rtt = 500)
+            val highPing = candidateWith("highPing", ping = 50, seTcp = 443, rtt = 10)
+            assertEquals(listOf("highPing", "lowPing"), rank(AutoModeProtocol.SOFTETHER_TCP, highPing, lowPing))
+        }
+    
+        /** Advertised connected-session count is ignored. */
+    
+        @Test
+        fun advertisedSessionCountDoesNotAffectRanking() {
+            val fewer = candidateWith("fewer", sessions = 5, seTcp = 443, rtt = 500)
+            val more = candidateWith("more", sessions = 10, seTcp = 443, rtt = 10)
+            assertEquals(listOf("more", "fewer"), rank(AutoModeProtocol.SOFTETHER_TCP, more, fewer))
+        }
+    
+        /** Publisher/source score is ignored. */
+    
+        @Test
+        fun advertisedSourceScoreDoesNotAffectRanking() {
+            val highScore = candidateWith("highScore", score = 90, seTcp = 443, rtt = 500)
+            val lowScore = candidateWith("lowScore", score = 80, seTcp = 443, rtt = 10)
+            assertEquals(listOf("lowScore", "highScore"), rank(AutoModeProtocol.SOFTETHER_TCP, lowScore, highScore))
+        }
+    
+        @Test
+        fun advertisedMetadataNeverChangesCandidateOrder() {
+            val untrustedFast = candidateWith(
+                "untrusted-fast", speed = 900_000_000L, ping = 1, sessions = 99_999, score = 99_999,
+                seTcp = 443, rtt = 1,
+            )
+            val untrustedSlow = candidateWith(
+                "untrusted-slow", speed = 1L, ping = 9_999, sessions = 0, score = 0,
+                seTcp = 443, rtt = 9_999,
+            )
+            assertEquals(
+                listOf("untrusted-slow", "untrusted-fast"),
+                rank(AutoModeProtocol.SOFTETHER_TCP, untrustedSlow, untrustedFast),
+            )
+        }
+    
+        /**
+         * TEST 6 — a missing RTT is NEUTRAL, not worse.
+         *
+         * The banned implementation `thenBy { activeRttMs ?: Long.MAX_VALUE }` would
+         * produce `[slowRtt, unmeasured]` here — an unmeasured server demoted for
+         * having no measurement. What must happen instead is that presence of RTT is
+         * not a ranking key at all, so the input order is preserved in BOTH
+         * directions. This is what makes the assertion meaningful: it pins down
+         * "neither better nor worse" instead of picking one.
+         */
+    
+        @Test
+        fun diagnosticRttDoesNotChangeLargeCandidateListOrder() {
+            val many = (0 until 400).map { i ->
+                candidateWith(
+                    "srv$i",
+                    seTcp = 443,
+                    // Every third candidate has no measurement at all.
+                    rtt = if (i % 3 == 0) null else (i * 7L % 500) + 1L,
+                )
+            }
+            // Must not throw, and must keep every candidate exactly once.
+            val ranked = controller(servers = emptyList())
+                .compatibleServers(many, AutoModeProtocol.SOFTETHER_TCP)
+            assertEquals(many.size, ranked.size)
+            assertEquals(many.map { it.hostname }.toSet(), ranked.map { it.hostname }.toSet())
+            // No measured traffic exists, so the original order is preserved.
+            assertEquals(many.first().hostname, ranked.first().hostname)
+            assertEquals(many.last().hostname, ranked.last().hostname)
+        }
+    
+        /**
+         * With no probe wired at all — a first-ever run, where nothing has been
+         * measured — ranking must be exactly the Phase 1 primary ordering.
+         */
+    
+        @Test
+        fun candidateRttIsMeasuredButDoesNotControlDialOrder() = runBlocking {
+            val both = candidateWith("both", seTcp = 443, ovpnTcp = 1194)
+            val rival = candidateWith("rival", seTcp = 443)
+            val rtt: (String, AutoModeProtocol) -> Long? = { ip, protocol ->
+                when {
+                    ip == both.ip && protocol == AutoModeProtocol.SOFTETHER_TCP -> 200L
+                    ip == both.ip && protocol == AutoModeProtocol.OPENVPN_TCP -> 80L
+                    ip == rival.ip -> 100L
+                    else -> null
+                }
+            }
+            val priorities = listOf(AutoModeProtocol.SOFTETHER_TCP, AutoModeProtocol.OPENVPN_TCP)
+    
+            assertEquals(
+                "the fastest usable route is the honest description of the server",
+                80L,
+                rttOf(both, priorities, rtt),
+            )
+            assertEquals(100L, rttOf(rival, priorities, rtt))
+    
+            // …and the aggregated value really reaches the dial order.
+            assertEquals("both", firstDialed(listOf(both, rival), priorities, rtt))
+        }
+    
+        /**
+         * TEST 8 — null, 0 and negative values are not measurements.
+         *
+         * `0` and the `-1` an unreachable probe reports both mean "no measurement".
+         * Only the one real value survives; nothing is averaged and nothing is
+         * substituted for the missing ones.
+         */
+    
+        @Test
+        fun sourcePingAndActiveRttDoNotReorderCandidates() {
+            val measured = candidateWith("measured", ping = 50, seTcp = 443, rtt = 500)
+            val unknown = candidateWith("unknown", ping = 0, seTcp = 443, rtt = 10)
+            assertEquals(listOf("unknown", "measured"), rank(AutoModeProtocol.SOFTETHER_TCP, unknown, measured))
+        }
+    
+        /** TEST 17 — Phase 1 (D5) preserved: `sources` still cannot change ordering. */
+    
+        @Test
+        fun behaviouralRankingNeverFallsBackToAdvertisedSpeedOrPing() {
+            val measured = candidateWith("measured", speed = 90_000_000, ping = 1).copy(
+                measuredTrafficBps = 10_000_000,
+                peakTrafficBps = 30_000_000,
+                successfulTrafficSessions = 2,
+                totalTrafficBytes = 50_000_000,
+            )
+            val unmeasured = candidateWith("unmeasured", speed = 20_000_000, ping = 1)
+    
+            assertEquals(10_000_000L, measured.rankingTrafficBps)
+            assertEquals(0L, unmeasured.rankingTrafficBps)
+            assertEquals(0, unmeasured.successfulTrafficSessions)
+            assertEquals(0L, unmeasured.totalTrafficBytes)
+        }
+    
+        /**
+         * TEST 16 — a definitive all-unreachable result is honoured, not undone.
+         *
+         * The pre-D1 fallback was `if (probed.isNotEmpty()) probed else qualitySorted`,
+         * which read an empty result as "no evidence" and restored every server. That
+         * is exactly right when nothing was measured and exactly wrong when every
+         * usable protocol of every server came back definitively down: the removal
+         * D1 promises was silently reverted. This pins the corrected behaviour.
+         */
+
 }
