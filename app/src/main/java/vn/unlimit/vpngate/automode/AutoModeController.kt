@@ -2463,17 +2463,18 @@ enum class AttemptOutcome {
         return if (demoted.isEmpty()) ordered else healthy + demoted
     }
 
-    /** BLOCK v1.0.75 (C2/D-8): does the CURRENT network's evidence demote this host? */
+    /**
+     * Demote only on repeated, app-observed server-attributable failures on the
+     * current physical network. Source-list absence and feed quality metadata
+     * are deliberately not evidence that a server is poor or unreachable.
+     */
     private fun isDemoted(
         c: AutoModeCandidate,
         history: Map<String, ServerHistoryView>,
         network: NetworkType,
     ): Boolean {
         val h = history.viewOf(c) ?: return false
-        if (h.consecutiveFailuresOn(network) >= demoteAfterConsecutiveFailures) return true
-        if (h.qualityRejectionCount >= QUALITY_REJECT_DEMOTE_AFTER && h.successesOn(network) == 0) return true
-        if (h.missedRefreshCount >= MISSED_REFRESH_DEMOTE_AFTER && h.successesOn(network) == 0) return true
-        return false
+        return h.consecutiveFailuresOn(network) >= demoteAfterConsecutiveFailures
     }
 
     /** BLOCK v1.0.75 (D-7): is this host cooling down after a failure ON [network]? */
