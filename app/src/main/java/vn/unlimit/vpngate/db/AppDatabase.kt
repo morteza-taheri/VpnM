@@ -419,8 +419,8 @@ abstract class AppDatabase: RoomDatabase() {
                         "`hostName` TEXT NOT NULL, `protocol` TEXT NOT NULL, `networkType` TEXT NOT NULL, " +
                         "`trafficSessionCount` INTEGER NOT NULL, `totalInboundBytes` INTEGER NOT NULL, " +
                         "`totalOutboundBytes` INTEGER NOT NULL, `totalTrafficBytes` INTEGER NOT NULL, " +
-                        "`measuredDurationMs` INTEGER NOT NULL, `averageDownloadBps` INTEGER NOT NULL, " +
-                        "`peakDownloadBps` INTEGER NOT NULL, `lastTrafficAt` INTEGER, " +
+                        "`measuredDurationMs` INTEGER NOT NULL, `averageTrafficBps` INTEGER NOT NULL, " +
+                        "`peakTrafficBps` INTEGER NOT NULL, `lastTrafficAt` INTEGER, " +
                         "PRIMARY KEY(`hostName`, `protocol`, `networkType`))"
                 )
             }
