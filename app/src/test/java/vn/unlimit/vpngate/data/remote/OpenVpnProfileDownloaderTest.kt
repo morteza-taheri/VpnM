@@ -192,6 +192,10 @@ class OpenVpnProfileDownloaderTest {
     fun refreshesBeforeTryingAGenerationThatIsClearlyOld() = runBlocking {
         val mirror = "http://150.40.105.20:16086"
         val pageToken = pageSid()
+        // Keep the test token inside the downloader's supported timestamp
+        // window (>20 min old but <7 days old). A fixed 2026 literal eventually
+        // falls outside that window and is intentionally treated as opaque.
+        val staleSid = (System.currentTimeMillis() - 60 * 60_000L).toString()
         val fetcher = TokenAwareFetcher(
             page = hostsPage(sid = pageToken),
             freshSid = pageToken,
@@ -199,7 +203,7 @@ class OpenVpnProfileDownloaderTest {
         )
 
         val result = OpenVpnProfileDownloader(fetcher).download(
-            connection(STALE_SID),
+            connection(staleSid),
             useUdp = false,
             mirrorBaseUrls = listOf(mirror),
         )
@@ -211,7 +215,7 @@ class OpenVpnProfileDownloaderTest {
         )
         assertTrue(
             "the old token must not be sent at all when the refresh worked: ${fetcher.urls}",
-            fetcher.urls.none { it.contains("sid=$STALE_SID") },
+            fetcher.urls.none { it.contains("sid=$staleSid") },
         )
     }
 
