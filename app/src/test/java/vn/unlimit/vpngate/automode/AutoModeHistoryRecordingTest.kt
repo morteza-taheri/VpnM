@@ -416,7 +416,7 @@ class AutoModeHistoryRecordingTest {
     }
 
     @Test
-    fun `a never-succeeded server with a failure streak is demoted behind healthy ones`() {
+    fun `a failure streak does not override traffic ranking`() {
         val scope = newScope()
         val adapter = RecordingAdapter()
         // BLOCK v1.0.75 (C2): demotion reads the CURRENT network's counter, so
@@ -439,7 +439,11 @@ class AutoModeHistoryRecordingTest {
                 server("s_ok2", speed = 1_000L, ping = 900),
             ).sortedForAutoConnect(history, NetworkType.WIFI)
         }
-        assertEquals(listOf("s_ok1", "s_ok2", "s_dead"), sorted.map { it.hostname })
+        assertEquals(
+            "Failure streaks are diagnostic and cannot outrank observed traffic",
+            listOf("s_dead", "s_ok1", "s_ok2"),
+            sorted.map { it.hostname },
+        )
     }
 
     @Test
@@ -634,7 +638,7 @@ class AutoModeHistoryRecordingTest {
     )
 
     @Test
-    fun `known-good servers go first and the rest keep the quality order`() {
+    fun `known-good history does not promote a server without traffic evidence`() {
         val c = controller(newScope(), RecordingAdapter(), emptyList())
         val history = mapOf("s_slow_good" to knownGoodView("s_slow_good"))
         val servers = listOf(
@@ -644,22 +648,22 @@ class AutoModeHistoryRecordingTest {
         )
         val sorted = with(c) { servers.sortedForAutoConnect(history, NetworkType.WIFI) }
         assertEquals(
-            "D-4: the known-good server leads; the rest keep the quality order",
-            listOf("s_slow_good", "s_fast", "s_mid"),
+            "A handshake/history flag cannot override traffic ranking",
+            listOf("s_fast", "s_mid", "s_slow_good"),
             sorted.map { it.hostname },
         )
     }
 
     @Test
-    fun `at most three known-good servers are promoted`() {
+    fun `known-good count does not override traffic ranking`() {
         val c = controller(newScope(), RecordingAdapter(), emptyList())
         val history = (1..4).associate { "good$it" to knownGoodView("good$it") }
         val servers = (1..4).map { server("good$it", speed = (10 - it) * 1_000_000L) } +
             server("fresh", speed = 99_000_000L)
         val sorted = with(c) { servers.sortedForAutoConnect(history, NetworkType.WIFI) }
         assertEquals(
-            "D-4: KNOWN_GOOD_MAX = 3 — the fourth known-good stays in quality order",
-            listOf("good1", "good2", "good3", "fresh", "good4"),
+            "Historical success count alone cannot promote candidates",
+            listOf("good1", "good2", "good3", "good4", "fresh"),
             sorted.map { it.hostname },
         )
     }
