@@ -1595,7 +1595,7 @@ enum class AttemptOutcome {
         val droppedProtocol = connectedProtocolForHistory
         recordLoss(dropped, lossReason, droppedProtocol)
         connectedProtocolForHistory = null
-        noteTunnelUptime(dropped)
+        noteTunnelUptime(dropped, droppedProtocol)
         launchRecovery(dropped, droppedProtocol)
     }
 
@@ -1610,17 +1610,33 @@ enum class AttemptOutcome {
      * is published, because [setState] clears [connectedAt] on leaving
      * Connected.
      */
-    private fun noteTunnelUptime(dropped: AutoModeCandidate?) {
-        if (dropped == null) return
+    private fun noteTunnelUptime(
+        dropped: AutoModeCandidate?,
+        protocol: AutoModeProtocol?,
+    ) {
+        if (dropped == null || protocol == null) return
         val startedAt = connectedAt
         if (startedAt <= 0L) return
         val uptime = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
-        val cooldown = quarantine.onTunnelLost(serverKey(dropped), uptime)
+        // Quarantine the failing server/protocol pair, not the whole server.
+        // Otherwise repeated short-lived UDP sessions suppress a healthy TCP
+        // option on that server, defeating per-protocol recovery.
+        val cooldown = quarantine.onTunnelLost(quarantineKey(dropped, protocol), uptime)
         if (cooldown > 0L) {
             adapter.log(
-                "[AUTO] ${dropped.hostname ?: dropped.ip ?: "server"} dropped after " +
-                    "${uptime / 1000}s; quarantined for ${cooldown / 1000}s",
+                "[AUTO] ${dropped.hostname ?: dropped.ip ?: "server"}/${protocol.id} dropped after " +
+                    "${uptime / 1000}s; protocol quarantined for ${cooldown / 1000}s",
             )
+        }
+    }
+
+    private fun quarantineKey(server: AutoModeCandidate, protocol: AutoModeProtocol): String =
+        "${serverKey(server)}|${protocol.id}"
+
+    private fun isCandidateQuarantined(server: AutoModeCandidate, priorities: List<AutoModeProtocol>): Boolean {
+        val usable = usableProtocols(server, priorities)
+        return usable.isNotEmpty() && usable.all { protocol ->
+            quarantine.isQuarantined(quarantineKey(server, protocol))
         }
     }
 
@@ -1822,7 +1838,7 @@ enum class AttemptOutcome {
         // quarantine. It is deliberately the only extra step: the rest of
         // reportArmedTunnelLoss touches TunnelStateWatcher, which cannot be
         // class-loaded off-device.
-        noteTunnelUptime(connectedCandidate)
+        noteTunnelUptime(connectedCandidate, connectedProtocolForHistory)
         launchRecovery(connectedCandidate, connectedProtocolForHistory)
     }
 
@@ -2761,13 +2777,13 @@ enum class AttemptOutcome {
         // unfiltered list is used (with a log line). Refusing to start would
         // turn a transient condition into ERROR_NO_SERVER — the permanent stop
         // this pass is removing, not reintroducing.
-        val requestedUsable = requested.filterNot { quarantine.isQuarantined(serverKey(it)) }
+        val requestedUsable = requested.filterNot { isCandidateQuarantined(it, priorities) }
         val all = if (requestedUsable.size == requested.size) {
             requested
         } else {
             val skipped = requested.size - requestedUsable.size
             val fallback = if (wasOverride) {
-                serverProvider().filterNot { quarantine.isQuarantined(serverKey(it)) }
+                serverProvider().filterNot { isCandidateQuarantined(it, priorities) }
             } else {
                 requestedUsable
             }
