@@ -53,9 +53,9 @@ class AutoModeController(
     private val serverProvider: suspend () -> List<AutoModeCandidate>,
     /** Called when a tunnel is verified so the caller can persist it (Â§19). */
     private val onSuccess: (AutoModeCandidate, AutoModeProtocol) -> Unit = { _, _ -> },
-    /** Total per-server dial budget in ms, shared across protocols (Â§11). */
+    /** Timeout budget in ms for EACH protocol attempt (Â§11). */
     /**
-     * v1.0.42 (§1.6.35 / F1): per-server timeout in ms, read through a
+     * v1.0.42 (§1.6.35 / F1): per-protocol timeout in ms, read through a
      * **provider** instead of being frozen at construction.
      *
      * `AutoModeEngine.ensure()` builds this controller exactly once (the
@@ -77,7 +77,7 @@ class AutoModeController(
      * operation to release the process-wide slot, before the run is declared stuck.
      *
      * Injected so the JVM suite can drive the "genuinely stuck" branch without a
-     * real 30 s wait. Production derives it from the per-server budget; see
+     * real 30 s wait. Production derives it from the per-protocol timeout; see
      * [NATIVE_SLOT_AWAIT_MS] for why the factor is five.
      *
      * v1.0.42 (§1.6.35 / B-3): also a **provider**, for the same reason as
@@ -1575,7 +1575,7 @@ enum class AttemptOutcome {
         // below closes all three, but two of them can fire in the same instant
         // before it runs. That was harmless when the only consumer was a
         // session-wide backoff ladder; it is NOT harmless now that a
-        // per-server attempt counter is incremented here — a double report
+        // per-protocol attempt counter is incremented here — a double report
         // would spend two of the server's attempts for one drop and move on
         // early. Compare-and-set, so exactly one caller wins.
         if (!lossReported.compareAndSet(false, true)) {
@@ -1592,10 +1592,11 @@ enum class AttemptOutcome {
         // synchronously) so the non-awaited coroutine can never observe a
         // half-updated pair. A loss never erases the CONNECTED record — it is
         // a separate event with NEUTRAL outcome.
-        recordLoss(dropped, lossReason, connectedProtocolForHistory)
+        val droppedProtocol = connectedProtocolForHistory
+        recordLoss(dropped, lossReason, droppedProtocol)
         connectedProtocolForHistory = null
-        noteTunnelUptime(dropped)
-        launchRecovery(dropped)
+        noteTunnelUptime(dropped, droppedProtocol)
+        launchRecovery(dropped, droppedProtocol)
     }
 
     /**
@@ -1609,26 +1610,42 @@ enum class AttemptOutcome {
      * is published, because [setState] clears [connectedAt] on leaving
      * Connected.
      */
-    private fun noteTunnelUptime(dropped: AutoModeCandidate?) {
-        if (dropped == null) return
+    private fun noteTunnelUptime(
+        dropped: AutoModeCandidate?,
+        protocol: AutoModeProtocol?,
+    ) {
+        if (dropped == null || protocol == null) return
         val startedAt = connectedAt
         if (startedAt <= 0L) return
         val uptime = (System.currentTimeMillis() - startedAt).coerceAtLeast(0L)
-        val cooldown = quarantine.onTunnelLost(serverKey(dropped), uptime)
+        // Quarantine the failing server/protocol pair, not the whole server.
+        // Otherwise repeated short-lived UDP sessions suppress a healthy TCP
+        // option on that server, defeating per-protocol recovery.
+        val cooldown = quarantine.onTunnelLost(quarantineKey(dropped, protocol), uptime)
         if (cooldown > 0L) {
             adapter.log(
-                "[AUTO] ${dropped.hostname ?: dropped.ip ?: "server"} dropped after " +
-                    "${uptime / 1000}s; quarantined for ${cooldown / 1000}s",
+                "[AUTO] ${dropped.hostname ?: dropped.ip ?: "server"}/${protocol.id} dropped after " +
+                    "${uptime / 1000}s; protocol quarantined for ${cooldown / 1000}s",
             )
         }
     }
 
+    private fun quarantineKey(server: AutoModeCandidate, protocol: AutoModeProtocol): String =
+        "${serverKey(server)}|${protocol.id}"
+
+    private fun isCandidateQuarantined(server: AutoModeCandidate, priorities: List<AutoModeProtocol>): Boolean {
+        val usable = usableProtocols(server, priorities)
+        return usable.isNotEmpty() && usable.all { protocol ->
+            quarantine.isQuarantined(quarantineKey(server, protocol))
+        }
+    }
+
     /** Owned launch point for every Auto-Reconnect decision. */
-    private fun launchRecovery(dropped: AutoModeCandidate?) {
+    private fun launchRecovery(dropped: AutoModeCandidate?, protocol: AutoModeProtocol?) {
         val epoch = sessionEpoch.get()
         synchronized(transitionLock) {
             recoveryJob?.cancel()
-            recoveryJob = scope.launch { onUnexpectedDisconnect(dropped, epoch) }
+            recoveryJob = scope.launch { onUnexpectedDisconnect(dropped, epoch, protocol) }
         }
     }
 
@@ -1656,6 +1673,7 @@ enum class AttemptOutcome {
     private suspend fun onUnexpectedDisconnect(
         droppedServer: AutoModeCandidate?,
         epoch: Int = sessionEpoch.get(),
+        droppedProtocol: AutoModeProtocol? = null,
     ) {
         // A stale callback from an older attempt must never decide anything.
         if (epoch != sessionEpoch.get()) {
@@ -1686,45 +1704,45 @@ enum class AttemptOutcome {
         // leaves Auto Mode permanently dead.
         val plan = recoveryPolicy.recordFailure()
 
-        // v1.0.88 — the per-server budget the operator can now set.
+        // The configured reconnect allowance is tracked independently per protocol.
         //
         // `plan` above is a SESSION-wide backoff ladder: it bounds how hard the
         // whole run retries, but it cannot answer "this one host has flapped
-        // three times, stop dialling it". That question needs a per-server
-        // counter, which is this one. When a server spends its allowance it is
-        // pushed to the back of the queue (never removed — removing it would
-        // turn "move on" into ERROR_NO_SERVER when it is the only candidate)
-        // and the log names the exact numbers so the behaviour is auditable
-        // from a log instead of inferred from the UI.
+        // three times, stop dialling it". That question needs a server/protocol
+        // counter, which is this one. Once a protocol spends its allowance it
+        // is filtered from that server's protocol list; other enabled protocols
+        // remain eligible. The log names the exact numbers for auditability.
         val droppedKey = droppedServer?.let { serverKey(it) }
-        val perServerLimit = maxAttemptsPerServer().coerceAtLeast(1)
-        val attemptsOnDropped = if (droppedKey == null) {
-            0
+        val protocolKey = if (droppedKey != null && droppedProtocol != null) {
+            "$droppedKey|${droppedProtocol.id}"
+        } else null
+        val perProtocolLimit = maxAttemptsPerServer().coerceAtLeast(1)
+        val retryDecision = if (protocolKey == null) {
+            0 to false
         } else {
             synchronized(reconnectLock) {
-                val next = (attemptsPerServer[droppedKey] ?: 0) + 1
-                // Clamped at the limit: once spent, it stays spent for this
-                // session, so the server keeps its "last resort" position
-                // instead of earning a fresh allowance every cycle.
-                attemptsPerServer[droppedKey] = next.coerceAtMost(perServerLimit)
-                next
+                val alreadyUsed = attemptsPerProtocol[protocolKey] ?: 0
+                // Count a retry only when its protocol is actually dialled below.
+                // A network outage or a competing manual connection during
+                // backoff must not consume the user's retry allowance.
+                (alreadyUsed + 1) to (alreadyUsed >= perProtocolLimit)
             }
         }
-        val serverBudgetSpent = droppedKey != null && attemptsOnDropped >= perServerLimit
+        val attemptsOnDropped = retryDecision.first
+        val protocolBudgetSpent = retryDecision.second
 
         adapter.log(
             "[AUTO] Unexpected disconnect: ${droppedServer?.hostname ?: droppedServer?.ip ?: "unknown"}; " +
                 (if (plan.paused) "pausing before recovery" else "reconnecting") +
                 " (attempt ${plan.consecutiveFailures}/$RECONNECT_MAX_ATTEMPTS, delay ${plan.delayMs}ms" +
-                (if (droppedKey != null) ", server attempt $attemptsOnDropped/$perServerLimit" else "") +
+                (if (protocolKey != null) ", ${droppedProtocol?.id} attempt $attemptsOnDropped/$perProtocolLimit" else "") +
                 ")",
         )
-        if (serverBudgetSpent) {
-            // `serverBudgetSpent` implies `droppedServer != null`, so the
-            // receiver is already non-null here.
+        if (protocolBudgetSpent) {
             adapter.log(
-                "[AUTO] ${droppedServer.hostname ?: droppedServer.ip ?: "unknown"} reached " +
-                    "$perServerLimit attempt(s) on this server; moving to the next one",
+                "[AUTO] ${droppedServer?.hostname ?: droppedServer?.ip ?: "unknown"}/" +
+                    "${droppedProtocol?.id} reached $perProtocolLimit reconnect attempt(s); " +
+                    "this protocol has used its configured reconnect allowance; skipping it",
             )
         }
 
@@ -1756,16 +1774,14 @@ enum class AttemptOutcome {
         }
 
         val remaining = remainingCandidates
-        // Rotate away from the server that just failed.
-        //
-        // v1.0.88: this is now driven by the PER-SERVER budget, not by the
-        // session-wide failure count. The old rule (`consecutiveFailures > 1`)
-        // always re-dialled the same host exactly once regardless of the
-        // setting, which is the "keeps connecting to the same unstable server"
-        // loop. `serverBudgetSpent` is true as soon as that host has used the
-        // number of attempts the operator configured, so a limit of 1 moves on
-        // immediately and a limit of 3 gives it three dials.
-        val rotateAway = plan.rotateAwayFromDropped || serverBudgetSpent
+        // Keep the dropped server first while its other enabled protocols
+        // still have reconnect allowance. Exhausted protocols are filtered
+        // individually in runAutoMode; skip the server only when none remain.
+        // Do not rotate away merely because the session-wide backoff advanced:
+        // this recovery cycle must continue through this server's enabled
+        // protocols in user priority order. A protocol is skipped only after
+        // its own configured reconnect allowance is consumed.
+        val rotateAway = false
         val tail = remaining.filterNot { serverKey(it) == droppedKey }
         // BLOCK v1.0.86 — an exhausted session must not become a dead end.
         //
@@ -1786,8 +1802,10 @@ enum class AttemptOutcome {
             rotateAway -> tail + listOf(droppedServer)
             else -> listOf(droppedServer) + tail
         }
-        pendingReconnectServer =
-            if (exhausted || rotateAway) null else droppedServer
+        // Even when the current candidate tail is exhausted and a fresh
+        // catalogue cycle is started, keep the dropped server as the first
+        // recovery target so its remaining enabled protocols get their turn.
+        pendingReconnectServer = if (rotateAway) null else droppedServer
         runOrigin = ConnectionOrigin.AUTO_RECONNECT
         detachSelfFromRecoverySlot()
         start()
@@ -1820,8 +1838,8 @@ enum class AttemptOutcome {
         // quarantine. It is deliberately the only extra step: the rest of
         // reportArmedTunnelLoss touches TunnelStateWatcher, which cannot be
         // class-loaded off-device.
-        noteTunnelUptime(connectedCandidate)
-        launchRecovery(connectedCandidate)
+        noteTunnelUptime(connectedCandidate, connectedProtocolForHistory)
+        launchRecovery(connectedCandidate, connectedProtocolForHistory)
     }
 
     /** When set, the next runAutoMode uses this candidate list instead of the provider. */
@@ -1865,7 +1883,7 @@ enum class AttemptOutcome {
      * Set by the first [reportArmedTunnelLoss] for an established tunnel and
      * cleared when a new tunnel is published, so the three armed loss sources
      * (OS callback, 1 s poll, liveness watchdog) cannot each advance the
-     * per-server attempt budget for one drop. See the comment at the
+     * per-protocol attempt budget for one drop. See the comment at the
      * compare-and-set for why that matters.
      */
     private val lossReported = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -1885,10 +1903,9 @@ enum class AttemptOutcome {
      * R8 (§11.13.3): the server Auto Mode was connected to when the unexpected
      * disconnect happened.
      *
-     * Seeded as the FIRST candidate of the reconnect run while that server still
-     * has attempts left on its budget, so "up to N attempts on this server" is
-     * literal; once the budget is spent the run is seeded with the rest of the
-     * list and the server is deferred to the tail. Set by
+     * Seeded as the FIRST candidate of the reconnect run so remaining enabled
+     * protocols on that server are retried before moving to other servers.
+     * Individual exhausted protocols are filtered by [attemptsPerProtocol]. Set by
      * [onUnexpectedDisconnect] and consumed (and nulled) at the top of
      * [runAutoMode].
      */
@@ -1896,25 +1913,24 @@ enum class AttemptOutcome {
     private var pendingReconnectServer: AutoModeCandidate? = null
 
     /**
-     * v1.0.88 — how many times each server has been re-dialled since it last
-     * produced a working tunnel, keyed by [serverKey].
+     * How many reconnect dials have been consumed for each server/protocol pair,
+     * keyed by server identity plus [AutoModeProtocol.id].
      *
-     * This is the per-server budget behind the "max attempts per server"
+     * This is the per-protocol retry budget behind the "max attempts per protocol"
      * setting. It is deliberately NOT [AutoModeRecoveryPolicy]'s counter:
      * that one is a session-wide backoff ladder, while this one answers the
      * operator's question — "how many times am I willing to sit through this
      * particular server flapping before you try someone else?".
      *
-     * A server is removed from the map the moment it produces a verified
-     * tunnel ([publishConnected]), so a host that recovers is treated as fresh
-     * the next time it drops. Cleared wholesale by [resetReconnectBudget],
+     * A successful tunnel does NOT clear this counter: repeated drops of the
+     * same protocol must consume its allowance. Cleared by [resetReconnectBudget],
      * i.e. on every user-initiated start and every stop.
      *
      * Guarded by [reconnectLock]: losses arrive from the OS callback, the 1 s
      * poll and the liveness watchdog, and two of those can fire for the same
      * loss.
      */
-    private val attemptsPerServer = mutableMapOf<String, Int>()
+    private val attemptsPerProtocol = mutableMapOf<String, Int>()
 
     /**
      * R8 (§11.13.3): the candidate the CURRENT connected tunnel was established
@@ -2165,11 +2181,11 @@ enum class AttemptOutcome {
      */
     private fun resetReconnectBudget() {
         synchronized(reconnectLock) { reconnectTimestamps.clear() }
-        // v1.0.88: a user-initiated start or stop ends the per-server budget
+        // A user-initiated start or stop ends the per-protocol retry budget
         // session too. Without this, a server that had already used its
         // attempts would stay deprioritised after the user pressed the button
         // again, which is not what "start" means.
-        synchronized(reconnectLock) { attemptsPerServer.clear() }
+        synchronized(reconnectLock) { attemptsPerProtocol.clear() }
         recoveryPolicy.reset()
         pendingReconnectServer = null
     }
@@ -2531,10 +2547,9 @@ enum class AttemptOutcome {
         adapter.log("[AUTO] Connected successfully")
         // A verified tunnel restores confidence without touching history.
         recoveryPolicy.recordSuccess()
-        // v1.0.88: and it clears this server's own reconnect budget. A host
-        // that actually works is not "the server that keeps failing", so the
-        // next time it drops it starts again from a full allowance.
-        synchronized(reconnectLock) { attemptsPerServer.remove(serverKey(server)) }
+        // Keep reconnect counters after a successful dial: a later unexpected
+        // drop of this same protocol must consume its configured allowance.
+        // A fresh user start/stop resets the counters.
         // ...and re-arms the once-per-tunnel loss guard for the new tunnel.
         lossReported.set(false)
         onSuccess(server, protocol)
@@ -2587,8 +2602,7 @@ enum class AttemptOutcome {
     /**
      * BLOCK v1.0.75 (C3/D-5) — the best known-good server and the protocol to
      * dial it with, or null when the fast path does not apply. "Best" is the
-     * same quality comparator; the protocol is the REMEMBERED one (D-6) when it
-     * is still enabled and usable, else the first usable one.
+     * same quality comparator; the first usable protocol in the user's current priority list.
      */
     private fun knownGoodFastTarget(
         all: List<AutoModeCandidate>,
@@ -2605,25 +2619,19 @@ enum class AttemptOutcome {
             .firstOrNull() ?: return null
         val usable = usableProtocols(best, priorities)
         if (usable.isEmpty()) return null
-        val remembered = history.viewOf(best)?.lastSuccessProtocol
-            ?.let { id -> usable.firstOrNull { it.id == id } }
-        return best to (remembered ?: usable.first())
+        // The user's current Wi-Fi/Cellular priority is authoritative.
+        // Connection history may rank servers, but must never reorder protocols.
+        return best to usable.first()
     }
 
     /**
-     * BLOCK v1.0.75 (C4/D-6) — a server WITH history tries its last successful
-     * protocol first. Only the order changes: a protocol the user disabled is
-     * never introduced (the input list is already the enabled+usable set), and
-     * every other protocol keeps its relative order.
+     * The user-configured protocol order is authoritative on every run.
+     * History may influence server ranking, but never protocol priority.
      */
     internal fun orderWithRememberedProtocol(
         supported: List<AutoModeProtocol>,
         view: ServerHistoryView?,
-    ): List<AutoModeProtocol> {
-        val rememberedId = view?.lastSuccessProtocol ?: return supported
-        val remembered = supported.firstOrNull { it.id == rememberedId } ?: return supported
-        return listOf(remembered) + supported.filterNot { it === remembered }
-    }
+    ): List<AutoModeProtocol> = supported
 
     /**
      * F.29 §10: reorder **only within** `[from, to)` — one run of candidates the
@@ -2740,7 +2748,7 @@ enum class AttemptOutcome {
                     "skipping them instead of waiting for a timeout",
             )
         }
-        adapter.log("[AUTO] Connection budget = ${attemptTimeoutMs() / 1000} seconds per server (shared across protocols)")
+        adapter.log("[AUTO] Connection budget = ${attemptTimeoutMs() / 1000} seconds per protocol")
 
         val requested = overrideServers ?: serverProvider()
         // BLOCK v1.0.75 (C3): a Next/continuation run (overrideServers set) must
@@ -2769,13 +2777,13 @@ enum class AttemptOutcome {
         // unfiltered list is used (with a log line). Refusing to start would
         // turn a transient condition into ERROR_NO_SERVER — the permanent stop
         // this pass is removing, not reintroducing.
-        val requestedUsable = requested.filterNot { quarantine.isQuarantined(serverKey(it)) }
+        val requestedUsable = requested.filterNot { isCandidateQuarantined(it, priorities) }
         val all = if (requestedUsable.size == requested.size) {
             requested
         } else {
             val skipped = requested.size - requestedUsable.size
             val fallback = if (wasOverride) {
-                serverProvider().filterNot { quarantine.isQuarantined(serverKey(it)) }
+                serverProvider().filterNot { isCandidateQuarantined(it, priorities) }
             } else {
                 requestedUsable
             }
@@ -2864,11 +2872,12 @@ enum class AttemptOutcome {
 
         // BLOCK v1.0.75 (C3/D-5) — the last-known-good fast path. A USER-STARTED
         // run (not a Next continuation, not a reconnect override) first dials the
-        // best known-good server with its remembered protocol, BEFORE the quality
+        // best known-good server with its first user-priority usable protocol, BEFORE the quality
         // sort and the reachability probe. One attempt, the normal per-attempt
         // timeout; on failure the server is marked attempted and the normal
         // pipeline runs. The log names the path and the elapsed time.
-        var fastFailedKey: String? = null
+        var fastFailedProtocol: Pair<String, AutoModeProtocol>? = null
+        var fastSkippedKey: String? = null
         if (runOrigin == ConnectionOrigin.AUTO_CONNECT && !wasOverride && !wasReconnect) {
             val fastTarget = knownGoodFastTarget(throughputRanked, history, runNetworkType, priorities, System.currentTimeMillis())
             if (fastTarget != null) {
@@ -2894,8 +2903,19 @@ enum class AttemptOutcome {
                 adapter.armTunnelWatch(fastProtocol)
                 var fastOutcome: AttemptOutcome? = null
                 try {
-                    adapter.connect(fastServer, fastProtocol)
-                    fastOutcome = adapter.awaitArmedOutcome(fastProtocol, attemptTimeoutMs())
+                    val fastDeadlineMs = fastStartedAt + attemptTimeoutMs()
+                    val fastConnectCompleted = withTimeoutOrNull(
+                        (fastDeadlineMs - System.currentTimeMillis()).coerceAtLeast(0L),
+                    ) {
+                        adapter.connect(fastServer, fastProtocol)
+                        true
+                    } ?: false
+                    val fastRemainingMs = (fastDeadlineMs - System.currentTimeMillis()).coerceAtLeast(0L)
+                    fastOutcome = if (fastConnectCompleted && fastRemainingMs > 0L) {
+                        adapter.awaitArmedOutcome(fastProtocol, fastRemainingMs)
+                    } else {
+                        AttemptOutcome.TIMED_OUT
+                    }
                 } catch (e: CancellationException) {
                     throw e
                 } catch (e: Exception) {
@@ -2909,7 +2929,7 @@ enum class AttemptOutcome {
                 // that landed inside the fast attempt was silently swallowed by
                 // that reset — the operator's tap did nothing at all. The press
                 // now cancels the fast attempt (neutral history), and the server
-                // is not re-dialled by the pipeline below (fastFailedKey).
+                // is skipped for this run as an explicit user request.
                 val fastSkipped = skipRequested.get()
                 if (fastSkipped) skipRequested.set(false)
                 if (!fastSkipped && fastOutcome == AttemptOutcome.TUNNEL_UP) {
@@ -2939,10 +2959,10 @@ enum class AttemptOutcome {
                 }
                 withContext(NonCancellable) { adapter.disconnect() }
                 sessionTriedKeys.add(serverKey(fastServer))
-                // One failed fast attempt is not a server verdict: recorded as a
-                // NEUTRAL attempt, and the server is not re-dialled by this run.
-                // A user skip is NEUTRAL by the same rule (F.29 §8.4) — a cancel
-                // teaches us nothing about the server, so it is never a failure.
+                // A failed fast attempt is not a server verdict. Continue on the
+                // same server with its next enabled protocol; only the protocol
+                // already tested by the fast path is excluded from this run.
+                // A user skip remains a server-level skip for this run.
                 if (fastSkipped) {
                     recordHistory(
                         server = fastServer,
@@ -2966,52 +2986,56 @@ enum class AttemptOutcome {
                         startedAt = fastStartedAt,
                     )
                 }
-                fastFailedKey = wedgeKey(fastServer)
+                if (fastSkipped) fastSkippedKey = wedgeKey(fastServer)
+                else fastFailedProtocol = serverKey(fastServer) to fastProtocol
             }
         }
 
-        val qualitySorted = throughputRanked
+        val qualitySortedByQuality = throughputRanked
             .withActiveRtt(priorities)
             .sortedForAutoConnect(history, runNetworkType)
+        // An unexpected drop seeds its server as the recovery target. Preserve
+        // that target at the head after quality sorting so the remaining
+        // protocols on that server are tested before a different server.
+        val qualitySorted = if (runOrigin == ConnectionOrigin.AUTO_RECONNECT && reconnectTarget != null) {
+            val targetKey = serverKey(reconnectTarget)
+            val targetIndex = qualitySortedByQuality.indexOfFirst { serverKey(it) == targetKey }
+            if (targetIndex > 0) {
+                adapter.log("[AUTO] Recovery target ${reconnectTarget.hostname ?: reconnectTarget.ip} moved ahead of quality-ranked servers")
+                listOf(qualitySortedByQuality[targetIndex]) +
+                    qualitySortedByQuality.filterIndexed { index, _ -> index != targetIndex }
+            } else {
+                qualitySortedByQuality
+            }
+        } else {
+            qualitySortedByQuality
+        }
         adapter.log("[AUTO] Servers available = ${all.size}")
         adapter.log("[AUTO] Sorted by quality")
 
-        // v1.0.88 — the per-server budget must survive the quality sort.
-        //
-        // The reconnect path puts a spent server LAST in the override list
-        // (`tail + listOf(droppedServer)`), but that order was thrown away two
-        // lines above: `sortedForAutoConnect` ranks by quality, and an unstable
-        // server that just dropped is usually still one of the fastest — so it
-        // went straight back to position #1 and the loop continued. Device log
-        // 2026-11-25 with the budget set to 1:
-        //
-        //   10:40:46  public-vpn-102 reached 1 attempt(s) on this server; moving to the next one
-        //   10:40:59  Trying #1 public-vpn-102          <-- rotation undone by the sort
-        //
-        // Moving them to the tail AFTER the sort is the smallest change that
-        // makes the setting mean what it says: quality still ranks everything
-        // the user has not exhausted, and an exhausted server is only dialled
-        // when nothing else is left. `quarantine` covers the rapid-drop case
-        // separately; this covers the "used its allowance" case, which needs no
-        // second drop to trigger.
-        val budgetLimit = maxAttemptsPerServer().coerceAtLeast(1)
-        val spentKeys = synchronized(reconnectLock) {
-            attemptsPerServer.filterValues { it >= budgetLimit }.keys.toSet()
-        }
-        val ranked = if (spentKeys.isEmpty()) {
-            qualitySorted
-        } else {
-            val (exhausted, rest) = qualitySorted.partition { serverKey(it) in spentKeys }
-            if (exhausted.isNotEmpty() && rest.isNotEmpty()) {
-                adapter.log(
-                    "[AUTO] Deferring ${exhausted.size} server(s) that used their " +
-                        "$budgetLimit attempt(s): " +
-                        exhausted.take(3).joinToString(", ") { it.hostname ?: it.ip ?: "?" } +
-                        if (exhausted.size > 3) ", …" else "",
-                )
+        // If every currently usable server/protocol pair has consumed its
+        // reconnect allowance, begin a fresh Auto Mode cycle rather than
+        // ending in ERROR_NO_SERVER. Within a cycle, exhausted protocols stay
+        // skipped while the remaining protocols/servers are attempted.
+        if (runOrigin == ConnectionOrigin.AUTO_RECONNECT) {
+            val retryLimit = maxAttemptsPerServer().coerceAtLeast(1)
+            val anyProtocolRemaining = qualitySorted.any { candidate ->
+                usableProtocols(candidate, priorities).any { protocol ->
+                    val key = "${serverKey(candidate)}|${protocol.id}"
+                    synchronized(reconnectLock) {
+                        (attemptsPerProtocol[key] ?: 0) < retryLimit
+                    }
+                }
             }
-            rest + exhausted
+            if (!anyProtocolRemaining) {
+                synchronized(reconnectLock) { attemptsPerProtocol.clear() }
+                adapter.log("[AUTO] All server/protocol reconnect allowances exhausted; starting a fresh cycle")
+            }
         }
+
+        // Protocol retry allowances are enforced in each server's protocol
+        // list below. Keep the server quality ranking unchanged.
+        val ranked = qualitySorted
 
         // Reachability is lazy: test only the server about to be dialled.
         // The first connection no longer waits for probes across the full catalogue.
@@ -3027,7 +3051,7 @@ enum class AttemptOutcome {
         val attempted = mutableSetOf<String>()
         // BLOCK v1.0.75 (C3): a server the fast path already dialled and lost is
         // not re-dialled by this run's normal walk.
-        fastFailedKey?.let { attempted.add(it) }
+        fastSkippedKey?.let { attempted.add(it) }
         var attempt = 0
         // BLOCK v1.0.81: a continuation run (Try Next / Auto-Reconnect) keeps the
         // session position; only a fresh start begins a new one.
@@ -3156,12 +3180,22 @@ enum class AttemptOutcome {
             // it. Protocols the app cannot drive unattended (L2TP/IPsec) and protocols
             // with no valid protocol-specific connection information are dropped here,
             // before the attempt, instead of being entered and then waited out.
-            val supported = usableProtocols(server, priorities)
+            val supported = usableProtocols(server, priorities).filterNot { protocol ->
+                val alreadyTriedByFastPath = fastFailedProtocol == (serverKey(server) to protocol)
+                val reconnectAllowanceSpent = if (runOrigin != ConnectionOrigin.AUTO_RECONNECT) {
+                    false
+                } else {
+                    val protocolKey = "${serverKey(server)}|${protocol.id}"
+                    synchronized(reconnectLock) {
+                        (attemptsPerProtocol[protocolKey] ?: 0) >= maxAttemptsPerServer().coerceAtLeast(1)
+                    }
+                }
+                alreadyTriedByFastPath || reconnectAllowanceSpent
+            }
             if (supported.isEmpty()) {
-                adapter.log("[AUTO] Skipping ${server.hostname ?: server.ip}: no supported protocol")
+                adapter.log("[AUTO] Skipping ${server.hostname ?: server.ip}: no supported protocol with remaining reconnect allowance")
                 continue
             }
-            val serverDeadlineMs = System.currentTimeMillis() + attemptTimeoutMs()
             val serverTargets = probeTargets(listOf(server), priorities)
             if (reachabilityFilter != null && serverTargets.isNotEmpty()) {
                 val probeStartedAt = System.currentTimeMillis()
@@ -3192,9 +3226,8 @@ enum class AttemptOutcome {
                         "in ${System.currentTimeMillis() - probeStartedAt}ms",
                 )
             }
-            // BLOCK v1.0.75 (C4/D-6): a server WITH history tries its last
-            // successful protocol first; enablement and the user's relative
-            // order are otherwise untouched.
+            // The enabled protocol list already follows the user's saved
+            // Wi-Fi/Cellular priority; history must not reorder this sequence.
             val protocolOrder = orderWithRememberedProtocol(supported, history.viewOf(server))
             attempt++
             sessionAttempts++
@@ -3235,18 +3268,20 @@ enum class AttemptOutcome {
             var lastAttemptStartedAt: Long? = null
             for (protocol in protocolOrder) {
                 if (!currentCoroutineContext().isActive) return
-                val remainingServerBudgetMs = serverDeadlineMs - System.currentTimeMillis()
-                if (remainingServerBudgetMs <= 0L) {
-                    adapter.log("[AUTO] Server budget exhausted for ${server.hostname ?: server.ip}; moving on")
-                    break
-                }
-                val protocolTimeoutMs = minOf(attemptTimeoutMs(), remainingServerBudgetMs)
+                // The configured timeout is a PER-PROTOCOL attempt budget.
+                // Do not share one deadline across the server's protocols: with
+                // three usable protocols and T=8s, each protocol receives its
+                // own 8s window (up to 24s total, excluding probe/teardown time).
+                val protocolTimeoutMs = attemptTimeoutMs()
 
                 // F.29: measured from here, so `durationMs` describes the attempt
                 // rather than the run. The network type is read per attempt — the
                 // user can move between Wi-Fi and mobile data mid-run, and the
                 // record should say which one this attempt actually used.
                 val attemptStartedAt = System.currentTimeMillis()
+                val protocolDeadlineMs = attemptStartedAt + protocolTimeoutMs
+                fun remainingProtocolBudgetMs(): Long =
+                    (protocolDeadlineMs - System.currentTimeMillis()).coerceAtLeast(0L)
                 val attemptToken = historyToken(runToken, server, protocol)
                 val attemptNetwork = safeNetworkType()
                 // Mirrored for the success funnel, which runs after this loop
@@ -3276,8 +3311,26 @@ enum class AttemptOutcome {
                 // CONNECTED could arrive with nobody listening and be lost.
                 adapter.armTunnelWatch(protocol)
 
+                // Reconnect allowance is consumed at the actual protocol dial,
+                // not when the tunnel-loss callback fires. If the network is
+                // unavailable during backoff, no retry has happened yet.
+                if (runOrigin == ConnectionOrigin.AUTO_RECONNECT) {
+                    val retryKey = "${serverKey(server)}|${protocol.id}"
+                    val retryLimit = maxAttemptsPerServer().coerceAtLeast(1)
+                    val dialNumber = synchronized(reconnectLock) {
+                        val used = attemptsPerProtocol[retryKey] ?: 0
+                        if (used < retryLimit) attemptsPerProtocol[retryKey] = used + 1
+                        used + 1
+                    }
+                    adapter.log("[AUTO] Reconnect dial $dialNumber/$retryLimit for ${protocol.id}")
+                }
+
+                var connectCompleted = false
                 try {
-                    adapter.connect(server, protocol)
+                    connectCompleted = withTimeoutOrNull(remainingProtocolBudgetMs()) {
+                        adapter.connect(server, protocol)
+                        true
+                    } ?: false
                 } catch (e: VpnPermissionMissingException) {
                     adapter.log("[AUTO] VPN permission missing; stopping Auto Mode")
                     // F.29 §8.4: a local failure. Recorded so the attempt is not
@@ -3335,7 +3388,12 @@ enum class AttemptOutcome {
                     )
                     continue
                 }
-                val outcome = adapter.awaitArmedOutcome(protocol, protocolTimeoutMs)
+                val remainingAfterConnectMs = remainingProtocolBudgetMs()
+                val outcome = if (connectCompleted && remainingAfterConnectMs > 0L) {
+                    adapter.awaitArmedOutcome(protocol, remainingAfterConnectMs)
+                } else {
+                    AttemptOutcome.TIMED_OUT
+                }
 
                 if (!currentCoroutineContext().isActive) return
 
@@ -3547,7 +3605,7 @@ enum class AttemptOutcome {
                     // as the slot is free, so a normal rotation pays nothing for the cap.
                     // Only an actually-held slot hits the budget, and the cap makes the
                     // "stuck" verdict arrive sooner rather than later.
-                    val slotWaitBudget = minOf(nativeSlotAwaitMs(), protocolTimeoutMs)
+                    val slotWaitBudget = minOf(nativeSlotAwaitMs(), remainingProtocolBudgetMs())
                     val released = adapter.awaitNativeSlotRelease(slotWaitBudget)
                     if (!released) {
                         // v1.0.37 (AUTOCONNECT-FIX-7, Fix-2): a slot-wait timeout no longer
@@ -3636,8 +3694,12 @@ enum class AttemptOutcome {
                                 "${server.hostname ?: server.ip}",
                     )
                     adapter.armTunnelWatch(protocol)
+                    val retryConnectCompleted: Boolean
                     try {
-                        adapter.connect(server, protocol)
+                        retryConnectCompleted = withTimeoutOrNull(remainingProtocolBudgetMs()) {
+                            adapter.connect(server, protocol)
+                            true
+                        } ?: false
                     } catch (e: VpnPermissionMissingException) {
                         adapter.log("[AUTO] VPN permission missing; stopping Auto Mode")
                         adapter.disconnect()
@@ -3659,12 +3721,14 @@ enum class AttemptOutcome {
                         // its turn rather than being skipped.
                         continue
                     }
-                    val retryBudgetMs = (serverDeadlineMs - System.currentTimeMillis()).coerceAtLeast(0L)
-                    if (retryBudgetMs <= 0L) {
-                        adapter.log("[AUTO] Server budget exhausted before native retry")
-                        break
+                    // The native-slot retry shares the remaining deadline of
+                    // this protocol; it never receives a fresh timeout window.
+                    val retryBudgetMs = remainingProtocolBudgetMs()
+                    val retryOutcome = if (retryConnectCompleted && retryBudgetMs > 0L) {
+                        adapter.awaitArmedOutcome(protocol, retryBudgetMs)
+                    } else {
+                        AttemptOutcome.TIMED_OUT
                     }
-                    val retryOutcome = adapter.awaitArmedOutcome(protocol, retryBudgetMs)
                     if (!currentCoroutineContext().isActive) return
                     if (retryOutcome == AttemptOutcome.TUNNEL_UP) {
                         connectedProtocol = protocol
@@ -3808,7 +3872,7 @@ enum class AttemptOutcome {
                 //
                 // NATIVE_ERROR short-circuits the wait entirely (no slot was ever
                 // acquired), so the cap only affects the outcomes that really hold the slot.
-                val postWaitBudget = minOf(nativeSlotAwaitMs(), protocolTimeoutMs)
+                val postWaitBudget = minOf(nativeSlotAwaitMs(), remainingProtocolBudgetMs())
                 val slotReleased =
                     outcome == AttemptOutcome.NATIVE_ERROR ||
                             adapter.awaitNativeSlotRelease(postWaitBudget)

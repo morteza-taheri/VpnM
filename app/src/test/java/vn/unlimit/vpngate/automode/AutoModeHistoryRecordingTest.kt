@@ -787,7 +787,7 @@ class AutoModeHistoryRecordingTest {
     }
 
     @Test
-    fun `remembered protocol goes first for a server with history`() {
+    fun `current user protocol priority is preserved despite remembered history`() {
         val c = controller(newScope(), RecordingAdapter(), emptyList())
         val supported = listOf(AutoModeProtocol.SOFTETHER_TCP, AutoModeProtocol.SOFTETHER_UDP)
         val view = ServerHistoryView(
@@ -796,8 +796,8 @@ class AutoModeHistoryRecordingTest {
             unknownNetworkSuccessCount = 0, lastSuccessProtocol = AutoModeProtocol.SOFTETHER_UDP.id,
         )
         assertEquals(
-            "D-6: the remembered protocol leads, the rest keep their order",
-            listOf(AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_TCP),
+            "connection history must not override the user's current protocol priority",
+            supported,
             with(c) { c.orderWithRememberedProtocol(supported, view) },
         )
         assertEquals(
@@ -811,7 +811,7 @@ class AutoModeHistoryRecordingTest {
             unknownNetworkSuccessCount = 0, lastSuccessProtocol = AutoModeProtocol.MS_SSTP.id,
         )
         assertEquals(
-            "D-6: a protocol the user disabled is never introduced",
+            "a protocol the user disabled is never introduced",
             supported,
             with(c) { c.orderWithRememberedProtocol(supported, disabled) },
         )

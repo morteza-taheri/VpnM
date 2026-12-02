@@ -34,6 +34,7 @@ class AutoModeControllerTest {
         // ConcurrentModificationException under that load (flaky 2 of 4 full runs).
         val logs = java.util.concurrent.CopyOnWriteArrayList<String>()
         val failing = mutableSetOf<String>()
+        val failingProtocols = mutableSetOf<Pair<String, AutoModeProtocol>>()
         val connectThrowing = mutableSetOf<String>()
         val slow = mutableSetOf<String>()
         /** BLOCK v1.0.75 (D-1): hosts whose FIRST awaitTunnel hangs, later waits fail fast. */
@@ -198,7 +199,7 @@ class AutoModeControllerTest {
                 }
             }
             if (delayMs > 0) kotlinx.coroutines.delay(delayMs)
-            return hostname !in failing
+            return hostname !in failing && (hostname to protocol) !in failingProtocols
         }
 
         /**
@@ -2926,7 +2927,7 @@ val sstp = AutoModeCandidate(
             .substringBefore("\n    }")
         assertTrue(
             "the funnel must be the single production dispatch site",
-            funnelBody.contains("launchRecovery(dropped)"),
+            funnelBody.contains("launchRecovery(dropped, droppedProtocol)"),
         )
     }
 
@@ -2950,7 +2951,7 @@ val sstp = AutoModeCandidate(
         }
         assertTrue(
             "the funnel must dispatch the follow-up through the owned recovery job",
-            body.contains("launchRecovery(dropped)"),
+            body.contains("launchRecovery(dropped, droppedProtocol)"),
         )
     }
 
@@ -2995,7 +2996,7 @@ val sstp = AutoModeCandidate(
      * the two that are reachable from the JVM; the spec figure is asserted by
      * §6.7 R5 / §6.8 themselves. (v1.0.46: the *range floor* moved 5 → 8;
      * v1.0.52: the *default* moved 12 → 8; **v1.0.70 (REQ-TIMEOUT-001):
-     * default 8 s, range 8..30**.)
+     * default 8 s, range 5..30**.)
      */
     @Test
     fun defaultAttemptTimeoutMatchesTheSettingsDefault() {
@@ -3010,9 +3011,9 @@ val sstp = AutoModeCandidate(
             dataUtil.contains("getIntSetting(SETTING_AUTO_MODE_TIMEOUT_SECONDS, 8)"),
         )
         assertTrue(
-            "the timeout must stay clamped to the approved 8..30 range " +
+            "the timeout must stay clamped to the approved 5..30 range " +
                 "(v1.0.70 REQ-TIMEOUT-001)",
-            dataUtil.contains(".coerceIn(8, 30)"),
+            dataUtil.contains(".coerceIn(5, 30)"),
         )
         assertFalse(
             "the stale 12 s default must not survive in DataUtil: $dataUtil",
@@ -4339,7 +4340,7 @@ val sstp = AutoModeCandidate(
     }
 
     @Test
-    fun `fastPathUsesTheRememberedProtocol`() = runBlocking {
+    fun `fastPathHonoursUserConfiguredProtocolPriorityOverHistory`() = runBlocking {
         val c = controller(
             servers = listOf(server("known")),
             priorities = listOf(AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_TCP),
@@ -4353,8 +4354,8 @@ val sstp = AutoModeCandidate(
         assertTrue(c.awaitTerminal() is AutoModeState.Connected)
 
         assertEquals(
-            "D-6: the remembered protocol must be dialled first: ${adapter.connects}",
-            AutoModeProtocol.SOFTETHER_TCP,
+            "the first enabled protocol in the user's priority list must be dialled first: ${adapter.connects}",
+            AutoModeProtocol.SOFTETHER_UDP,
             adapter.connects.first().second,
         )
     }
@@ -4446,6 +4447,30 @@ val sstp = AutoModeCandidate(
             2,
             adapter.connects.size,
         )
+    }
+
+    @Test
+    fun `fastPathFailureContinuesWithNextEnabledProtocolOnSameServer`() = runBlocking {
+        adapter.failingProtocols += "known" to AutoModeProtocol.SOFTETHER_UDP
+        val c = controller(
+            servers = listOf(server("known", seUdp = true), server("other")),
+            priorities = listOf(AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_TCP),
+            networkType = NetworkType.WIFI,
+            history = mapOf(
+                "known" to knownGood("known", NetworkType.WIFI, protocol = AutoModeProtocol.SOFTETHER_TCP.id),
+            ),
+        )
+
+        c.start()
+        val terminal = c.awaitTerminal()
+
+        assertTrue("expected Connected, got $terminal", terminal is AutoModeState.Connected)
+        assertEquals("the fast path must honor the first user-priority protocol", AutoModeProtocol.SOFTETHER_UDP, adapter.connects[0].second)
+        assertEquals("the same server must continue with the next enabled protocol", listOf(
+            "known" to AutoModeProtocol.SOFTETHER_UDP,
+            "known" to AutoModeProtocol.SOFTETHER_TCP,
+        ), adapter.connects.take(2))
+        assertEquals("the second protocol on the same server should connect", "known", (terminal as AutoModeState.Connected).hostname)
     }
 
     @Test

@@ -388,8 +388,8 @@ class VpnServerRepositoryRoutingDynamicTest {
             dataUtil.contains("getIntSetting(SETTING_AUTO_MODE_TIMEOUT_SECONDS, 12)"),
         )
         assertTrue(
-            "REQ-TIMEOUT-001: the range must be clamped to 8..30",
-            dataUtil.contains(".coerceIn(8, 30)"),
+            "REQ-TIMEOUT-001: the range must be clamped to 5..30",
+            dataUtil.contains(".coerceIn(5, 30)"),
         )
     }
 }
