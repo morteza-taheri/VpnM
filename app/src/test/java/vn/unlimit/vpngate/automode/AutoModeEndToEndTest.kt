@@ -9,6 +9,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import vn.unlimit.vpngate.history.ThroughputRankingSample
+import vn.unlimit.vpngate.history.throughputSampleKey
 
 /**
  * VpnM Phase 8 — end-to-end walk of the server-list to auto-connect journey,
@@ -66,6 +68,18 @@ class AutoModeEndToEndTest {
             peakTrafficBps = speed,
         )
 
+    private fun throughputSamples(servers: List<AutoModeCandidate>) =
+        servers.associate { candidate ->
+            val host = requireNotNull(candidate.hostname)
+            throughputSampleKey(host, AutoModeProtocol.SOFTETHER_TCP.id) to
+                ThroughputRankingSample(
+                    successfulTrafficSessions = 1,
+                    totalTrafficBytes = candidate.speed,
+                    averageTrafficBps = candidate.speed,
+                    peakTrafficBps = candidate.speed,
+                )
+        }
+
     private suspend fun AutoModeController.settle() {
         withTimeoutOrNull(8_000) {
             while (state.value !is AutoModeState.Connected && state.value !is AutoModeState.Error) {
@@ -92,7 +106,9 @@ class AutoModeEndToEndTest {
             serverProvider = { servers },
             emptyServerListMessage = { "Server list is empty. Please update the server list first." },
             attemptTimeoutMsProvider = { 200 },
-
+            // Ranking must be driven by persisted behavioural samples. The
+            // candidate's advertised speed is deliberately not used by the run.
+            throughputHistoryProvider = { throughputSamples(servers) },
         )
 
         controller.start()
@@ -124,6 +140,7 @@ class AutoModeEndToEndTest {
             protocolPriorityProvider = { listOf(AutoModeProtocol.SOFTETHER_TCP) },
             serverProvider = { servers },
             attemptTimeoutMsProvider = { 200 },
+            throughputHistoryProvider = { throughputSamples(servers) },
         )
 
         controller.start()
