@@ -2351,7 +2351,7 @@ enum class AttemptOutcome {
 
     /** [candidates] carrying their aggregated active RTT, ready for ranking. */
     /** Attach the best observed profile across the currently usable protocols. */
-    private fun List<AutoModeCandidate>.withMeasuredThroughput(
+    internal fun List<AutoModeCandidate>.withMeasuredThroughput(
         priorities: List<AutoModeProtocol>,
         history: Map<String, ServerHistoryView>,
         samples: Map<String, ThroughputRankingSample>,
