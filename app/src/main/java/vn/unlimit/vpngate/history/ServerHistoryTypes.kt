@@ -57,7 +57,7 @@ enum class NetworkType {
  * wired to the wrong event by accident.
  */
 enum class HistoryEventType {
-    /** A verified tunnel came up. The one success record. */
+    /** A tunnel passed the sustained real-traffic qualification. */
     CONNECTED,
 
     /**
@@ -96,7 +96,7 @@ enum class HistoryEventType {
     /** The attempt was cancelled by the user (skip / stop). */
     ATTEMPT_CANCELLED,
 
-    /** Real inbound traffic observed while an established tunnel carries user data. */
+    /** A valid bidirectional real-traffic window observed on an established tunnel. */
     THROUGHPUT_SAMPLE,
 }
 
