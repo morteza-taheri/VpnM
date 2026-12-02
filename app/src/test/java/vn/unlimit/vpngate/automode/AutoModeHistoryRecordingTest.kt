@@ -763,8 +763,8 @@ class AutoModeHistoryRecordingTest {
             unknownNetworkSuccessCount = 0, lastSuccessProtocol = AutoModeProtocol.SOFTETHER_UDP.id,
         )
         assertEquals(
-            "D-6: the remembered protocol leads, the rest keep their order",
-            listOf(AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_TCP),
+            "The user's configured protocol order remains authoritative",
+            supported,
             with(c) { c.orderWithRememberedProtocol(supported, view) },
         )
         assertEquals(
