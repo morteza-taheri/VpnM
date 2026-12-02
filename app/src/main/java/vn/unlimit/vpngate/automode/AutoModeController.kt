@@ -2404,7 +2404,7 @@ enum class AttemptOutcome {
      * BLOCK v1.0.75 (C1/D-4) — "known-good first".
      *
      * Promotes at most [KNOWN_GOOD_MAX] servers to the front of the run: a
-     * verified success on the CURRENT network type inside [KNOWN_GOOD_WINDOW_MS],
+     * traffic-qualified success on the CURRENT network type inside [KNOWN_GOOD_WINDOW_MS],
      * no later server-attributable failure on that same network, and no quality
      * rejection (the schema carries no per-rejection timestamp, so ANY rejection
      * disqualifies — the conservative reading). The rest keep the quality order,
@@ -2441,10 +2441,10 @@ enum class AttemptOutcome {
     }
 
     /**
-     * BLOCK v1.0.75 (C2) — demote on evidence from the CURRENT network only:
-     * its consecutive server-attributable failures, repeated quality rejections
-     * with no success there, or absence from too many accepted fresh refreshes
-     * with no success there. Stable partition; demoted servers stay available
+     * BLOCK v1.0.75 (C2) — demote only on repeated server-attributable failures
+     * observed by this app on the CURRENT network. Source-list absence and feed
+     * quality values are not server-health evidence. Stable partition; demoted
+     * servers stay available
      * (they are attempted after every healthy one, and remain the exploration
      * candidate pool). Fresh install: unchanged.
      */
