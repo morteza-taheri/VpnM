@@ -8,6 +8,7 @@ import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import vn.unlimit.vpngate.history.throughputSampleKey
 
 /**
  * VpnM Phase 3 "Cursor".
@@ -46,7 +47,21 @@ class AutoModeServerCursorTest {
         openVpnUdpPort = 0,
         l2tpSupported = false,
         sstpSupported = false,
+        measuredTrafficBps = speed,
+        peakTrafficBps = speed,
     )
+
+    private fun throughputSamples(servers: List<AutoModeCandidate>) =
+        servers.associate { candidate ->
+            val host = requireNotNull(candidate.hostname)
+            throughputSampleKey(host, AutoModeProtocol.SOFTETHER_TCP.id) to
+                ThroughputRankingSample(
+                    successfulTrafficSessions = 1,
+                    totalTrafficBytes = candidate.speed,
+                    averageTrafficBps = candidate.speed,
+                    peakTrafficBps = candidate.speed,
+                )
+        }
 
     private fun controller(
         adapter: RecordingAdapter,
@@ -58,6 +73,7 @@ class AutoModeServerCursorTest {
         protocolPriorityProvider = { listOf(AutoModeProtocol.SOFTETHER_TCP) },
         serverProvider = { servers },
         attemptTimeoutMsProvider = { 100 },
+        throughputHistoryProvider = { throughputSamples(servers) },
     )
 
     private suspend fun AutoModeController.awaitDone() {
