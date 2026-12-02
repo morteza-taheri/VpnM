@@ -1578,9 +1578,8 @@ val sstp = AutoModeCandidate(
     // ==================================================================
     // Stage 2F-F.15 (Phase 4) — D4 + Y1-a + Y1-b.
     //
-    // Feed quality decides; active RTT is the final tie-break among otherwise
-    // equal candidates. A missing RTT is neutral, and a candidate's RTT is the
-    // MINIMUM valid one over the protocols Auto Connect may actually use.
+    // Behavioural traffic history decides ordering. Active RTT aggregation is
+    // retained only as a diagnostic and must never alter the dial order.
     // ==================================================================
 
     private val seOnly = listOf(AutoModeProtocol.SOFTETHER_TCP)
