@@ -203,8 +203,8 @@ data class ServerProtocolSummary(
         Index(value = ["hostName", "createdAt"]),
         Index(value = ["hostName", "protocol", "createdAt"]),
         Index(value = ["eventType", "createdAt"]),
-        // The success record is idempotent on its attempt token; this index is
-        // what keeps that check a lookup rather than a scan.
+        // The traffic-qualified sample is idempotent on its monitor-session token;
+        // this index keeps that check a lookup rather than a scan.
         Index(value = ["attemptToken", "eventType"]),
     ],
 )
