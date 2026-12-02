@@ -228,6 +228,9 @@ data class ServerHistoryEvent(
 
     /** Numeric download throughput for THROUGHPUT_SAMPLE; null for other events. */
     val qualityResult: String? = null,
+    val inboundBytes: Long = 0L,
+    val outboundBytes: Long = 0L,
+    val trafficSessionQualified: Boolean = false,
 
     val createdAt: Long,
 ) {
@@ -244,6 +247,9 @@ data class ServerHistoryEvent(
             durationMs = record.durationMs,
             failureReason = record.failureReason,
             qualityResult = record.qualityResult,
+            inboundBytes = record.inboundBytes,
+            outboundBytes = record.outboundBytes,
+            trafficSessionQualified = record.trafficSessionQualified,
             createdAt = record.at,
         )
     }
