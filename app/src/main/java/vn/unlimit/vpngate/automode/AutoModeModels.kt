@@ -73,13 +73,11 @@ data class AutoModeCandidate(
      */
     val sstpConnectPort: Int = 0,
     /**
-     * Stage 2F-F.15 (D4 + Y1-b): the candidate's representative ACTIVE round-trip
-     * time in ms, or null when no usable protocol has a measured one.
+     * Diagnostic representative ACTIVE round-trip time in ms, or null when no
+     * usable protocol has a measured one.
      *
-     * Aggregated as the **minimum valid** RTT across the candidate's usable,
-     * automatable protocols (Y1-b): the fastest route the app actually found is
-     * the honest description of the server. Never averaged, never the maximum,
-     * never weighted by Protocol Priority, never fabricated.
+     * Aggregated as the **minimum valid** RTT across usable protocols. It is
+     * retained for diagnostics only and is deliberately excluded from ranking.
      *
      * **Runtime only.** This is ranking data derived from probe results and is
      * deliberately not persisted: no Room column, no snapshot field, no
@@ -88,23 +86,25 @@ data class AutoModeCandidate(
      */
     val activeRttMs: Long? = null,
     val payload: Any? = null,
-    /** Median observed inbound rate from recent real-traffic windows, bits/second. */
-    val measuredDownloadBps: Long? = null,
-    /** Highest observed 3-second inbound-rate window among the retained samples, bits/second. */
-    val peakDownloadBps: Long? = null,
+    /** Average observed bidirectional traffic rate from durable real-traffic windows, bits/second. */
+    val measuredTrafficBps: Long? = null,
+    /** Highest observed bidirectional traffic-rate window, bits/second. */
+    val peakTrafficBps: Long? = null,
+    /** Sessions that passed the sustained real-traffic qualification, on this network. */
+    val successfulTrafficSessions: Int = 0,
+    /** Cumulative inbound + outbound bytes observed on this network. */
+    val totalTrafficBytes: Long = 0L,
 ) {
-    /** 85% recent median + 15% observed peak; use provider speed until measured traffic exists. */
-    val rankingDownloadBps: Long
-        get() {
-            val median = measuredDownloadBps?.takeIf { it > 0L } ?: return speed
-            val peak = peakDownloadBps?.takeIf { it > 0L }?.coerceAtLeast(median) ?: median
-            return (median * 85L + peak * 15L) / 100L
-        }
+    /** No VPN Gate-advertised speed fallback: unknown behaviour stays unknown. */
+    val rankingTrafficBps: Long
+        get() = measuredTrafficBps?.takeIf { it > 0L } ?: 0L
 }
 
 data class ThroughputRankingSample(
-    val medianDownloadBps: Long,
-    val peakDownloadBps: Long,
+    val successfulTrafficSessions: Int,
+    val totalTrafficBytes: Long,
+    val averageTrafficBps: Long,
+    val peakTrafficBps: Long,
 )
 
 /**
