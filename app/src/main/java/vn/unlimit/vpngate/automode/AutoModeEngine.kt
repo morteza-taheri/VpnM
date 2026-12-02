@@ -132,7 +132,7 @@ object AutoModeEngine {
                       )
                   },
                 // Stage 2F-F.15 (D4 + Y1-b) / Stage 2F-F.16 (Y3): the representative
-                  // active RTT for the final ranking tie-break. Reads the
+                  // active RTT for diagnostics only. Reads the
                   // AUTO_CONNECT namespace by IP **and** protocol, and takes the
                   // RTT only from a definitive REACHABLE verdict — UNKNOWN and
                   // UNREACHABLE contribute nothing, so a silent UDP endpoint can
