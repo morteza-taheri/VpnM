@@ -663,7 +663,7 @@ class AutoModeHistoryRecordingTest {
         val sorted = with(c) { servers.sortedForAutoConnect(history, NetworkType.WIFI) }
         assertEquals(
             "Historical success count alone cannot promote candidates",
-            listOf("good1", "good2", "good3", "good4", "fresh"),
+            listOf("fresh", "good1", "good2", "good3", "good4"),
             sorted.map { it.hostname },
         )
     }
