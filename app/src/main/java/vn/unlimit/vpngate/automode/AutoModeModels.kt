@@ -88,9 +88,9 @@ data class AutoModeCandidate(
      */
     val activeRttMs: Long? = null,
     val payload: Any? = null,
-    /** Median observed inbound rate from recent real-traffic windows, bits/second. */
+    /** Average observed bidirectional traffic rate from durable real-traffic windows, bits/second. */
     val measuredTrafficBps: Long? = null,
-    /** Highest observed 3-second inbound-rate window among the retained samples, bits/second. */
+    /** Highest observed bidirectional traffic-rate window, bits/second. */
     val peakTrafficBps: Long? = null,
     /** Sessions that passed the sustained real-traffic qualification, on this network. */
     val successfulTrafficSessions: Int = 0,
