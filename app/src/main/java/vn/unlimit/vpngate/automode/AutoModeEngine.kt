@@ -231,7 +231,7 @@ object AutoModeEngine {
                                     throughputSampleKey(row.hostName, row.protocol) to ThroughputRankingSample(
                                         successfulTrafficSessions = row.trafficSessionCount,
                                         totalTrafficBytes = row.totalTrafficBytes,
-                                        averageTrafficBps = row.averageDownloadBps,
+                                        averageTrafficBps = row.averageTrafficBps,
                                         peakTrafficBps = row.peakTrafficBps,
                                     )
                                 }
