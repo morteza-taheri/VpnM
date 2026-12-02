@@ -73,13 +73,11 @@ data class AutoModeCandidate(
      */
     val sstpConnectPort: Int = 0,
     /**
-     * Stage 2F-F.15 (D4 + Y1-b): the candidate's representative ACTIVE round-trip
-     * time in ms, or null when no usable protocol has a measured one.
+     * Diagnostic representative ACTIVE round-trip time in ms, or null when no
+     * usable protocol has a measured one.
      *
-     * Aggregated as the **minimum valid** RTT across the candidate's usable,
-     * automatable protocols (Y1-b): the fastest route the app actually found is
-     * the honest description of the server. Never averaged, never the maximum,
-     * never weighted by Protocol Priority, never fabricated.
+     * Aggregated as the **minimum valid** RTT across usable protocols. It is
+     * retained for diagnostics only and is deliberately excluded from ranking.
      *
      * **Runtime only.** This is ranking data derived from probe results and is
      * deliberately not persisted: no Room column, no snapshot field, no
