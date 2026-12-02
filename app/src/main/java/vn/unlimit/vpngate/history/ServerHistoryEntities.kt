@@ -6,7 +6,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /**
- * F.29 — the three durable history tables.
+ * F.29 — durable server history and behavioural performance tables.
  *
  * ## Why these are separate tables and not columns on `VPNGateItem`
  *
@@ -49,7 +49,7 @@ data class ServerHistorySummary(
     /** Last protocol attempt of any kind, successful or not. */
     val lastAttemptAt: Long? = null,
 
-    /** Last **verified** tunnel. */
+    /** Last session that passed the sustained real-traffic qualification. */
     val lastSuccessAt: Long? = null,
 
     /** Last server-attributable failure. Never set by a timeout. */
@@ -66,7 +66,7 @@ data class ServerHistorySummary(
     /** Timeouts with no verdict (F.29 §8.3) — never folded into [failureCount]. */
     val timeoutCount: Int = 0,
 
-    /** Server-attributable failures since the last verified tunnel. */
+    /** Server-attributable failures since the last traffic-qualified session. */
     val consecutiveFailures: Int = 0,
 
     val lastSuccessProtocol: String? = null,
@@ -165,7 +165,7 @@ data class ServerHistorySummary(
 /**
  * One row per `(serverIdentity, protocol)`.
  *
- * Answers the operator's "how often did each protocol succeed or fail" without
+ * Answers the operator's "how often did each protocol pass traffic qualification or fail" without
  * widening the summary, and **never** reorders protocol attempts: the user's
  * Protocol Priority profile remains the only authority on attempt order
  * (F.29 §2 / OD-4). This table is diagnostic.
@@ -203,8 +203,8 @@ data class ServerProtocolSummary(
         Index(value = ["hostName", "createdAt"]),
         Index(value = ["hostName", "protocol", "createdAt"]),
         Index(value = ["eventType", "createdAt"]),
-        // The success record is idempotent on its attempt token; this index is
-        // what keeps that check a lookup rather than a scan.
+        // The traffic-qualified sample is idempotent on its monitor-session token;
+        // this index keeps that check a lookup rather than a scan.
         Index(value = ["attemptToken", "eventType"]),
     ],
 )
@@ -226,8 +226,11 @@ data class ServerHistoryEvent(
     val durationMs: Long? = null,
     val failureReason: String? = null,
 
-    /** Numeric download throughput for THROUGHPUT_SAMPLE; null for other events. */
+    /** Numeric combined bidirectional traffic rate in bits/second for THROUGHPUT_SAMPLE. */
     val qualityResult: String? = null,
+    @ColumnInfo(defaultValue = "0") val inboundBytes: Long = 0L,
+    @ColumnInfo(defaultValue = "0") val outboundBytes: Long = 0L,
+    @ColumnInfo(defaultValue = "0") val trafficSessionQualified: Boolean = false,
 
     val createdAt: Long,
 ) {
@@ -244,6 +247,9 @@ data class ServerHistoryEvent(
             durationMs = record.durationMs,
             failureReason = record.failureReason,
             qualityResult = record.qualityResult,
+            inboundBytes = record.inboundBytes,
+            outboundBytes = record.outboundBytes,
+            trafficSessionQualified = record.trafficSessionQualified,
             createdAt = record.at,
         )
     }
