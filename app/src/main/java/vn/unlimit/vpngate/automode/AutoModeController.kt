@@ -2429,13 +2429,12 @@ enum class AttemptOutcome {
             applyHistoryTieBreak(ordered, runStart, runEnd, history, network)
             runStart = runEnd
         }
-        // BLOCK v1.0.75 (C1/D-4): known-good servers go first — at most
-        // KNOWN_GOOD_MAX of them, and only with a verified success on the
-        // CURRENT network inside the window and no later failure/rejection
-        // there. UNKNOWN networks never credit anything.
-        val promoted = promoteKnownGood(ordered, history, network, now)
-        // BLOCK v1.0.75 (C2): per-network demotion replaces the global rule.
-        return demoteUnhealthy(promoted, history, network, now)
+        // Traffic-qualified observations are the ranking signal. History only
+        // refines exact behavioural ties above; source-list omissions, quality
+        // rejections, and old "known-good" flags must not override that ranking.
+        // In particular, do not demote or promote a server using non-traffic
+        // metadata: the next real attempts will refresh its behavioural record.
+        return ordered
     }
 
     /**
