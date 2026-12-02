@@ -2332,7 +2332,7 @@ enum class AttemptOutcome {
         .filter { it > 0L }
         .minOrNull()
 
-    /** [candidates] carrying their aggregated active RTT, ready for ranking. */
+    /** [candidates] carrying their best enabled-protocol behavioural metrics for this network. */
     private fun List<AutoModeCandidate>.withMeasuredThroughput(
         priorities: List<AutoModeProtocol>,
         history: Map<String, ServerHistoryView>,
@@ -2367,12 +2367,9 @@ enum class AttemptOutcome {
     ): List<AutoModeCandidate> = map { it.copy(activeRttMs = representativeRtt(it, priorities)) }
 
     /**
-     * Stage 2F-F.15 (D4): Auto Connect's ranking — the Phase 1 primary keys
-     * first, then active RTT as the final tie-break.
-     *
-     * RTT is applied as a *pass* over the already-primary-sorted list rather
-     * than as one more `thenBy` key, because "missing RTT is neutral" (Y1-a) is
-     * not expressible as a comparable key:
+     * Auto Connect ranking is based on durable behavioural metrics. RTT and
+     * source-reported ping are deliberately not ranking inputs. History only
+     * refines candidates with identical behavioural metrics.
      *
      * - `thenBy { it.activeRttMs ?: Long.MAX_VALUE }` is banned by Y1-a and for a
      *   good reason: it would rank every unmeasured server below every measured
