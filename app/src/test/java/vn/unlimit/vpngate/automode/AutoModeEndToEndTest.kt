@@ -62,6 +62,8 @@ class AutoModeEndToEndTest {
             openVpnUdpPort = 0,
             l2tpSupported = false,
             sstpSupported = false,
+            measuredTrafficBps = speed,
+            peakTrafficBps = speed,
         )
 
     private suspend fun AutoModeController.settle() {
