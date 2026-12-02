@@ -1015,122 +1015,58 @@ val sstp = AutoModeCandidate(
             )
         }
 
-    // §8 ordering: speed desc, tie-breakers, zero-speed demoted (§23)
+    // Advertised VPN Gate performance fields are diagnostic only.
     @Test
-    fun orderingByQuality() {
+    fun advertisedSpeedPingSessionsAndScoreDoNotAffectOrdering() {
         val c = controller(servers = emptyList())
-        val fast = server("fast", speed = 90_000_000, ping = 100)
-        val fastLowPing = server("fastLowPing", speed = 90_000_000, ping = 20)
-        val slow = server("slow", speed = 1_000_000)
-        val zero = server("zero", speed = 0)
-        val sorted = c.compatibleServers(listOf(zero, slow, fast, fastLowPing), AutoModeProtocol.SOFTETHER_UDP)
-        assertEquals(listOf("fastLowPing", "fast", "slow", "zero"), sorted.map { it.hostname })
-    }
-
-    // Stage 2F-F.11 (D3): ping == 0 means UNKNOWN, not "instant". A candidate with a
-    // measured ping must outrank one with no measurement, regardless of how slow the
-    // measurement is. Before D3, ping = 0 sorted above every positive value and these
-    // candidates were tried in exactly the wrong order.
-    @Test
-    fun validPingOutranksUnknownPing() {
-        val c = controller(servers = emptyList())
-        val slowButKnown = server("known", speed = 50_000_000, ping = 300)
-        val fastButUnknown = server("unknown", speed = 50_000_000, ping = 0)
+        val zero = server("zero", speed = 0, ping = 1, sessions = 999, score = 9999)
+        val fast = server("fast", speed = 90_000_000, ping = 900, sessions = 0, score = 0)
+        val slow = server("slow", speed = 1_000_000, ping = 0, sessions = 1, score = 1)
         val sorted = c.compatibleServers(
-            listOf(fastButUnknown, slowButKnown),
+            listOf(zero, fast, slow),
             AutoModeProtocol.SOFTETHER_UDP,
         )
-        assertEquals(listOf("known", "unknown"), sorted.map { it.hostname })
+        assertEquals(listOf("zero", "fast", "slow"), sorted.map { it.hostname })
     }
 
-    // Every unknown-ping candidate must land after every known-ping candidate, not
-    // merely after one of them: the known/unknown key is evaluated before the raw
-    // value, so no unknown can be interleaved into the measured group.
     @Test
-    fun unknownPingAlwaysSortsAfterKnownPing() {
+    fun observedTrafficSessionsOutrankBytesAndMeasuredRate() {
         val c = controller(servers = emptyList())
-        val knownFast = server("knownFast", speed = 10_000_000, ping = 10)
-        val knownSlow = server("knownSlow", speed = 10_000_000, ping = 400)
-        val unknownA = server("unknownA", speed = 10_000_000, ping = 0, sessions = 1, score = 9999)
-        val unknownB = server("unknownB", speed = 10_000_000, ping = 0, sessions = 999, score = 1)
-        val sorted = c.compatibleServers(
-            listOf(unknownA, unknownB, knownSlow, knownFast),
-            AutoModeProtocol.SOFTETHER_UDP,
+        val manySessions = candidateWith("many", seTcp = 443).copy(
+            successfulTrafficSessions = 4,
+            totalTrafficBytes = 10_000L,
+            measuredTrafficBps = 100_000L,
+        )
+        val fewerSessions = candidateWith("fewer", seTcp = 443).copy(
+            successfulTrafficSessions = 3,
+            totalTrafficBytes = 900_000_000L,
+            measuredTrafficBps = 900_000_000L,
         )
         assertEquals(
-            listOf("knownFast", "knownSlow", "unknownA", "unknownB"),
-            sorted.map { it.hostname },
+            listOf("many", "fewer"),
+            c.compatibleServers(listOf(fewerSessions, manySessions), AutoModeProtocol.SOFTETHER_TCP)
+                .map { it.hostname },
         )
     }
 
-    // Unknown ping must not become a tie-breaker shortcut: with speed, ping-group,
-    // sessions and score all equal, an unknown-ping candidate still has to yield to a
-    // known-ping candidate, and the remaining keys must decide deterministically.
     @Test
-    fun unknownPingDoesNotDisplaceLaterTieBreakers() {
+    fun cumulativeTrafficBreaksEqualSessionCountBeforeRate() {
         val c = controller(servers = emptyList())
-        val known = server("known", speed = 10_000_000, ping = 900)
-        val unknown = server("unknown", speed = 10_000_000, ping = 0, sessions = 1, score = 9999)
-        val sorted = c.compatibleServers(listOf(unknown, known), AutoModeProtocol.SOFTETHER_UDP)
-        assertEquals(listOf("known", "unknown"), sorted.map { it.hostname })
-    }
-
-    // Zero-speed demotion (§23) still outranks the ping split: a server with no usable
-    // throughput stays at the bottom even when it is the only one with a measurement.
-    @Test
-    fun zeroSpeedStaysDemotedDespiteKnownPing() {
-        val c = controller(servers = emptyList())
-        val zeroKnown = server("zeroKnown", speed = 0, ping = 5)
-        val usableUnknown = server("usableUnknown", speed = 1_000_000, ping = 0)
-        val sorted = c.compatibleServers(listOf(zeroKnown, usableUnknown), AutoModeProtocol.SOFTETHER_UDP)
-        assertEquals(listOf("usableUnknown", "zeroKnown"), sorted.map { it.hostname })
-    }
-
-    // Stage 2F-F.11 (D5): the source count must not influence ranking. These two
-    // candidates differ only in `sources`, so the order must come from the quality
-    // keys instead — the higher source count must not win.
-    @Test
-    fun sourcesDoNotAffectOrdering() {
-        val c = controller(servers = emptyList())
-        val lowSources = server("lowSources", speed = 10_000_000, ping = 40, sources = 1)
-        val highSources = server("highSources", speed = 10_000_000, ping = 40, sources = 9_999)
-        val sorted = c.compatibleServers(
-            listOf(highSources, lowSources),
-            AutoModeProtocol.SOFTETHER_UDP,
+        val moreBytes = candidateWith("moreBytes", seTcp = 443).copy(
+            successfulTrafficSessions = 2,
+            totalTrafficBytes = 500_000L,
+            measuredTrafficBps = 100_000L,
         )
-        assertEquals(2, sorted.size)
-        // Equal on every ranking key, so the order is unspecified-but-stable; what
-        // matters is that neither one is promoted over the other by `sources`.
+        val faster = candidateWith("faster", seTcp = 443).copy(
+            successfulTrafficSessions = 2,
+            totalTrafficBytes = 100_000L,
+            measuredTrafficBps = 900_000L,
+        )
         assertEquals(
-            setOf("lowSources", "highSources"),
-            sorted.map { it.hostname }.toSet(),
+            listOf("moreBytes", "faster"),
+            c.compatibleServers(listOf(faster, moreBytes), AutoModeProtocol.SOFTETHER_TCP)
+                .map { it.hostname },
         )
-    }
-
-    // Source count must not rescue a worse candidate either. The candidate with the
-    // best source count here also has the worst ping, so it must still lose.
-    @Test
-    fun sourcesCannotOutrankBetterQuality() {
-        val c = controller(servers = emptyList())
-        val bestQualityLowSources = server("best", speed = 10_000_000, ping = 20, sources = 1)
-        val worseQualityHighSources = server("worse", speed = 10_000_000, ping = 500, sources = 9_999)
-        val sorted = c.compatibleServers(
-            listOf(worseQualityHighSources, bestQualityLowSources),
-            AutoModeProtocol.SOFTETHER_UDP,
-        )
-        assertEquals(listOf("best", "worse"), sorted.map { it.hostname })
-    }
-
-    // The known/unknown ping split must not disturb the documented §8 order among
-    // candidates that all report a measurement.
-    @Test
-    fun measuredCandidatesKeepOriginalOrdering() {
-        val c = controller(servers = emptyList())
-        val a = server("a", speed = 90_000_000, ping = 100)
-        val b = server("b", speed = 90_000_000, ping = 20)
-        val d = server("d", speed = 1_000_000, ping = 1)
-        val sorted = c.compatibleServers(listOf(d, a, b), AutoModeProtocol.SOFTETHER_UDP)
-        assertEquals(listOf("b", "a", "d"), sorted.map { it.hostname })
     }
 
     // VPN permission missing on the first attempt must stop the whole run
