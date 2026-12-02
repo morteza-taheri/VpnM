@@ -2385,9 +2385,8 @@ enum class AttemptOutcome {
             }
             // RTT/ping is intentionally not a ranking input; real traffic history is.
             // F.29 §10.2: history runs LAST inside the same equal-quality window,
-            // so it refines behavioural quality ordering instead of replacing it. The sort is
-            // stable, which is what makes "RTT first, then history, ties keep
-            // their order" true rather than merely intended.
+            // so it refines behavioural quality ordering instead of replacing it.
+            // The stable sort preserves the incoming order when both are equal.
             applyHistoryTieBreak(ordered, runStart, runEnd, history, network)
             runStart = runEnd
         }
