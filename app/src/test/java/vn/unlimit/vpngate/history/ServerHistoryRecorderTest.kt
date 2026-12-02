@@ -137,6 +137,7 @@ class ServerHistoryRecorderTest {
         at: Long = 1_000L,
         token: String? = null,
         host: String = "vpn.example.com",
+        trafficSessionQualified: Boolean = eventType == HistoryEventType.CONNECTED,
     ) = HistoryRecord(
         hostName = host,
         ip = "1.2.3.4",
@@ -148,6 +149,7 @@ class ServerHistoryRecorderTest {
         durationMs = 250L,
         failureReason = reason,
         at = at,
+        trafficSessionQualified = trafficSessionQualified,
     )
 
     // ---------------------------------------------------------------------
@@ -501,4 +503,21 @@ class ServerHistoryRecorderTest {
         override fun incrementMissedRefresh(marker: Long) = Unit
         override fun insertEvent(row: ServerHistoryEvent) = throw CancellationException("cancelled")
     }
+    @Test
+    fun `an unqualified handshake is persisted without counting success`() {
+        val dao = FakeHistoryDao()
+        dao.apply(
+            record(
+                HistoryEventType.CONNECTED,
+                HistoryOutcome.SUCCESS,
+                token = "handshake-only",
+                trafficSessionQualified = false,
+            ),
+        )
+        assertEquals(0, dao.summaries.getValue("vpn.example.com").successCount)
+        assertNull(dao.summaries.getValue("vpn.example.com").lastSuccessAt)
+        assertTrue(dao.events.any { it.eventType == HistoryEventType.CONNECTED.name })
+        assertTrue(dao.protocols.isEmpty())
+    }
+
 }
