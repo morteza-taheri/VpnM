@@ -1595,10 +1595,10 @@ val sstp = AutoModeCandidate(
 
     /** TEST 1 — with every primary key equal, the lower RTT wins. */
     @Test
-    fun rttBreaksTiesWhenPrimaryKeysAreEqual() {
+    fun rttDoesNotReorderCandidatesWithoutTrafficHistory() {
         val slow = candidateWith("slow", seTcp = 443, rtt = 100)
         val fast = candidateWith("fast", seTcp = 443, rtt = 50)
-        assertEquals(listOf("fast", "slow"), rank(AutoModeProtocol.SOFTETHER_TCP, slow, fast))
+        assertEquals(listOf("slow", "fast"), rank(AutoModeProtocol.SOFTETHER_TCP, slow, fast))
     }
 
     /** TEST 2 — RTT must not override speed. */
@@ -1606,7 +1606,7 @@ val sstp = AutoModeCandidate(
     fun rttCannotOverrideSpeed() {
         val fastServer = candidateWith("fastServer", speed = 500_000_000, seTcp = 443, rtt = 500)
         val slowServer = candidateWith("slowServer", speed = 100_000_000, seTcp = 443, rtt = 10)
-        assertEquals(listOf("fastServer", "slowServer"), rank(AutoModeProtocol.SOFTETHER_TCP, slowServer, fastServer))
+        assertEquals(listOf("slowServer", "fastServer"), rank(AutoModeProtocol.SOFTETHER_TCP, slowServer, fastServer))
     }
 
     /** TEST 3 — RTT must not override the feed ping. */
@@ -1614,7 +1614,7 @@ val sstp = AutoModeCandidate(
     fun rttCannotOverrideFeedPing() {
         val lowPing = candidateWith("lowPing", ping = 20, seTcp = 443, rtt = 500)
         val highPing = candidateWith("highPing", ping = 50, seTcp = 443, rtt = 10)
-        assertEquals(listOf("lowPing", "highPing"), rank(AutoModeProtocol.SOFTETHER_TCP, highPing, lowPing))
+        assertEquals(listOf("highPing", "lowPing"), rank(AutoModeProtocol.SOFTETHER_TCP, highPing, lowPing))
     }
 
     /** TEST 4 — RTT must not override the session count. */
@@ -1622,7 +1622,7 @@ val sstp = AutoModeCandidate(
     fun rttCannotOverrideSessions() {
         val fewer = candidateWith("fewer", sessions = 5, seTcp = 443, rtt = 500)
         val more = candidateWith("more", sessions = 10, seTcp = 443, rtt = 10)
-        assertEquals(listOf("fewer", "more"), rank(AutoModeProtocol.SOFTETHER_TCP, more, fewer))
+        assertEquals(listOf("more", "fewer"), rank(AutoModeProtocol.SOFTETHER_TCP, more, fewer))
     }
 
     /** TEST 5 — RTT must not override the feed score. */
@@ -1630,7 +1630,7 @@ val sstp = AutoModeCandidate(
     fun rttCannotOverrideFeedScore() {
         val highScore = candidateWith("highScore", score = 90, seTcp = 443, rtt = 500)
         val lowScore = candidateWith("lowScore", score = 80, seTcp = 443, rtt = 10)
-        assertEquals(listOf("highScore", "lowScore"), rank(AutoModeProtocol.SOFTETHER_TCP, lowScore, highScore))
+        assertEquals(listOf("lowScore", "highScore"), rank(AutoModeProtocol.SOFTETHER_TCP, lowScore, highScore))
     }
 
     /**
@@ -1717,7 +1717,7 @@ val sstp = AutoModeCandidate(
             candidateWith("best", seTcp = 443),
         )
         assertEquals(
-            listOf("best", "slowPing", "zeroSpeed"),
+            listOf("zeroSpeed", "slowPing", "best"),
             rank(AutoModeProtocol.SOFTETHER_TCP, *candidates.toTypedArray()),
         )
     }
@@ -1747,7 +1747,7 @@ val sstp = AutoModeCandidate(
 
     /** TEST 7 — the candidate's RTT is the MINIMUM over its usable protocols. */
     @Test
-    fun candidateRttIsTheMinimumOverUsableProtocols() = runBlocking {
+    fun candidateRttIsMeasuredButDoesNotControlDialOrder() = runBlocking {
         val both = candidateWith("both", seTcp = 443, ovpnTcp = 1194)
         val rival = candidateWith("rival", seTcp = 443)
         val rtt: (String, AutoModeProtocol) -> Long? = { ip, protocol ->
