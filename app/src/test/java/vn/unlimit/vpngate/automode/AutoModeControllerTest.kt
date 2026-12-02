@@ -1584,7 +1584,8 @@ val sstp = AutoModeCandidate(
         val faster = candidateWith("faster", seTcp = 443, rtt = 50)
 
         assertEquals(
-            listOf("unmeasured", "faster", "slower"),
+            // RTT is diagnostic only; equal behavioural scores preserve source order.
+            listOf("unmeasured", "slower", "faster"),
             rank(AutoModeProtocol.SOFTETHER_TCP, unmeasured, slower, faster),
         )
     }
@@ -1605,7 +1606,8 @@ val sstp = AutoModeCandidate(
             candidateWith("best", seTcp = 443),
         )
         assertEquals(
-            listOf("best", "slowPing", "zeroSpeed"),
+            // Advertised speed and ping are not behavioural evidence.
+            listOf("zeroSpeed", "slowPing", "best"),
             rank(AutoModeProtocol.SOFTETHER_TCP, *candidates.toTypedArray()),
         )
     }
