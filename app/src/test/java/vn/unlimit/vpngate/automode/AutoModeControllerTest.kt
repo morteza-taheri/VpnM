@@ -1594,6 +1594,47 @@ val sstp = AutoModeCandidate(
         .compatibleServers(candidates.toList(), protocol)
         .mapNotNull { it.hostname }
 
+    @Test
+    fun behaviouralHistoryRanksSessionsBeforeVolumeAndSpeed() {
+        val priorities = listOf(AutoModeProtocol.SOFTETHER_TCP)
+        val candidates = listOf(
+            candidateWith("many-sessions", seTcp = 443),
+            candidateWith("large-volume", seTcp = 443),
+            candidateWith("fast-average", seTcp = 443),
+        )
+        val samples = mapOf(
+            "many-sessions\u001fSOFTETHER_TCP" to ThroughputRankingSample(3, 10_000L, 10_000L, 20_000L),
+            "large-volume\u001fSOFTETHER_TCP" to ThroughputRankingSample(2, 90_000L, 90_000L, 100_000L),
+            "fast-average\u001fSOFTETHER_TCP" to ThroughputRankingSample(2, 20_000L, 120_000L, 200_000L),
+        )
+        val c = controller(servers = emptyList(), priorities = priorities)
+        val ranked = with(c) {
+            candidates.withMeasuredThroughput(priorities, emptyMap(), samples)
+                .sortedForAutoConnect()
+        }
+        assertEquals(
+            listOf("many-sessions", "large-volume", "fast-average"),
+            ranked.map { it.hostname },
+        )
+    }
+
+    @Test
+    fun eachProtocolKeepsItsOwnMeasuredProfileAndBestEnabledProfileIsUsed() {
+        val priorities = listOf(AutoModeProtocol.SOFTETHER_TCP, AutoModeProtocol.OPENVPN_TCP)
+        val candidate = candidateWith(
+            "multi", seTcp = 443, ovpnTcp = 1194, ovpnConfig = true,
+        )
+        val samples = mapOf(
+            "multi\u001fSOFTETHER_TCP" to ThroughputRankingSample(1, 9_000_000L, 9_000_000L, 10_000_000L),
+            "multi\u001fOPENVPN_TCP" to ThroughputRankingSample(2, 1_000_000L, 1_000_000L, 2_000_000L),
+        )
+        val c = controller(servers = emptyList(), priorities = priorities)
+        val measured = with(c) { listOf(candidate).withMeasuredThroughput(priorities, emptyMap(), samples).single() }
+        assertEquals(2, measured.successfulTrafficSessions)
+        assertEquals(1_000_000L, measured.totalTrafficBytes)
+        assertEquals(1_000_000L, measured.measuredTrafficBps)
+    }
+
     /** TEST 1 — with every primary key equal, the lower RTT wins. */
     @Test
     fun rttDoesNotReorderCandidatesWithoutTrafficHistory() {
