@@ -708,7 +708,7 @@ class AutoModeHistoryRecordingTest {
     }
 
     @Test
-    fun `two quality rejections with no success on this network demote`() {
+    fun `feed quality rejections do not demote an app-unfailed server`() {
         val c = controller(newScope(), RecordingAdapter(), emptyList())
         val history = mapOf(
             "s_fast" to ServerHistoryView(
@@ -722,11 +722,11 @@ class AutoModeHistoryRecordingTest {
             server("s_ok", speed = 1_000_000L),
         )
         val sorted = with(c) { servers.sortedForAutoConnect(history, NetworkType.WIFI) }
-        assertEquals(listOf("s_ok", "s_fast"), sorted.map { it.hostname })
+        assertEquals(listOf("s_fast", "s_ok"), sorted.map { it.hostname })
     }
 
     @Test
-    fun `missed refreshes with no success on this network demote`() {
+    fun `missing from source refreshes does not demote a server`() {
         val c = controller(newScope(), RecordingAdapter(), emptyList())
         val history = mapOf(
             "s_fast" to ServerHistoryView(
@@ -741,8 +741,8 @@ class AutoModeHistoryRecordingTest {
         )
         val sorted = with(c) { servers.sortedForAutoConnect(history, NetworkType.WIFI) }
         assertEquals(
-            "D-8: absent from enough accepted fresh refreshes and never proven here -> demoted, not deleted",
-            listOf("s_ok", "s_fast"),
+            "Source-list absence is not evidence of poor connection behaviour",
+            listOf("s_fast", "s_ok"),
             sorted.map { it.hostname },
         )
         assertEquals("demotion never deletes", 2, sorted.size)
