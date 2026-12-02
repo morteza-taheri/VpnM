@@ -165,7 +165,7 @@ class AutoModeHistoryRecordingTest {
     // ==================================================================
 
     @Test
-    fun `a verified tunnel records exactly one success and nothing else`() = runBlocking {
+    fun `a verified handshake without sustained traffic does not record a success`() = runBlocking {
         val adapter = RecordingAdapter()
         val sink = RecordingSink()
         val c = controller(newScope(), adapter, listOf(server("s1")), sink = sink)
@@ -174,22 +174,12 @@ class AutoModeHistoryRecordingTest {
         val terminal = c.awaitTerminal()
 
         assertTrue("expected Connected, got $terminal", terminal is AutoModeState.Connected)
-        val successes = sink.records.filter { it.eventType == HistoryEventType.CONNECTED }
-        assertEquals("exactly one success record", 1, successes.size)
-        val success = successes.single()
-        assertEquals(HistoryOutcome.SUCCESS, success.outcome)
-        assertEquals("s1", success.hostName)
-        assertEquals("10.0.0.1", success.ip)
-        assertEquals(AutoModeProtocol.SOFTETHER_TCP.id, success.protocol)
-        assertEquals(NetworkType.WIFI, success.networkType)
-        assertNull("a success carries no failure reason", success.failureReason)
-        assertTrue("the success carries an attempt token", success.token?.isNotEmpty() == true)
-        // No other event type may be emitted for a clean first-try success.
         assertEquals(
-            "a clean success must not also emit attempt or abandonment events: ${sink.records.map { it.eventType }}",
-            emptyList<HistoryRecord>(),
-            sink.records.filter { it.eventType != HistoryEventType.CONNECTED },
+            "handshake-only connection must not improve server history",
+            0,
+            sink.records.count { it.eventType == HistoryEventType.CONNECTED },
         )
+        assertTrue("no other history event is expected for a clean handshake", sink.records.isEmpty())
     }
 
     @Test
@@ -257,7 +247,7 @@ class AutoModeHistoryRecordingTest {
             0,
             sink.records.count { it.eventType == HistoryEventType.SERVER_ABANDONED },
         )
-        assertEquals(1, sink.records.count { it.eventType == HistoryEventType.CONNECTED })
+        assertEquals(0, sink.records.count { it.eventType == HistoryEventType.CONNECTED })
         assertEquals(1, sink.records.count { it.eventType == HistoryEventType.PROTOCOL_ATTEMPT })
     }
 
@@ -611,36 +601,6 @@ class AutoModeHistoryRecordingTest {
         )
     }
 
-    /**
-     * OD-9: the durable CONNECTED write is retried up to
-     * `HISTORY_MAX_ATTEMPTS` with bounded backoff, so two transient database
-     * failures must still end in a third, successful attempt — and must not
-     * change the connection result.
-     */
-    @Test
-    fun `a transient CONNECTED history write is retried up to three attempts`() = runBlocking {
-        val adapter = RecordingAdapter()
-        var connectedAttempts = 0
-        val sink = object : vn.unlimit.vpngate.history.ServerHistorySink {
-            override suspend fun record(record: HistoryRecord) {
-                if (record.eventType != HistoryEventType.CONNECTED) return
-                connectedAttempts++
-                if (connectedAttempts <= 2) throw IllegalStateException("transient lock")
-            }
-        }
-        val c = controller(newScope(), adapter, listOf(server("s1")), sink = sink)
-
-        c.start()
-        val terminal = c.awaitTerminal()
-        withTimeoutOrNull(3_000) { while (connectedAttempts < 3) delay(10) }
-
-        assertTrue("the connection must still succeed, got $terminal", terminal is AutoModeState.Connected)
-        assertEquals(
-            "two transient failures then success must be exactly three attempts",
-            3,
-            connectedAttempts,
-        )
-    }
 
     // ═════════════════════════════════════════════════════════════════════
     // BLOCK v1.0.75 PART C — history actually speeds the connection up
