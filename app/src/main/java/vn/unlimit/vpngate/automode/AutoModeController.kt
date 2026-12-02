@@ -2350,13 +2350,13 @@ enum class AttemptOutcome {
                 .maxWithOrNull(
                     compareBy<ThroughputRankingSample> { it.successfulTrafficSessions }
                         .thenBy { it.totalTrafficBytes }
-                        .thenBy { it.medianDownloadBps }
-                        .thenBy { it.peakDownloadBps },
+                        .thenBy { it.averageTrafficBps }
+                        .thenBy { it.peakTrafficBps },
                 )
         } else null
         candidate.copy(
-            measuredDownloadBps = measured?.medianDownloadBps?.takeIf { it > 0L },
-            peakDownloadBps = measured?.peakDownloadBps?.takeIf { it > 0L },
+            measuredTrafficBps = measured?.averageTrafficBps?.takeIf { it > 0L },
+            peakTrafficBps = measured?.peakTrafficBps?.takeIf { it > 0L },
             successfulTrafficSessions = measured?.successfulTrafficSessions ?: 0,
             totalTrafficBytes = measured?.totalTrafficBytes ?: 0L,
         )
@@ -4371,8 +4371,8 @@ enum class AttemptOutcome {
     private val byQuality =
         compareByDescending<AutoModeCandidate> { it.successfulTrafficSessions }
             .thenByDescending { it.totalTrafficBytes }
-            .thenByDescending { it.rankingDownloadBps }
-            .thenByDescending { it.peakDownloadBps ?: 0L }
+            .thenByDescending { it.rankingTrafficBps }
+            .thenByDescending { it.peakTrafficBps ?: 0L }
 
     /**
      * v1.0.67 feature 4: after this many consecutive failures with no success, a
