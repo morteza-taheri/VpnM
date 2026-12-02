@@ -32,6 +32,7 @@ internal class AutoModeThroughputMonitor(
     private var ignoreInitialSnapshot = true
     private var windowStartedAtMs = 0L
     private var lastCallbackAtMs = 0L
+    private var sessionStartedAtMs = 0L
     private var windowInboundBytes = 0L
     private var windowOutboundBytes = 0L
     private var consecutiveValidWindows = 0
@@ -45,6 +46,7 @@ internal class AutoModeThroughputMonitor(
         ignoreInitialSnapshot = true
         windowStartedAtMs = 0L
         lastCallbackAtMs = 0L
+        sessionStartedAtMs = SystemClock.elapsedRealtime()
         windowInboundBytes = 0L
         windowOutboundBytes = 0L
         consecutiveValidWindows = 0
@@ -77,6 +79,7 @@ internal class AutoModeThroughputMonitor(
         ignoreInitialSnapshot = true
         windowStartedAtMs = 0L
         lastCallbackAtMs = 0L
+        sessionStartedAtMs = 0L
         windowInboundBytes = 0L
         windowOutboundBytes = 0L
         consecutiveValidWindows = 0
@@ -139,7 +142,8 @@ internal class AutoModeThroughputMonitor(
             consecutiveValidWindows = 0
         }
         val qualifiesNow = !qualifiedThisSession &&
-            consecutiveValidWindows >= REQUIRED_CONSECUTIVE_WINDOWS
+            consecutiveValidWindows >= REQUIRED_CONSECUTIVE_WINDOWS &&
+            sessionStartedAtMs > 0L && now - sessionStartedAtMs >= MIN_SESSION_AGE_MS
         if (qualifiesNow) qualifiedThisSession = true
 
         // Persist every real non-empty window, including low-rate or one-way
@@ -163,6 +167,8 @@ internal class AutoModeThroughputMonitor(
         const val MIN_INBOUND_SAMPLE_BYTES = 16L * 1024L
         const val MIN_OUTBOUND_SAMPLE_BYTES = 1L * 1024L
         const val REQUIRED_CONSECUTIVE_WINDOWS = 2
+        /** Match the app's rapid-drop boundary: shorter tunnels are not durable successes. */
+        const val MIN_SESSION_AGE_MS = 60_000L
         const val MIN_REASONABLE_BPS = 32_000L
         const val MAX_REASONABLE_BPS = 10_000_000_000L
     }
