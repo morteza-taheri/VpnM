@@ -380,6 +380,30 @@ class ServerHistoryRecorderTest {
     }
 
     @Test
+    fun `traffic-qualified samples update success and performance once per session token`() {
+        val dao = FakeHistoryDao()
+        val sample = record(
+            eventType = HistoryEventType.THROUGHPUT_SAMPLE,
+            outcome = HistoryOutcome.NEUTRAL,
+            token = "traffic-session-1",
+        ).copy(
+            inboundBytes = 20_000L,
+            outboundBytes = 2_000L,
+            qualityResult = "58_666",
+            trafficSessionQualified = true,
+        )
+
+        dao.apply(sample)
+        dao.apply(sample.copy(at = sample.at + 3_000L))
+
+        assertEquals(1, dao.summaries["vpn.example.com"]?.successCount)
+        assertEquals(1, dao.protocols["vpn.example.com" to "openvpn_udp"]?.successCount)
+        val performance = dao.performance[Triple("vpn.example.com", "openvpn_udp", "WIFI")]
+        assertEquals(1, performance?.trafficSessionCount)
+        assertEquals(44_000L, performance?.totalTrafficBytes)
+    }
+
+    @Test
     fun `the sink runs the dao write off the calling thread`() = runBlocking {
         val inner = FakeHistoryDao()
         val callerThread = Thread.currentThread().name
