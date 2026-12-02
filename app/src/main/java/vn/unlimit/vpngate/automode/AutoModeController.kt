@@ -1165,8 +1165,7 @@ enum class AttemptOutcome {
                     val throughputHistory = loadThroughputHistory(networkType)
                     val all = (overrideServers ?: serverProvider())
                         .withMeasuredThroughput(priorities, history, throughputHistory)
-                        .withActiveRtt(priorities)
-                        .sortedForAutoConnect(history, networkType)
+                                                .sortedForAutoConnect(history, networkType)
                     var untried = all.filter {
                         serverKey(it) !in sessionTriedKeys &&
                             usableProtocols(it, priorities).isNotEmpty()
@@ -2341,16 +2340,25 @@ enum class AttemptOutcome {
     ): List<AutoModeCandidate> = map { candidate ->
         val identity = candidate.hostname?.trim()?.takeIf { it.isNotEmpty() }
             ?: candidate.ip?.trim().orEmpty()
-        val firstProtocol = orderWithRememberedProtocol(
-            usableProtocols(candidate, priorities),
-            history.viewOf(candidate),
-        ).firstOrNull()
-        val measured = if (identity.isNotEmpty() && firstProtocol != null) {
-            samples[throughputSampleKey(identity, firstProtocol.id)]
+        // Keep five independent histories (OpenVPN UDP/TCP, SoftEther UDP/TCP,
+        // SSTP). For server ordering, use the strongest observed profile among
+        // the protocols enabled and actually usable for this candidate. This
+        // never changes the user's protocol attempt order.
+        val measured = if (identity.isNotEmpty()) {
+            usableProtocols(candidate, priorities)
+                .mapNotNull { protocol -> samples[throughputSampleKey(identity, protocol.id)] }
+                .maxWithOrNull(
+                    compareBy<ThroughputRankingSample> { it.successfulTrafficSessions }
+                        .thenBy { it.totalTrafficBytes }
+                        .thenBy { it.medianDownloadBps }
+                        .thenBy { it.peakDownloadBps },
+                )
         } else null
         candidate.copy(
             measuredDownloadBps = measured?.medianDownloadBps?.takeIf { it > 0L },
             peakDownloadBps = measured?.peakDownloadBps?.takeIf { it > 0L },
+            successfulTrafficSessions = measured?.successfulTrafficSessions ?: 0,
+            totalTrafficBytes = measured?.totalTrafficBytes ?: 0L,
         )
     }
 
@@ -2399,7 +2407,7 @@ enum class AttemptOutcome {
             while (runEnd < ordered.size && byQuality.compare(ordered[runStart], ordered[runEnd]) == 0) {
                 runEnd++
             }
-            applyRttTieBreak(ordered, runStart, runEnd)
+            // RTT/ping is intentionally not a ranking input; real traffic history is.
             // F.29 §10.2: history runs LAST inside the same equal-quality window,
             // so it refines the RTT order instead of replacing it. The sort is
             // stable, which is what makes "RTT first, then history, ties keep
@@ -4350,31 +4358,21 @@ enum class AttemptOutcome {
         }
     }
     /**
-     * Â§8: Speed DESC first, ping/sessions/score as tie-breakers; Â§23 zero-speed demoted.
+     * Behavioural server ordering. The only quality inputs are observations
+     * made by this app on the current physical network:
+     * 1) number of sessions that carried sustained real traffic;
+     * 2) cumulative inbound + outbound traffic;
+     * 3) average measured download rate;
+     * 4) peak measured download rate.
      *
-     * Stage 2F-F.11 (D3): `ping == 0` is UNKNOWN, not "the fastest". Sorting it by raw
-     * value first would let every unknown-ping candidate outrank every candidate that
-     * actually reported a measurement, purely because absence is cheaper than a
-     * positive number. The known/unknown split is therefore its own key, evaluated
-     * before the raw ping value, so a measured ping always wins and unknown ping
-     * sorts last. Among unknowns the raw `ping` key still applies (all zero in
-     * practice), so the tie-breakers below decide deterministically.
-     *
-     * Stage 2F-F.11 (D5): `sources` is excluded from production ranking. It is not a
-     * quality signal (the controller hardcodes it to 1 from an adapter payload that
-     * carries no real value), so ranking on it only added noise that could not change
-     * any decision. It remains a field on the candidate for diagnostics.
+     * VPN Gate CSV/HTML speed, ping, sessions and uptime are deliberately
+     * excluded. Missing behavioural history is zero/unknown, not a bad score.
      */
     private val byQuality =
-        compareByDescending<AutoModeCandidate> { it.rankingDownloadBps > 0L }
+        compareByDescending<AutoModeCandidate> { it.successfulTrafficSessions }
+            .thenByDescending { it.totalTrafficBytes }
             .thenByDescending { it.rankingDownloadBps }
-            .thenByDescending { it.measuredDownloadBps ?: it.speed }
-            .thenByDescending { it.peakDownloadBps ?: it.speed }
-            .thenByDescending { it.speed }
-            .thenByDescending<AutoModeCandidate> { it.ping > 0 }
-            .thenBy { it.ping }
-            .thenBy { it.sessions }
-            .thenByDescending { it.score }
+            .thenByDescending { it.peakDownloadBps ?: 0L }
 
     /**
      * v1.0.67 feature 4: after this many consecutive failures with no success, a
