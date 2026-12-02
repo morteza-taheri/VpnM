@@ -272,7 +272,7 @@ object AutoModeEngine {
                                 current?.stop()
                                 var trafficSuccessRecorded = false
                                 val monitor = AutoModeThroughputMonitor {
-                                    downloadBps, durationMs, inboundBytes, outboundBytes, qualifiesSession ->
+                                    trafficBps, durationMs, inboundBytes, outboundBytes, qualifiesSession ->
                                     val host = candidate.hostname?.trim()?.takeIf { it.isNotEmpty() }
                                         ?: candidate.ip?.trim().orEmpty()
                                     if (host.isNotEmpty()) {
@@ -280,7 +280,7 @@ object AutoModeEngine {
                                         val network = NetworkTypeClassifier.current(appContext)
                                         adapter.log(
                                             "[TRAFFIC] $host ${protocol.id}: rx=$inboundBytes B, " +
-                                                "tx=$outboundBytes B, rate=$downloadBps bps, " +
+                                                "tx=$outboundBytes B, rate=$trafficBps bps, " +
                                                 "window=$durationMs ms, qualified=$qualifiesSession",
                                         )
                                         val sink = app.serverHistorySink
@@ -315,7 +315,7 @@ object AutoModeEngine {
                                                         durationMs = durationMs,
                                                         failureReason = null,
                                                         at = now,
-                                                        qualityResult = downloadBps.toString(),
+                                                        qualityResult = trafficBps.toString(),
                                                         inboundBytes = inboundBytes,
                                                         outboundBytes = outboundBytes,
                                                         trafficSessionQualified = qualifiesSession,
