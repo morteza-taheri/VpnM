@@ -322,6 +322,11 @@ class AutoModeHistoryRecordingTest {
     fun `a failing history sink still yields a connected result`() = runBlocking {
         val adapter = RecordingAdapter()
         val sink = FailingSink()
+        // Exercise a real history write: the first protocol times out and the
+        // second establishes the tunnel. A verified handshake by itself is not
+        // a traffic-qualified success and therefore must not write success history.
+        adapter.script("s1", AutoModeProtocol.SOFTETHER_TCP, AutoModeController.AttemptOutcome.TIMED_OUT)
+        adapter.script("s1", AutoModeProtocol.SOFTETHER_UDP, AutoModeController.AttemptOutcome.TUNNEL_UP)
         val c = controller(newScope(), adapter, listOf(server("s1")), sink = sink)
 
         c.start()
