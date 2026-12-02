@@ -2431,6 +2431,11 @@ enum class AttemptOutcome {
         val h = history.viewOf(c) ?: return false
         if (h.successesOn(network) <= 0) return false
         if (h.lastSuccessAt < cutoff) return false
+        // A user explicitly leaving a recently connected tunnel is a quality
+        // rejection, not a server-attributable connection failure. It must not
+        // trigger demotion, but it must prevent the fast path from treating the
+        // same server as an unqualified known-good candidate.
+        if (h.qualityRejectionCount > 0) return false
         val lastFailure = h.lastFailureAtOn(network)
         if (lastFailure != null && lastFailure > h.lastSuccessAt) return false
         return true
