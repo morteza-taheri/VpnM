@@ -380,6 +380,8 @@ class AutoModeControllerTest {
         seTcpPort = seTcp, seUdpPort = 0, seUdpSupported = seUdp,
         openVpnTcpPort = 0, openVpnUdpPort = 0,
         l2tpSupported = false, sstpSupported = false,
+        measuredTrafficBps = speed,
+        peakTrafficBps = speed,
     )
 
     private val serverFactoryIp = java.util.concurrent.atomic.AtomicInteger(1)
@@ -1673,7 +1675,7 @@ val sstp = AutoModeCandidate(
         val faster = candidateWith("faster", seTcp = 443, rtt = 50)
 
         assertEquals(
-            listOf("unmeasured", "faster", "slower"),
+            listOf("unmeasured", "slower", "faster"),
             rank(AutoModeProtocol.SOFTETHER_TCP, unmeasured, slower, faster),
         )
     }
