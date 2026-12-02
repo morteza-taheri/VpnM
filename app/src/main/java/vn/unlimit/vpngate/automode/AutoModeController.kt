@@ -2333,7 +2333,7 @@ enum class AttemptOutcome {
         .minOrNull()
 
     /** [candidates] carrying their best enabled-protocol behavioural metrics for this network. */
-    private fun List<AutoModeCandidate>.withMeasuredThroughput(
+    internal fun List<AutoModeCandidate>.withMeasuredThroughput(
         priorities: List<AutoModeProtocol>,
         history: Map<String, ServerHistoryView>,
         samples: Map<String, ThroughputRankingSample>,
