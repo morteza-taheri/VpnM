@@ -2,6 +2,7 @@ package vn.unlimit.vpngate.db
 
 import androidx.sqlite.db.SupportSQLiteDatabase
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import java.lang.reflect.InvocationHandler
@@ -48,6 +49,8 @@ class Migration14to15Test {
         assertTrue(sql.contains("ADD COLUMN `outboundBytes` INTEGER NOT NULL DEFAULT 0"))
         assertTrue(sql.contains("ADD COLUMN `trafficSessionQualified` INTEGER NOT NULL DEFAULT 0"))
         assertTrue(sql.contains("UPDATE `server_history_summary` SET successCount = 0"))
+        assertTrue(sql.contains("qualityRejectionCount = 0"))
+        assertFalse(sql.contains("consecutiveFailures = 0"))
         assertTrue(sql.contains("UPDATE `server_history_protocol` SET successCount = 0"))
         assertTrue(sql.contains("CREATE TABLE IF NOT EXISTS `server_performance_summary`"))
         assertTrue(sql.contains("`hostName`, `protocol`, `networkType`"))
