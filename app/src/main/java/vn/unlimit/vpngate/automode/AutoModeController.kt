@@ -2403,10 +2403,8 @@ enum class AttemptOutcome {
      * BLOCK v1.0.75 (C1/D-4) — "known-good first".
      *
      * Promotes at most [KNOWN_GOOD_MAX] servers to the front of the run: a
-     * traffic-qualified success on the CURRENT network type inside [KNOWN_GOOD_WINDOW_MS],
-     * no later server-attributable failure on that same network, and no quality
-     * rejection (the schema carries no per-rejection timestamp, so ANY rejection
-     * disqualifies — the conservative reading). The rest keep the quality order,
+     * traffic-qualified success on the CURRENT network type inside [KNOWN_GOOD_WINDOW_MS]
+     * and no later server-attributable failure on that same network. The rest keep the quality order,
      * and a fresh install (no history) is bit-identical to today.
      */
     private fun promoteKnownGood(
@@ -2435,7 +2433,6 @@ enum class AttemptOutcome {
         if (h.lastSuccessAt < cutoff) return false
         val lastFailure = h.lastFailureAtOn(network)
         if (lastFailure != null && lastFailure > h.lastSuccessAt) return false
-        if (h.qualityRejectionCount > 0) return false
         return true
     }
 
