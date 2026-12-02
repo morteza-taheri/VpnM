@@ -2367,30 +2367,9 @@ enum class AttemptOutcome {
     ): List<AutoModeCandidate> = map { it.copy(activeRttMs = representativeRtt(it, priorities)) }
 
     /**
-     * Auto Connect ranking is based on durable behavioural metrics. RTT and
-     * source-reported ping are deliberately not ranking inputs. History only
-     * refines candidates with identical behavioural metrics.
-     *
-     * - `thenBy { it.activeRttMs ?: Long.MAX_VALUE }` is banned by Y1-a and for a
-     *   good reason: it would rank every unmeasured server below every measured
-     *   one, which is exactly the implicit "missing is worse" penalty the stage
-     *   forbids — and a server that simply has not been probed yet would be
-     *   demoted for it.
-     * - returning `0` from the comparator whenever either side is missing is
-     *   neutral in the pairwise sense but is NOT a valid ordering: with
-     *   `A(100ms) == B(unknown) == C(50ms)` and `C < A`, the relation is not
-     *   transitive. `sortedWith` delegates to TimSort, which detects exactly this
-     *   and throws `IllegalArgumentException: Comparison method violates its
-     *   general contract!` on lists large enough to merge — i.e. on real server
-     *   lists. Shipping that would turn a ranking nicety into a crash.
-     *
-     * So the tie-break is a stable insertion pass inside each run of
-     * equal-primary candidates: candidates with a valid RTT are ordered ascending
-     * among themselves, a candidate with no RTT never moves, and it never pushes
-     * another candidate either. RTT therefore only ever orders two candidates
-     * that both have a measurement — the semantics Y1-a asks for — with input
-     * order preserved everywhere else, which keeps the result deterministic
-     * without reaching for identity or hash codes.
+     * Sort by observed behavioural performance, then refine exact ties with
+     * network-specific history. Advertised CSV/HTML speed, ping, sessions and
+     * uptime are never consulted. Unknown behavioural history remains neutral.
      */
     internal fun List<AutoModeCandidate>.sortedForAutoConnect(
         history: Map<String, ServerHistoryView> = emptyMap(),
@@ -2406,14 +2385,14 @@ enum class AttemptOutcome {
             }
             // RTT/ping is intentionally not a ranking input; real traffic history is.
             // F.29 §10.2: history runs LAST inside the same equal-quality window,
-            // so it refines the RTT order instead of replacing it. The sort is
+            // so it refines behavioural quality ordering instead of replacing it. The sort is
             // stable, which is what makes "RTT first, then history, ties keep
             // their order" true rather than merely intended.
             applyHistoryTieBreak(ordered, runStart, runEnd, history, network)
             runStart = runEnd
         }
         // BLOCK v1.0.75 (C1/D-4): known-good servers go first — at most
-        // KNOWN_GOOD_MAX of them, and only with a verified success on the
+        // KNOWN_GOOD_MAX of them, and only with a traffic-qualified success on the
         // CURRENT network inside the window and no later failure/rejection
         // there. UNKNOWN networks never credit anything.
         val promoted = promoteKnownGood(ordered, history, network, now)
