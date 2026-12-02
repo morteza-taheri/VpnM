@@ -13,8 +13,8 @@ package vn.unlimit.vpngate.history
  *   - only [HistoryEventType.SERVER_ABANDONED] with [HistoryOutcome.FAILURE]
  *     raises the server-level failure counters, and the controller only marks
  *     it `FAILURE` when a protocol was actually rejected at the endpoint;
- *   - a **success** resets `consecutiveFailures`, so a server is never punished
- *     forever for one bad afternoon;
+ *   - a **traffic-qualified success** resets `consecutiveFailures`, so a server
+ *     is never punished forever for one bad afternoon; a handshake alone does not;
  *   - a **connection loss** never erases a success.
  *
  * The functions are total: `current == null` means "first event for this
