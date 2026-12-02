@@ -1717,13 +1717,8 @@ val sstp = AutoModeCandidate(
     }
 
     /**
-     * TEST 6b — an unmeasured candidate is not pushed behind every measured one,
-     * while the measured ones among themselves ARE ordered by RTT.
-     *
-     * Input `[unmeasured, 100ms, 50ms]` must come back as
-     * `[unmeasured, 50ms, 100ms]`: the RTT comparison happened between the two
-     * candidates that both had a measurement, and the unmeasured one neither
-     * moved nor moved anything.
+     * TEST 6b — RTT is diagnostic only. Neither missing nor measured RTT may
+     * reorder candidates; the original order remains intact.
      */
     @Test
     fun unmeasuredCandidateNeitherMovesNorIsMoved() {
@@ -1745,7 +1740,7 @@ val sstp = AutoModeCandidate(
      * on a realistically sized server list instead of crashing.
      */
     @Test
-    fun neutralRttOrderingSurvivesAListLargeEnoughToTripTimSort() {
+    fun diagnosticRttDoesNotChangeLargeCandidateListOrder() {
         val many = (0 until 400).map { i ->
             candidateWith(
                 "srv$i",
