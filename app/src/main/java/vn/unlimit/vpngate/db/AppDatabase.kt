@@ -420,8 +420,7 @@ abstract class AppDatabase: RoomDatabase() {
                 database.execSQL(
                     "UPDATE `server_history_summary` SET successCount = 0, lastSuccessAt = NULL, " +
                         "lastSuccessProtocol = NULL, lastSuccessNetwork = NULL, wifiSuccessCount = 0, " +
-                        "cellularSuccessCount = 0, unknownNetworkSuccessCount = 0, consecutiveFailures = 0, " +
-                        "wifiConsecutiveFailures = 0, cellularConsecutiveFailures = 0, unknownConsecutiveFailures = 0",
+                        "cellularSuccessCount = 0, unknownNetworkSuccessCount = 0",
                 )
                 database.execSQL(
                     "UPDATE `server_history_protocol` SET successCount = 0, lastSuccessAt = NULL",
