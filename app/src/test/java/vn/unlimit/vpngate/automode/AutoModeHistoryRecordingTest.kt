@@ -230,7 +230,7 @@ class AutoModeHistoryRecordingTest {
     }
 
     @Test
-    fun `a single refused protocol followed by a success records no server failure`() = runBlocking {
+    fun `a single refused protocol followed by a handshake does not yet record traffic success`() = runBlocking {
         val adapter = RecordingAdapter()
         val sink = RecordingSink()
         // TCP is refused at the endpoint, UDP then connects.
@@ -243,7 +243,7 @@ class AutoModeHistoryRecordingTest {
 
         assertTrue("expected Connected via UDP, got $terminal", terminal is AutoModeState.Connected)
         assertEquals(
-            "one success, one protocol attempt, and NO abandonment: ${sink.records.map { it.eventType }}",
+            "one protocol attempt and NO abandonment before traffic qualification: ${sink.records.map { it.eventType }}",
             0,
             sink.records.count { it.eventType == HistoryEventType.SERVER_ABANDONED },
         )
