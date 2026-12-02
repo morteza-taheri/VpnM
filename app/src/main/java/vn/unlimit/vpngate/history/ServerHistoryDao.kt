@@ -154,13 +154,11 @@ interface ServerHistoryDao {
     /**
      * The one atomic write.
      *
-     * Idempotency is scoped to the **success** record, because that is the only
-     * outcome a second code path could plausibly deliver twice: the attempt
-     * token is `run|server|protocol`, so two runs can never collide and one run
-     * can never record the same success twice. Every other event is emitted from
-     * a branch that executes once per attempt by construction (the attempt loop
-     * visits each `(server, protocol)` pair at most once), so a token check there
-     * would be ceremony without a defect to prevent.
+     * Traffic-qualified success is idempotent on the monitor's session token.
+     * The qualification flag is written on the second consecutive valid traffic
+     * window; the token check prevents a repeated sample from counting the same
+     * tunnel twice. The synthetic CONNECTED record updates summary counters in
+     * this same transaction as the performance aggregate.
      *
      * A blank identity is dropped rather than written: a row all blank hostnames
      * would share would merge unrelated servers into one history.
