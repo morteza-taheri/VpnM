@@ -11,7 +11,7 @@ import vn.unlimit.vpngate.history.ServerHistoryView
  * The pipeline is unchanged:
  *
  * ```
- * withActiveRtt → sortedWith(byQuality) → [RTT pass] → [HISTORY pass] → reachability gate → servers
+ * withMeasuredThroughput → sortedWith(byQuality) → [HISTORY pass] → reachability gate → servers
  * ```
  *
  * The history pass only ever permutes candidates that `byQuality` already
