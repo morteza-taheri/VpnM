@@ -27,8 +27,8 @@ import vn.unlimit.vpngate.history.ServerHistoryView
  *
  * | tier | meaning |
  * |------|---------|
- * | 0 | verified success **on the current physical network type** |
- * | 1 | verified success, on some other network type |
+ * | 0 | traffic-qualified success **on the current physical network type** |
+ * | 1 | traffic-qualified success, on some other network type |
  * | 2 | no conclusive history — a new server, no summary row, or only inconclusive outcomes |
  * | 3 | server-attributable failures since the last success |
  *
