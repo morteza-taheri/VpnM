@@ -955,7 +955,7 @@ val sstp = AutoModeCandidate(
                 openVpnTcpPort = 0, openVpnUdpPort = 0,
                 l2tpSupported = true, sstpSupported = false,
             )
-            // Slower is irrelevant: byQuality puts the fast server first.
+            // The active protocol profile alone determines which server is usable.
             val seServer = server("se")
 
             val c = controller(
@@ -1701,7 +1701,7 @@ val sstp = AutoModeCandidate(
             .compatibleServers(many, AutoModeProtocol.SOFTETHER_TCP)
         assertEquals(many.size, ranked.size)
         assertEquals(many.map { it.hostname }.toSet(), ranked.map { it.hostname }.toSet())
-        // Quality is still the dominant key: descending speed groups stay intact.
+        // No measured traffic exists, so the original order is preserved.
         assertTrue(ranked.first().speed >= ranked.last().speed)
     }
 
@@ -1955,12 +1955,12 @@ val sstp = AutoModeCandidate(
         )
     }
 
-    /** TEST 16 — Phase 1 (D3) preserved: a measured ping outranks an unknown one. */
+    /** Source ping and active RTT are diagnostic only, never ranking inputs. */
     @Test
-    fun phase1PingValidityStillDominates() {
+    fun sourcePingAndActiveRttDoNotReorderCandidates() {
         val measured = candidateWith("measured", ping = 50, seTcp = 443, rtt = 500)
         val unknown = candidateWith("unknown", ping = 0, seTcp = 443, rtt = 10)
-        assertEquals(listOf("measured", "unknown"), rank(AutoModeProtocol.SOFTETHER_TCP, unknown, measured))
+        assertEquals(listOf("unknown", "measured"), rank(AutoModeProtocol.SOFTETHER_TCP, unknown, measured))
     }
 
     /** TEST 17 — Phase 1 (D5) preserved: `sources` still cannot change ordering. */
