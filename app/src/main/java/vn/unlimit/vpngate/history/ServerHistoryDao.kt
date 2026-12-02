@@ -72,6 +72,16 @@ interface ServerHistoryDao {
     )
     fun throughputSamplesSince(networkType: String, since: Long, limit: Int): List<ServerThroughputSampleView>
 
+    /** Behavioural aggregates for one physical network, split by protocol. */
+    @Query(
+        "SELECT hostName AS hostName, protocol AS protocol, networkType AS networkType, " +
+            "trafficSessionCount AS trafficSessionCount, totalTrafficBytes AS totalTrafficBytes, " +
+            "averageDownloadBps AS averageDownloadBps, peakDownloadBps AS peakDownloadBps, " +
+            "lastTrafficAt AS lastTrafficAt FROM server_performance_summary " +
+            "WHERE networkType = :networkType",
+    )
+    fun performanceViews(networkType: String): List<ServerPerformanceView>
+
     // ---------------------------------------------------------------------
     // Reads used by the recorder and by diagnosis.
     // ---------------------------------------------------------------------
@@ -84,6 +94,12 @@ interface ServerHistoryDao {
 
     @Query("SELECT * FROM server_history_protocol WHERE hostName = :hostName AND protocol = :protocol")
     fun protocolSummary(hostName: String, protocol: String): ServerProtocolSummary?
+
+    @Query(
+        "SELECT * FROM server_performance_summary WHERE hostName = :hostName " +
+            "AND protocol = :protocol AND networkType = :networkType",
+    )
+    fun performanceSummary(hostName: String, protocol: String, networkType: String): ServerPerformanceSummary?
 
     @Query(
         "SELECT * FROM server_history_event WHERE hostName = :hostName " +
@@ -123,6 +139,9 @@ interface ServerHistoryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun upsertProtocol(row: ServerProtocolSummary)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun upsertPerformance(row: ServerPerformanceSummary)
+
     @Insert
     fun insertEvent(row: ServerHistoryEvent)
 
@@ -153,6 +172,22 @@ interface ServerHistoryDao {
         if (record.eventType == HistoryEventType.THROUGHPUT_SAMPLE) {
             val protocol = record.protocol ?: return
             insertEvent(ServerHistoryEvent.fromRecord(record))
+            val current = performanceSummary(record.hostName, protocol, record.networkType.name)
+                ?: ServerPerformanceSummary(
+                    hostName = record.hostName,
+                    protocol = protocol,
+                    networkType = record.networkType.name,
+                )
+            upsertPerformance(
+                current.addSample(
+                    inboundBytes = record.inboundBytes,
+                    outboundBytes = record.outboundBytes,
+                    durationMs = record.durationMs ?: 0L,
+                    downloadBps = record.qualityResult?.toLongOrNull() ?: 0L,
+                    qualifiesSession = record.trafficSessionQualified,
+                    at = record.at,
+                ),
+            )
             pruneThroughputSamples(record.hostName, protocol, record.networkType.name)
             pruneOldThroughputSamples(record.at - 7L * 24L * 60L * 60L * 1000L)
             return
