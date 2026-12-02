@@ -1021,9 +1021,15 @@ val sstp = AutoModeCandidate(
     @Test
     fun advertisedSpeedPingSessionsAndScoreDoNotAffectOrdering() {
         val c = controller(servers = emptyList())
+        // The fixture helper normally mirrors the advertised speed into the
+        // measured field for legacy ordering tests. Clear those fields here so
+        // this test isolates the VPN Gate metadata (which must be ignored).
         val zero = server("zero", speed = 0, ping = 1, sessions = 999, score = 9999)
+            .copy(measuredTrafficBps = null, peakTrafficBps = null)
         val fast = server("fast", speed = 90_000_000, ping = 900, sessions = 0, score = 0)
+            .copy(measuredTrafficBps = null, peakTrafficBps = null)
         val slow = server("slow", speed = 1_000_000, ping = 0, sessions = 1, score = 1)
+            .copy(measuredTrafficBps = null, peakTrafficBps = null)
         val sorted = c.compatibleServers(
             listOf(zero, fast, slow),
             AutoModeProtocol.SOFTETHER_UDP,
