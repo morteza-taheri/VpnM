@@ -76,7 +76,7 @@ interface ServerHistoryDao {
     @Query(
         "SELECT hostName AS hostName, protocol AS protocol, networkType AS networkType, " +
             "trafficSessionCount AS trafficSessionCount, totalTrafficBytes AS totalTrafficBytes, " +
-            "averageDownloadBps AS averageDownloadBps, peakDownloadBps AS peakDownloadBps, " +
+            "averageTrafficBps AS averageTrafficBps, peakTrafficBps AS peakTrafficBps, " +
             "lastTrafficAt AS lastTrafficAt FROM server_performance_summary " +
             "WHERE networkType = :networkType",
     )
@@ -183,7 +183,7 @@ interface ServerHistoryDao {
                     inboundBytes = record.inboundBytes,
                     outboundBytes = record.outboundBytes,
                     durationMs = record.durationMs ?: 0L,
-                    downloadBps = record.qualityResult?.toLongOrNull() ?: 0L,
+                    trafficBps = record.qualityResult?.toLongOrNull() ?: 0L,
                     qualifiesSession = record.trafficSessionQualified,
                     at = record.at,
                 ),
