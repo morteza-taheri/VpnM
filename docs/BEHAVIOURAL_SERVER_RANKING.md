@@ -35,10 +35,12 @@ low-rate or one-way window still contributes its real traffic volume and rate.
 
 A completed handshake is not a successful behavioural session.
 
-A session is counted once only after **two consecutive 3-second windows** each
-contain at least 16 KiB inbound and 1 KiB outbound traffic, with a plausible
-combined rate of at least 32 kbit/s. A gap longer than 10 seconds breaks the
-consecutive-window qualification. These thresholds are only for qualifying a
+A session is counted once only after the tunnel has remained up for at least
+**60 seconds** and the monitor observes **two consecutive 3-second windows**
+each containing at least 16 KiB inbound and 1 KiB outbound traffic, with a
+plausible combined rate of at least 32 kbit/s. A gap longer than 10 seconds
+breaks the consecutive-window qualification. The 60-second minimum prevents a
+short-lived handshake or brief burst from being treated as a durable success. These thresholds are only for qualifying a
 successful session; they do not discard other non-empty traffic windows from
 the byte and rate aggregates.
 
