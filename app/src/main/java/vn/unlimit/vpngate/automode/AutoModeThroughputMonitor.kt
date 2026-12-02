@@ -131,8 +131,7 @@ internal class AutoModeThroughputMonitor(
         val validForSession = elapsedMs <= MAX_WINDOW_GAP_MS &&
             bytesIn >= MIN_INBOUND_SAMPLE_BYTES &&
             bytesOut >= MIN_OUTBOUND_SAMPLE_BYTES &&
-            bps in MIN_REASONABLE_BPS..MAX_REASONABLE_BPS &&
-            totalBytes >= MIN_TOTAL_SAMPLE_BYTES
+            bps in MIN_REASONABLE_BPS..MAX_REASONABLE_BPS
 
         if (validForSession) {
             consecutiveValidWindows++
