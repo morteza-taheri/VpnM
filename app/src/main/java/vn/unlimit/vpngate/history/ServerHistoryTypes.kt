@@ -192,6 +192,11 @@ data class HistoryRecord(
     val at: Long,
     /** Numeric download throughput in bits/second for THROUGHPUT_SAMPLE only. */
     val qualityResult: String? = null,
+    /** Actual inbound/outbound bytes in this measured traffic window. */
+    val inboundBytes: Long = 0L,
+    val outboundBytes: Long = 0L,
+    /** True exactly once per tunnel, after sustained real traffic is observed. */
+    val trafficSessionQualified: Boolean = false,
 )
 
 /**
