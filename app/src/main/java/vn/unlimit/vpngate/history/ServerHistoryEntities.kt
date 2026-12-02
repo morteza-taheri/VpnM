@@ -226,7 +226,7 @@ data class ServerHistoryEvent(
     val durationMs: Long? = null,
     val failureReason: String? = null,
 
-    /** Numeric download throughput for THROUGHPUT_SAMPLE; null for other events. */
+    /** Numeric combined bidirectional traffic rate in bits/second for THROUGHPUT_SAMPLE. */
     val qualityResult: String? = null,
     @ColumnInfo(defaultValue = "0") val inboundBytes: Long = 0L,
     @ColumnInfo(defaultValue = "0") val outboundBytes: Long = 0L,
