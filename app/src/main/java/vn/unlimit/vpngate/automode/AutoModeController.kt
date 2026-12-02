@@ -2566,22 +2566,11 @@ enum class AttemptOutcome {
         // record needs this protocol.
         connectedProtocolForHistory = protocol
         startConnectedWatcher(protocol)
-        // F.29 §8.1: this is the authoritative success point — the tunnel is
-        // verified up and the protocol is non-null, so this is the only place
-        // that records CONNECTED.
-        withContext(NonCancellable) {
-            recordHistory(
-                server = server,
-                protocol = attemptProtocol,
-                eventType = HistoryEventType.CONNECTED,
-                outcome = HistoryOutcome.SUCCESS,
-                reason = null,
-                networkType = attemptNetwork,
-                token = attemptToken,
-                startedAt = attemptStartedAt,
-                maxAttempts = HISTORY_MAX_ATTEMPTS,
-            )
-        }
+        // A verified handshake alone is NOT a behavioural success.
+        // HistoryEventType.CONNECTED is recorded later by AutoModeEngine only
+        // after the traffic monitor observes two consecutive real bidirectional
+        // traffic windows. This prevents transient/idle handshakes from improving
+        // the server's selection history. The live UI still becomes Connected here.
     }
 
     /**
