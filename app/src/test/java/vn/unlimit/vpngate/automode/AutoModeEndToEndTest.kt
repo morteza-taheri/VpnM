@@ -9,7 +9,6 @@ import kotlinx.coroutines.withTimeoutOrNull
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import vn.unlimit.vpngate.history.ThroughputRankingSample
 import vn.unlimit.vpngate.history.throughputSampleKey
 
 /**
