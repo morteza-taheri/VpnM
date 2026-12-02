@@ -175,7 +175,8 @@ interface ServerHistoryDao {
 
         if (record.eventType == HistoryEventType.THROUGHPUT_SAMPLE) {
             val protocol = record.protocol ?: return
-            // The second consecutive real-traffic window qualifies the session.
+            // The monitor qualifies only after a 60-second-lived tunnel and two
+            // consecutive real bidirectional traffic windows.
             // Update behavioural success counters in this same transaction as
             // the traffic aggregate, once per monitor session token.
             val alreadyQualified = record.token?.let(::countQualifiedTrafficSession) ?: 0
