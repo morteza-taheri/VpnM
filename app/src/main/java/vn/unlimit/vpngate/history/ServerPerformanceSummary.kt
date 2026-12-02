@@ -22,7 +22,7 @@ data class ServerPerformanceSummary(
     val totalOutboundBytes: Long = 0L,
     val totalTrafficBytes: Long = 0L,
     val measuredDurationMs: Long = 0L,
-    val averageDownloadBps: Long = 0L,
+    val averageTrafficBps: Long = 0L,
     val peakDownloadBps: Long = 0L,
     val lastTrafficAt: Long? = null,
 ) {
@@ -41,7 +41,7 @@ data class ServerPerformanceSummary(
         val nextOut = totalOutboundBytes + safeOut
         val nextDuration = measuredDurationMs + safeDuration
         val average = if (nextDuration > 0L) {
-            ((nextIn.toDouble() * 8_000.0) / nextDuration.toDouble())
+            (((nextIn + nextOut).toDouble() * 8_000.0) / nextDuration.toDouble())
                 .coerceAtMost(Long.MAX_VALUE.toDouble()).toLong()
         } else 0L
         return copy(
