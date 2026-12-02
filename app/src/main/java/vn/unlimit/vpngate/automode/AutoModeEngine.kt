@@ -270,7 +270,7 @@ object AutoModeEngine {
                             val current = throughputMonitor
                             if (current?.matches(identity, protocol) != true) {
                                 current?.stop()
-                                var trafficSuccessRecorded = false
+                                val trafficSessionToken = "traffic:$identity:${protocol.id}:${System.currentTimeMillis()}"
                                 val monitor = AutoModeThroughputMonitor {
                                     trafficBps, durationMs, inboundBytes, outboundBytes, qualifiesSession ->
                                     val host = candidate.hostname?.trim()?.takeIf { it.isNotEmpty() }
@@ -286,23 +286,6 @@ object AutoModeEngine {
                                         val sink = app.serverHistorySink
                                         if (sink != null) {
                                             throughputScope.launch {
-                                                if (qualifiesSession && !trafficSuccessRecorded) {
-                                                    trafficSuccessRecorded = true
-                                                    sink.record(
-                                                        HistoryRecord(
-                                                            hostName = host,
-                                                            ip = candidate.ip,
-                                                            eventType = HistoryEventType.CONNECTED,
-                                                            outcome = HistoryOutcome.SUCCESS,
-                                                            networkType = network,
-                                                            protocol = protocol.id,
-                                                            token = "traffic:$host:${protocol.id}:$now",
-                                                            durationMs = durationMs,
-                                                            failureReason = null,
-                                                            at = now,
-                                                        ),
-                                                    )
-                                                }
                                                 sink.record(
                                                     HistoryRecord(
                                                         hostName = host,
@@ -311,7 +294,7 @@ object AutoModeEngine {
                                                         outcome = HistoryOutcome.NEUTRAL,
                                                         networkType = network,
                                                         protocol = protocol.id,
-                                                        token = null,
+                                                        token = trafficSessionToken,
                                                         durationMs = durationMs,
                                                         failureReason = null,
                                                         at = now,
