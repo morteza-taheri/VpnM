@@ -15,7 +15,7 @@ import vn.unlimit.vpngate.history.ServerHistoryView
  * ```
  *
  * The history pass only ever permutes candidates that `byQuality` already
- * declared **equal** (the same `runStart..runEnd` window the RTT pass uses), so:
+ * declared **equal** (the same `runStart..runEnd` behavioural-quality window), so:
  *
  *  - a server with history can never outrank a server with better current
  *    quality — quality stays the sole ranking authority;
@@ -87,8 +87,7 @@ internal fun historyTierOf(view: ServerHistoryView?, network: NetworkType): Hist
  * `IllegalArgumentException: Comparison method violates its general contract!`
  * on real list sizes when a comparator is not. Every key here is a plain ordinal
  * or a stored number, compared in a fixed order, so the relation is a
- * lexicographic total preorder — unlike the RTT tie-break, which cannot be
- * expressed as a key at all and therefore uses an insertion pass instead.
+ * lexicographic total preorder, so equal-history candidates retain a stable order.
  */
 internal fun historyComparator(
     history: Map<String, ServerHistoryView>,
@@ -100,7 +99,7 @@ internal fun historyComparator(
     val byTier = historyTierOf(a, network).ordinal.compareTo(historyTierOf(b, network).ordinal)
     if (byTier != 0) return@Comparator byTier
 
-    // Most recent verified success first. 0 means "never", which sorts last
+    // Most recent traffic-qualified success first. 0 means "never", which sorts last
     // inside a tier that can only contain servers with a success anyway.
     val byRecency = (b?.lastSuccessAt ?: 0L).compareTo(a?.lastSuccessAt ?: 0L)
     if (byRecency != 0) return@Comparator byRecency
