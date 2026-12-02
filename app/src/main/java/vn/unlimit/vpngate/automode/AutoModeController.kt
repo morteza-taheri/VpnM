@@ -2944,7 +2944,7 @@ enum class AttemptOutcome {
             .withActiveRtt(priorities)
             .sortedForAutoConnect(history, runNetworkType)
         adapter.log("[AUTO] Servers available = ${all.size}")
-        adapter.log("[AUTO] Sorted by quality")
+        adapter.log("[AUTO] Sorted by measured traffic behaviour and app history")
 
         // v1.0.88 — the per-server budget must survive the quality sort.
         //
