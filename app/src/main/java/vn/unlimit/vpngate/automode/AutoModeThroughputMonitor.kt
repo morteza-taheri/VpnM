@@ -17,7 +17,7 @@ import vn.unlimit.softether.SoftEtherVpnService
  */
 internal class AutoModeThroughputMonitor(
     private val onSample: (
-        downloadBps: Long,
+        trafficBps: Long,
         durationMs: Long,
         inboundBytes: Long,
         outboundBytes: Long,
@@ -126,7 +126,7 @@ internal class AutoModeThroughputMonitor(
         val bytesOut = windowOutboundBytes
         val totalBytes = bytesIn + bytesOut
         val bps = if (elapsedMs > 0L) {
-            (bytesIn.toDouble() * 8_000.0 / elapsedMs.toDouble()).toLong()
+            (totalBytes.toDouble() * 8_000.0 / elapsedMs.toDouble()).toLong()
         } else 0L
         val valid = elapsedMs <= MAX_WINDOW_GAP_MS &&
             bytesIn >= MIN_INBOUND_SAMPLE_BYTES &&
