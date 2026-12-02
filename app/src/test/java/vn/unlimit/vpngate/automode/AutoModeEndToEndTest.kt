@@ -245,4 +245,51 @@ class AutoModeEndToEndTest {
                 text.contains("select<Boolean>"),
         )
     }
+
+    @Test
+    fun eachProtocolReceivesItsOwnFullTimeoutBudget() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val timeouts = mutableListOf<Long>()
+        val protocols = mutableListOf<AutoModeProtocol>()
+        val adapter = object : AutoModeController.ConnectionAdapter {
+            override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol) {
+                protocols += protocol
+                kotlinx.coroutines.delay(100L) // connect setup consumes this protocol's own deadline
+            }
+            override suspend fun disconnect() = Unit
+            override suspend fun awaitTunnel(protocol: AutoModeProtocol, timeoutMs: Long): Boolean {
+                timeouts += timeoutMs
+                // First protocol fails; the second succeeds. Both must receive
+                // the full configured budget rather than sharing one server timer.
+                return timeouts.size == 2
+            }
+            override fun log(message: String) = Unit
+        }
+        val controller = AutoModeController(
+            scope = scope,
+            adapter = adapter,
+            protocolPriorityProvider = {
+                listOf(AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_TCP)
+            },
+            serverProvider = {
+                listOf(server("dual-protocol", 1_000_000L, seTcp = true, seUdp = true))
+            },
+            attemptTimeoutMsProvider = { 2_000L },
+        )
+
+        controller.start()
+        controller.settle()
+
+        assertTrue("second protocol should connect", controller.state.value is AutoModeState.Connected)
+        assertEquals(
+            listOf(AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_TCP),
+            protocols,
+        )
+        assertEquals(2, timeouts.size)
+        assertTrue(
+            "each protocol must retain its own ~2-second budget after its 100 ms connect setup: $timeouts",
+            timeouts.all { it in 1_500L..2_000L },
+        )
+        scope.cancel()
+    }
 }

@@ -100,13 +100,13 @@ class AutoModeQuarantineTest {
         controller.start()
         // First cycle: alpha connects, dies quickly. One strike — still eligible.
         controller.flap()
-        assertEquals("one strike is not a quarantine", 1, quarantine.strikesFor("10.0.0.1|alpha"))
+        assertEquals("one strike is not a quarantine", 1, quarantine.strikesFor("10.0.0.1|alpha|SOFTETHER_UDP"))
 
         // Second cycle: alpha is re-dialled (rotateAway is false on the first
         // loss) and dies again. That is the second strike.
         controller.flap()
-        assertEquals(2, quarantine.strikesFor("10.0.0.1|alpha"))
-        assertTrue("alpha must be quarantined", quarantine.isQuarantined("10.0.0.1|alpha"))
+        assertEquals(2, quarantine.strikesFor("10.0.0.1|alpha|SOFTETHER_UDP"))
+        assertTrue("alpha must be quarantined", quarantine.isQuarantined("10.0.0.1|alpha|SOFTETHER_UDP"))
 
         // Third run: alpha must not be dialled again.
         controller.awaitConnected()
@@ -121,9 +121,9 @@ class AutoModeQuarantineTest {
     fun `a fully quarantined list still starts instead of failing`() = runBlocking {
         val alpha = candidate("alpha", "10.0.0.1")
         val controller = controller(listOf(alpha))
-        quarantine.onTunnelLost("10.0.0.1|alpha", 1_000)
-        quarantine.onTunnelLost("10.0.0.1|alpha", 1_000)
-        assertTrue(quarantine.isQuarantined("10.0.0.1|alpha"))
+        quarantine.onTunnelLost("10.0.0.1|alpha|SOFTETHER_UDP", 1_000)
+        quarantine.onTunnelLost("10.0.0.1|alpha|SOFTETHER_UDP", 1_000)
+        assertTrue(quarantine.isQuarantined("10.0.0.1|alpha|SOFTETHER_UDP"))
 
         controller.start()
         controller.awaitConnected()

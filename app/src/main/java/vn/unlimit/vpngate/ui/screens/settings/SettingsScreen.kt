@@ -1413,13 +1413,9 @@ fun SettingsScreen(
     }
 
     if (showAutoTimeoutPicker) {
-        // v1.0.46 (§1.6.39) CHANGE B: floor raised 5 -> 8 (operator
-        // requirement). v1.0.70 (REQ-TIMEOUT-001): the approved range is
-        // 8..30 with an 8 s default. `autoTimeout` comes from
-        // DataUtil.getAutoModeTimeoutSeconds(), which clamps on read, so a
-        // value stored by an older build at 31..60 arrives here as 30 and
-        // `indexOf` always finds it.
-        val values = (8..30).toList()
+        // The diagnostic minimum is 5 seconds; DataUtil applies the same 5..30
+        // clamp on both read and write. The fresh-install default remains 8 s.
+        val values = (5..30).toList()
         SingleChoiceDialog(
             title = stringResource(R.string.setting_auto_timeout_label),
             options = values.map { "$it seconds" },

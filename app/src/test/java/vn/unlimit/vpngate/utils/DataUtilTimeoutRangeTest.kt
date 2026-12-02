@@ -6,7 +6,7 @@ import org.junit.Test
 
 /**
  * v1.0.46 (§1.6.39) — T-NEW-70..72: the Auto Mode timeout range.
- * the fresh-install default is 8 s; the supported range remains 8..30 (the ceiling was 60).
+ * the fresh-install default is 8 s; the supported range is 5..30 (the ceiling was 60).
  *
  * The clamp lives in **both** the reader and the writer. Clamping on read is
  * what makes the change safe for an existing install: a value of 5, 6 or 7
@@ -43,32 +43,32 @@ class DataUtilTimeoutRangeTest {
         )
     }
 
-    // ── T-NEW-71: the floor is 8 ──────────────────────────────────────────
+    // ── T-NEW-71: the floor is 5 ──────────────────────────────────────────
 
     @Test
-    fun `T-NEW-71 setting 5 seconds is clamped up to 8 on read`() {
+    fun `T-NEW-71 setting 5 seconds is preserved`() {
         val dataUtil = dataUtil()
 
         dataUtil.setAutoModeTimeoutSeconds(5)
 
         assertEquals(
-            "the v1.0.46 floor is 8 s; a 5 s write must not survive",
-            8,
+            "5 s is the new supported minimum",
+            5,
             dataUtil.getAutoModeTimeoutSeconds(),
         )
     }
 
     @Test
-    fun `T-NEW-71b a value stored by an older build at 7 reads back as 8`() {
+    fun `T-NEW-71b a value below the new minimum reads back as 5`() {
         // Simulates an upgrade: the stored int is 7, written before this phase.
         val prefs = TimeoutFakeSharedPreferences()
         prefs.edit()
-            .putInt(DataUtil.SETTING_AUTO_MODE_TIMEOUT_SECONDS, 7)
+            .putInt(DataUtil.SETTING_AUTO_MODE_TIMEOUT_SECONDS, 4)
             .apply()
 
         assertEquals(
-            "clamp-on-read is what protects existing installs, with no migration",
-            8,
+            "clamp-on-read keeps stored values inside the new supported range",
+            5,
             DataUtil(prefs).getAutoModeTimeoutSeconds(),
         )
     }
@@ -86,10 +86,10 @@ class DataUtilTimeoutRangeTest {
             dataUtil.getAutoModeTimeoutSeconds(),
         )
 
-        dataUtil.setAutoModeTimeoutSeconds(8)
+        dataUtil.setAutoModeTimeoutSeconds(5)
         assertEquals(
-            "8 s is inside the range and must be stored verbatim",
-            8,
+            "5 s is inside the range and must be stored verbatim",
+            5,
             dataUtil.getAutoModeTimeoutSeconds(),
         )
     }
@@ -97,7 +97,7 @@ class DataUtilTimeoutRangeTest {
     @Test
     fun `T-NEW-72b in-range values pass through untouched`() {
         val dataUtil = dataUtil()
-        for (seconds in listOf(8, 9, 12, 29, 30)) {
+        for (seconds in listOf(5, 6, 8, 9, 12, 29, 30)) {
             dataUtil.setAutoModeTimeoutSeconds(seconds)
             assertEquals("$seconds s is in range and must round-trip", seconds, dataUtil.getAutoModeTimeoutSeconds())
         }

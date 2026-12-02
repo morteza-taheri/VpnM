@@ -191,6 +191,7 @@ class OpenVpnProfileDownloaderTest {
     @Test
     fun refreshesBeforeTryingAGenerationThatIsClearlyOld() = runBlocking {
         val mirror = "http://150.40.105.20:16086"
+        val storedSid = staleSid()
         val pageToken = pageSid()
         val fetcher = TokenAwareFetcher(
             page = hostsPage(sid = pageToken),
@@ -199,7 +200,7 @@ class OpenVpnProfileDownloaderTest {
         )
 
         val result = OpenVpnProfileDownloader(fetcher).download(
-            connection(STALE_SID),
+            connection(storedSid),
             useUdp = false,
             mirrorBaseUrls = listOf(mirror),
         )
@@ -211,7 +212,7 @@ class OpenVpnProfileDownloaderTest {
         )
         assertTrue(
             "the old token must not be sent at all when the refresh worked: ${fetcher.urls}",
-            fetcher.urls.none { it.contains("sid=$STALE_SID") },
+            fetcher.urls.none { it.contains("sid=$storedSid") },
         )
     }
 
@@ -223,6 +224,7 @@ class OpenVpnProfileDownloaderTest {
     @Test
     fun stillTriesAnOldTokenWhenThePageCannotHelp() = runBlocking {
         val mirror = "http://150.40.105.20:16086"
+        val storedSid = staleSid()
         val pageToken = pageSid()
         val fetcher = TokenAwareFetcher(
             page = hostsPage(sid = pageToken, ip = "198.51.100.7"),
@@ -231,7 +233,7 @@ class OpenVpnProfileDownloaderTest {
         )
 
         val result = OpenVpnProfileDownloader(fetcher).download(
-            connection(STALE_SID),
+            connection(storedSid),
             useUdp = false,
             mirrorBaseUrls = listOf(mirror),
         )
@@ -239,7 +241,7 @@ class OpenVpnProfileDownloaderTest {
         assertNull(result)
         assertTrue(
             "the old token must still be tried as a last resort: ${fetcher.urls}",
-            fetcher.urls.any { it.contains("sid=$STALE_SID") },
+            fetcher.urls.any { it.contains("sid=$storedSid") },
         )
     }
 
@@ -348,7 +350,7 @@ class OpenVpnProfileDownloaderTest {
 
     private companion object {
         /** A generation from the 2026-11-24 collection: well past its lifetime. */
-        const val STALE_SID = "1795539088851"
+        fun staleSid(): String = (System.currentTimeMillis() - 2 * 60 * 60 * 1000L).toString()
 
         const val TCP_PROFILE = """
             client
