@@ -6,7 +6,7 @@ import androidx.room.Index
 import androidx.room.PrimaryKey
 
 /**
- * F.29 — the three durable history tables.
+ * F.29 — durable server history and behavioural performance tables.
  *
  * ## Why these are separate tables and not columns on `VPNGateItem`
  *
