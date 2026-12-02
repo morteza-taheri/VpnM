@@ -2200,15 +2200,19 @@ val sstp = AutoModeCandidate(
     }
 
     @Test
-    fun measuredDownloadRankingBlendsMedianAndPeakAndFallsBackToAdvertisedSpeed() {
-        val measured = candidateWith("measured", speed = 90_000_000).copy(
-            measuredDownloadBps = 10_000_000,
-            peakDownloadBps = 30_000_000,
+    fun behaviouralRankingNeverFallsBackToAdvertisedSpeedOrPing() {
+        val measured = candidateWith("measured", speed = 90_000_000, ping = 1).copy(
+            measuredTrafficBps = 10_000_000,
+            peakTrafficBps = 30_000_000,
+            successfulTrafficSessions = 2,
+            totalTrafficBytes = 50_000_000,
         )
-        val unmeasured = candidateWith("unmeasured", speed = 20_000_000)
+        val unmeasured = candidateWith("unmeasured", speed = 20_000_000, ping = 1)
 
-        assertEquals(13_000_000L, measured.rankingDownloadBps)
-        assertEquals(20_000_000L, unmeasured.rankingDownloadBps)
+        assertEquals(10_000_000L, measured.rankingTrafficBps)
+        assertEquals(0L, unmeasured.rankingTrafficBps)
+        assertEquals(0, unmeasured.successfulTrafficSessions)
+        assertEquals(0L, unmeasured.totalTrafficBytes)
     }
 
     /**
