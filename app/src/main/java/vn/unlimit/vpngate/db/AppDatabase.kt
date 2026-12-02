@@ -414,6 +414,18 @@ abstract class AppDatabase: RoomDatabase() {
                 database.execSQL("ALTER TABLE `server_history_event` ADD COLUMN `inboundBytes` INTEGER NOT NULL DEFAULT 0")
                 database.execSQL("ALTER TABLE `server_history_event` ADD COLUMN `outboundBytes` INTEGER NOT NULL DEFAULT 0")
                 database.execSQL("ALTER TABLE `server_history_event` ADD COLUMN `trafficSessionQualified` INTEGER NOT NULL DEFAULT 0")
+                // Pre-v15 success counters meant "handshake completed", not
+                // "sustained real traffic". Do not let those legacy successes
+                // influence known-good promotion or history tie-breaks.
+                database.execSQL(
+                    "UPDATE `server_history_summary` SET successCount = 0, lastSuccessAt = NULL, " +
+                        "lastSuccessProtocol = NULL, lastSuccessNetwork = NULL, wifiSuccessCount = 0, " +
+                        "cellularSuccessCount = 0, unknownNetworkSuccessCount = 0, consecutiveFailures = 0, " +
+                        "wifiConsecutiveFailures = 0, cellularConsecutiveFailures = 0, unknownConsecutiveFailures = 0",
+                )
+                database.execSQL(
+                    "UPDATE `server_history_protocol` SET successCount = 0, lastSuccessAt = NULL",
+                )
                 database.execSQL(
                     "CREATE TABLE IF NOT EXISTS `server_performance_summary` (" +
                         "`hostName` TEXT NOT NULL, `protocol` TEXT NOT NULL, `networkType` TEXT NOT NULL, " +
