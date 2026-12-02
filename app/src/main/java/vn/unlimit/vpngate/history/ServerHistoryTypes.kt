@@ -186,6 +186,7 @@ data class HistoryRecord(
     val outcome: HistoryOutcome,
     val networkType: NetworkType,
     val protocol: String?,
+    /** Attempt token for legacy CONNECTED records; monitor-session token for traffic samples. */
     val token: String?,
     val durationMs: Long?,
     val failureReason: String?,
