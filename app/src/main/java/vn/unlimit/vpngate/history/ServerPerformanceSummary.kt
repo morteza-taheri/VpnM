@@ -16,7 +16,7 @@ data class ServerPerformanceSummary(
     val hostName: String,
     val protocol: String,
     val networkType: String,
-    /** Counted once only after two consecutive real-traffic windows. */
+    /** Counted once after a 60-second-lived tunnel and two consecutive bidirectional traffic windows. */
     val trafficSessionCount: Int = 0,
     val totalInboundBytes: Long = 0L,
     val totalOutboundBytes: Long = 0L,
