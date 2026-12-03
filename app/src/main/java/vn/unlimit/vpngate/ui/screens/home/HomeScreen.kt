@@ -13,8 +13,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Button
 import androidx.compose.material.icons.filled.SystemUpdate
-import androidx.compose.ui.platform.LocalContext
-import android.net.Uri
 import vn.unlimit.vpngate.update.AppUpdateChecker
 import vn.unlimit.vpngate.update.AppUpdateDecision
 import androidx.compose.material3.TextButton
@@ -605,7 +603,7 @@ fun HomeScreen(
                                                     onClick = {
                                                         runCatching {
                                                             context.startActivity(
-                                                                Intent(Intent.ACTION_VIEW, Uri.parse(manifest.releasePageUrl))
+                                                                Intent(Intent.ACTION_VIEW, android.net.Uri.parse(manifest.releasePageUrl))
                                                             )
                                                         }
                                                     },
