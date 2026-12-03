@@ -171,7 +171,12 @@ class DataUtilTimeoutRangeTest {
 
         assertEquals(generic, util.getAutoModeProtocolPriority(NetworkType.WIFI, null))
         assertEquals(generic, util.getAutoModeProtocolPriority(NetworkType.WIFI, "<unknown ssid>"))
-        assertEquals(generic, util.getAutoModeProtocolPriority(NetworkType.CELLULAR, "Home-WiFi"))
+
+        // An SSID must never change the physical network type. Cellular keeps
+        // its own profile instead of inheriting a Wi-Fi preference.
+        val cellular = listOf(vn.unlimit.vpngate.automode.AutoModeProtocol.MS_SSTP)
+        util.setAutoModeProtocolPriority(NetworkType.CELLULAR, cellular)
+        assertEquals(cellular, util.getAutoModeProtocolPriority(NetworkType.CELLULAR, "Home-WiFi"))
     }
 
 }
