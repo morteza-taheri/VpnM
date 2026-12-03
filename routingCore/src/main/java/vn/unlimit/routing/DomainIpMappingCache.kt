@@ -32,15 +32,13 @@ class DomainIpMappingCache(
         nowMillis: Long = System.currentTimeMillis(),
     ) {
         prune(nowMillis)
-        if (rules.isEmpty()) return
-
-        val matchingQuestions = response.questions
-            .mapNotNull { question ->
-                val normalized = DomainRule.exact(question)?.value ?: return@mapNotNull null
-                normalized.takeIf { domain -> rules.any { it.matches(domain) } }
-            }
+        // Record both matching and non-matching questions. If two observed
+        // hostnames share an address, the packet router must not classify that
+        // address as bypassable merely because one of the names matched.
+        val observedQuestions = response.questions
+            .mapNotNull { question -> DomainRule.exact(question)?.value }
             .distinct()
-        if (matchingQuestions.isEmpty()) return
+        if (observedQuestions.isEmpty()) return
 
         val cnameEdges = response.cnames.mapNotNull { (owner, target) ->
             val from = DomainRule.exact(owner)?.value ?: return@mapNotNull null
@@ -52,7 +50,7 @@ class DomainIpMappingCache(
             DomainRule.exact(answer.hostname)?.value
         }
 
-        for (domain in matchingQuestions) {
+        for (domain in observedQuestions) {
             val visited = HashSet<String>()
             var owner = domain
             var chainTtl = Long.MAX_VALUE
@@ -87,6 +85,23 @@ class DomainIpMappingCache(
             .filter { it.address == normalized }
             .map { it.domain }
             .toSet()
+    }
+
+    /**
+     * Returns true only when every currently observed hostname for this IP
+     * matches an enabled domain rule. This reduces shared-CDN false bypasses,
+     * but cannot prove that an unobserved hostname will not use the same IP.
+     */
+    @Synchronized
+    fun isAddressSafeToBypass(
+        address: String,
+        rules: Collection<DomainRule>,
+        nowMillis: Long = System.currentTimeMillis(),
+    ): Boolean {
+        if (rules.isEmpty()) return false
+        val observedDomains = domainsForAddress(address, nowMillis)
+        return observedDomains.isNotEmpty() &&
+            observedDomains.all { domain -> rules.any { it.matches(domain) } }
     }
 
     @Synchronized
