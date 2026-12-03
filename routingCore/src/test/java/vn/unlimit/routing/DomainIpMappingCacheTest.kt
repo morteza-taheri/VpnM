@@ -81,7 +81,7 @@ class DomainIpMappingCacheTest {
         assertTrue(!cache.isAddressSafeToBypass("203.0.113.21", emptyList(), 2_000))
     }
 
-    @Test fun ignoresUnmatchedQuestionsAndZeroTtlAnswers() {
+    @Test fun recordsUnmatchedQuestionsAndIgnoresZeroTtlAnswers() {
         val cache = DomainIpMappingCache()
         val response = DnsResponseParser.ParsedResponse(
             questions = listOf("outside.test"),
@@ -91,7 +91,7 @@ class DomainIpMappingCacheTest {
             cnames = emptyMap(),
         )
         cache.observe(response, listOf(DomainRule.suffix("example.ir")!!), nowMillis = 0)
-        assertTrue(cache.snapshot(0).isEmpty())
+        assertEquals(setOf("outside.test"), cache.domainsForAddress("203.0.113.11", 1))
 
         val matchingZeroTtl = response.copy(
             questions = listOf("www.example.ir"),
@@ -100,7 +100,8 @@ class DomainIpMappingCacheTest {
             ),
         )
         cache.observe(matchingZeroTtl, listOf(DomainRule.suffix("example.ir")!!), nowMillis = 0)
-        assertTrue(cache.snapshot(0).isEmpty())
+        assertTrue(cache.domainsForAddress("203.0.113.12", 1).isEmpty())
+        assertEquals(1, cache.snapshot(1).size)
     }
 
     @Test fun evictsOldestEntryWhenCapacityIsReached() {
