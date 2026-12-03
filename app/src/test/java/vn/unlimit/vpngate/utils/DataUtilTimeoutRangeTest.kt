@@ -1,6 +1,7 @@
 package vn.unlimit.vpngate.utils
 
 import android.content.SharedPreferences
+import vn.unlimit.vpngate.history.NetworkType
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
