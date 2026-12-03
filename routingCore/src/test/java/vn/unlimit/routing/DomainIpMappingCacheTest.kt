@@ -24,6 +24,25 @@ class DomainIpMappingCacheTest {
         assertTrue(cache.domainsForAddress("203.0.113.10", 31_000).isEmpty())
     }
 
+    @Test fun cnameTtlExpiresMappingBeforeAddressAnswerTtl() {
+        val cache = DomainIpMappingCache()
+        val response = DnsResponseParser.ParsedResponse(
+            questions = listOf("www.example.ir"),
+            addresses = listOf(
+                DnsResponseParser.AddressAnswer("edge.cdn.test", "203.0.113.13", 300),
+            ),
+            cnames = mapOf(
+                "www.example.ir" to "edge.cdn.test",
+            ),
+            cnameTtls = mapOf("www.example.ir" to 5),
+        )
+
+        cache.observe(response, listOf(DomainRule.suffix("example.ir")!!), nowMillis = 1_000)
+
+        assertEquals(setOf("www.example.ir"), cache.domainsForAddress("203.0.113.13", 5_999))
+        assertTrue(cache.domainsForAddress("203.0.113.13", 6_000).isEmpty())
+    }
+
     @Test fun ignoresUnmatchedQuestionsAndZeroTtlAnswers() {
         val cache = DomainIpMappingCache()
         val response = DnsResponseParser.ParsedResponse(
