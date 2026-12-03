@@ -84,6 +84,18 @@ class DataUtilDefaultsV1054Test {
      * emergency default source is pinned by [vn.unlimit.vpngate.db.EmergencyDefaultSeedTest].
      */
     @Test
+    fun `official VPN Gate CSV download defaults to enabled`() {
+        assertTrue(dataUtil().getDownloadVpnGateCsv())
+    }
+
+    @Test
+    fun `Iranian split routing master and IP source defaults are enabled`() {
+        val util = dataUtil()
+        assertTrue(util.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_ENABLED, true))
+        assertTrue(util.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_USE_IRAN_IPS, true))
+    }
+
+    @Test
     fun `optional notification content defaults to OFF for a fresh install`() {
         val util = dataUtil()
         assertFalse(
