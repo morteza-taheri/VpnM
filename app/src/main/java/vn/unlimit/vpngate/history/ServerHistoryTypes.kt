@@ -57,7 +57,7 @@ enum class NetworkType {
  * wired to the wrong event by accident.
  */
 enum class HistoryEventType {
-    /** A verified tunnel came up. The one success record. */
+    /** A tunnel was verified; only trafficSessionQualified records count as behavioural success. */
     CONNECTED,
 
     /**
@@ -96,7 +96,7 @@ enum class HistoryEventType {
     /** The attempt was cancelled by the user (skip / stop). */
     ATTEMPT_CANCELLED,
 
-    /** Real inbound traffic observed while an established tunnel carries user data. */
+    /** A valid bidirectional real-traffic window observed on an established tunnel. */
     THROUGHPUT_SAMPLE,
 }
 
@@ -186,12 +186,18 @@ data class HistoryRecord(
     val outcome: HistoryOutcome,
     val networkType: NetworkType,
     val protocol: String?,
+    /** Attempt token for legacy CONNECTED records; monitor-session token for traffic samples. */
     val token: String?,
     val durationMs: Long?,
     val failureReason: String?,
     val at: Long,
     /** Numeric download throughput in bits/second for THROUGHPUT_SAMPLE only. */
     val qualityResult: String? = null,
+    /** Actual inbound/outbound bytes in this measured traffic window. */
+    val inboundBytes: Long = 0L,
+    val outboundBytes: Long = 0L,
+    /** True exactly once per tunnel, after sustained real traffic is observed. */
+    val trafficSessionQualified: Boolean = false,
 )
 
 /**

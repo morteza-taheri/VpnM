@@ -132,7 +132,7 @@ object AutoModeEngine {
                       )
                   },
                 // Stage 2F-F.15 (D4 + Y1-b) / Stage 2F-F.16 (Y3): the representative
-                  // active RTT for the final ranking tie-break. Reads the
+                  // active RTT for diagnostics only. Reads the
                   // AUTO_CONNECT namespace by IP **and** protocol, and takes the
                   // RTT only from a definitive REACHABLE verdict — UNKNOWN and
                   // UNREACHABLE contribute nothing, so a silent UDP endpoint can
@@ -224,26 +224,17 @@ object AutoModeEngine {
                 throughputHistoryProvider = { networkType ->
                     withContext(Dispatchers.IO) {
                         runCatching {
-                            val since = System.currentTimeMillis() - 7L * 24L * 60L * 60L * 1000L
                             app.serverHistoryDao
-                                ?.throughputSamplesSince(networkType.name, since, 10_000)
+                                ?.performanceViews(networkType.name)
                                 .orEmpty()
-                                .groupBy { row -> throughputSampleKey(row.hostName, row.protocol.orEmpty()) }
-                                .mapNotNull { (key, rows) ->
-                                    val rates = rows.mapNotNull { it.qualityResult?.toLongOrNull() }
-                                        .filter { it > 0L }
-                                        .take(5)
-                                    if (rates.size < 2) {
-                                        null
-                                    } else {
-                                        val sorted = rates.sorted()
-                                        key to ThroughputRankingSample(
-                                            medianDownloadBps = sorted[sorted.size / 2],
-                                            peakDownloadBps = sorted.last(),
-                                        )
-                                    }
+                                .associate { row ->
+                                    throughputSampleKey(row.hostName, row.protocol) to ThroughputRankingSample(
+                                        successfulTrafficSessions = row.trafficSessionCount,
+                                        totalTrafficBytes = row.totalTrafficBytes,
+                                        averageTrafficBps = row.averageTrafficBps,
+                                        peakTrafficBps = row.peakTrafficBps,
+                                    )
                                 }
-                                .toMap()
                         }.getOrDefault(emptyMap())
                     }
                 },
@@ -279,28 +270,42 @@ object AutoModeEngine {
                             val current = throughputMonitor
                             if (current?.matches(identity, protocol) != true) {
                                 current?.stop()
-                                val monitor = AutoModeThroughputMonitor { downloadBps, durationMs ->
+                                val trafficSessionToken = "traffic:$identity:${protocol.id}:${System.currentTimeMillis()}"
+                                val monitor = AutoModeThroughputMonitor {
+                                    trafficBps, durationMs, inboundBytes, outboundBytes, qualifiesSession ->
                                     val host = candidate.hostname?.trim()?.takeIf { it.isNotEmpty() }
                                         ?: candidate.ip?.trim().orEmpty()
                                     if (host.isNotEmpty()) {
+                                        val now = System.currentTimeMillis()
+                                        val network = NetworkTypeClassifier.current(appContext)
                                         adapter.log(
-                                            "[THROUGHPUT] $host ${protocol.id}: $downloadBps bps " +
-                                                "observed over $durationMs ms",
+                                            "[TRAFFIC] $host ${protocol.id}: rx=$inboundBytes B, " +
+                                                "tx=$outboundBytes B, rate=$trafficBps bps, " +
+                                                "window=$durationMs ms, qualified=$qualifiesSession",
                                         )
-                                        val record = HistoryRecord(
-                                            hostName = host,
-                                            ip = candidate.ip,
-                                            eventType = HistoryEventType.THROUGHPUT_SAMPLE,
-                                            outcome = HistoryOutcome.NEUTRAL,
-                                            networkType = NetworkTypeClassifier.current(appContext),
-                                            protocol = protocol.id,
-                                            token = null,
-                                            durationMs = durationMs,
-                                            failureReason = null,
-                                            at = System.currentTimeMillis(),
-                                            qualityResult = downloadBps.toString(),
-                                        )
-                                        throughputScope.launch { app.serverHistorySink?.record(record) }
+                                        val sink = app.serverHistorySink
+                                        if (sink != null) {
+                                            throughputScope.launch {
+                                                sink.record(
+                                                    HistoryRecord(
+                                                        hostName = host,
+                                                        ip = candidate.ip,
+                                                        eventType = HistoryEventType.THROUGHPUT_SAMPLE,
+                                                        outcome = HistoryOutcome.NEUTRAL,
+                                                        networkType = network,
+                                                        protocol = protocol.id,
+                                                        token = trafficSessionToken,
+                                                        durationMs = durationMs,
+                                                        failureReason = null,
+                                                        at = now,
+                                                        qualityResult = trafficBps.toString(),
+                                                        inboundBytes = inboundBytes,
+                                                        outboundBytes = outboundBytes,
+                                                        trafficSessionQualified = qualifiesSession,
+                                                    ),
+                                                )
+                                            }
+                                        }
                                     }
                                 }
                                 monitor.start(identity, protocol)

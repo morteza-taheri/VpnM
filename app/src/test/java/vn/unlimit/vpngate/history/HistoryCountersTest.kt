@@ -29,6 +29,7 @@ class HistoryCountersTest {
         protocol: String? = "openvpn_udp",
         at: Long = 1_000L,
         token: String? = null,
+        trafficSessionQualified: Boolean = eventType == HistoryEventType.CONNECTED,
     ) = HistoryRecord(
         hostName = "vpn.example.com",
         ip = "1.2.3.4",
@@ -40,6 +41,7 @@ class HistoryCountersTest {
         durationMs = 250L,
         failureReason = reason,
         at = at,
+        trafficSessionQualified = trafficSessionQualified,
     )
 
     // ---------------------------------------------------------------------
@@ -379,4 +381,32 @@ class HistoryCountersTest {
             assertTrue("$event must produce a row", summary.hostName == "vpn.example.com")
         }
     }
+    @Test
+    fun `an unqualified tunnel handshake is not a behavioural success`() {
+        val handshake = record(
+            HistoryEventType.CONNECTED,
+            HistoryOutcome.SUCCESS,
+            trafficSessionQualified = false,
+        )
+        val summary = HistoryCounters.nextSummary(null, handshake)
+        assertEquals(0, summary.successCount)
+        assertNull(summary.lastSuccessAt)
+        assertEquals(handshake.at, summary.lastAttemptAt)
+        assertNull(HistoryCounters.nextProtocol(null, handshake))
+    }
+
+    @Test
+    fun `a traffic-qualified tunnel increments behavioural success counters`() {
+        val qualified = record(
+            HistoryEventType.CONNECTED,
+            HistoryOutcome.SUCCESS,
+            trafficSessionQualified = true,
+        )
+        val summary = HistoryCounters.nextSummary(null, qualified)
+        val protocol = HistoryCounters.nextProtocol(null, qualified)
+        assertEquals(1, summary.successCount)
+        assertEquals(qualified.at, summary.lastSuccessAt)
+        assertEquals(1, protocol?.successCount)
+    }
+
 }

@@ -13,8 +13,8 @@ package vn.unlimit.vpngate.history
  *   - only [HistoryEventType.SERVER_ABANDONED] with [HistoryOutcome.FAILURE]
  *     raises the server-level failure counters, and the controller only marks
  *     it `FAILURE` when a protocol was actually rejected at the endpoint;
- *   - a **success** resets `consecutiveFailures`, so a server is never punished
- *     forever for one bad afternoon;
+ *   - a **traffic-qualified success** resets `consecutiveFailures`, so a server
+ *     is never punished forever for one bad afternoon; a handshake alone does not;
  *   - a **connection loss** never erases a success.
  *
  * The functions are total: `current == null` means "first event for this
@@ -38,7 +38,12 @@ object HistoryCounters {
         return when (record.eventType) {
             HistoryEventType.SERVER_FIRST_SEEN -> base.copy(firstObservedAt = firstObservedAt)
 
-            HistoryEventType.CONNECTED -> base.copy(
+            HistoryEventType.CONNECTED -> if (!record.trafficSessionQualified) {
+                // A verified handshake is provisional, not a behavioural success.
+                // Only the traffic monitor's qualified CONNECTED record may
+                // update success counters or known-good promotion.
+                base.copy(firstObservedAt = firstObservedAt, lastAttemptAt = record.at)
+            } else base.copy(
                 firstObservedAt = firstObservedAt,
                 lastAttemptAt = record.at,
                 lastSuccessAt = record.at,
@@ -154,12 +159,17 @@ object HistoryCounters {
         val protocol = record.protocol ?: return null
         return when (record.eventType) {
             HistoryEventType.CONNECTED -> {
-                val base = current ?: ServerProtocolSummary(record.hostName, protocol)
-                base.copy(
-                    successCount = base.successCount + 1,
-                    lastSuccessAt = record.at,
-                    lastOutcome = HistoryEventType.CONNECTED.name,
-                )
+                if (!record.trafficSessionQualified) {
+                    // Do not create or increment protocol success from handshake alone.
+                    current
+                } else {
+                    val base = current ?: ServerProtocolSummary(record.hostName, protocol)
+                    base.copy(
+                        successCount = base.successCount + 1,
+                        lastSuccessAt = record.at,
+                        lastOutcome = HistoryEventType.CONNECTED.name,
+                    )
+                }
             }
 
             HistoryEventType.PROTOCOL_ATTEMPT -> {

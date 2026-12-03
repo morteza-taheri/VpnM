@@ -33,6 +33,7 @@ class ServerHistoryRecorderTest {
         val summaries = mutableMapOf<String, ServerHistorySummary>()
         val protocols = mutableMapOf<Pair<String, String>, ServerProtocolSummary>()
         val events = mutableListOf<ServerHistoryEvent>()
+        val performance = mutableMapOf<Triple<String, String, String>, ServerPerformanceSummary>()
 
         var summaryWrites = 0
         var protocolWrites = 0
@@ -48,6 +49,19 @@ class ServerHistoryRecorderTest {
             since: Long,
             limit: Int,
         ): List<ServerThroughputSampleView> = emptyList()
+
+        override fun performanceViews(networkType: String): List<ServerPerformanceView> =
+            performance.values.filter { it.networkType == networkType }.map {
+                ServerPerformanceView(it.hostName, it.protocol, it.networkType, it.trafficSessionCount,
+                    it.totalTrafficBytes, it.averageTrafficBps, it.peakTrafficBps, it.lastTrafficAt)
+            }
+
+        override fun performanceSummary(hostName: String, protocol: String, networkType: String): ServerPerformanceSummary? =
+            performance[Triple(hostName, protocol, networkType)]
+
+        override fun countQualifiedTrafficSession(token: String): Int = events.count {
+            it.attemptToken == token && it.eventType == HistoryEventType.THROUGHPUT_SAMPLE.name && it.trafficSessionQualified
+        }
 
         override fun pruneThroughputSamples(hostName: String, protocol: String, networkType: String) = Unit
         override fun pruneOldThroughputSamples(before: Long) = Unit
@@ -80,6 +94,10 @@ class ServerHistoryRecorderTest {
         override fun upsertProtocol(row: ServerProtocolSummary) {
             protocolWrites++
             protocols[row.hostName to row.protocol] = row
+        }
+
+        override fun upsertPerformance(row: ServerPerformanceSummary) {
+            performance[Triple(row.hostName, row.protocol, row.networkType)] = row
         }
 
         override fun insertEvent(row: ServerHistoryEvent) {
@@ -119,6 +137,7 @@ class ServerHistoryRecorderTest {
         at: Long = 1_000L,
         token: String? = null,
         host: String = "vpn.example.com",
+        trafficSessionQualified: Boolean = eventType == HistoryEventType.CONNECTED,
     ) = HistoryRecord(
         hostName = host,
         ip = "1.2.3.4",
@@ -130,6 +149,7 @@ class ServerHistoryRecorderTest {
         durationMs = 250L,
         failureReason = reason,
         at = at,
+        trafficSessionQualified = trafficSessionQualified,
     )
 
     // ---------------------------------------------------------------------
@@ -362,6 +382,30 @@ class ServerHistoryRecorderTest {
     }
 
     @Test
+    fun `traffic-qualified samples update success and performance once per session token`() {
+        val dao = FakeHistoryDao()
+        val sample = record(
+            eventType = HistoryEventType.THROUGHPUT_SAMPLE,
+            outcome = HistoryOutcome.NEUTRAL,
+            token = "traffic-session-1",
+        ).copy(
+            inboundBytes = 20_000L,
+            outboundBytes = 2_000L,
+            qualityResult = "58_666",
+            trafficSessionQualified = true,
+        )
+
+        dao.apply(sample)
+        dao.apply(sample.copy(at = sample.at + 3_000L))
+
+        assertEquals(1, dao.summaries["vpn.example.com"]?.successCount)
+        assertEquals(1, dao.protocols["vpn.example.com" to "openvpn_udp"]?.successCount)
+        val performance = dao.performance[Triple("vpn.example.com", "openvpn_udp", "WIFI")]
+        assertEquals(1, performance?.trafficSessionCount)
+        assertEquals(44_000L, performance?.totalTrafficBytes)
+    }
+
+    @Test
     fun `the sink runs the dao write off the calling thread`() = runBlocking {
         val inner = FakeHistoryDao()
         val callerThread = Thread.currentThread().name
@@ -380,6 +424,10 @@ class ServerHistoryRecorderTest {
                 since: Long,
                 limit: Int,
             ): List<ServerThroughputSampleView> = inner.throughputSamplesSince(networkType, since, limit)
+            override fun performanceViews(networkType: String): List<ServerPerformanceView> = inner.performanceViews(networkType)
+            override fun performanceSummary(hostName: String, protocol: String, networkType: String): ServerPerformanceSummary? =
+                inner.performanceSummary(hostName, protocol, networkType)
+            override fun countQualifiedTrafficSession(token: String): Int = inner.countQualifiedTrafficSession(token)
             override fun pruneThroughputSamples(hostName: String, protocol: String, networkType: String) =
                 inner.pruneThroughputSamples(hostName, protocol, networkType)
             override fun pruneOldThroughputSamples(before: Long) = inner.pruneOldThroughputSamples(before)
@@ -394,6 +442,7 @@ class ServerHistoryRecorderTest {
             override fun countToken(token: String, eventType: String): Int = inner.countToken(token, eventType)
             override fun upsertSummary(row: ServerHistorySummary) = inner.upsertSummary(row)
             override fun upsertProtocol(row: ServerProtocolSummary) = inner.upsertProtocol(row)
+            override fun upsertPerformance(row: ServerPerformanceSummary) = inner.upsertPerformance(row)
             override fun incrementMissedRefresh(marker: Long) = inner.incrementMissedRefresh(marker)
         }
         val spiedSink = RoomServerHistorySink(dao = spied, log = { })
@@ -408,6 +457,10 @@ class ServerHistoryRecorderTest {
         override fun historyViews(): List<ServerHistoryView> = throw IllegalStateException("locked")
         override fun throughputSamplesSince(networkType: String, since: Long, limit: Int): List<ServerThroughputSampleView> =
             throw IllegalStateException("locked")
+        override fun performanceViews(networkType: String): List<ServerPerformanceView> = throw IllegalStateException("locked")
+        override fun performanceSummary(hostName: String, protocol: String, networkType: String): ServerPerformanceSummary? =
+            throw IllegalStateException("locked")
+        override fun countQualifiedTrafficSession(token: String): Int = throw IllegalStateException("locked")
         override fun pruneThroughputSamples(hostName: String, protocol: String, networkType: String) =
             throw IllegalStateException("locked")
         override fun pruneOldThroughputSamples(before: Long) = throw IllegalStateException("locked")
@@ -422,6 +475,7 @@ class ServerHistoryRecorderTest {
         override fun countToken(token: String, eventType: String): Int = throw IllegalStateException("locked")
         override fun upsertSummary(row: ServerHistorySummary) = throw IllegalStateException("locked")
         override fun upsertProtocol(row: ServerProtocolSummary) = throw IllegalStateException("locked")
+        override fun upsertPerformance(row: ServerPerformanceSummary) = throw IllegalStateException("locked")
         override fun incrementMissedRefresh(marker: Long) = throw IllegalStateException("locked")
         override fun insertEvent(row: ServerHistoryEvent) = throw IllegalStateException("locked")
     }
@@ -431,6 +485,9 @@ class ServerHistoryRecorderTest {
         override fun historyViews(): List<ServerHistoryView> = emptyList()
         override fun throughputSamplesSince(networkType: String, since: Long, limit: Int): List<ServerThroughputSampleView> =
             emptyList()
+        override fun performanceViews(networkType: String): List<ServerPerformanceView> = emptyList()
+        override fun performanceSummary(hostName: String, protocol: String, networkType: String): ServerPerformanceSummary? = null
+        override fun countQualifiedTrafficSession(token: String): Int = 0
         override fun pruneThroughputSamples(hostName: String, protocol: String, networkType: String) = Unit
         override fun pruneOldThroughputSamples(before: Long) = Unit
         override fun summary(hostName: String): ServerHistorySummary? = null
@@ -442,7 +499,25 @@ class ServerHistoryRecorderTest {
         override fun countToken(token: String, eventType: String): Int = 0
         override fun upsertSummary(row: ServerHistorySummary) = Unit
         override fun upsertProtocol(row: ServerProtocolSummary) = Unit
+        override fun upsertPerformance(row: ServerPerformanceSummary) = Unit
         override fun incrementMissedRefresh(marker: Long) = Unit
         override fun insertEvent(row: ServerHistoryEvent) = throw CancellationException("cancelled")
     }
+    @Test
+    fun `an unqualified handshake is persisted without counting success`() {
+        val dao = FakeHistoryDao()
+        dao.apply(
+            record(
+                HistoryEventType.CONNECTED,
+                HistoryOutcome.SUCCESS,
+                token = "handshake-only",
+                trafficSessionQualified = false,
+            ),
+        )
+        assertEquals(0, dao.summaries.getValue("vpn.example.com").successCount)
+        assertNull(dao.summaries.getValue("vpn.example.com").lastSuccessAt)
+        assertTrue(dao.events.any { it.eventType == HistoryEventType.CONNECTED.name })
+        assertTrue(dao.protocols.isEmpty())
+    }
+
 }

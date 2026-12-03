@@ -125,6 +125,7 @@ class App : Application() {
             // identifiers. Additive and nullable for the same reason.
             .addMigrations(AppDatabase.MIGRATION_12_13)
             .addMigrations(AppDatabase.MIGRATION_13_14)
+            .addMigrations(AppDatabase.MIGRATION_14_15)
             .allowMainThreadQueries() // Allow main thread queries for VPN profile configuration
             .build()
         vpnGateItemDao = appDatabase.vpnGateItemDao()

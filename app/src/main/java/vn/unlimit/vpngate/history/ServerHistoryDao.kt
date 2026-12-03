@@ -72,6 +72,16 @@ interface ServerHistoryDao {
     )
     fun throughputSamplesSince(networkType: String, since: Long, limit: Int): List<ServerThroughputSampleView>
 
+    /** Behavioural aggregates for one physical network, split by protocol. */
+    @Query(
+        "SELECT hostName AS hostName, protocol AS protocol, networkType AS networkType, " +
+            "trafficSessionCount AS trafficSessionCount, totalTrafficBytes AS totalTrafficBytes, " +
+            "averageTrafficBps AS averageTrafficBps, peakTrafficBps AS peakTrafficBps, " +
+            "lastTrafficAt AS lastTrafficAt FROM server_performance_summary " +
+            "WHERE networkType = :networkType",
+    )
+    fun performanceViews(networkType: String): List<ServerPerformanceView>
+
     // ---------------------------------------------------------------------
     // Reads used by the recorder and by diagnosis.
     // ---------------------------------------------------------------------
@@ -84,6 +94,12 @@ interface ServerHistoryDao {
 
     @Query("SELECT * FROM server_history_protocol WHERE hostName = :hostName AND protocol = :protocol")
     fun protocolSummary(hostName: String, protocol: String): ServerProtocolSummary?
+
+    @Query(
+        "SELECT * FROM server_performance_summary WHERE hostName = :hostName " +
+            "AND protocol = :protocol AND networkType = :networkType",
+    )
+    fun performanceSummary(hostName: String, protocol: String, networkType: String): ServerPerformanceSummary?
 
     @Query(
         "SELECT * FROM server_history_event WHERE hostName = :hostName " +
@@ -99,6 +115,12 @@ interface ServerHistoryDao {
 
     @Query("SELECT COUNT(*) FROM server_history_event WHERE attemptToken = :token AND eventType = :eventType")
     fun countToken(token: String, eventType: String): Int
+
+    @Query(
+        "SELECT COUNT(*) FROM server_history_event WHERE attemptToken = :token " +
+            "AND eventType = 'THROUGHPUT_SAMPLE' AND trafficSessionQualified = 1",
+    )
+    fun countQualifiedTrafficSession(token: String): Int
 
     /** Keep only the latest five throughput windows for one server/protocol/network tuple. */
     @Query(
@@ -123,19 +145,20 @@ interface ServerHistoryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun upsertProtocol(row: ServerProtocolSummary)
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun upsertPerformance(row: ServerPerformanceSummary)
+
     @Insert
     fun insertEvent(row: ServerHistoryEvent)
 
     /**
      * The one atomic write.
      *
-     * Idempotency is scoped to the **success** record, because that is the only
-     * outcome a second code path could plausibly deliver twice: the attempt
-     * token is `run|server|protocol`, so two runs can never collide and one run
-     * can never record the same success twice. Every other event is emitted from
-     * a branch that executes once per attempt by construction (the attempt loop
-     * visits each `(server, protocol)` pair at most once), so a token check there
-     * would be ceremony without a defect to prevent.
+     * Traffic-qualified success is idempotent on the monitor's session token.
+     * The qualification flag is written on the second consecutive valid traffic
+     * window; the token check prevents a repeated sample from counting the same
+     * tunnel twice. The synthetic CONNECTED record updates summary counters in
+     * this same transaction as the performance aggregate.
      *
      * A blank identity is dropped rather than written: a row all blank hostnames
      * would share would merge unrelated servers into one history.
@@ -152,7 +175,38 @@ interface ServerHistoryDao {
 
         if (record.eventType == HistoryEventType.THROUGHPUT_SAMPLE) {
             val protocol = record.protocol ?: return
+            // The monitor qualifies only after a 60-second-lived tunnel and two
+            // consecutive real bidirectional traffic windows.
+            // Update behavioural success counters in this same transaction as
+            // the traffic aggregate, once per monitor session token.
+            val alreadyQualified = record.token?.let(::countQualifiedTrafficSession) ?: 0
+            if (record.trafficSessionQualified && alreadyQualified == 0) {
+                val success = record.copy(
+                    eventType = HistoryEventType.CONNECTED,
+                    outcome = HistoryOutcome.SUCCESS,
+                    failureReason = null,
+                )
+                upsertSummary(HistoryCounters.nextSummary(summary(record.hostName), success))
+                val previousProtocol = protocolSummary(record.hostName, protocol)
+                HistoryCounters.nextProtocol(previousProtocol, success)?.let { upsertProtocol(it) }
+            }
             insertEvent(ServerHistoryEvent.fromRecord(record))
+            val current = performanceSummary(record.hostName, protocol, record.networkType.name)
+                ?: ServerPerformanceSummary(
+                    hostName = record.hostName,
+                    protocol = protocol,
+                    networkType = record.networkType.name,
+                )
+            upsertPerformance(
+                current.addSample(
+                    inboundBytes = record.inboundBytes,
+                    outboundBytes = record.outboundBytes,
+                    durationMs = record.durationMs ?: 0L,
+                    trafficBps = record.qualityResult?.toLongOrNull() ?: 0L,
+                    qualifiesSession = record.trafficSessionQualified && alreadyQualified == 0,
+                    at = record.at,
+                ),
+            )
             pruneThroughputSamples(record.hostName, protocol, record.networkType.name)
             pruneOldThroughputSamples(record.at - 7L * 24L * 60L * 60L * 1000L)
             return

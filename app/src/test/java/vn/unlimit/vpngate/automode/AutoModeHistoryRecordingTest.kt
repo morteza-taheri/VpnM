@@ -110,6 +110,8 @@ class AutoModeHistoryRecordingTest {
         openVpnUdpPort = 0,
         l2tpSupported = false,
         sstpSupported = false,
+        measuredTrafficBps = speed,
+        peakTrafficBps = speed,
     )
 
     private fun controller(
@@ -165,7 +167,7 @@ class AutoModeHistoryRecordingTest {
     // ==================================================================
 
     @Test
-    fun `a verified tunnel records exactly one success and nothing else`() = runBlocking {
+    fun `a verified handshake without sustained traffic does not record a success`() = runBlocking {
         val adapter = RecordingAdapter()
         val sink = RecordingSink()
         val c = controller(newScope(), adapter, listOf(server("s1")), sink = sink)
@@ -174,22 +176,12 @@ class AutoModeHistoryRecordingTest {
         val terminal = c.awaitTerminal()
 
         assertTrue("expected Connected, got $terminal", terminal is AutoModeState.Connected)
-        val successes = sink.records.filter { it.eventType == HistoryEventType.CONNECTED }
-        assertEquals("exactly one success record", 1, successes.size)
-        val success = successes.single()
-        assertEquals(HistoryOutcome.SUCCESS, success.outcome)
-        assertEquals("s1", success.hostName)
-        assertEquals("10.0.0.1", success.ip)
-        assertEquals(AutoModeProtocol.SOFTETHER_TCP.id, success.protocol)
-        assertEquals(NetworkType.WIFI, success.networkType)
-        assertNull("a success carries no failure reason", success.failureReason)
-        assertTrue("the success carries an attempt token", success.token?.isNotEmpty() == true)
-        // No other event type may be emitted for a clean first-try success.
         assertEquals(
-            "a clean success must not also emit attempt or abandonment events: ${sink.records.map { it.eventType }}",
-            emptyList<HistoryRecord>(),
-            sink.records.filter { it.eventType != HistoryEventType.CONNECTED },
+            "handshake-only connection must not improve server history",
+            0,
+            sink.records.count { it.eventType == HistoryEventType.CONNECTED },
         )
+        assertTrue("no other history event is expected for a clean handshake", sink.records.isEmpty())
     }
 
     @Test
@@ -240,7 +232,7 @@ class AutoModeHistoryRecordingTest {
     }
 
     @Test
-    fun `a single refused protocol followed by a success records no server failure`() = runBlocking {
+    fun `a single refused protocol followed by a handshake does not yet record traffic success`() = runBlocking {
         val adapter = RecordingAdapter()
         val sink = RecordingSink()
         // TCP is refused at the endpoint, UDP then connects.
@@ -253,11 +245,11 @@ class AutoModeHistoryRecordingTest {
 
         assertTrue("expected Connected via UDP, got $terminal", terminal is AutoModeState.Connected)
         assertEquals(
-            "one success, one protocol attempt, and NO abandonment: ${sink.records.map { it.eventType }}",
+            "one protocol attempt and NO abandonment before traffic qualification: ${sink.records.map { it.eventType }}",
             0,
             sink.records.count { it.eventType == HistoryEventType.SERVER_ABANDONED },
         )
-        assertEquals(1, sink.records.count { it.eventType == HistoryEventType.CONNECTED })
+        assertEquals(0, sink.records.count { it.eventType == HistoryEventType.CONNECTED })
         assertEquals(1, sink.records.count { it.eventType == HistoryEventType.PROTOCOL_ATTEMPT })
     }
 
@@ -330,6 +322,11 @@ class AutoModeHistoryRecordingTest {
     fun `a failing history sink still yields a connected result`() = runBlocking {
         val adapter = RecordingAdapter()
         val sink = FailingSink()
+        // Exercise a real history write: the first protocol times out and the
+        // second establishes the tunnel. A verified handshake by itself is not
+        // a traffic-qualified success and therefore must not write success history.
+        adapter.script("s1", AutoModeProtocol.SOFTETHER_TCP, AutoModeController.AttemptOutcome.TIMED_OUT)
+        adapter.script("s1", AutoModeProtocol.SOFTETHER_UDP, AutoModeController.AttemptOutcome.TUNNEL_UP)
         val c = controller(newScope(), adapter, listOf(server("s1")), sink = sink)
 
         c.start()
@@ -419,7 +416,7 @@ class AutoModeHistoryRecordingTest {
     }
 
     @Test
-    fun `a never-succeeded server with a failure streak is demoted behind healthy ones`() {
+    fun `a failure streak does not override traffic ranking`() {
         val scope = newScope()
         val adapter = RecordingAdapter()
         // BLOCK v1.0.75 (C2): demotion reads the CURRENT network's counter, so
@@ -442,7 +439,11 @@ class AutoModeHistoryRecordingTest {
                 server("s_ok2", speed = 1_000L, ping = 900),
             ).sortedForAutoConnect(history, NetworkType.WIFI)
         }
-        assertEquals(listOf("s_ok1", "s_ok2", "s_dead"), sorted.map { it.hostname })
+        assertEquals(
+            "Failure streaks are diagnostic and cannot outrank observed traffic",
+            listOf("s_dead", "s_ok1", "s_ok2"),
+            sorted.map { it.hostname },
+        )
     }
 
     @Test
@@ -611,36 +612,6 @@ class AutoModeHistoryRecordingTest {
         )
     }
 
-    /**
-     * OD-9: the durable CONNECTED write is retried up to
-     * `HISTORY_MAX_ATTEMPTS` with bounded backoff, so two transient database
-     * failures must still end in a third, successful attempt — and must not
-     * change the connection result.
-     */
-    @Test
-    fun `a transient CONNECTED history write is retried up to three attempts`() = runBlocking {
-        val adapter = RecordingAdapter()
-        var connectedAttempts = 0
-        val sink = object : vn.unlimit.vpngate.history.ServerHistorySink {
-            override suspend fun record(record: HistoryRecord) {
-                if (record.eventType != HistoryEventType.CONNECTED) return
-                connectedAttempts++
-                if (connectedAttempts <= 2) throw IllegalStateException("transient lock")
-            }
-        }
-        val c = controller(newScope(), adapter, listOf(server("s1")), sink = sink)
-
-        c.start()
-        val terminal = c.awaitTerminal()
-        withTimeoutOrNull(3_000) { while (connectedAttempts < 3) delay(10) }
-
-        assertTrue("the connection must still succeed, got $terminal", terminal is AutoModeState.Connected)
-        assertEquals(
-            "two transient failures then success must be exactly three attempts",
-            3,
-            connectedAttempts,
-        )
-    }
 
     // ═════════════════════════════════════════════════════════════════════
     // BLOCK v1.0.75 PART C — history actually speeds the connection up
@@ -667,7 +638,7 @@ class AutoModeHistoryRecordingTest {
     )
 
     @Test
-    fun `known-good servers go first and the rest keep the quality order`() {
+    fun `known-good history does not promote a server without traffic evidence`() {
         val c = controller(newScope(), RecordingAdapter(), emptyList())
         val history = mapOf("s_slow_good" to knownGoodView("s_slow_good"))
         val servers = listOf(
@@ -677,22 +648,22 @@ class AutoModeHistoryRecordingTest {
         )
         val sorted = with(c) { servers.sortedForAutoConnect(history, NetworkType.WIFI) }
         assertEquals(
-            "D-4: the known-good server leads; the rest keep the quality order",
-            listOf("s_slow_good", "s_fast", "s_mid"),
+            "A handshake/history flag cannot override traffic ranking",
+            listOf("s_fast", "s_mid", "s_slow_good"),
             sorted.map { it.hostname },
         )
     }
 
     @Test
-    fun `at most three known-good servers are promoted`() {
+    fun `known-good count does not override traffic ranking`() {
         val c = controller(newScope(), RecordingAdapter(), emptyList())
         val history = (1..4).associate { "good$it" to knownGoodView("good$it") }
         val servers = (1..4).map { server("good$it", speed = (10 - it) * 1_000_000L) } +
             server("fresh", speed = 99_000_000L)
         val sorted = with(c) { servers.sortedForAutoConnect(history, NetworkType.WIFI) }
         assertEquals(
-            "D-4: KNOWN_GOOD_MAX = 3 — the fourth known-good stays in quality order",
-            listOf("good1", "good2", "good3", "fresh", "good4"),
+            "Historical success count alone cannot promote candidates",
+            listOf("fresh", "good1", "good2", "good3", "good4"),
             sorted.map { it.hostname },
         )
     }
@@ -746,7 +717,7 @@ class AutoModeHistoryRecordingTest {
     }
 
     @Test
-    fun `two quality rejections with no success on this network demote`() {
+    fun `feed quality rejections do not demote an app-unfailed server`() {
         val c = controller(newScope(), RecordingAdapter(), emptyList())
         val history = mapOf(
             "s_fast" to ServerHistoryView(
@@ -760,11 +731,11 @@ class AutoModeHistoryRecordingTest {
             server("s_ok", speed = 1_000_000L),
         )
         val sorted = with(c) { servers.sortedForAutoConnect(history, NetworkType.WIFI) }
-        assertEquals(listOf("s_ok", "s_fast"), sorted.map { it.hostname })
+        assertEquals(listOf("s_fast", "s_ok"), sorted.map { it.hostname })
     }
 
     @Test
-    fun `missed refreshes with no success on this network demote`() {
+    fun `missing from source refreshes does not demote a server`() {
         val c = controller(newScope(), RecordingAdapter(), emptyList())
         val history = mapOf(
             "s_fast" to ServerHistoryView(
@@ -779,15 +750,15 @@ class AutoModeHistoryRecordingTest {
         )
         val sorted = with(c) { servers.sortedForAutoConnect(history, NetworkType.WIFI) }
         assertEquals(
-            "D-8: absent from enough accepted fresh refreshes and never proven here -> demoted, not deleted",
-            listOf("s_ok", "s_fast"),
+            "Source-list absence is not evidence of poor connection behaviour",
+            listOf("s_fast", "s_ok"),
             sorted.map { it.hostname },
         )
         assertEquals("demotion never deletes", 2, sorted.size)
     }
 
     @Test
-    fun `current user protocol priority is preserved despite remembered history`() {
+    fun `remembered protocol goes first for a server with history`() {
         val c = controller(newScope(), RecordingAdapter(), emptyList())
         val supported = listOf(AutoModeProtocol.SOFTETHER_TCP, AutoModeProtocol.SOFTETHER_UDP)
         val view = ServerHistoryView(
@@ -796,7 +767,7 @@ class AutoModeHistoryRecordingTest {
             unknownNetworkSuccessCount = 0, lastSuccessProtocol = AutoModeProtocol.SOFTETHER_UDP.id,
         )
         assertEquals(
-            "connection history must not override the user's current protocol priority",
+            "The user's configured protocol order remains authoritative",
             supported,
             with(c) { c.orderWithRememberedProtocol(supported, view) },
         )
@@ -811,7 +782,7 @@ class AutoModeHistoryRecordingTest {
             unknownNetworkSuccessCount = 0, lastSuccessProtocol = AutoModeProtocol.MS_SSTP.id,
         )
         assertEquals(
-            "a protocol the user disabled is never introduced",
+            "D-6: a protocol the user disabled is never introduced",
             supported,
             with(c) { c.orderWithRememberedProtocol(supported, disabled) },
         )
