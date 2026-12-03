@@ -2,6 +2,7 @@ package vn.unlimit.vpngate
 
 import android.annotation.SuppressLint
 import android.app.Application
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -141,6 +142,24 @@ class App : Application() {
         initializeDefaultExcludedApps()
         instance = this
         dataUtil = DataUtil(this)
+
+        // Split-routing first-run bootstrap must not depend on the user opening
+        // Settings. Download the Iranian IPv4/IPv6 snapshot off the main thread
+        // when the feature is enabled and no validated last-known-good cache
+        // exists. Failure is non-fatal and never blocks VPN startup.
+        appScope.launch {
+            val settings = dataUtil ?: return@launch
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+                settings.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_ENABLED, true) &&
+                settings.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_USE_IRAN_IPS, true)
+            ) {
+                val repository = vn.unlimit.vpngate.utils.IranIpRulesRepository(this@App)
+                if (repository.loadCachedSnapshot() == null) {
+                    runCatching { repository.refresh() }
+                        .onFailure { logW("Initial Iranian IP rules download failed; VPN remains available", it) }
+                }
+            }
+        }
         // Restore notification preferences before any VPN service can be
         // recreated by Android after process death.
         NotificationPolicy.applyNotificationPreferences(dataUtil!!, this)
