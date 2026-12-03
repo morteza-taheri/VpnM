@@ -10,7 +10,7 @@ import org.junit.Test
  *
  * The clamp lives in **both** the reader and the writer. Clamping on read is
  * what makes the change safe for an existing install: a value of 5, 6 or 7
- * written by an older build reads back as 8 without a migration, and a stored
+ * written by an older build reads back as 5 without a migration, and a stored
  * 31..60 reads back as 30.
  *
  * Uses [DataUtil]'s `internal constructor(sharedPreferences)` seam, so no
@@ -76,7 +76,7 @@ class DataUtilTimeoutRangeTest {
     // ── T-NEW-72: the ceiling and the exact floor still hold ──────────────
 
     @Test
-    fun `T-NEW-72 setting 100 seconds is clamped down to 30 and 8 is stored as 8`() {
+    fun `T-NEW-72 setting 100 seconds is clamped down to 30 and 5 is stored as 5`() {
         val dataUtil = dataUtil()
 
         dataUtil.setAutoModeTimeoutSeconds(100)
@@ -105,7 +105,7 @@ class DataUtilTimeoutRangeTest {
 
     @Test
     fun `T-NEW-72c a legacy value above the new ceiling reads back as 30`() {
-        // An install that stored 60 under the old 8..60 range must not keep a
+        // An install that stored 60 under the old 5..60 range must not keep a
         // value the Settings picker can no longer show.
         val prefs = TimeoutFakeSharedPreferences()
         prefs.edit().putInt(DataUtil.SETTING_AUTO_MODE_TIMEOUT_SECONDS, 60).apply()
