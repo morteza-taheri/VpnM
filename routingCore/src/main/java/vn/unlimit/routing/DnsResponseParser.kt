@@ -20,6 +20,8 @@ object DnsResponseParser {
         val questions: List<String>,
         val addresses: List<AddressAnswer>,
         val cnames: Map<String, String>,
+        /** TTL for each CNAME edge, in seconds. */
+        val cnameTtls: Map<String, Long> = emptyMap(),
     )
 
     fun parse(packet: ByteArray): ParsedResponse? {
@@ -45,6 +47,7 @@ object DnsResponseParser {
 
             val addresses = ArrayList<AddressAnswer>()
             val cnames = LinkedHashMap<String, String>()
+            val cnameTtls = LinkedHashMap<String, Long>()
             repeat(an + ns + ar) { index ->
                 val name = readName(packet, offset) ?: return null
                 offset = name.second
@@ -78,12 +81,13 @@ object DnsResponseParser {
                             val target = readName(packet, dataOffset) ?: return null
                             if (target.second != end) return null
                             cnames[name.first] = target.first
+                            cnameTtls[name.first] = ttl
                         }
                     }
                 }
                 offset = end
             }
-            ParsedResponse(questions, addresses, cnames)
+            ParsedResponse(questions, addresses, cnames, cnameTtls)
         } catch (_: IndexOutOfBoundsException) {
             null
         } catch (_: IllegalArgumentException) {
