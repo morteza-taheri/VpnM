@@ -9,6 +9,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import vn.unlimit.vpngate.data.model.VpnPortSource
 import vn.unlimit.vpngate.history.NetworkTypeClassifier
+import vn.unlimit.vpngate.history.WifiNetworkIdentity
 import vn.unlimit.vpngate.history.HistoryEventType
 import vn.unlimit.vpngate.history.HistoryOutcome
 import vn.unlimit.vpngate.history.HistoryRecord
@@ -73,11 +74,15 @@ object AutoModeEngine {
                 // is the single source of truth for which protocol Auto Connect
                 // tries and in what order — there is no separate "default
                 // protocol" setting anymore.
-                protocolPriorityProvider = { du.getAutoModeProtocolPriority(NetworkTypeClassifier.current(app.applicationContext)) },
+                protocolPriorityProvider = { du.getAutoModeProtocolPriority(
+                    NetworkTypeClassifier.current(app.applicationContext),
+                    WifiNetworkIdentity.currentSsid(app.applicationContext),
+                ) },
                 serverProvider = {
                     serversProvider?.invoke() ?: defaultServers(
                         openVpnEnabled = du.getAutoModeProtocolPriority(
                             NetworkTypeClassifier.current(app.applicationContext),
+                            WifiNetworkIdentity.currentSsid(app.applicationContext),
                         ).any {
                             it == AutoModeProtocol.OPENVPN_TCP || it == AutoModeProtocol.OPENVPN_UDP
                         },
