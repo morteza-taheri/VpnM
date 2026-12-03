@@ -457,6 +457,53 @@ class DataUtil(context: Context?) {
         return parseAutoModeProtocolPriority(legacy)
     }
 
+    /**
+     * Resolve the protocol order for a named Wi-Fi network. A saved SSID profile
+     * overrides the generic Wi-Fi profile; an unknown/unreadable SSID always
+     * falls back to the existing generic profile.
+     *
+     * SSIDs are hashed before being used as preference keys: raw network names
+     * are not exposed in preference-key dumps or logs.
+     */
+    fun getAutoModeProtocolPriority(networkType: NetworkType, ssid: String?): List<AutoModeProtocol> {
+        val normalized = normalizeWifiSsid(ssid)
+        if (networkType != NetworkType.WIFI || normalized == null) {
+            return getAutoModeProtocolPriority(networkType)
+        }
+        val key = wifiSsidPriorityKey(normalized)
+        val stored = getStringSetting(key, null)
+        return if (stored != null) parseAutoModeProtocolPriority(stored)
+        else getAutoModeProtocolPriority(NetworkType.WIFI)
+    }
+
+    /** Save or replace the protocol order for one exact SSID. */
+    fun setAutoModeProtocolPriorityForWifiSsid(ssid: String, protocols: List<AutoModeProtocol>) {
+        val normalized = normalizeWifiSsid(ssid) ?: return
+        setStringSetting(
+            wifiSsidPriorityKey(normalized),
+            protocols.joinToString(",") { it.id },
+        )
+    }
+
+    /** Remove only the named SSID override; generic Wi-Fi settings are untouched. */
+    fun clearAutoModeProtocolPriorityForWifiSsid(ssid: String) {
+        val normalized = normalizeWifiSsid(ssid) ?: return
+        sharedPreferencesSetting?.edit()?.remove(wifiSsidPriorityKey(normalized))?.apply()
+    }
+
+    private fun wifiSsidPriorityKey(ssid: String): String {
+        val digest = java.security.MessageDigest.getInstance("SHA-256")
+            .digest(ssid.toByteArray(Charsets.UTF_8))
+        val token = digest.joinToString("") { "%02x".format(it) }
+        return "SETTING_AUTO_PROTOCOL_PRIORITY_WIFI_SSID_$token"
+    }
+
+    private fun normalizeWifiSsid(value: String?): String? =
+        value?.trim()?.removeSurrounding("\"")?.takeIf {
+            it.isNotEmpty() && !it.equals("<unknown ssid>", ignoreCase = true) &&
+                !it.equals("unknown ssid", ignoreCase = true) && it != "0x"
+        }
+
     fun setAutoModeProtocolPriority(protocols: List<AutoModeProtocol>) {
         setStringSetting(SETTING_AUTO_PROTOCOL_PRIORITY, protocols.joinToString(",") { it.id })
     }
