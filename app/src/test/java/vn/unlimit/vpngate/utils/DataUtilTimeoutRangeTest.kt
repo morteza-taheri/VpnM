@@ -128,6 +128,51 @@ class DataUtilTimeoutRangeTest {
         util.setServerListUpdateTimeoutSeconds(90)
         assertEquals(90, util.getServerListUpdateTimeoutSeconds())
     }
+
+    @Test
+    fun `SSID protocol profile overrides generic Wi-Fi without changing it`() {
+        val util = dataUtil()
+        val generic = listOf(
+            vn.unlimit.vpngate.automode.AutoModeProtocol.OPENVPN_UDP,
+            vn.unlimit.vpngate.automode.AutoModeProtocol.OPENVPN_TCP,
+        )
+        val named = listOf(
+            vn.unlimit.vpngate.automode.AutoModeProtocol.SOFTETHER_UDP,
+            vn.unlimit.vpngate.automode.AutoModeProtocol.MS_SSTP,
+        )
+        util.setAutoModeProtocolPriority(NetworkType.WIFI, generic)
+        util.setAutoModeProtocolPriorityForWifiSsid("Home-WiFi", named)
+
+        assertEquals(named, util.getAutoModeProtocolPriority(NetworkType.WIFI, "\"Home-WiFi\""))
+        assertEquals(generic, util.getAutoModeProtocolPriority(NetworkType.WIFI, "Office-WiFi"))
+        assertEquals(generic, util.getAutoModeProtocolPriority(NetworkType.WIFI))
+    }
+
+    @Test
+    fun `SSID override can be cleared without affecting other profiles`() {
+        val util = dataUtil()
+        val generic = listOf(vn.unlimit.vpngate.automode.AutoModeProtocol.OPENVPN_UDP)
+        val named = listOf(vn.unlimit.vpngate.automode.AutoModeProtocol.SOFTETHER_UDP)
+        util.setAutoModeProtocolPriority(NetworkType.WIFI, generic)
+        util.setAutoModeProtocolPriorityForWifiSsid("Home-WiFi", named)
+
+        util.clearAutoModeProtocolPriorityForWifiSsid("Home-WiFi")
+
+        assertEquals(generic, util.getAutoModeProtocolPriority(NetworkType.WIFI, "Home-WiFi"))
+        assertEquals(generic, util.getAutoModeProtocolPriority(NetworkType.WIFI))
+    }
+
+    @Test
+    fun `unreadable SSID falls back to generic Wi-Fi profile`() {
+        val util = dataUtil()
+        val generic = listOf(vn.unlimit.vpngate.automode.AutoModeProtocol.OPENVPN_UDP)
+        util.setAutoModeProtocolPriority(NetworkType.WIFI, generic)
+
+        assertEquals(generic, util.getAutoModeProtocolPriority(NetworkType.WIFI, null))
+        assertEquals(generic, util.getAutoModeProtocolPriority(NetworkType.WIFI, "<unknown ssid>"))
+        assertEquals(generic, util.getAutoModeProtocolPriority(NetworkType.CELLULAR, "Home-WiFi"))
+    }
+
 }
 
 /**
