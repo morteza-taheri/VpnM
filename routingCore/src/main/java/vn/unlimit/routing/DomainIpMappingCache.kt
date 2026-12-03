@@ -55,17 +55,26 @@ class DomainIpMappingCache(
         for (domain in matchingQuestions) {
             val visited = HashSet<String>()
             var owner = domain
+            var chainTtl = Long.MAX_VALUE
             while (visited.add(owner) && visited.size <= MAX_CNAME_DEPTH) {
                 val answers = answersByOwner[owner].orEmpty()
                 for (answer in answers) {
                     if (answer.ttlSeconds <= 0) continue
-                    val ttl = minOf(answer.ttlSeconds, maxTtlSeconds)
+                    val ttl = minOf(answer.ttlSeconds, chainTtl, maxTtlSeconds)
                     val expiresAt = safeExpiry(nowMillis, ttl)
                     val address = normalizeAddress(answer.address) ?: continue
                     mappings[domain to address] = Mapping(domain, address, expiresAt)
                     trimToLimit()
                 }
-                owner = cnameEdges[owner] ?: break
+                val nextOwner = cnameEdges[owner] ?: break
+                // A DNS mapping is valid only while every CNAME edge and the
+                // final address answer remain valid.
+                val edgeTtl = response.cnameTtls[owner]
+                if (edgeTtl != null) {
+                    if (edgeTtl <= 0) break
+                    chainTtl = minOf(chainTtl, edgeTtl)
+                }
+                owner = nextOwner
             }
         }
     }
