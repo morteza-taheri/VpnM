@@ -101,4 +101,7 @@ Do not implement domain rules as a one-time startup DNS lookup. If a reliable DN
 - The country-wide complement currently expands to approximately 8,203 IPv4 and 4,439 IPv6 positive routes. This exceeds the 1,024-route planner bound on API 24-32, so the country feed is gated to API 33+; manual CIDRs remain subject to the normal bound.
 - The Chocolate4U domain list is a text feed using domain: entries, but it is not yet activated. The repository's .dat files are binary V2Ray rule assets and are not parsed by this app.
 - Settings changes are read when a new tunnel is built. Existing live tunnels are not modified in place.
+- The DNS parser exposes A/AAAA answers, CNAME edges, and each CNAME edge TTL. The bounded mapping cache expires a mapping at the minimum TTL across its CNAME chain and final address answer.
+- The mapping cache records both matching and non-matching DNS questions. Its `isAddressSafeToBypass` helper returns true only when every currently observed hostname for an address matches an enabled rule. This is a conservative guard against observed shared-CDN collisions, not a proof that an unobserved hostname will not share the address.
+- The DNS parser/cache are not connected to a DNS interception path or packet classifier in any VPN engine. Therefore domain rules remain unavailable at runtime; do not advertise them as active.
 - Device tests, Always-on/lockdown checks, and full CI verification are still outstanding.
