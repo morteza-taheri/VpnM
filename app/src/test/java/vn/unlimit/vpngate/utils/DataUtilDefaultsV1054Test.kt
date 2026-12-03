@@ -116,8 +116,8 @@ class DataUtilDefaultsV1054Test {
     }
 
     @Test
-    fun `Auto Mode connection budget defaults to 8 seconds per server`() {
-        assertEquals(8, dataUtil().getAutoModeTimeoutSeconds())
+    fun `Auto Mode per-protocol timeout defaults to 12 seconds`() {
+        assertEquals(12, dataUtil().getAutoModeTimeoutSeconds())
     }
 
     // ── PART 2.4: a stored choice always wins ─────────────────────────────
