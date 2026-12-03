@@ -43,6 +43,44 @@ class DomainIpMappingCacheTest {
         assertTrue(cache.domainsForAddress("203.0.113.13", 6_000).isEmpty())
     }
 
+    @Test fun sharedAddressIsNotBypassedWhenAnUnmatchedDomainAlsoResolvesToIt() {
+        val cache = DomainIpMappingCache()
+        val rules = listOf(DomainRule.suffix("example.ir")!!)
+        val iranian = DnsResponseParser.ParsedResponse(
+            questions = listOf("www.example.ir"),
+            addresses = listOf(DnsResponseParser.AddressAnswer("www.example.ir", "203.0.113.20", 120)),
+            cnames = emptyMap(),
+        )
+        val unrelated = DnsResponseParser.ParsedResponse(
+            questions = listOf("unrelated.test"),
+            addresses = listOf(DnsResponseParser.AddressAnswer("unrelated.test", "203.0.113.20", 120)),
+            cnames = emptyMap(),
+        )
+
+        cache.observe(iranian, rules, nowMillis = 1_000)
+        assertTrue(cache.isAddressSafeToBypass("203.0.113.20", rules, 2_000))
+
+        cache.observe(unrelated, rules, nowMillis = 2_500)
+        assertTrue(!cache.isAddressSafeToBypass("203.0.113.20", rules, 3_000))
+    }
+
+    @Test fun addressWithOnlyMatchingObservedDomainsCanBeBypassed() {
+        val cache = DomainIpMappingCache()
+        val rules = listOf(DomainRule.suffix("example.ir")!!)
+        val response = DnsResponseParser.ParsedResponse(
+            questions = listOf("www.example.ir", "api.example.ir"),
+            addresses = listOf(
+                DnsResponseParser.AddressAnswer("www.example.ir", "203.0.113.21", 120),
+                DnsResponseParser.AddressAnswer("api.example.ir", "203.0.113.21", 120),
+            ),
+            cnames = emptyMap(),
+        )
+        cache.observe(response, rules, nowMillis = 1_000)
+
+        assertTrue(cache.isAddressSafeToBypass("203.0.113.21", rules, 2_000))
+        assertTrue(!cache.isAddressSafeToBypass("203.0.113.21", emptyList(), 2_000))
+    }
+
     @Test fun ignoresUnmatchedQuestionsAndZeroTtlAnswers() {
         val cache = DomainIpMappingCache()
         val response = DnsResponseParser.ParsedResponse(
