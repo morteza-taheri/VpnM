@@ -804,7 +804,7 @@ class NativeConnectionTest {
         )
         Log.d(TAG, "N-16-B reconnect no-info passed: ${result.errorMessage}")
     }
-}\n
+
     /**
      * Test 42: SPLIT-ROUTING SPIKE — verifies Android Unix datagram socketpair
      * packet boundaries in both directions, writev packet emission, poll
