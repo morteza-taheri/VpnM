@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Apply the VpnM readiness-state adaptation to the pinned Hev 2.20.0 source."""
 from pathlib import Path
+import os
 
 root = Path(__file__).resolve().parents[1]
-hev = root / "hev-socks5-tunnel"
+hev = Path(os.environ.get("HEV_SOURCE", root / "hev-socks5-tunnel"))
 main = hev / "src/hev-main.c"
 jni = hev / "src/hev-jni.c"
 java = hev / "android/hev/htproxy/TProxyService.java"
