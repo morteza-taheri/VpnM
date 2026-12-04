@@ -191,7 +191,7 @@ fun SettingsScreen(
     var dnsPresetId by remember { mutableStateOf(DnsPresets.idFor(dns1, dns2)) }
     var useDomain by remember { mutableStateOf(dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)) }
     var splitRoutingEnabled by remember {
-        mutableStateOf(dataUtil.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_ENABLED, true))
+        mutableStateOf(dataUtil.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_ENABLED, false))
     }
     var splitRoutingCidrs by remember {
         mutableStateOf(dataUtil.getStringSetting(DataUtil.SETTING_SPLIT_ROUTING_BYPASS_CIDRS, "") ?: "")
