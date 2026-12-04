@@ -105,12 +105,20 @@ hev_android_set_ready (void)
 {
     int expected = HEV_STATE_STARTING;
 
-    if (!atomic_compare_exchange_strong_explicit (
+    if (atomic_compare_exchange_strong_explicit (
             &service_state, &expected, HEV_STATE_READY,
             memory_order_acq_rel, memory_order_acquire)) {
-        /* Stop requested during initialization: quit as soon as init completes. */
-        if (expected == HEV_STATE_STOPPING)
-            hev_socks5_tunnel_quit ();
+        /* Close the READY/STOPPING race if stop arrived just before this CAS. */
+        if (atomic_load_explicit (&stop_requested, memory_order_acquire)) {
+            expected = HEV_STATE_READY;
+            if (atomic_compare_exchange_strong_explicit (
+                    &service_state, &expected, HEV_STATE_STOPPING,
+                    memory_order_acq_rel, memory_order_acquire))
+                hev_socks5_tunnel_quit ();
+        }
+    } else if (expected == HEV_STATE_STOPPING) {
+        /* Stop won the race while initialization was in progress. */
+        hev_socks5_tunnel_quit ();
     }
 }
 
@@ -187,10 +195,18 @@ replace_once(jni,
 '''    {
         int state = atomic_load_explicit (&service_state, memory_order_acquire);
         if (state == HEV_STATE_STARTING) {
-            /* The ready hook calls quit once native initialization completes. */
+            int expected = HEV_STATE_STARTING;
             atomic_store_explicit (&stop_requested, 1, memory_order_release);
-            atomic_store_explicit (&service_state, HEV_STATE_STOPPING,
-                                   memory_order_release);
+            if (!atomic_compare_exchange_strong_explicit (
+                    &service_state, &expected, HEV_STATE_STOPPING,
+                    memory_order_acq_rel, memory_order_acquire)) {
+                /* READY won the race; this thread now owns the stop signal. */
+                if (expected == HEV_STATE_READY) {
+                    atomic_store_explicit (&service_state, HEV_STATE_STOPPING,
+                                           memory_order_release);
+                    hev_socks5_tunnel_quit ();
+                }
+            }
         } else if (state == HEV_STATE_READY) {
             atomic_store_explicit (&stop_requested, 1, memory_order_release);
             atomic_store_explicit (&service_state, HEV_STATE_STOPPING,
