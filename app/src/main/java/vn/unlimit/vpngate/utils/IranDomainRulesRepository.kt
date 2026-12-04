@@ -77,7 +77,8 @@ class IranDomainRulesRepository(
     }
 
     /** Returns only a fully parsed and checksum-verified cached snapshot. */
-    fun loadCachedSnapshot(): IranDomainRulesSnapshot? = try {
+    fun loadCachedSnapshot(): IranDomainRulesSnapshot? {
+        return try {
         val snapshot = cacheFile.openRead().bufferedReader(Charsets.UTF_8).use {
             gson.fromJson(it, IranDomainRulesSnapshot::class.java)
         } ?: return null
@@ -89,8 +90,9 @@ class IranDomainRulesRepository(
             return null
         }
         snapshot
-    } catch (_: Exception) {
-        null
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private suspend fun fetch(url: String, isChecksum: Boolean): Pair<String, String> {
