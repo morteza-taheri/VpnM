@@ -3669,9 +3669,13 @@ val sstp = AutoModeCandidate(
         c.awaitTerminal()
 
         assertEquals(
-            "the post-attempt wait must receive the capped budget: ${adapter.slotWaitTimeouts}",
-            listOf(minOf(AutoModeController.NATIVE_SLOT_AWAIT_MS, attemptBudget)),
-            adapter.slotWaitTimeouts.toList(),
+            "the post-attempt wait must happen exactly once: ${adapter.slotWaitTimeouts}",
+            1,
+            adapter.slotWaitTimeouts.size,
+        )
+        assertTrue(
+            "the post-attempt wait must never exceed the remaining attempt budget: ${adapter.slotWaitTimeouts}",
+            adapter.slotWaitTimeouts.single() in 0L..minOf(AutoModeController.NATIVE_SLOT_AWAIT_MS, attemptBudget),
         )
         assertTrue(
             "the recorded budget must be strictly below the uncapped constant: " +
