@@ -121,4 +121,88 @@ class HevLifecycleInstrumentationTest {
             invalid.delete()
         }
     }
+
+    @Test
+    fun closedPacketDescriptorMustFailStartup() {
+        val pair = NativePacketSocketPair.nativeCreate()
+        assertNotNull(pair)
+        val hevFd = pair!![0]
+        val appFd = pair[1]
+        val valid = configFile(
+            """
+            tunnel:
+              name: tun0
+              mtu: 1500
+              ipv4: 198.18.0.1
+              ipv6: 'fc00::1'
+              icmp: 'off'
+            socks5:
+              port: 10999
+              address: 127.0.0.1
+              udp: 'udp'
+            """.trimIndent()
+        )
+        // The fd is intentionally invalid before Hev receives it.
+        NativePacketSocketPair.nativeClose(hevFd)
+        try {
+            assertTrue("Hev worker thread did not start",
+                TProxyService.TProxyStartService(valid.absolutePath, hevFd))
+            assertTrue(
+                "Closed descriptor was incorrectly accepted as READY",
+                awaitState(FAILED)
+            )
+            assertTrue(TProxyService.TProxyGetLastError() != 0)
+            TProxyService.TProxyStopService()
+            assertEquals(FAILED, TProxyService.TProxyGetState())
+        } finally {
+            TProxyService.TProxyStopService()
+            NativePacketSocketPair.nativeClose(appFd)
+            valid.delete()
+        }
+    }
+
+    @Test
+    fun immediateStopDuringStartupIsSafeAcrossRepeatedRestarts() {
+        repeat(5) { index ->
+            val pair = NativePacketSocketPair.nativeCreate()
+            assertNotNull("socketpair creation failed at iteration $index", pair)
+            val fds = pair!!
+            val valid = configFile(
+                """
+                tunnel:
+                  name: tun0
+                  mtu: 1500
+                  ipv4: 198.18.0.1
+                  ipv6: 'fc00::1'
+                  icmp: 'off'
+                socks5:
+                  port: 10999
+                  address: 127.0.0.1
+                  udp: 'udp'
+                """.trimIndent()
+            )
+            try {
+                assertTrue("start rejected at iteration $index",
+                    TProxyService.TProxyStartService(valid.absolutePath, fds[0]))
+                // Deliberately stop without waiting for READY to stress the
+                // STARTING -> STOPPING / READY -> STOPPING race.
+                assertTrue("stop rejected at iteration $index",
+                    TProxyService.TProxyStopService())
+                assertTrue(
+                    "worker did not reach STOPPED at iteration $index; " +
+                        "state=${TProxyService.TProxyGetState()}, " +
+                        "error=${TProxyService.TProxyGetLastError()}",
+                    awaitState(STOPPED)
+                )
+                assertTrue("service still reports running at iteration $index",
+                    !TProxyService.TProxyIsRunning())
+            } finally {
+                TProxyService.TProxyStopService()
+                NativePacketSocketPair.nativeClose(fds[0])
+                NativePacketSocketPair.nativeClose(fds[1])
+                valid.delete()
+            }
+        }
+    }
+
 }
