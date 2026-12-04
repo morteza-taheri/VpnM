@@ -47,6 +47,13 @@ replace_once(main,
 ''')
 
 replace_once(jni,
+'''#include "hev-jni.h"
+''',
+'''#include "hev-jni.h"
+
+#include <errno.h>
+''')
+replace_once(jni,
 '''static atomic_int is_running;
 static int thread_joinable;
 ''',
@@ -61,6 +68,7 @@ static int thread_joinable;
 
 static atomic_int is_running;
 static atomic_int service_state;
+static atomic_int stop_requested;
 static atomic_int last_error;
 static int thread_joinable;
 ''')
@@ -114,10 +122,20 @@ thread_handler (void *data)
 
     res = hev_socks5_tunnel_main (tdata->path, tdata->fd);
 
-    atomic_store_explicit (&last_error, res, memory_order_release);
-    atomic_store_explicit (&service_state,
-                           res < 0 ? HEV_STATE_FAILED : HEV_STATE_STOPPED,
-                           memory_order_release);
+    if (res < 0) {
+        atomic_store_explicit (&last_error, res, memory_order_release);
+        atomic_store_explicit (&service_state, HEV_STATE_FAILED,
+                               memory_order_release);
+    } else if (atomic_load_explicit (&stop_requested, memory_order_acquire)) {
+        atomic_store_explicit (&last_error, 0, memory_order_release);
+        atomic_store_explicit (&service_state, HEV_STATE_STOPPED,
+                               memory_order_release);
+    } else {
+        /* run() returned without an explicit stop request. */
+        atomic_store_explicit (&last_error, -ECANCELED, memory_order_release);
+        atomic_store_explicit (&service_state, HEV_STATE_FAILED,
+                               memory_order_release);
+    }
     atomic_store_explicit (&is_running, 0, memory_order_release);
 ''')
 replace_once(jni,
@@ -148,7 +166,8 @@ replace_once(jni,
     if (res != 0) {
         atomic_store_explicit (&is_running, 0, memory_order_release);
 ''',
-'''    atomic_store_explicit (&last_error, 0, memory_order_release);
+'''    atomic_store_explicit (&stop_requested, 0, memory_order_release);
+    atomic_store_explicit (&last_error, 0, memory_order_release);
     atomic_store_explicit (&service_state, HEV_STATE_STARTING, memory_order_release);
     atomic_store_explicit (&is_running, 1, memory_order_release);
     res = pthread_create (&work_thread, NULL, thread_handler, tdata);
@@ -169,9 +188,11 @@ replace_once(jni,
         int state = atomic_load_explicit (&service_state, memory_order_acquire);
         if (state == HEV_STATE_STARTING) {
             /* The ready hook calls quit once native initialization completes. */
+            atomic_store_explicit (&stop_requested, 1, memory_order_release);
             atomic_store_explicit (&service_state, HEV_STATE_STOPPING,
                                    memory_order_release);
         } else if (state == HEV_STATE_READY) {
+            atomic_store_explicit (&stop_requested, 1, memory_order_release);
             atomic_store_explicit (&service_state, HEV_STATE_STOPPING,
                                    memory_order_release);
             hev_socks5_tunnel_quit ();
