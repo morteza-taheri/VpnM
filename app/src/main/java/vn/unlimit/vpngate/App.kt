@@ -150,7 +150,7 @@ class App : Application() {
         appScope.launch {
             val settings = dataUtil ?: return@launch
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-                settings.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_ENABLED, true) &&
+                settings.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_ENABLED, false) &&
                 settings.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_USE_IRAN_IPS, true)
             ) {
                 val repository = vn.unlimit.vpngate.utils.IranIpRulesRepository(this@App)
