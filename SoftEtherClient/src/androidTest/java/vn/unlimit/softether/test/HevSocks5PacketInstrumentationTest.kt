@@ -13,6 +13,7 @@ import java.net.Socket
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicReference
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -195,7 +196,7 @@ class HevSocks5PacketInstrumentationTest {
         try {
             start(fds[0], config)
             val udp = ipv4UdpDatagram(
-                source = byteArrayOf(198.toByte(), 18, 0, 2),
+                source = byteArrayOf(198.toByte(), 18, 0, 1),
                 destination = byteArrayOf(203.toByte(), 0, 113, 9),
                 sourcePort = 40_002,
                 destinationPort = 53,
@@ -206,7 +207,16 @@ class HevSocks5PacketInstrumentationTest {
             failure.get()?.let { throw AssertionError("Fake SOCKS5 UDP relay failed", it) }
             val response = NativePacketSocketPair.nativeRead(fds[1], 5_000)
             assertNotNull("UDP reply did not return through the packet fd", response)
-            assertEquals(17, response!![9].toInt() and 0xff)
+            val returned = response!!
+            assertEquals(17, returned[9].toInt() and 0xff)
+            assertEquals(28 + "hev-udp".length, returned.size)
+            assertArrayEquals(byteArrayOf(203.toByte(), 0, 113, 9), returned.copyOfRange(12, 16))
+            assertArrayEquals(byteArrayOf(198.toByte(), 18, 0, 1), returned.copyOfRange(16, 20))
+            assertEquals(53, ((returned[20].toInt() and 0xff) shl 8) or
+                (returned[21].toInt() and 0xff))
+            assertEquals(40_002, ((returned[22].toInt() and 0xff) shl 8) or
+                (returned[23].toInt() and 0xff))
+            assertArrayEquals("hev-udp".toByteArray(), returned.copyOfRange(28, returned.size))
         } finally {
             TProxyService.TProxyStopService()
             proxy.close()
