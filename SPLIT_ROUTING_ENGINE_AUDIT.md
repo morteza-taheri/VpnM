@@ -300,3 +300,42 @@ The next safe implementation milestone is therefore a **standalone transport-ada
 5. Only after this passes, implement engine-specific adapters and prove all three engines independently. Do not enable the setting or advertise domain routing before all supported engines meet the same acceptance criteria.
 
 This milestone is intentionally documentation and architecture verification only. It does not modify the three VPN engines, change TUN ownership, or enable domain-based bypass. The safe default remains VPN for every unclassified flow.
+
+## Candidate packet-forwarding library review — HevSocks5Tunnel (2026-12-04)
+
+A maintained Android-capable userspace forwarding candidate was reviewed: `heiher/hev-socks5-tunnel`.
+
+### What it can provide
+
+- IPv4 and IPv6 packet handling.
+- TCP stream forwarding and UDP datagram forwarding.
+- Android NDK integration and a JNI API that accepts an existing TUN file descriptor.
+- MIT license, subject to preserving upstream copyright/license notices.
+- The upstream project documents Android use and publishes Android ABI release assets.
+
+### Critical boundary
+
+HevSocks5Tunnel is a **TUN-to-SOCKS5 forwarder**. It is not an adapter for arbitrary VPN protocol engines. It expects a SOCKS5 server as its upstream. VpnM's current SoftEther, SSTP and OpenVPN integrations do not expose a generic SOCKS5 endpoint or a common per-flow outbound interface.
+
+Consequently, adding HevSocks5Tunnel alone would not make Iranian flows direct while other flows use the existing VPN. It would only move traffic from TUN to a SOCKS5 endpoint. A second VPN service/TUN must not be started to fake that endpoint.
+
+### Candidate decision
+
+Keep HevSocks5Tunnel as a **candidate component for a future single-TUN packet-forwarding layer**, not as a production dependency yet. Before vendoring or adding its native binaries, prove both upstreams independently:
+
+1. **DIRECT upstream:** a local SOCKS5 endpoint whose sockets are explicitly protected from the VPN and bound to the intended physical Android network; verify no VPN routing loop and correct behavior after Wi-Fi/mobile handover.
+2. **VPN upstream:** a SOCKS5 endpoint whose TCP and UDP traffic is genuinely carried by the already-connected selected VpnM engine, without establishing another Android VPN or changing the existing protocol's TUN ownership.
+
+The second proof is currently the blocker. A local SOCKS5 server that simply uses ordinary app sockets would normally follow Android's active VPN routing and can loop back into the same TUN. A protected socket would instead use the physical network and would not be VPN-bound. Neither behavior is a valid VPN upstream by itself.
+
+### Revised next experiment
+
+Do not integrate the library into the app yet. First build a small isolated Android instrumentation prototype that:
+- Starts a local SOCKS5 test endpoint and verifies TCP CONNECT and UDP ASSOCIATE behavior through HevSocks5Tunnel using a test TUN.
+- Tests socket protection and explicit Network binding for the DIRECT upstream.
+- Separately tests whether a SOCKS5 upstream can be carried through each existing engine without taking ownership of a second TUN. If no supported engine API exists, record that engine as unsupported rather than routing around the limitation.
+- Captures packet counters and return traffic, and fails the test on loops, missing replies, or fallback to the wrong network.
+
+No Hev dependency, native library, Android service, or production packet path has been added in this commit. Existing VPN engines and the safe VPN default remain unchanged.
+
+Upstream reference: https://github.com/heiher/hev-socks5-tunnel
