@@ -824,4 +824,4 @@ class NativeConnectionTest {
         )
         Log.d(TAG, "Packet socketpair passed: ${result.errorMessage}")
     }
-
+}
