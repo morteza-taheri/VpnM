@@ -131,7 +131,7 @@ class HevSocks5PacketInstrumentationTest {
         try {
             start(fds[0], config)
             val syn = ipv4TcpSyn(
-                source = byteArrayOf(198.toByte(), 18, 0, 2),
+                source = byteArrayOf(198.toByte(), 18, 0, 1),
                 destination = byteArrayOf(203.toByte(), 0, 113, 9),
                 sourcePort = 40_001,
                 destinationPort = 443
@@ -236,7 +236,7 @@ class HevSocks5PacketInstrumentationTest {
         packet[32] = 0x50
         packet[33] = 0x02
         put16(packet, 34, 32_768)
-        put16(packet, 36, checksum(packet, 20, 20))
+        put16(packet, 36, tcpChecksum(packet))
         put16(packet, 10, checksum(packet, 0, 20))
         return packet
     }
@@ -272,6 +272,15 @@ class HevSocks5PacketInstrumentationTest {
         bytes[offset + 1] = (value shr 16).toByte()
         bytes[offset + 2] = (value shr 8).toByte()
         bytes[offset + 3] = value.toByte()
+    }
+
+    private fun tcpChecksum(packet: ByteArray): Int {
+        val pseudo = ByteArray(12 + 20)
+        packet.copyInto(pseudo, 0, 12, 20)
+        pseudo[9] = 6
+        put16(pseudo, 10, 20)
+        packet.copyInto(pseudo, 12, 20, 40)
+        return checksum(pseudo, 0, pseudo.size)
     }
 
     private fun checksum(bytes: ByteArray, offset: Int, length: Int): Int {
