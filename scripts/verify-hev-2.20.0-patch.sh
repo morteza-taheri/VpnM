@@ -8,7 +8,7 @@ HEV="$WORK/hev-socks5-tunnel"
 
 git clone --recursive --depth 1 --branch 2.20.0 \
   https://github.com/heiher/hev-socks5-tunnel.git "$HEV"
-python3 "$ROOT/scripts/patch_hev_readiness.py"
+HEV_SOURCE="$HEV" python3 "$ROOT/scripts/patch_hev_readiness.py"
 
 NDK_BUILD=""
 if command -v ndk-build >/dev/null 2>&1; then
