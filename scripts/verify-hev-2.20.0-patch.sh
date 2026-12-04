@@ -53,3 +53,14 @@ for abi in armeabi-v7a arm64-v8a x86 x86_64; do
   fi
   echo "Built patched Hev 2.20.0: $abi ($(stat -c%s "$so") bytes)"
 done
+
+# Optional test-only export. The production app never packages these libraries.
+if [[ -n "${HEV_OUTPUT_DIR:-}" ]]; then
+  mkdir -p "$HEV_OUTPUT_DIR"
+  for abi in armeabi-v7a arm64-v8a x86 x86_64; do
+    mkdir -p "$HEV_OUTPUT_DIR/$abi"
+    install -m 0644 "$HEV/libs/$abi/libhev-socks5-tunnel.so" \
+      "$HEV_OUTPUT_DIR/$abi/libhev-socks5-tunnel.so"
+  done
+  echo "Exported patched Hev libraries to test-only source set: $HEV_OUTPUT_DIR"
+fi
