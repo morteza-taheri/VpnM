@@ -89,9 +89,9 @@ class DataUtilDefaultsV1054Test {
     }
 
     @Test
-    fun `Iranian split routing master and IP source defaults are enabled`() {
+    fun `Iranian split routing master defaults to off while the IP source remains enabled`() {
         val util = dataUtil()
-        assertTrue(util.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_ENABLED, true))
+        assertFalse(util.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_ENABLED, false))
         assertTrue(util.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_USE_IRAN_IPS, true))
     }
 
