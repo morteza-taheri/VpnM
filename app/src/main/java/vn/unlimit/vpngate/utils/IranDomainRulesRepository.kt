@@ -63,7 +63,7 @@ class IranDomainRulesRepository(
                     fetchedAtMillis = System.currentTimeMillis(),
                     domains = parsed.domains,
                     sourceUrl = feed.second,
-                    sha256 = sha256(parsed.domains.joinToString("\\n") + "\\n"),
+                    sha256 = sha256(parsed.domains.joinToString("\n") + "\n"),
                 )
                 writeAtomically(snapshot)
                 return@withContext snapshot
