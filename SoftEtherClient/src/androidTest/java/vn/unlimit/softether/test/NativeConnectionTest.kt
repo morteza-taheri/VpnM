@@ -804,4 +804,24 @@ class NativeConnectionTest {
         )
         Log.d(TAG, "N-16-B reconnect no-info passed: ${result.errorMessage}")
     }
-}
+}\n
+    /**
+     * Test 42: SPLIT-ROUTING SPIKE — verifies Android Unix datagram socketpair
+     * packet boundaries in both directions, writev packet emission, poll
+     * readiness and non-blocking empty-queue behavior. Hermetic; no VPN server.
+     *
+     * This proves the channel primitive only; it does not claim Hev has been
+     * started against this descriptor.
+     */
+    @Test
+    fun test42PacketSocketPairRoundTrip() {
+        Log.d(TAG, "Running Android SOCK_DGRAM packet socketpair round-trip test")
+
+        val result = nativeTestPacketSocketPairRoundTrip()
+        assertTrue(
+            "SPLIT-ROUTING packet socketpair failed: ${result.errorMessage} (code: ${result.errorCode})",
+            result.success
+        )
+        Log.d(TAG, "Packet socketpair passed: ${result.errorMessage}")
+    }
+
