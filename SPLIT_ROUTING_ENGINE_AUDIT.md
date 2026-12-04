@@ -403,3 +403,33 @@ The upstream implementation was inspected beyond the JNI signature. This narrows
 5. The app closes both endpoints only after the Hev worker has stopped and joined.
 
 No socketpair, native library, SOCKS5 relay, or production packet forwarding has been added to VpnM by this review. The direct path remains disabled and all production traffic continues to use the existing VPN path unless the user explicitly changes settings that are currently inactive.
+
+## Hev external-fd lifecycle and Android integration review — 2026-12-04
+
+The upstream heiher/hev-socks5-tunnel Android implementation was reviewed at source level, including src/hev-jni.c, src/hev-main.c, src/hev-socks5-tunnel.c, and src/hev-tunnel-linux.c.
+
+### Confirmed integration contract
+
+- The upstream Android JNI entry point is hev/htproxy/TProxyService and exposes TProxyStartService(configPath, fd), TProxyStopService(), TProxyIsRunning(), and TProxyGetStats().
+- TProxyStartService starts one process-global worker thread. Hev uses process-global tunnel, lwIP, task-system, and statistics state; only one Hev instance may run at a time in this process.
+- For an externally supplied descriptor, Hev calls ioctl(fd, FIONBIO, ...), stores the descriptor as tun_fd, and probes TUNGETIFF for offload support. A failed TUNGETIFF probe falls back to plain-packet mode; it does not reject the external descriptor.
+- tunnel_fini() treats an externally supplied descriptor as caller-owned: it clears internal offload state and sets its internal tun_fd to -1, but does not close the descriptor. The app must keep both socketpair endpoints alive until TProxyStopService() has returned, then close them itself.
+- TProxyStopService() requests Hev shutdown and joins the worker thread. Stop/join must complete before either endpoint is closed or reused.
+- The upstream Android JNI wrapper sets is_running when the worker is created, before the worker has reported that configuration parsing and tunnel initialization succeeded. Therefore TProxyIsRunning()==true is not a readiness guarantee. A production adapter must expose a separate initialized/failed state (or add a JNI readiness/error callback) before it starts feeding packets.
+- The external fd is consumed with packet-oriented read/write/writev and poll. The Android instrumentation test now also checks the exact FIONBIO ioctl used by Hev and verifies TUNGETIFF fails harmlessly for a socketpair. The user's successful device run established packet boundaries and full-duplex behavior; this added check closes the next source-derived compatibility gap after CI and a later device rerun.
+- Upstream publishes an Android AAR and per-ABI libraries. Version 2.20.0 is a stable tagged release; snapshot is moving. Adoption must pin the version, verify the AAR checksum, and preserve the MIT license and notices.
+
+### Required local SOCKS5 relay contract
+
+- Hev connects to a loopback SOCKS5 endpoint. The relay is the only component allowed to create direct outbound sockets.
+- Every relay TCP and UDP socket must be created unconnected, passed to VpnService.protect(fd), then bound to the selected physical Android Network before connect/send. Failure at either operation closes the socket and rejects the flow; there is no fallback to an unprotected socket.
+- The VPN service currently protects SoftEther transport sockets, but does not yet provide a reusable protected-and-network-bound socket factory for relay sockets. Physical-network selection and handover still need implementation and tests.
+- SOCKS5 TCP CONNECT and UDP ASSOCIATE are separate requirements. UDP ASSOCIATE must preserve the SOCKS5 UDP header, relay endpoint, target address type, fragmentation rules, and datagram boundaries; it must not be approximated by TCP CONNECT.
+- The loopback relay must bind only to 127.0.0.1/::1, use an app-owned port, and accept only the in-process Hev client. It must not accept unauthenticated LAN connections.
+
+### Next proof sequence (still no production routing)
+
+1. Pin and import upstream Hev 2.20.0 for supported ABIs, verify native library loading and MIT notices, and add a dedicated wrapper with explicit READY/FAILED/STOPPED lifecycle.
+2. Add a hermetic Android instrumentation test that starts Hev on one socketpair endpoint against a local fake SOCKS5 server. Feed synthetic IPv4 TCP SYN and UDP datagrams through the peer endpoint; assert the SOCKS5 server receives the corresponding CONNECT/UDP ASSOCIATE traffic and replies return through Hev as intact packets.
+3. Add failure tests for malformed config, closed endpoint, relay unavailable, stop during startup, queue saturation, MTU overflow, and repeated start/stop.
+4. Only after those pass, implement the protected physical-network relay and test Wi-Fi/mobile handover. Production route decisions remain fail-closed and DIRECT remains disabled until exact-flow hostname evidence is available.
