@@ -4,6 +4,12 @@
 #include <string.h>
 #include <stdlib.h>
 #include <android/log.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <poll.h>
+#include <sys/socket.h>
+#include <sys/uio.h>
+#include <unistd.h>
 
 #define TAG "TestJNIBridge"
 #define LOGD(...) __android_log_print(ANDROID_LOG_DEBUG, TAG, __VA_ARGS__)
@@ -502,5 +508,127 @@ JNIEXPORT jobject JNICALL Java_vn_unlimit_softether_test_NativeConnectionTest_na
     JNIEnv *env, jobject thiz) {
     LOGD("nativeTestReconnectNoInfoReturns called");
     native_test_result_t result = test_reconnect_no_info_returns();
+    return create_test_result(env, &result);
+}
+
+
+// SPLIT-ROUTING SPIKE — hermetic Android SOCK_DGRAM packet-channel test.
+// This proves the Android kernel's packet-preserving full-duplex socketpair
+// behavior used by the proposed Hev adapter. It does NOT load or start Hev.
+JNIEXPORT jobject JNICALL Java_vn_unlimit_softether_test_NativeConnectionTest_nativeTestPacketSocketPairRoundTrip(
+    JNIEnv *env, jobject thiz) {
+    int fds[2] = {-1, -1};
+    int flags0, flags1;
+    int error = 0;
+    const char *message = "SOCK_DGRAM socketpair packet round-trip passed";
+    const uint8_t packet_a[] = {
+        0x45, 0x00, 0x00, 0x11, 0x12, 0x34, 0x40, 0x00,
+        0x40, 0x11, 0x00, 0x00, 0xc0, 0x00, 0x02, 0x01, 0x08
+    };
+    const uint8_t packet_b[] = {
+        0x60, 0x00, 0x00, 0x1f, 0x00, 0x00, 0x11, 0x40,
+        0x20, 0x01, 0x0d, 0xb8, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+        0x20, 0x01, 0x0d, 0xb8, 0x00, 0x00, 0x00
+    };
+    uint8_t received[128];
+    struct pollfd pfd;
+    struct iovec iov[2];
+    ssize_t n;
+
+    if (socketpair(AF_UNIX, SOCK_DGRAM, 0, fds) != 0) {
+        error = errno;
+        message = "socketpair(AF_UNIX, SOCK_DGRAM) failed";
+        goto done;
+    }
+
+    flags0 = fcntl(fds[0], F_GETFL, 0);
+    flags1 = fcntl(fds[1], F_GETFL, 0);
+    if (flags0 < 0 || flags1 < 0 ||
+        fcntl(fds[0], F_SETFL, flags0 | O_NONBLOCK) != 0 ||
+        fcntl(fds[1], F_SETFL, flags1 | O_NONBLOCK) != 0) {
+        error = errno;
+        message = "failed to set socketpair non-blocking mode";
+        goto done;
+    }
+
+    // Hev's packet writer uses writev for chained packet buffers.
+    iov[0].iov_base = (void *)packet_a;
+    iov[0].iov_len = 7;
+    iov[1].iov_base = (void *)(packet_a + 7);
+    iov[1].iov_len = sizeof(packet_a) - 7;
+    n = writev(fds[0], iov, 2);
+    if (n != (ssize_t)sizeof(packet_a)) {
+        error = (n < 0) ? errno : EIO;
+        message = "writev did not enqueue one complete datagram";
+        goto done;
+    }
+    n = write(fds[0], packet_b, sizeof(packet_b));
+    if (n != (ssize_t)sizeof(packet_b)) {
+        error = (n < 0) ? errno : EIO;
+        message = "second packet write failed";
+        goto done;
+    }
+
+    pfd.fd = fds[1];
+    pfd.events = POLLIN;
+    pfd.revents = 0;
+    if (poll(&pfd, 1, 1000) != 1 || !(pfd.revents & POLLIN)) {
+        error = (errno != 0) ? errno : ETIMEDOUT;
+        message = "poll did not report packet readiness";
+        goto done;
+    }
+
+    n = read(fds[1], received, sizeof(received));
+    if (n != (ssize_t)sizeof(packet_a) ||
+        memcmp(received, packet_a, sizeof(packet_a)) != 0) {
+        error = EPROTO;
+        message = "first datagram boundary or payload was not preserved";
+        goto done;
+    }
+    n = read(fds[1], received, sizeof(received));
+    if (n != (ssize_t)sizeof(packet_b) ||
+        memcmp(received, packet_b, sizeof(packet_b)) != 0) {
+        error = EPROTO;
+        message = "second datagram boundary or payload was not preserved";
+        goto done;
+    }
+
+    // Reverse direction: emulate Hev's generated packet returned to the app.
+    n = write(fds[1], packet_b, sizeof(packet_b));
+    if (n != (ssize_t)sizeof(packet_b)) {
+        error = (n < 0) ? errno : EIO;
+        message = "reverse packet write failed";
+        goto done;
+    }
+    pfd.fd = fds[0];
+    pfd.revents = 0;
+    if (poll(&pfd, 1, 1000) != 1 || !(pfd.revents & POLLIN)) {
+        error = (errno != 0) ? errno : ETIMEDOUT;
+        message = "reverse poll did not report packet readiness";
+        goto done;
+    }
+    n = read(fds[0], received, sizeof(received));
+    if (n != (ssize_t)sizeof(packet_b) ||
+        memcmp(received, packet_b, sizeof(packet_b)) != 0) {
+        error = EPROTO;
+        message = "reverse datagram boundary or payload was not preserved";
+        goto done;
+    }
+
+    errno = 0;
+    n = recv(fds[0], received, sizeof(received), MSG_DONTWAIT);
+    if (n >= 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) {
+        error = (errno != 0) ? errno : EPROTO;
+        message = "non-blocking empty-queue behavior was unexpected";
+        goto done;
+    }
+
+done:
+    if (fds[0] >= 0) close(fds[0]);
+    if (fds[1] >= 0) close(fds[1]);
+
+    native_test_result_t result = {0};
+    test_result_init(&result, error == 0, error, message, 0);
     return create_test_result(env, &result);
 }
