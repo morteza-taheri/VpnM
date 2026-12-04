@@ -140,6 +140,18 @@ class HevSocks5PacketInstrumentationTest {
             assertEquals(syn.size, NativePacketSocketPair.nativeWrite(fds[1], syn))
             assertTrue("Hev did not issue SOCKS5 CONNECT", connected.await(7, TimeUnit.SECONDS))
             failure.get()?.let { throw AssertionError("Fake SOCKS5 server failed", it) }
+            val synAck = NativePacketSocketPair.nativeRead(fds[1], 5_000)
+            assertNotNull("TCP SYN-ACK did not return through the packet fd", synAck)
+            val returned = synAck!!
+            assertTrue("Returned packet is not IPv4/TCP SYN-ACK",
+                returned.size >= 40 &&
+                    (returned[0].toInt() and 0x0f) == 5 &&
+                    (returned[9].toInt() and 0xff) == 6 &&
+                    (returned[33].toInt() and 0x12) == 0x12)
+            assertEquals(443, ((returned[20].toInt() and 0xff) shl 8) or
+                (returned[21].toInt() and 0xff))
+            assertEquals(40_001, ((returned[22].toInt() and 0xff) shl 8) or
+                (returned[23].toInt() and 0xff))
         } finally {
             TProxyService.TProxyStopService()
             proxy.close()
