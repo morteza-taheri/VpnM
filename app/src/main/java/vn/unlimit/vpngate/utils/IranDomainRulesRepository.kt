@@ -48,6 +48,7 @@ class IranDomainRulesRepository(
             try {
                 val feed = fetch(feedUrl, isChecksum = false)
                 val checksum = fetch(checksumUrl, isChecksum = true)
+                    .first
                     .trim()
                     .split(Regex("\\s+"))
                     .first()
