@@ -205,4 +205,79 @@ class HevLifecycleInstrumentationTest {
         }
     }
 
+    @Test
+    fun repeatedStartStopCyclesReturnToStoppedWithoutLeakingCallerFd() {
+        val pair = NativePacketSocketPair.nativeCreate()
+        assertNotNull(pair)
+        val hevFd = pair!![0]
+        val appFd = pair[1]
+        val valid = configFile(
+            """
+            tunnel:
+              name: tun0
+              mtu: 1500
+              ipv4: 198.18.0.1
+              ipv6: 'fc00::1'
+              icmp: 'off'
+            socks5:
+              port: 10999
+              address: 127.0.0.1
+              udp: 'udp'
+            """.trimIndent()
+        )
+        try {
+            repeat(3) { cycle ->
+                assertTrue("start failed at cycle $cycle",
+                    TProxyService.TProxyStartService(valid.absolutePath, hevFd))
+                assertTrue("READY not reached at cycle $cycle", awaitState(READY))
+                assertTrue("stop failed at cycle $cycle", TProxyService.TProxyStopService())
+                assertTrue("STOPPED not reached at cycle $cycle", awaitState(STOPPED))
+            }
+            // The adapter owns neither socketpair endpoint; both remain valid
+            // until the test closes them after the native worker has joined.
+            assertEquals(0, TProxyService.TProxyGetLastError())
+        } finally {
+            TProxyService.TProxyStopService()
+            NativePacketSocketPair.nativeClose(hevFd)
+            NativePacketSocketPair.nativeClose(appFd)
+            valid.delete()
+        }
+    }
+
+    @Test
+    fun closedPacketDescriptorMustFailInitialization() {
+        val pair = NativePacketSocketPair.nativeCreate()
+        assertNotNull(pair)
+        val hevFd = pair!![0]
+        val appFd = pair[1]
+        val valid = configFile(
+            """
+            tunnel:
+              name: tun0
+              mtu: 1500
+              ipv4: 198.18.0.1
+              ipv6: 'fc00::1'
+              icmp: 'off'
+            socks5:
+              port: 10999
+              address: 127.0.0.1
+              udp: 'udp'
+            """.trimIndent()
+        )
+        try {
+            NativePacketSocketPair.nativeClose(hevFd)
+            assertTrue("Hev worker thread did not start",
+                TProxyService.TProxyStartService(valid.absolutePath, hevFd))
+            assertTrue("Closed fd was incorrectly accepted as READY", awaitState(FAILED))
+            assertTrue("Closed fd failure did not expose errno",
+                TProxyService.TProxyGetLastError() != 0)
+            TProxyService.TProxyStopService()
+            assertEquals(FAILED, TProxyService.TProxyGetState())
+        } finally {
+            TProxyService.TProxyStopService()
+            NativePacketSocketPair.nativeClose(appFd)
+            valid.delete()
+        }
+    }
+
 }
