@@ -251,4 +251,46 @@ replace_once(java,
     public static native long[] TProxyGetStats();
 ''')
 
+replace_once(jni,
+'''    tdata = malloc (sizeof (ThreadData));
+    if (!tdata)
+        goto exit;
+''',
+'''    tdata = malloc (sizeof (ThreadData));
+    if (!tdata) {
+        atomic_store_explicit (&last_error, -ENOMEM, memory_order_release);
+        atomic_store_explicit (&service_state, HEV_STATE_FAILED,
+                               memory_order_release);
+        goto exit;
+    }
+''')
+replace_once(jni,
+'''    if (!bytes) {
+        free (tdata);
+        goto exit;
+    }
+''',
+'''    if (!bytes) {
+        free (tdata);
+        atomic_store_explicit (&last_error, -EINVAL, memory_order_release);
+        atomic_store_explicit (&service_state, HEV_STATE_FAILED,
+                               memory_order_release);
+        goto exit;
+    }
+''')
+replace_once(jni,
+'''    if (!tdata->path) {
+        free (tdata);
+        goto exit;
+    }
+''',
+'''    if (!tdata->path) {
+        free (tdata);
+        atomic_store_explicit (&last_error, -ENOMEM, memory_order_release);
+        atomic_store_explicit (&service_state, HEV_STATE_FAILED,
+                               memory_order_release);
+        goto exit;
+    }
+''')
+
 print("Applied readiness state changes to exact Hev 2.20.0 source anchors.")
