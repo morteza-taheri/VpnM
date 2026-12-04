@@ -661,3 +661,97 @@ done:
     test_result_init(&result, error == 0, error, message, 0);
     return create_test_result(env, &result);
 }
+
+
+// Test-only packet socketpair API used to pass a caller-owned fd into Hev.
+// The fd is deliberately not wrapped in a TUN device: this validates the
+// packet-oriented socketpair adapter and keeps all descriptors in the test APK.
+JNIEXPORT jintArray JNICALL
+Java_vn_unlimit_softether_test_NativePacketSocketPair_nativeCreate (
+    JNIEnv *env, jclass clazz)
+{
+    int fds[2] = {-1, -1};
+    jint values[2];
+    jintArray result;
+
+    if (socketpair (AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0, fds) != 0)
+        return NULL;
+
+    values[0] = fds[0];
+    values[1] = fds[1];
+    result = (*env)->NewIntArray (env, 2);
+    if (!result) {
+        close (fds[0]);
+        close (fds[1]);
+        return NULL;
+    }
+    (*env)->SetIntArrayRegion (env, result, 0, 2, values);
+    if ((*env)->ExceptionCheck (env)) {
+        close (fds[0]);
+        close (fds[1]);
+        return NULL;
+    }
+    return result;
+}
+
+JNIEXPORT jint JNICALL
+Java_vn_unlimit_softether_test_NativePacketSocketPair_nativeWrite (
+    JNIEnv *env, jclass clazz, jint fd, jbyteArray packet)
+{
+    jsize length;
+    jbyte *bytes;
+    ssize_t written;
+
+    if (fd < 0 || packet == NULL)
+        return -EINVAL;
+    length = (*env)->GetArrayLength (env, packet);
+    if (length <= 0 || length > 65535)
+        return -EINVAL;
+    bytes = (*env)->GetByteArrayElements (env, packet, NULL);
+    if (!bytes)
+        return -ENOMEM;
+    written = write (fd, bytes, (size_t)length);
+    (*env)->ReleaseByteArrayElements (env, packet, bytes, JNI_ABORT);
+    if (written < 0)
+        return -errno;
+    return written == length ? (jint)written : -EIO;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_vn_unlimit_softether_test_NativePacketSocketPair_nativeRead (
+    JNIEnv *env, jclass clazz, jint fd, jint timeout_ms)
+{
+    uint8_t buffer[65535];
+    struct pollfd pfd;
+    ssize_t count;
+    jbyteArray result;
+
+    if (fd < 0 || timeout_ms < 0)
+        return NULL;
+    pfd.fd = fd;
+    pfd.events = POLLIN;
+    pfd.revents = 0;
+    do {
+        count = poll (&pfd, 1, timeout_ms);
+    } while (count < 0 && errno == EINTR);
+    if (count <= 0 || !(pfd.revents & POLLIN))
+        return NULL;
+
+    count = read (fd, buffer, sizeof (buffer));
+    if (count <= 0)
+        return NULL;
+    result = (*env)->NewByteArray (env, (jsize)count);
+    if (!result)
+        return NULL;
+    (*env)->SetByteArrayRegion (env, result, 0, (jsize)count,
+                                (const jbyte *)buffer);
+    return result;
+}
+
+JNIEXPORT void JNICALL
+Java_vn_unlimit_softether_test_NativePacketSocketPair_nativeClose (
+    JNIEnv *env, jclass clazz, jint fd)
+{
+    if (fd >= 0)
+        close (fd);
+}
