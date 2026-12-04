@@ -258,6 +258,12 @@ jobs:
         # explicitly so CIDR planner regressions cannot remain invisible.
         run: ./gradlew :routingCore:test :SoftEtherClient:testDebugUnitTest
 
+      - name: Compile SoftEther Android instrumentation tests
+        # Build the Android test APK so test-only JNI code and Kotlin test
+        # declarations are compiled in CI. Execution still requires a device or
+        # emulator and is deliberately not reported as an executed test here.
+        run: ./gradlew :SoftEtherClient:assembleDebugAndroidTest
+
       - name: Assemble installable Pro Debug APK
         # Always produce a phone-installable artifact on feature branches,
         # independently of the private release-signing secrets.
