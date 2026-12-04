@@ -183,3 +183,51 @@ must remain VPN-routed.
 
 This milestone is an architecture/test spike only; it does not change any of
 the three production VPN engines or their TUN ownership.
+
+
+## Per-flow route policy proof — implementation update (2026-12-04)
+
+A small pure-JVM policy seam has been added in `routingCore/DomainRoutePolicy.kt`.
+It accepts the hostname already attributed to an individual flow and returns
+`DIRECT` only when that hostname matches an enabled Iranian domain rule.
+Missing, blank, malformed, or unmatched hostname context always returns
+`VPN`. Unit tests cover two different hostnames that may share one CDN IP and
+verify that their decisions remain independent.
+
+This is intentionally not connected to packet forwarding. The policy does not
+claim to discover the hostname of an arbitrary encrypted flow. A production
+adapter still needs a reliable, per-flow attribution source; a DNS cache lookup
+by destination IP is insufficient, especially when multiple names share an
+address or when DNS is encrypted/bypassed.
+
+### Confirmed current SoftEther packet path
+
+A direct source trace of `ConnectionController.startDataForwarding()` confirms
+that every packet read by `TunTerminal` is currently passed to
+`client.send(buffer, offset, length)`, i.e. into the SoftEther VPN transport.
+The existing callback is an interception/observation seam, but it has no
+alternate direct-network return path. The reverse path writes received packets
+back into TUN. Consequently, inserting a domain decision before `client.send`
+would drop or strand DIRECT packets unless a complete TCP/UDP flow forwarder
+and reverse-packet implementation were added.
+
+SoftEther's existing split-routing implementation is instead destination-CIDR
+based at TUN construction time: it subtracts bypass CIDRs from positive routes
+on API 24–32 and uses Android `excludeRoute()` on API 33+. That OS route choice
+cannot distinguish two hostnames that resolve to the same IP.
+
+### Implementation boundary
+
+- Do not treat `DomainIpMappingCache.isAddressSafeToBypass()` as proof of
+  per-flow hostname identity. It can reject observed mixed-domain addresses,
+  but cannot account for an unobserved hostname using the same CDN address.
+- Do not connect `DomainRoutePolicy` to production until a transport adapter
+  can honor both DIRECT and VPN decisions without packet loss, routing loops,
+  or leaks.
+- A credible next prototype needs a controlled TUN harness that can establish
+  one TCP and one UDP flow on each outbound, deliver return traffic, and prove
+  correct isolation for two hostnames sharing an address. It must also test
+  fragments, IPv4/IPv6, DNS over TCP, network changes, and fail-closed behavior.
+- OpenVPN remains a separate integration problem because its engine owns the
+  TUN descriptor through its process thread; it cannot simply reuse the
+  SoftEther/SSTP Kotlin callback.
