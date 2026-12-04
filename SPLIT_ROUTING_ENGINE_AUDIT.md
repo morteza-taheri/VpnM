@@ -110,3 +110,44 @@ The next code change should be an isolated architecture spike and test harness, 
 - sing-box release notes for OpenVPN endpoint introduction: https://sing-box.sagernet.org/changelog/
 - V2rayNG routing configuration source: https://github.com/2dust/v2rayNG/blob/master/V2rayNG/app/src/main/java/com/v2ray/ang/core/CoreConfigManager.kt
 - V2rayNG routing/DNS context builder: https://github.com/2dust/v2rayNG/blob/master/V2rayNG/app/src/main/java/com/v2ray/ang/core/CoreConfigContextBuilder.kt
+
+
+## Packet-path spike — engine integration seams (2026-12-04)
+
+A source-level inspection was performed on the active branch after the previous audit. This narrows the custom-classifier option, but does not yet prove that arbitrary flows can be forwarded safely to both physical-network sockets and the existing VPN protocol transports.
+
+### SoftEther
+
+- `SoftEtherClient/.../terminal/TunTerminal.kt` owns a `ParcelFileDescriptor`, reads one IP packet at a time, and exposes an `onPacket(buffer, offset, length)` callback.
+- It also exposes packet write methods back to the TUN.
+- This is a usable interception seam for observing/classifying packets before they enter the SoftEther transport.
+- It is **not** by itself a direct-network forwarding API. Sending an arbitrary TCP/UDP flow outside the VPN still requires a flow/transport implementation and correct return-packet handling.
+
+### SSTP
+
+- `sstpClient/.../terminal/IPTerminal.kt` establishes the TUN and retains input/output streams.
+- The terminal exposes `readPacket(ByteBuffer)` and `writePacket(...)`, which are called by the SSTP PPP data path.
+- This provides a packet boundary where a classifier could be inserted.
+- Like SoftEther, it does not expose a generic direct TCP/UDP socket forwarder or a common outbound interface.
+
+### OpenVPN
+
+- `vpnLib/.../core/OpenVPNService.java` establishes the Android TUN in `openTun()` and returns its `ParcelFileDescriptor`.
+- The descriptor is consumed by the OpenVPN process thread (`OpenVPNThread` / OpenVPN 3 management path), rather than a shared Kotlin packet loop in `OpenVPNService`.
+- A Java-side packet classifier cannot be added safely by simply observing the service class; it would require a supported native-engine hook or a deliberate change to TUN ownership/descriptor handoff.
+- This is a materially different integration seam from the SoftEther and SSTP Kotlin packet loops.
+
+### Consequence
+
+The three engines do not currently share a stable packet ingress/egress abstraction. Adding a DNS observer alone would only improve the domain-to-IP cache; it would not select an outbound for new connections. Adding an IP-to-domain lookup to the existing static route builder would still be unsafe because a shared IP can serve matching and nonmatching hostnames, and the Android route decision is destination-IP based rather than per-flow/domain based.
+
+The custom-classifier track therefore needs an explicit **single TUN owner + transport adapters** design, or a proven per-engine packet/flow forwarding implementation. It must not be presented as a small shared utility change.
+
+### Next proof gates
+
+1. Build a minimal packet metadata parser for IPv4/IPv6 TCP/UDP, including fragmentation and extension-header handling, with bounded tests. It must only classify metadata and must not change routes.
+2. Define a transport contract for direct sockets and VPN-bound flows, including TCP stream semantics, UDP datagrams, DNS interception, return traffic, socket protection/binding, MTU and ICMP behavior.
+3. Prove one end-to-end flow on a dedicated test harness before connecting any production VPN engine.
+4. Only after that proof, decide whether the same contract can be implemented for all three engines or whether a single TUN owner with protocol adapters is required.
+
+Until these gates pass, production behavior remains unchanged and unknown traffic remains VPN-routed.
