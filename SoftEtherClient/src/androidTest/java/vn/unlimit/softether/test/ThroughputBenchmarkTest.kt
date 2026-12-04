@@ -294,9 +294,10 @@ class ThroughputBenchmarkTest {
         val tlsLock = Any()
         val buf = ByteArray(65535)
         val lengths = IntArray(32)
+        val eventOut = IntArray(1)
 
         fun drain(c: SoftEtherClient, h: Long): Int = synchronized(tlsLock) {
-            c.nativeReceiveBatch(h, buf, buf.size, lengths, lengths.size)
+            c.nativeReceiveBatch(h, buf, buf.size, lengths, lengths.size, eventOut)
         }
         fun push(f: ByteArray): Int = synchronized(tlsLock) {
             txClient.sendRaw(txHandle, f)
@@ -306,7 +307,7 @@ class ThroughputBenchmarkTest {
             var iter = 0
             while (!stop.get()) {
                 synchronized(tlsLock) {
-                    val t = rxClient.nativeReceiveBatch(rxHandle, buf, buf.size, lengths, lengths.size)
+                    val t = rxClient.nativeReceiveBatch(rxHandle, buf, buf.size, lengths, lengths.size, eventOut)
                     if (t > 0) {
                         rxBytes.addAndGet(t.toLong())
                         for (l in lengths) { if (l == 0) break; rxPkts.incrementAndGet() }
@@ -315,7 +316,7 @@ class ThroughputBenchmarkTest {
                     // keepalives never stall its write queue. Rare because
                     // its poll() blocks 100 ms when there is nothing to read.
                     if (iter % 100 == 0) {
-                        txClient.nativeReceiveBatch(txHandle, buf, buf.size, lengths, lengths.size)
+                        txClient.nativeReceiveBatch(txHandle, buf, buf.size, lengths, lengths.size, eventOut)
                     }
                 }
                 repeat(16) {
