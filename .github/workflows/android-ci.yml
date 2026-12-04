@@ -249,7 +249,7 @@ jobs:
         # Rebuild the pinned upstream tag with our readiness-state JNI patch.
         # This is an isolated native validation; the app does not package or
         # enable Hev until the relay and device-level proof gates are complete.
-        run: bash scripts/verify-hev-2.20.0-patch.sh
+        run: HEV_OUTPUT_DIR="$GITHUB_WORKSPACE/SoftEtherClient/src/androidTest/jniLibs" bash scripts/verify-hev-2.20.0-patch.sh
 
       - name: Build OpenSSL headers
         run: |
