@@ -6,7 +6,10 @@
 #include <android/log.h>
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/if_tun.h>
+#include <net/if.h>
 #include <poll.h>
+#include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <sys/uio.h>
 #include <unistd.h>
@@ -519,6 +522,8 @@ JNIEXPORT jobject JNICALL Java_vn_unlimit_softether_test_PacketSocketPairInstrum
     JNIEnv *env, jobject thiz) {
     int fds[2] = {-1, -1};
     int flags0, flags1;
+    int nonblock = 1;
+    struct ifreq tun_ifr;
     int error = 0;
     const char *message = "SOCK_DGRAM socketpair packet round-trip passed";
     const uint8_t packet_a[] = {
@@ -541,6 +546,28 @@ JNIEXPORT jobject JNICALL Java_vn_unlimit_softether_test_PacketSocketPairInstrum
     if (socketpair(AF_UNIX, SOCK_DGRAM, 0, fds) != 0) {
         error = errno;
         message = "socketpair(AF_UNIX, SOCK_DGRAM) failed";
+        goto done;
+    }
+
+    // Mirror Hev's tunnel_init(): it enables O_NONBLOCK through FIONBIO.
+    if (ioctl(fds[0], FIONBIO, &nonblock) != 0) {
+        error = errno;
+        message = "Hev-compatible FIONBIO ioctl failed on packet socketpair";
+        goto done;
+    }
+    flags0 = fcntl(fds[0], F_GETFL, 0);
+    if (flags0 < 0 || !(flags0 & O_NONBLOCK)) {
+        error = (flags0 < 0) ? errno : EPROTO;
+        message = "FIONBIO did not enable non-blocking mode";
+        goto done;
+    }
+
+    // Hev probes TUNGETIFF for offload. Socketpairs must fall back to plain packets.
+    memset(&tun_ifr, 0, sizeof(tun_ifr));
+    errno = 0;
+    if (ioctl(fds[0], TUNGETIFF, &tun_ifr) == 0 || errno == 0) {
+        error = EPROTO;
+        message = "socketpair unexpectedly passed TUNGETIFF offload probe";
         goto done;
     }
 
