@@ -262,3 +262,41 @@ forward packets. The successful CI run for the preceding commit built both
 debug and signed ARM64 release APKs, but those APKs predate this exact-flow
 policy commit. A fresh CI run is required before treating any artifact as
 representative of this milestone.
+
+## Cross-engine packet-path verification — SSTP and OpenVPN (2026-12-04)
+
+A follow-up source trace was completed to determine whether the existing Kotlin packet seams can be reused across engines.
+
+### SSTP packet path
+
+- `sstpClient/.../terminal/IPTerminal.kt` owns the TUN descriptor and exposes `readPacket(ByteBuffer)` and `writePacket(...)`.
+- `sstpClient/.../io/OutgoingManager.kt` reads IP packets from that terminal, identifies IPv4/IPv6 PPP protocol, wraps them in SSTP data frames, and sends them through `sslTerminal.send(...)`.
+- The receive side is a separate PPP/SSTP path that eventually writes IP packets back through the IP terminal.
+- This is a viable observation/interception point, but the current code still has only one VPN outbound. It does not implement direct TCP/UDP socket forwarding, per-flow socket protection/binding, packet synthesis, or return-path translation.
+
+### OpenVPN packet path
+
+- `vpnLib/.../core/OpenVPNService.java` creates the Android TUN in `openTun()`, applies include/exclude CIDR routes, and returns the descriptor.
+- The descriptor is handed to the OpenVPN engine process path (`OpenVPNThread` / native OpenVPN executable). The Java service does not read and dispatch each IP packet.
+- A Java/Kotlin classifier inserted in the service would therefore not see the live packet stream. A real integration requires an explicit supported native callback/engine modification or a deliberate TUN ownership redesign.
+
+### Verified integration matrix
+
+| Engine | Live packet seam in current code | Existing VPN outbound | Direct per-flow outbound + return path |
+|---|---|---|---|
+| SoftEther | Kotlin TUN read callback in `TunTerminal` / `ConnectionController` | `client.send(...)`, reverse receive writes to TUN | Not implemented |
+| SSTP | Kotlin `IPTerminal.readPacket/writePacket` via `OutgoingManager` | PPP/SSTP over `sslTerminal` | Not implemented |
+| OpenVPN | Native engine owns the TUN descriptor | Native OpenVPN process | No Java-side packet seam; not implemented |
+
+### Engineering decision
+
+There is no shared, production-ready packet dispatcher across these three engines. SoftEther and SSTP expose Kotlin packet boundaries but still require a complete direct-flow transport and return-path implementation. OpenVPN has a fundamentally different descriptor ownership model. A shared policy object alone cannot solve these differences.
+
+The next safe implementation milestone is therefore a **standalone transport-adapter proof**, kept outside production engine wiring:
+1. Define an adapter contract for packet ingress, VPN forwarding, direct socket lifecycle, reverse packet delivery, DNS handling, cancellation, MTU and ICMP behavior.
+2. Implement a controlled TUN test harness for one TCP flow and one UDP flow, with both DIRECT and VPN-bound paths and observable return packets.
+3. Add shared-CDN tests where two hostnames resolve to the same address but retain independent flow identities.
+4. Add failure tests for fragments, IPv6, QUIC, encrypted DNS, ECH, timeouts, network handover and adapter shutdown.
+5. Only after this passes, implement engine-specific adapters and prove all three engines independently. Do not enable the setting or advertise domain routing before all supported engines meet the same acceptance criteria.
+
+This milestone is intentionally documentation and architecture verification only. It does not modify the three VPN engines, change TUN ownership, or enable domain-based bypass. The safe default remains VPN for every unclassified flow.
