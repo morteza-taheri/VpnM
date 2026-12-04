@@ -151,3 +151,35 @@ The custom-classifier track therefore needs an explicit **single TUN owner + tra
 4. Only after that proof, decide whether the same contract can be implemented for all three engines or whether a single TUN owner with protocol adapters is required.
 
 Until these gates pass, production behavior remains unchanged and unknown traffic remains VPN-routed.
+
+## Packet metadata parser spike — implementation update (2026-12-04)
+
+The first isolated packet-parser milestone is now implemented in
+`routingCore/IpPacketMetadataParser.kt` with JVM tests.
+
+- Parses IPv4 and IPv6 source/destination addresses and TCP/UDP ports.
+- Handles IPv4 options by honoring IHL, IPv4 first/non-initial fragments, and
+  IPv6 Hop-by-Hop, Routing, Destination Options, AH and Fragment headers.
+- Non-initial fragments deliberately expose no ports.
+- Unknown upper-layer protocols are reported as `OTHER`; malformed or
+  unsupported extension chains are rejected rather than guessed.
+- The parser is pure Kotlin/JVM code. It does not open sockets, inspect TLS
+  SNI/QUIC, forward packets, own a TUN, or select a direct/VPN outbound.
+
+The split-routing master switch now defaults to **OFF** consistently in the
+settings UI, routing snapshot provider and first-run bootstrap. This aligns
+runtime behavior with the design's fail-safe requirement: with a fresh install,
+the default path remains the selected VPN. The Iranian IP source may be opted
+into by the user after enabling split routing.
+
+The domain feed repository is implemented as a validated cache component, but
+it is not yet connected to startup/settings or a live packet classifier. No
+domain-based bypass is active. A DNS-to-IP observation is not sufficient proof
+that a given flow belongs to a domain when CDN addresses are shared. The next
+milestone must correlate each flow with reliable domain context and demonstrate
+that an Iranian hostname and a non-Iranian hostname sharing one address receive
+different outbound decisions. Until then, domain traffic and uncertain traffic
+must remain VPN-routed.
+
+This milestone is an architecture/test spike only; it does not change any of
+the three production VPN engines or their TUN ownership.
