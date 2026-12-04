@@ -1,0 +1,171 @@
+From 2.20.0
+Subject: [PATCH] android: expose truthful Hev service readiness and exit status
+
+This patch is intended for the pinned upstream tag heiher/hev-socks5-tunnel
+2.20.0. It keeps TProxyIsRunning() for compatibility and adds
+TProxyGetState()/TProxyGetLastError(). READY is emitted only after the
+configuration has parsed and hev_socks5_tunnel_init() has succeeded.
+
+--- a/src/hev-main.c
++++ b/src/hev-main.c
+@@
+ #include "hev-main.h"
+ 
++#ifdef ANDROID
++/* Implemented by hev-jni.c in the Android shared-library build. */
++extern void hev_android_set_ready (void);
++#endif
++
+ static int
+ hev_socks5_tunnel_main_inner (int tun_fd)
+@@
+     res = hev_socks5_tunnel_init (tun_fd);
+     if (res < 0)
+         goto free_task_sys;
+ 
++#ifdef ANDROID
++    /* Configuration and tunnel/gateway initialization are now complete. */
++    hev_android_set_ready ();
++#endif
+     hev_socks5_tunnel_run ();
+--- a/src/hev-jni.c
++++ b/src/hev-jni.c
+@@
+ static atomic_int is_running;
++/*
++ * 0 STOPPED, 1 STARTING, 2 READY, 3 STOPPING, 4 FAILED.
++ * is_running is retained for source/API compatibility; it is NOT readiness.
++ */
++static atomic_int service_state;
++static atomic_int stop_requested;
++static atomic_int last_error;
+ static int thread_joinable;
+@@
+ static jboolean native_is_running (JNIEnv *env, jobject thiz);
++static jint native_get_state (JNIEnv *env, jobject thiz);
++static jint native_get_last_error (JNIEnv *env, jobject thiz);
+ static jlongArray native_get_stats (JNIEnv *env, jobject thiz);
+@@
+     { "TProxyIsRunning", "()Z", (void *)native_is_running },
++    { "TProxyGetState", "()I", (void *)native_get_state },
++    { "TProxyGetLastError", "()I", (void *)native_get_last_error },
+     { "TProxyGetStats", "()[J", (void *)native_get_stats },
+ };
+ 
++void
++hev_android_set_ready (void)
++{
++    int expected = 1; /* STARTING */
++
++    /* Do not overwrite STOPPING if stop raced with initialization. */
++    atomic_compare_exchange_strong_explicit (
++        &service_state, &expected, 2,
++        memory_order_release, memory_order_relaxed);
++}
++
+@@
+ thread_handler (void *data)
+ {
+     ThreadData *tdata = data;
++    int res;
+ 
+-    hev_socks5_tunnel_main (tdata->path, tdata->fd);
++    res = hev_socks5_tunnel_main (tdata->path, tdata->fd);
++    atomic_store_explicit (&last_error, res, memory_order_release);
++
++    if (res < 0) {
++        atomic_store_explicit (&service_state, 4, memory_order_release);
++    } else if (atomic_load_explicit (&stop_requested, memory_order_acquire)) {
++        atomic_store_explicit (&service_state, 0, memory_order_release);
++    } else {
++        /* An unsolicited worker exit is not a successful READY service. */
++        atomic_store_explicit (&last_error, -1, memory_order_release);
++        atomic_store_explicit (&service_state, 4, memory_order_release);
++    }
+ 
+     atomic_store_explicit (&is_running, 0, memory_order_release);
+@@
+     if (atomic_load_explicit (&is_running, memory_order_acquire))
+         goto exit;
+@@
+     tdata = malloc (sizeof (ThreadData));
+-    if (!tdata)
++    if (!tdata) {
++        atomic_store_explicit (&last_error, -12, memory_order_release); /* ENOMEM */
++        atomic_store_explicit (&service_state, 4, memory_order_release);
+         goto exit;
++    }
+@@
+     if (!bytes) {
+         free (tdata);
++        atomic_store_explicit (&last_error, -12, memory_order_release);
++        atomic_store_explicit (&service_state, 4, memory_order_release);
+         goto exit;
+@@
+     if (!tdata->path) {
+         free (tdata);
++        atomic_store_explicit (&last_error, -12, memory_order_release);
++        atomic_store_explicit (&service_state, 4, memory_order_release);
+         goto exit;
+     }
+ 
++    atomic_store_explicit (&stop_requested, 0, memory_order_release);
++    atomic_store_explicit (&last_error, 0, memory_order_release);
++    atomic_store_explicit (&service_state, 1, memory_order_release); /* STARTING */
+     atomic_store_explicit (&is_running, 1, memory_order_release);
+     res = pthread_create (&work_thread, NULL, thread_handler, tdata);
+     if (res != 0) {
+         atomic_store_explicit (&is_running, 0, memory_order_release);
++        atomic_store_explicit (&last_error, -res, memory_order_release);
++        atomic_store_explicit (&service_state, 4, memory_order_release);
+         free (tdata->path);
+@@
+     if (!thread_joinable)
+         goto exit;
+ 
+-    if (atomic_load_explicit (&is_running, memory_order_acquire))
++    if (atomic_load_explicit (&is_running, memory_order_acquire)) {
++        atomic_store_explicit (&service_state, 3, memory_order_release); /* STOPPING */
++        atomic_store_explicit (&stop_requested, 1, memory_order_release);
+         hev_socks5_tunnel_quit ();
++    }
+     res = pthread_join (work_thread, NULL);
+ 
+     thread_joinable = 0;
+     atomic_store_explicit (&is_running, 0, memory_order_release);
++    if (res == 0) {
++        atomic_store_explicit (&service_state, 0, memory_order_release);
++    } else {
++        atomic_store_explicit (&last_error, -res, memory_order_release);
++        atomic_store_explicit (&service_state, 4, memory_order_release);
++    }
+@@
+ native_is_running (JNIEnv *env, jobject thiz)
+@@
+ }
+ 
++static jint
++native_get_state (JNIEnv *env, jobject thiz)
++{
++    return atomic_load_explicit (&service_state, memory_order_acquire);
++}
++
++static jint
++native_get_last_error (JNIEnv *env, jobject thiz)
++{
++    return atomic_load_explicit (&last_error, memory_order_acquire);
++}
++
+--- a/android/hev/htproxy/TProxyService.java
++++ b/android/hev/htproxy/TProxyService.java
+@@
+     public static native boolean TProxyIsRunning();
+ 
++    /** 0 STOPPED, 1 STARTING, 2 READY, 3 STOPPING, 4 FAILED. */
++    public static native int TProxyGetState();
++
++    /** Native return/error code; zero means no recorded error. */
++    public static native int TProxyGetLastError();
++
+     public static native long[] TProxyGetStats();
+ }
