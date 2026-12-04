@@ -339,3 +339,46 @@ Do not integrate the library into the app yet. First build a small isolated Andr
 No Hev dependency, native library, Android service, or production packet path has been added in this commit. Existing VPN engines and the safe VPN default remain unchanged.
 
 Upstream reference: https://github.com/heiher/hev-socks5-tunnel
+## SoftEther split-transport spike — proposed single-TUN fan-out (2026-12-04)
+
+A deeper review of the current SoftEther data path and the upstream Hev Android JNI contract identified a possible prototype architecture that does **not** require replacing SoftEther or establishing a second Android VPN.
+
+### Existing SoftEther seams (confirmed in source)
+
+- `ConnectionController.startDataForwarding()` owns the single TUN read callback.
+- Each packet currently goes directly to `client.send(buffer, offset, length)`.
+- A separate receive coroutine drains `client.receiveBatchWithEvent(...)` and writes every received packet back through `TunTerminal`.
+- `SoftEtherClient` exposes slice-based send, batched receive, and native socket-FD access. Its VPN transport sockets are protected by `VpnService.protect()` before TUN establishment.
+- The controller currently has no per-flow direct socket transport, TCP state machine, UDP relay, or packet reinjection API beyond writing complete IP packets to the TUN.
+
+### Candidate fan-out architecture
+
+Prototype only, behind a test harness and disabled by default:
+
+1. Keep the Android VPN TUN owned by `SoftEtherVpnService` / `ConnectionController`.
+2. The TUN reader parses each packet and asks `FlowRoutePolicy` for a decision. Missing or ambiguous domain evidence remains VPN.
+3. VPN decisions continue through the existing `client.send(...)` path, unchanged.
+4. DIRECT decisions are sent to a **separate packet channel** consumed by HevSocks5Tunnel, rather than to the Android VPN TUN descriptor itself. A Unix `SOCK_DGRAM` socketpair is a candidate because it preserves packet boundaries and can provide a bidirectional packet channel; its compatibility with Hev's Android implementation must be experimentally verified before use.
+5. Hev's configured SOCKS5 upstream is a local SOCKS5 relay owned by the app. That relay opens TCP/UDP sockets only after explicitly protecting them from the VPN and binding them to the selected physical Android `Network`. It must fail closed if protection or binding fails.
+6. Packets synthesized by Hev for DIRECT flows return through the packet channel and are written to the original Android TUN. VPN receive packets continue to be written through the existing path. A shared serialized TUN writer is required so the two return paths cannot interleave or race.
+7. The flow decision must be pinned for the lifetime of a flow. No packet in an established flow may switch between DIRECT and VPN because later evidence changes.
+
+### Critical feasibility checks before coding
+
+- Confirm Hev accepts a packet-oriented file descriptor such as a connected Unix datagram socket, not only an Android/Linux TUN fd with TUN-specific ioctls or assumptions. The upstream Android JNI currently accepts one integer fd and runs a blocking TUN-to-SOCKS5 loop; this is not proof of socketpair compatibility.
+- Implement and test a local SOCKS5 server with TCP CONNECT and UDP ASSOCIATE. Every outbound socket must be protected and explicitly bound to the current physical Network before connect/send. UDP relay association, DNS resolution, IPv6 and network handover need separate tests.
+- Ensure the local SOCKS5 server's own listener/accepted sockets do not recurse through the VPN. The upstream socket must be direct-only; never silently fall back to an unprotected socket.
+- Verify the packet channel preserves packet boundaries, backpressure, shutdown and full-duplex return delivery. No packet may be dropped silently when the direct side is congested.
+- Add a single TUN writer abstraction and serialize VPN and DIRECT return packets.
+- Keep the DIRECT classifier fail-closed. DNS-to-IP association alone remains insufficient for shared CDN addresses. Until reliable hostname-to-exact-flow evidence exists, the prototype must use synthetic test evidence only.
+
+### Explicit scope of the next proof
+
+The first spike should test the **transport fan-out only**, using synthetic flow decisions:
+- one synthetic TCP flow goes through the Hev -> local SOCKS5 -> protected physical Network path and receives a valid reply;
+- one synthetic UDP flow goes through UDP ASSOCIATE and receives a valid reply;
+- one VPN-classified flow continues through the existing SoftEther `client.send/receive` path;
+- shared-destination flows retain independent route decisions;
+- socket protection failure, missing physical Network, relay failure, channel closure and handover all fail closed.
+
+This does not yet implement production domain routing. It is a feasibility design, not an enabled code path. No new native dependency, TUN owner, route, service, or packet-forwarding behavior is introduced by this document update.
