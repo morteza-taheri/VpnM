@@ -49,7 +49,8 @@ class IranDomainRulesRepository(
                 val feed = fetch(feedUrl, isChecksum = false)
                 val checksum = fetch(checksumUrl, isChecksum = true)
                     .trim()
-                    .substringBefore(Regex("\\s+"))
+                    .split(Regex("\\s+"))
+                    .first()
                     .lowercase()
                 require(checksum.matches(Regex("[a-f0-9]{64}"))) {
                     "Invalid domain feed checksum"
@@ -62,7 +63,7 @@ class IranDomainRulesRepository(
                     fetchedAtMillis = System.currentTimeMillis(),
                     domains = parsed.domains,
                     sourceUrl = feed.second,
-                    sha256 = actual,
+                    sha256 = sha256(parsed.domains.joinToString("\\n") + "\\n"),
                 )
                 writeAtomically(snapshot)
                 return@withContext snapshot
