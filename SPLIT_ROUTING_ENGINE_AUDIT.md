@@ -231,3 +231,34 @@ cannot distinguish two hostnames that resolve to the same IP.
 - OpenVPN remains a separate integration problem because its engine owns the
   TUN descriptor through its process thread; it cannot simply reuse the
   SoftEther/SSTP Kotlin callback.
+
+
+## Exact-flow evidence gate — implementation update (2026-12-04)
+
+The next pure-JVM milestone adds `IpFlowKey`, `FlowDomainEvidence`, and
+`FlowRoutePolicy` in `routingCore/FlowRoutePolicy.kt`.
+
+- The flow key includes IP version, transport, source/destination addresses,
+  and source/destination ports. A destination IP alone cannot identify a flow.
+- The policy accepts only evidence explicitly bound to that exact five-tuple.
+  It rejects missing ports, fragmented packets, unsupported transports,
+  mismatched tuples, malformed hostnames, empty rule sets, future timestamps,
+  and expired evidence.
+- A matching, valid hostname can return DIRECT; every other case returns VPN.
+- Tests cover a matching flow, a different flow using the same possible CDN
+  destination, stale/future evidence, malformed and unmatched names, missing
+  evidence, fragments, and unsupported transports.
+
+This is still a policy contract, not a hostname discovery mechanism. No code
+currently produces trustworthy per-flow hostname evidence from live traffic.
+In particular, the DNS cache is not an acceptable producer: an IP-to-domain
+association cannot safely bind a new connection to one hostname on a shared
+CDN. A future producer must demonstrate exact flow attribution (including
+stream reassembly / TLS or QUIC hostname visibility where applicable) and
+must fail closed when ECH, encrypted DNS, ambiguity, or timing prevents it.
+
+The new policy is not connected to SoftEther, SSTP, or OpenVPN and cannot
+forward packets. The successful CI run for the preceding commit built both
+debug and signed ARM64 release APKs, but those APKs predate this exact-flow
+policy commit. A fresh CI run is required before treating any artifact as
+representative of this milestone.
