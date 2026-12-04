@@ -151,6 +151,8 @@ class NativeConnectionTest {
     // struct field conn->connect_mutex; no server, no live tunnel.
     private external fun nativeTestSoftetherConnectWithHubTakesLock(): NativeTestResult
     private external fun nativeTestReconnectNoInfoReturns(): NativeTestResult
+    // SPLIT-ROUTING SPIKE — Android kernel SOCK_DGRAM packet-channel proof.
+    private external fun nativeTestPacketSocketPairRoundTrip(): NativeTestResult
 
     @After
     fun tearDown() {
