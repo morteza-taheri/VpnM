@@ -515,7 +515,7 @@ JNIEXPORT jobject JNICALL Java_vn_unlimit_softether_test_NativeConnectionTest_na
 // SPLIT-ROUTING SPIKE — hermetic Android SOCK_DGRAM packet-channel test.
 // This proves the Android kernel's packet-preserving full-duplex socketpair
 // behavior used by the proposed Hev adapter. It does NOT load or start Hev.
-JNIEXPORT jobject JNICALL Java_vn_unlimit_softether_test_NativeConnectionTest_nativeTestPacketSocketPairRoundTrip(
+JNIEXPORT jobject JNICALL Java_vn_unlimit_softether_test_PacketSocketPairInstrumentationTest_nativeTestPacketSocketPairRoundTrip(
     JNIEnv *env, jobject thiz) {
     int fds[2] = {-1, -1};
     int flags0, flags1;
