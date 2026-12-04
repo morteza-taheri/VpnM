@@ -417,7 +417,7 @@ The upstream heiher/hev-socks5-tunnel Android implementation was reviewed at sou
 - TProxyStopService() requests Hev shutdown and joins the worker thread. Stop/join must complete before either endpoint is closed or reused.
 - The upstream Android JNI wrapper sets is_running when the worker is created, before the worker has reported that configuration parsing and tunnel initialization succeeded. Therefore TProxyIsRunning()==true is not a readiness guarantee. A production adapter must expose a separate initialized/failed state (or add a JNI readiness/error callback) before it starts feeding packets.
 - The external fd is consumed with packet-oriented read/write/writev and poll. The Android instrumentation test now also checks the exact FIONBIO ioctl used by Hev and verifies TUNGETIFF fails harmlessly for a socketpair. The user's successful device run established packet boundaries and full-duplex behavior; this added check closes the next source-derived compatibility gap after CI and a later device rerun.
-- Upstream publishes an Android AAR and per-ABI libraries. Version 2.20.0 is a stable tagged release; snapshot is moving. Adoption must pin the version, verify the AAR checksum, and preserve the MIT license and notices.
+- Upstream publishes an Android AAR and per-ABI libraries. Version 2.20.0 is a stable tagged release; snapshot is moving. The GitHub release metadata reports AAR SHA-256 ae8a2e96b80b4eccccd037805a4bb4a278090c89dbcae8bc6fcb7634e9a255b9 (617,551 bytes), and the arm64-v8a standalone library SHA-256 88b67182d6db79e880fa9a5aee850cf9ebf094efa56cb42d195ee0308085dd42. Pin the version and verify the AAR checksum before packaging; preserve the MIT license and notices.
 
 ### Required local SOCKS5 relay contract
 
