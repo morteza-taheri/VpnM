@@ -6,6 +6,18 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 HEV="$WORK/hev-socks5-tunnel"
 
+# The Android SDK container does not include Python by default. The readiness
+# transformer is intentionally kept as a small, auditable Python script.
+if ! command -v python3 >/dev/null 2>&1; then
+  if command -v apt-get >/dev/null 2>&1 && [[ "$(id -u)" -eq 0 ]]; then
+    apt-get update
+    DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends python3
+  else
+    echo "::error::python3 is required to apply the pinned Hev readiness patch"
+    exit 1
+  fi
+fi
+
 git clone --recursive --depth 1 --branch 2.20.0 \
   https://github.com/heiher/hev-socks5-tunnel.git "$HEV"
 HEV_SOURCE="$HEV" python3 "$ROOT/scripts/patch_hev_readiness.py"
