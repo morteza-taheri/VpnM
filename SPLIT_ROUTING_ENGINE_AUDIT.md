@@ -382,3 +382,24 @@ The first spike should test the **transport fan-out only**, using synthetic flow
 - socket protection failure, missing physical Network, relay failure, channel closure and handover all fail closed.
 
 This does not yet implement production domain routing. It is a feasibility design, not an enabled code path. No new native dependency, TUN owner, route, service, or packet-forwarding behavior is introduced by this document update.
+
+## Hev packet-channel compatibility source review — 2026-12-04
+
+The upstream implementation was inspected beyond the JNI signature. This narrows the socketpair question from an assumption to a source-level compatibility result:
+
+- Android JNI passes the supplied descriptor unchanged to `hev_socks5_tunnel_main(..., fd)`; the worker thread does not duplicate or reinterpret it.
+- For an externally supplied descriptor, `tunnel_init()` calls `ioctl(fd, FIONBIO, ...)`, assigns it to `tun_fd`, and calls `hev_tunnel_set_offload(tun_fd, offload)`.
+- On Linux/Android, `hev_tunnel_set_offload()` probes `TUNGETIFF`. If that ioctl fails, it returns immediately with `tun_vnet_hdr_sz = 0` and plain-packet mode. It does not reject the external descriptor.
+- The actual packet loop uses `hev_task_io_read()` to read one packet into an MTU-sized buffer; reverse packets use `write()` for a single pbuf or `writev()` for a chained pbuf. The event loop registers the descriptor with `hev_task_add_fd(..., POLLIN)`.
+- A connected Unix `SOCK_DGRAM` socketpair provides message boundaries and supports poll/read/write/writev. This matches the packet-oriented operations used by Hev when virtio-net/TUN offload probing falls back to plain packets. A datagram socketpair therefore appears source-compatible as an external packet fd; unlike a stream socket, it does not merge adjacent IP packets.
+
+### Result and remaining runtime gates
+
+**Source-level compatibility: supported in principle; Android runtime proof is still required.** This does not yet prove the prototype works on Android. Before integrating it, the instrumentation spike must verify:
+1. `socketpair(AF_UNIX, SOCK_DGRAM | SOCK_NONBLOCK | SOCK_CLOEXEC)` is available on the minimum supported Android API/device and the JNI library accepts one endpoint.
+2. A packet written on the app endpoint is received by Hev as exactly one intact packet, and a Hev-generated reverse packet arrives as exactly one datagram on the peer endpoint.
+3. MTU-sized packets, IPv4/IPv6, queue saturation, poll wakeup, descriptor shutdown and Hev stop/restart all behave correctly.
+4. The configured MTU is enforced by the packet adapter. Do not enable GSO/CSUM offloads on the socketpair; keep plain packet mode.
+5. The app closes both endpoints only after the Hev worker has stopped and joined.
+
+No socketpair, native library, SOCKS5 relay, or production packet forwarding has been added to VpnM by this review. The direct path remains disabled and all production traffic continues to use the existing VPN path unless the user explicitly changes settings that are currently inactive.
