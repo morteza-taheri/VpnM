@@ -8,7 +8,7 @@ Audited base: `81e0db274eb9d647a0849a15babb17fa1e695d37`
 
 Do not add sing-box as a second VPN service beside the existing OpenVPN, SoftEther, and SSTP services. Android's `VpnService` is an exclusive system VPN slot for the user/profile; a second TUN-based VPN would replace the first rather than act as an in-process routing helper. sing-box's Android integration also expects to own the TUN lifecycle through its platform interface/libbox integration.
 
-sing-box is a capable domain-aware routing core, but adopting it in VpnM as a parallel TUN is not a safe incremental change. It would be a larger architectural migration: the app would need to make sing-box the sole TUN owner and adapt the existing VPN protocols as compatible outbounds, or replace those protocol engines. The existing OpenVPN, SoftEther and SSTP implementations do not currently expose a common SOCKS/HTTP outbound interface that sing-box can consume.
+sing-box is a capable domain-aware routing core, but adopting it in VpnM as a parallel TUN is not a safe incremental change. It would be a larger architectural migration: the app would need to make sing-box the sole TUN owner and adapt the existing VPN protocols as compatible endpoints/outbounds, or replace those protocol engines. Current sing-box documentation now lists an OpenVPN Client endpoint (introduced in 1.14.0), but its documented endpoint list does not include SoftEther or SSTP. This makes an OpenVPN-only migration technically plausible, but it does not preserve VpnM's three-protocol capability without additional implementations.
 
 The immediate safe path is to retain the current IP/CIDR routing implementation, keep domain routing visibly unavailable, and build a narrow technical proof-of-concept before choosing between (A) a unified sing-box/libbox transport architecture or (B) a custom userspace packet-routing layer. No domain-derived IP should be added to the current static bypass list as if it were reliable per-domain routing.
 
@@ -45,6 +45,7 @@ V2rayNG builds routing rules into a single proxy-core configuration. Domain rule
 ### What sing-box offers
 
 - sing-box provides a domain-aware route engine and DNS routing in one core.
+- Current upstream documentation lists OpenVPN Client/Server endpoints from sing-box 1.14.0. The current documented endpoint list includes WireGuard, Tailscale, OpenConnect, OpenVPN and MASQUE; it does not list SoftEther or SSTP.
 - Its Android client integration uses Android `VpnService` to create the TUN and a platform interface/libbox service to connect that TUN to the core.
 - Android-specific support includes route include/exclude and package include/exclude options, but some Linux routing features are unavailable or restricted in the unprivileged Android client.
 - Large route-address sets can exceed Android's practical VpnService route limits; they must not be treated as an unlimited replacement for packet-level domain rules.
@@ -53,7 +54,7 @@ V2rayNG builds routing rules into a single proxy-core configuration. Domain rule
 
 A second sing-box TUN cannot simply be layered on top of one of the existing VPN services. Android permits one active VPN service per user/profile; starting another normally replaces the first. Running sing-box as a non-TUN proxy helper is not sufficient by itself, because the current OpenVPN, SoftEther and SSTP engines do not expose their tunnel as a standard sing-box outbound.
 
-A full sing-box migration would require a transport-adapter design and protocol compatibility proof for each existing protocol. It must not be attempted by merely adding a dependency or starting another VPN service.
+A full sing-box migration would require a transport-adapter design and protocol compatibility proof for each existing protocol. The OpenVPN endpoint is a candidate for a controlled comparison against the current ics-openvpn stack, but it must be tested against actual VPN Gate profiles (including legacy ciphers, auth options, compression, TLS settings and pushed routes). SoftEther and SSTP would still need separate compatible endpoints or retained engines that can feed traffic into the same TUN owner. No such adapter currently exists in this repository. It must not be attempted by merely adding a dependency or starting another VPN service.
 
 ## Recommended technical direction
 
@@ -70,7 +71,9 @@ A full sing-box migration would require a transport-adapter design and protocol 
 Create an isolated, non-release proof-of-concept with two candidate tracks:
 
 **Track 1: sing-box/libbox as the sole TUN owner**
-- Verify whether the exact VPN Gate/OpenVPN, SoftEther and SSTP transports can be represented as sing-box outbounds or safely adapted without forking fragile native stacks.
+- OpenVPN is now a real candidate because upstream added an OpenVPN Client endpoint in 1.14.0; run a compatibility matrix against VPN Gate profiles before considering migration.
+- SoftEther and SSTP are not in the current upstream documented endpoint list. Determine whether a stable adapter can be built without duplicating or forking their protocol stacks; otherwise this track cannot replace the three-engine architecture.
+- Verify whether the exact VPN Gate transports can be represented as sing-box endpoints/outbounds or safely adapted without forking fragile native stacks.
 - Verify Android lifecycle, network binding, DNS hijacking, route rules, IPv6, app exclusions and reconnect behavior.
 - If any required protocol cannot be supported without substantial protocol rewrites, reject this track for VpnM's current product architecture.
 
@@ -102,5 +105,8 @@ The next code change should be an isolated architecture spike and test harness, 
 
 - sing-box Android feature matrix: https://sing-box.sagernet.org/clients/android/features/
 - sing-box TUN configuration and Android notes: https://sing-box.sagernet.org/configuration/inbound/tun/
+- sing-box supported endpoint types: https://sing-box.sagernet.org/configuration/endpoint/
+- sing-box OpenVPN Client endpoint: https://sing-box.sagernet.org/configuration/endpoint/openvpn-client/
+- sing-box release notes for OpenVPN endpoint introduction: https://sing-box.sagernet.org/changelog/
 - V2rayNG routing configuration source: https://github.com/2dust/v2rayNG/blob/master/V2rayNG/app/src/main/java/com/v2ray/ang/core/CoreConfigManager.kt
 - V2rayNG routing/DNS context builder: https://github.com/2dust/v2rayNG/blob/master/V2rayNG/app/src/main/java/com/v2ray/ang/core/CoreConfigContextBuilder.kt
