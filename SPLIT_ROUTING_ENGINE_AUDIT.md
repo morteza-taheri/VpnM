@@ -433,3 +433,15 @@ The upstream heiher/hev-socks5-tunnel Android implementation was reviewed at sou
 2. Add a hermetic Android instrumentation test that starts Hev on one socketpair endpoint against a local fake SOCKS5 server. Feed synthetic IPv4 TCP SYN and UDP datagrams through the peer endpoint; assert the SOCKS5 server receives the corresponding CONNECT/UDP ASSOCIATE traffic and replies return through Hev as intact packets.
 3. Add failure tests for malformed config, closed endpoint, relay unavailable, stop during startup, queue saturation, MTU overflow, and repeated start/stop.
 4. Only after those pass, implement the protected physical-network relay and test Wi-Fi/mobile handover. Production route decisions remain fail-closed and DIRECT remains disabled until exact-flow hostname evidence is available.
+
+### Existing SoftEther network plumbing audit
+
+The current SoftEther Android module was checked directly in its upstream source:
+
+- SoftEtherVpnService's ConnectivityManager callback currently forwards only a boolean to ConnectionController; it discards the Network object supplied by onAvailable/onLost.
+- VPN establishment calls Builder.setUnderlyingNetworks(null), which delegates underlying-network selection to Android rather than retaining an explicit physical Network handle for the proposed relay.
+- ConnectionController protects SoftEther's own native TCP/RUDP/NAT-T descriptors with VpnService.protect(), but does not call Network.bindSocket() for them or expose a reusable socket-binding abstraction.
+- Therefore the current code proves that SoftEther transport sockets bypass the TUN, but it does not yet prove that arbitrary relay sockets can be pinned to the intended Wi-Fi/mobile Network. This must not be inferred from protect() alone.
+- Before coding the relay, determine how the service will obtain the active physical Network while its VPN is the default network. A default-network callback can report the VPN itself; blindly binding relay sockets to that handle risks recursion. The selected handle must be confirmed as non-VPN and INTERNET-capable, and invalidated on loss/handover.
+- Proposed fail-closed sequence for each newly created outbound socket: create unconnected socket; obtain its FileDescriptor; require VpnService.protect(fd)==true; require selectedPhysicalNetwork.bindSocket(fd) to succeed; only then connect/send. Never reuse a socket across a physical-network handover unless the platform guarantees its binding remains valid; simplest safe behavior is to close and recreate relay sockets.
+
