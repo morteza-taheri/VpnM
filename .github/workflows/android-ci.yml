@@ -245,6 +245,12 @@ jobs:
           echo "android.jar present but Gradle still fails => Gradle is reading"
           echo "  a different SDK root, or rejects the directory name/hash."
 
+      - name: Verify patched Hev 2.20.0 native build
+        # Rebuild the pinned upstream tag with our readiness-state JNI patch.
+        # This is an isolated native validation; the app does not package or
+        # enable Hev until the relay and device-level proof gates are complete.
+        run: bash scripts/verify-hev-2.20.0-patch.sh
+
       - name: Build OpenSSL headers
         run: |
           cd SoftEtherClient/src/main/cpp && ./build-openssl-android.sh --headers-only
