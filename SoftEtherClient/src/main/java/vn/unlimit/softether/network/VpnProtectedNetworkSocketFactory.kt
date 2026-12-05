@@ -14,9 +14,9 @@ class VpnProtectedNetworkSocketFactory(
     private val vpnService: VpnService,
 ) {
     fun open(network: Network): Socket =
-        ProtectedNetworkSocketOpener(
+        ProtectedNetworkSocketOpener<Network>(
             protectFromVpn = { socket -> vpnService.protect(socket) },
-            bindToNetwork = { physicalNetwork, socket ->
+            bindToNetwork = { physicalNetwork: Network, socket: Socket ->
                 physicalNetwork.bindSocket(socket)
             },
         ).open(network)
