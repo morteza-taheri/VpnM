@@ -93,10 +93,17 @@ class HevSocks5PacketInstrumentationTest {
         socket.soTimeout = 5_000
         val input = DataInputStream(socket.getInputStream())
         val output = socket.getOutputStream()
-        val greeting = ByteArray(2)
-        input.readFully(greeting)
-        assertEquals(5, greeting[0].toInt() and 0xff)
-        assertEquals(1, greeting[1].toInt() and 0xff)
+        val greetingHeader = ByteArray(2)
+        input.readFully(greetingHeader)
+        assertEquals(5, greetingHeader[0].toInt() and 0xff)
+        val methodCount = greetingHeader[1].toInt() and 0xff
+        assertTrue("SOCKS5 client offered no authentication methods", methodCount > 0)
+        val methods = ByteArray(methodCount)
+        input.readFully(methods)
+        assertTrue(
+            "SOCKS5 client did not offer no-authentication",
+            methods.any { (it.toInt() and 0xff) == 0 }
+        )
         output.write(byteArrayOf(5, 0))
         val (command, request) = readSocksRequest(input)
         assertEquals(expectedCommand, command)
