@@ -2038,19 +2038,15 @@ if (sessionPolicy.isRunning) {
         val cm = ContextCompat.getSystemService(this, ConnectivityManager::class.java)
             ?: return
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                cm.registerDefaultNetworkCallback(networkCallback)
-            } else {
-                // registerDefaultNetworkCallback is API 26+; minSdk is 24.
-                @Suppress("DEPRECATION")
-                cm.registerNetworkCallback(
-                    NetworkRequest.Builder()
-                        .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
-                        .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-                        .build(),
-                    networkCallback
-                )
-            }
+            // Observe all internet-capable non-VPN networks, not only the
+            // process default (which is the VPN itself while this service runs).
+            cm.registerNetworkCallback(
+                NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                    .build(),
+                networkCallback
+            )
             networkCallbackRegistered = true
         } catch (e: Exception) {
             // A refused registration must not fail the connect: the tunnel works
@@ -2069,6 +2065,9 @@ if (sessionPolicy.isRunning) {
             // Callback was not registered
         } finally {
             networkCallbackRegistered = false
+            physicalNetworkCapabilities.clear()
+            selectedPhysicalNetwork = null
+            runCatching { setUnderlyingNetworks(emptyArray()) }
         }
     }
 }
