@@ -21,7 +21,7 @@ concurrency:
 jobs:
   hev-instrumentation:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 50
     steps:
       - name: Checkout
         uses: actions/checkout@v4
@@ -70,7 +70,7 @@ jobs:
           ./build-openssl-android.sh --headers-only
 
       - name: Run Hev instrumentation tests on Android emulator
-        timeout-minutes: 25
+        timeout-minutes: 38
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
         run: |
@@ -79,30 +79,51 @@ jobs:
           LOGCAT_LOG="$GITHUB_WORKSPACE/hev-logcat.txt"
           DIAGNOSTICS="$GITHUB_WORKSPACE/hev-emulator-diagnostics.txt"
 
+          safe_adb() {
+            timeout 6s adb "$@" 2>&1 || true
+          }
+
           collect_diagnostics() {
             {
               echo "=== adb devices ==="
-              adb devices -l || true
+              safe_adb devices -l
               echo "=== boot properties ==="
-              adb shell getprop sys.boot_completed || true
-              adb shell getprop dev.bootcomplete || true
+              safe_adb shell getprop sys.boot_completed
+              safe_adb shell getprop dev.bootcomplete
               echo "=== Android services ==="
-              adb shell service list || true
+              safe_adb shell service list
               echo "=== emulator process ==="
               ps -ef | grep '[e]mulator' || true
+              echo "=== KVM ==="
+              ls -l /dev/kvm 2>&1 || true
               echo "=== emulator log tail ==="
-              tail -250 "$EMULATOR_LOG" 2>/dev/null || true
+              tail -300 "$EMULATOR_LOG" 2>/dev/null || true
             } > "$DIAGNOSTICS"
-            adb logcat -d -v time > "$LOGCAT_LOG" 2>&1 || true
+            timeout 8s adb logcat -d -v time > "$LOGCAT_LOG" 2>&1 || true
           }
 
           sdkmanager --install "system-images;android-30;google_apis;x86"
           echo "no" | avdmanager create avd --force --name hev-ci-api30-x86 --package "system-images;android-30;google_apis;x86" --device "pixel_2"
 
-          # Let the emulator select hardware acceleration when the runner supports it;
-          # Android Emulator falls back to software acceleration when unavailable.
-          emulator -avd hev-ci-api30-x86 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -camera-back none -gpu swiftshader_indirect -accel auto -memory 3072 -cores 2 > "$EMULATOR_LOG" 2>&1 &
+          # Select KVM explicitly when exposed by the hosted runner; otherwise use
+          # the supported TCG fallback. Capture startup output for diagnosis.
+          if [[ -c /dev/kvm ]]; then
+            echo "KVM available; enabling hardware acceleration"
+            ACCEL_MODE=on
+          else
+            echo "KVM unavailable; using TCG software acceleration"
+            ACCEL_MODE=off
+          fi
+          emulator -avd hev-ci-api30-x86 -no-window -no-audio -no-boot-anim -no-snapshot -no-snapshot-load -wipe-data -no-metrics -camera-back none -gpu swiftshader_indirect -accel "$ACCEL_MODE" -memory 3072 -cores 2 -verbose > "$EMULATOR_LOG" 2>&1 &
           EMULATOR_PID=$!
+          sleep 10
+          if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+            echo "::error::Android emulator process exited during startup"
+            tail -300 "$EMULATOR_LOG" || true
+            exit 1
+          fi
+          echo "Emulator process started (pid=$EMULATOR_PID, accel=$ACCEL_MODE)"
+          tail -80 "$EMULATOR_LOG" || true
 
           cleanup() {
             status=$?
@@ -112,13 +133,73 @@ jobs:
               cat "$DIAGNOSTICS" || true
               echo "::endgroup::"
             fi
-            adb emu kill >/dev/null 2>&1 || true
+            timeout 6s adb emu kill >/dev/null 2>&1 || true
             kill "$EMULATOR_PID" >/dev/null 2>&1 || true
           }
           trap cleanup EXIT
 
-          if ! timeout 240s adb wait-for-device; then
-            echo "::error::ADB did not detect the emulator within 4 minutes"
+          # Poll with bounded adb calls so a wedged daemon cannot block cleanup.
+          connected=0
+          for attempt in $(seq 1 96); do
+            if timeout 8s adb devices 2>/dev/null | grep -qE '^emulator-[0-9]+[[:space:]]+device
+
+          ready=0
+          for attempt in $(seq 1 96); do
+            boot=$(timeout 8s adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+            package=$(timeout 8s adb shell service check package 2>/dev/null || true)
+            activity=$(timeout 8s adb shell service check activity 2>/dev/null || true)
+            if [ "$boot" = "1" ] && echo "$package" | grep -q found && echo "$activity" | grep -q found; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "::error::Android emulator process exited before boot completed"
+              exit 1
+            fi
+            sleep 5
+          done
+
+          if [ "$ready" != "1" ]; then
+            echo "::error::Android emulator services did not become ready within 8 minutes"
+            exit 1
+          fi
+
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell pm list packages >/dev/null
+
+          timeout 900s bash ./gradlew --no-daemon :SoftEtherClient:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=vn.unlimit.softether.test.HevLifecycleInstrumentationTest,vn.unlimit.softether.test.HevSocks5PacketInstrumentationTest
+
+      - name: Upload instrumentation test results and emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hev-instrumentation-results
+          path: |
+            SoftEtherClient/build/outputs/androidTest-results/connected/**
+            SoftEtherClient/build/reports/androidTests/connected/**
+            hev-emulator.log
+            hev-logcat.txt
+            hev-emulator-diagnostics.txt
+          if-no-files-found: warn
+; then
+              connected=1
+              break
+            fi
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "::error::Android emulator process exited before ADB connected"
+              tail -300 "$EMULATOR_LOG" || true
+              exit 1
+            fi
+            if (( attempt % 12 == 0 )); then
+              echo "Waiting for ADB connection ($((attempt * 5)) seconds elapsed)"
+              tail -40 "$EMULATOR_LOG" || true
+            fi
+            sleep 5
+          done
+          if [ "$connected" != "1" ]; then
+            echo "::error::ADB did not detect the emulator within 8 minutes"
             exit 1
           fi
 
