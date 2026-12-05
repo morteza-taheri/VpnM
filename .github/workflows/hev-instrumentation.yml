@@ -43,13 +43,23 @@ jobs:
       - name: Install Android SDK and NDK packages
         run: |
           set -euo pipefail
-          sdkmanager --install \
-            "platform-tools" \
-            "platforms;android-37" \
-            "build-tools;37.0.0" \
-            "ndk;28.2.13676358"
+          sdkmanager --install "platform-tools"
+          sdkmanager --list | awk '/^[[:space:]]*platforms;android-37([.;[:space:]]|$)/ { print $1 }' | sort -u > /tmp/android37-packages.txt
+          if [[ ! -s /tmp/android37-packages.txt ]]; then
+            echo "::error::No Android 37 platform package is available from the configured SDK repository"
+            sdkmanager --list | grep -E 'platforms;android-3[67]' || true
+            exit 1
+          fi
+          sdkmanager --install $(cat /tmp/android37-packages.txt)
+          sdkmanager --install "build-tools;37.0.0" "ndk;28.2.13676358"
+          if [[ ! -e "$ANDROID_HOME/platforms/android-37" ]]; then
+            platform_dir=$(find "$ANDROID_HOME/platforms" -maxdepth 1 -type d -name 'android-37*' | sort | head -n 1)
+            test -n "$platform_dir"
+            ln -s "$platform_dir" "$ANDROID_HOME/platforms/android-37"
+          fi
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
           test -x "$ANDROID_HOME/ndk/28.2.13676358/ndk-build"
+          test -f "$ANDROID_HOME/platforms/android-37/android.jar"
 
       - name: Build patched Hev test-only native libraries
         run: HEV_OUTPUT_DIR="$GITHUB_WORKSPACE/SoftEtherClient/src/androidTest/jniLibs" bash scripts/verify-hev-2.20.0-patch.sh
