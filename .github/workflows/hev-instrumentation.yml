@@ -123,11 +123,17 @@ jobs:
           avdmanager list avd
 
           if [[ -c /dev/kvm ]]; then
-            echo "KVM available; enabling hardware acceleration"
+            # GitHub-hosted runners may expose KVM but omit the runner user from the kvm group.
+            sudo chmod 666 /dev/kvm || true
+          fi
+          if [[ -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
+            echo "KVM is accessible; enabling hardware acceleration"
             ACCEL_MODE=on
           else
-            echo "KVM unavailable; using TCG software acceleration"
-            ACCEL_MODE=off
+            echo "::error::KVM is present but not accessible to the runner; x86 Android images cannot boot without hardware acceleration"
+            ls -l /dev/kvm 2>&1 || true
+            id
+            exit 1
           fi
           "$EMULATOR_BIN" -avd hev-ci-api30-x86 -no-window -no-audio -no-boot-anim -no-snapshot -no-snapshot-load -wipe-data -no-metrics -camera-back none -gpu swiftshader_indirect -accel "$ACCEL_MODE" -memory 3072 -cores 2 -verbose > "$EMULATOR_LOG" 2>&1 &
           EMULATOR_PID=$!
