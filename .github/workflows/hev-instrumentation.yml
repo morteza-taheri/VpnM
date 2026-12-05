@@ -74,9 +74,9 @@ jobs:
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
-          # Use a lightweight 32-bit image: hosted runners have no KVM access,
-          # and the Android 35 x86_64 image is too slow under TCG emulation.
-          api-level: 28
+          # Use a lightweight 32-bit Android 10 image: it matches Hev's
+          # APP_PLATFORM=android-29 and boots reliably under hosted-runner TCG.
+          api-level: 29
           target: google_apis
           arch: x86
           profile: pixel_2
