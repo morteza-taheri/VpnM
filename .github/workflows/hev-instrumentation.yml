@@ -105,8 +105,6 @@ jobs:
           sdkmanager --install "system-images;android-30;google_apis;x86"
           echo "no" | avdmanager create avd --force --name hev-ci-api30-x86 --package "system-images;android-30;google_apis;x86" --device "pixel_2"
 
-          # Select KVM explicitly when exposed by the hosted runner; otherwise use
-          # the supported TCG fallback. Capture startup output for diagnosis.
           if [[ -c /dev/kvm ]]; then
             echo "KVM available; enabling hardware acceleration"
             ACCEL_MODE=on
@@ -138,11 +136,10 @@ jobs:
           }
           trap cleanup EXIT
 
-          # Poll with bounded adb calls so a wedged daemon cannot block cleanup.
           connected=0
           for attempt in $(seq 1 96); do
             devices=$(timeout 8s adb devices 2>/dev/null || true)
-            if printf "%s\n" "$devices" | grep -qE "^emulator-[0-9]+[[:space:]]+device$"; then
+            if printf "%s\n" "$devices" | grep -qE '^emulator-[0-9]+[[:space:]]+device$'; then
               connected=1
               break
             fi
@@ -161,6 +158,7 @@ jobs:
             echo "::error::ADB did not detect the emulator within 8 minutes"
             exit 1
           fi
+
           ready=0
           for attempt in $(seq 1 96); do
             boot=$(timeout 8s adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
@@ -176,7 +174,6 @@ jobs:
             fi
             sleep 5
           done
-
           if [ "$ready" != "1" ]; then
             echo "::error::Android emulator services did not become ready within 8 minutes"
             exit 1
@@ -186,67 +183,6 @@ jobs:
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           adb shell pm list packages >/dev/null
-
-          timeout 900s bash ./gradlew --no-daemon :SoftEtherClient:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=vn.unlimit.softether.test.HevLifecycleInstrumentationTest,vn.unlimit.softether.test.HevSocks5PacketInstrumentationTest
-
-      - name: Upload instrumentation test results and emulator diagnostics
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: hev-instrumentation-results
-          path: |
-            SoftEtherClient/build/outputs/androidTest-results/connected/**
-            SoftEtherClient/build/reports/androidTests/connected/**
-            hev-emulator.log
-            hev-logcat.txt
-            hev-emulator-diagnostics.txt
-          if-no-files-found: warn
-; then
-              connected=1
-              break
-            fi
-            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
-              echo "::error::Android emulator process exited before ADB connected"
-              tail -300 "$EMULATOR_LOG" || true
-              exit 1
-            fi
-            if (( attempt % 12 == 0 )); then
-              echo "Waiting for ADB connection ($((attempt * 5)) seconds elapsed)"
-              tail -40 "$EMULATOR_LOG" || true
-            fi
-            sleep 5
-          done
-          if [ "$connected" != "1" ]; then
-            echo "::error::ADB did not detect the emulator within 8 minutes"
-            exit 1
-          fi
-
-          ready=0
-          for attempt in $(seq 1 96); do
-            boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
-            package=$(adb shell service check package 2>/dev/null || true)
-            activity=$(adb shell service check activity 2>/dev/null || true)
-            if [ "$boot" = "1" ] && echo "$package" | grep -q found && echo "$activity" | grep -q found; then
-              ready=1
-              break
-            fi
-            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
-              echo "::error::Android emulator process exited before boot completed"
-              exit 1
-            fi
-            sleep 5
-          done
-
-          if [ "$ready" != "1" ]; then
-            echo "::error::Android emulator services did not become ready within 8 minutes"
-            exit 1
-          fi
-
-          adb shell settings put global window_animation_scale 0
-          adb shell settings put global transition_animation_scale 0
-          adb shell settings put global animator_duration_scale 0
-          adb shell pm list packages >/dev/null
-
           timeout 900s bash ./gradlew --no-daemon :SoftEtherClient:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=vn.unlimit.softether.test.HevLifecycleInstrumentationTest,vn.unlimit.softether.test.HevSocks5PacketInstrumentationTest
 
       - name: Upload instrumentation test results and emulator diagnostics
