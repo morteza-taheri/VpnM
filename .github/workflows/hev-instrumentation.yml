@@ -110,7 +110,17 @@ jobs:
             exit 1
           fi
           echo "Using emulator executable: $EMULATOR_BIN"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "Creating AVD under: $ANDROID_AVD_HOME"
           echo "no" | avdmanager create avd --force --name hev-ci-api30-x86 --package "system-images;android-30;google_apis;x86" --device "pixel_2"
+          if [[ ! -f "$ANDROID_AVD_HOME/hev-ci-api30-x86.ini" || ! -f "$ANDROID_AVD_HOME/hev-ci-api30-x86.avd/config.ini" ]]; then
+            echo "::error::avdmanager did not create the expected AVD files"
+            avdmanager list avd || true
+            find "$HOME/.android" -maxdepth 4 -type f -name "hev-ci-api30-x86.ini" -o -name "config.ini" || true
+            exit 1
+          fi
+          avdmanager list avd
 
           if [[ -c /dev/kvm ]]; then
             echo "KVM available; enabling hardware acceleration"
