@@ -6,6 +6,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import hev.htproxy.TProxyService
 import java.io.File
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -123,11 +124,7 @@ class HevLifecycleInstrumentationTest {
     }
 
     @Test
-    fun closedPacketDescriptorMustFailStartup() {
-        val pair = NativePacketSocketPair.nativeCreate()
-        assertNotNull(pair)
-        val hevFd = pair!![0]
-        val appFd = pair[1]
+    fun invalidPacketDescriptorMustFailBeforeStartingWorker() {
         val valid = configFile(
             """
             tunnel:
@@ -142,21 +139,24 @@ class HevLifecycleInstrumentationTest {
               udp: 'udp'
             """.trimIndent()
         )
-        // The fd is intentionally invalid before Hev receives it.
-        NativePacketSocketPair.nativeClose(hevFd)
+        // This out-of-range fd cannot be silently reused by open() on the worker.
+        // JNI must reject it synchronously before creating a native thread.
         try {
-            assertTrue("Hev worker thread did not start",
-                TProxyService.TProxyStartService(valid.absolutePath, hevFd))
-            assertTrue(
-                "Closed descriptor was incorrectly accepted as READY",
-                awaitState(FAILED)
+            assertFalse(
+                "Hev accepted an invalid packet descriptor",
+                TProxyService.TProxyStartService(valid.absolutePath, Int.MAX_VALUE)
             )
-            assertTrue(TProxyService.TProxyGetLastError() != 0)
-            TProxyService.TProxyStopService()
+            assertEquals(FAILED, TProxyService.TProxyGetState())
+            assertTrue(
+                "Invalid descriptor failure did not expose errno",
+                TProxyService.TProxyGetLastError() != 0
+            )
+            assertFalse("Invalid descriptor must never report running",
+                TProxyService.TProxyIsRunning())
+            assertTrue("Stop after rejected startup should be harmless",
+                TProxyService.TProxyStopService())
             assertEquals(FAILED, TProxyService.TProxyGetState())
         } finally {
-            TProxyService.TProxyStopService()
-            NativePacketSocketPair.nativeClose(appFd)
             valid.delete()
         }
     }
@@ -244,40 +244,5 @@ class HevLifecycleInstrumentationTest {
         }
     }
 
-    @Test
-    fun closedPacketDescriptorMustFailInitialization() {
-        val pair = NativePacketSocketPair.nativeCreate()
-        assertNotNull(pair)
-        val hevFd = pair!![0]
-        val appFd = pair[1]
-        val valid = configFile(
-            """
-            tunnel:
-              name: tun0
-              mtu: 1500
-              ipv4: 198.18.0.1
-              ipv6: 'fc00::1'
-              icmp: 'off'
-            socks5:
-              port: 10999
-              address: 127.0.0.1
-              udp: 'udp'
-            """.trimIndent()
-        )
-        try {
-            NativePacketSocketPair.nativeClose(hevFd)
-            assertTrue("Hev worker thread did not start",
-                TProxyService.TProxyStartService(valid.absolutePath, hevFd))
-            assertTrue("Closed fd was incorrectly accepted as READY", awaitState(FAILED))
-            assertTrue("Closed fd failure did not expose errno",
-                TProxyService.TProxyGetLastError() != 0)
-            TProxyService.TProxyStopService()
-            assertEquals(FAILED, TProxyService.TProxyGetState())
-        } finally {
-            TProxyService.TProxyStopService()
-            NativePacketSocketPair.nativeClose(appFd)
-            valid.delete()
-        }
-    }
 
 }
