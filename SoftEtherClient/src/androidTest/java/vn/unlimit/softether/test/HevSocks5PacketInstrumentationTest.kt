@@ -145,8 +145,9 @@ class HevSocks5PacketInstrumentationTest {
                 destinationPort = 443
             )
             assertEquals(syn.size, NativePacketSocketPair.nativeWrite(fds[1], syn))
-            assertTrue("Hev did not issue SOCKS5 CONNECT", connected.await(7, TimeUnit.SECONDS))
-            failure.get()?.let { throw AssertionError("Fake SOCKS5 server failed", it) }
+
+            // Hev's lwIP stack completes the client-side three-way handshake
+            // before its TCP accept callback creates the SOCKS5 CONNECT session.
             val synAck = NativePacketSocketPair.nativeRead(fds[1], 5_000)
             assertNotNull("TCP SYN-ACK did not return through the packet fd", synAck)
             val returned = synAck!!
@@ -159,6 +160,20 @@ class HevSocks5PacketInstrumentationTest {
                 (returned[21].toInt() and 0xff))
             assertEquals(40_001, ((returned[22].toInt() and 0xff) shl 8) or
                 (returned[23].toInt() and 0xff))
+
+            val serverSequence = read32(returned, 24)
+            val ack = ipv4TcpAck(
+                source = byteArrayOf(198.toByte(), 18, 0, 1),
+                destination = byteArrayOf(203.toByte(), 0, 113, 9),
+                sourcePort = 40_001,
+                destinationPort = 443,
+                sequence = 0x10203041L,
+                acknowledgment = serverSequence + 1
+            )
+            assertEquals(ack.size, NativePacketSocketPair.nativeWrite(fds[1], ack))
+            assertTrue("Hev did not issue SOCKS5 CONNECT after TCP handshake",
+                connected.await(7, TimeUnit.SECONDS))
+            failure.get()?.let { throw AssertionError("Fake SOCKS5 server failed", it) }
         } finally {
             TProxyService.TProxyStopService()
             proxy.close()
@@ -269,6 +284,37 @@ class HevSocks5PacketInstrumentationTest {
         put16(packet, 10, checksum(packet, 0, 20))
         return packet
     }
+
+    private fun ipv4TcpAck(
+        source: ByteArray, destination: ByteArray, sourcePort: Int, destinationPort: Int,
+        sequence: Long, acknowledgment: Long
+    ): ByteArray {
+        val packet = ByteArray(40)
+        packet[0] = 0x45
+        put16(packet, 2, packet.size)
+        put16(packet, 4, 0x1235)
+        put16(packet, 6, 0x4000)
+        packet[8] = 64
+        packet[9] = 6
+        source.copyInto(packet, 12)
+        destination.copyInto(packet, 16)
+        put16(packet, 20, sourcePort)
+        put16(packet, 22, destinationPort)
+        put32(packet, 24, sequence)
+        put32(packet, 28, acknowledgment)
+        packet[32] = 0x50
+        packet[33] = 0x10
+        put16(packet, 34, 32_768)
+        put16(packet, 36, tcpChecksum(packet))
+        put16(packet, 10, checksum(packet, 0, 20))
+        return packet
+    }
+
+    private fun read32(bytes: ByteArray, offset: Int): Long =
+        ((bytes[offset].toLong() and 0xff) shl 24) or
+            ((bytes[offset + 1].toLong() and 0xff) shl 16) or
+            ((bytes[offset + 2].toLong() and 0xff) shl 8) or
+            (bytes[offset + 3].toLong() and 0xff)
 
     private fun ipv4UdpDatagram(
         source: ByteArray, destination: ByteArray, sourcePort: Int,
