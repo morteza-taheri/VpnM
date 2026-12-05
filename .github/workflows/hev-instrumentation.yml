@@ -70,23 +70,61 @@ jobs:
           ./build-openssl-android.sh --headers-only
 
       - name: Run Hev instrumentation tests on Android emulator
+        timeout-minutes: 25
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
         run: |
           set -euo pipefail
+          EMULATOR_LOG="$GITHUB_WORKSPACE/hev-emulator.log"
+          LOGCAT_LOG="$GITHUB_WORKSPACE/hev-logcat.txt"
+          DIAGNOSTICS="$GITHUB_WORKSPACE/hev-emulator-diagnostics.txt"
+
+          collect_diagnostics() {
+            {
+              echo "=== adb devices ==="
+              adb devices -l || true
+              echo "=== boot properties ==="
+              adb shell getprop sys.boot_completed || true
+              adb shell getprop dev.bootcomplete || true
+              echo "=== Android services ==="
+              adb shell service list || true
+              echo "=== emulator process ==="
+              ps -ef | grep '[e]mulator' || true
+              echo "=== emulator log tail ==="
+              tail -250 "$EMULATOR_LOG" 2>/dev/null || true
+            } > "$DIAGNOSTICS"
+            adb logcat -d -v time > "$LOGCAT_LOG" 2>&1 || true
+          }
+
           sdkmanager --install "system-images;android-30;google_apis;x86"
           echo "no" | avdmanager create avd --force --name hev-ci-api30-x86 --package "system-images;android-30;google_apis;x86" --device "pixel_2"
-          emulator -avd hev-ci-api30-x86 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -camera-back none -gpu swiftshader_indirect -accel off -memory 2048 -cores 2 > "$RUNNER_TEMP/hev-emulator.log" 2>&1 &
+
+          # Let the emulator select hardware acceleration when the runner supports it;
+          # Android Emulator falls back to software acceleration when unavailable.
+          emulator -avd hev-ci-api30-x86 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -camera-back none -gpu swiftshader_indirect -accel auto -memory 3072 -cores 2 > "$EMULATOR_LOG" 2>&1 &
           EMULATOR_PID=$!
+
           cleanup() {
+            status=$?
+            if [ "$status" -ne 0 ]; then
+              collect_diagnostics
+              echo "::group::Emulator diagnostics"
+              cat "$DIAGNOSTICS" || true
+              echo "::endgroup::"
+            fi
             adb emu kill >/dev/null 2>&1 || true
             kill "$EMULATOR_PID" >/dev/null 2>&1 || true
           }
           trap cleanup EXIT
-          adb wait-for-device
+
+          if ! timeout 240s adb wait-for-device; then
+            echo "::error::ADB did not detect the emulator within 4 minutes"
+            exit 1
+          fi
+
           ready=0
-          for attempt in $(seq 1 180); do
-            boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r' || true)
+          for attempt in $(seq 1 96); do
+            boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
             package=$(adb shell service check package 2>/dev/null || true)
             activity=$(adb shell service check activity 2>/dev/null || true)
             if [ "$boot" = "1" ] && echo "$package" | grep -q found && echo "$activity" | grep -q found; then
@@ -95,25 +133,24 @@ jobs:
             fi
             if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
               echo "::error::Android emulator process exited before boot completed"
-              tail -200 "$RUNNER_TEMP/hev-emulator.log" || true
               exit 1
             fi
             sleep 5
           done
+
           if [ "$ready" != "1" ]; then
-            echo "::error::Android emulator services did not become ready"
-            adb shell getprop sys.boot_completed || true
-            adb shell service list || true
-            tail -200 "$RUNNER_TEMP/hev-emulator.log" || true
+            echo "::error::Android emulator services did not become ready within 8 minutes"
             exit 1
           fi
+
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0
           adb shell pm list packages >/dev/null
-          bash ./gradlew --no-daemon :SoftEtherClient:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=vn.unlimit.softether.test.HevLifecycleInstrumentationTest,vn.unlimit.softether.test.HevSocks5PacketInstrumentationTest
 
-      - name: Upload instrumentation test results
+          timeout 900s bash ./gradlew --no-daemon :SoftEtherClient:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=vn.unlimit.softether.test.HevLifecycleInstrumentationTest,vn.unlimit.softether.test.HevSocks5PacketInstrumentationTest
+
+      - name: Upload instrumentation test results and emulator diagnostics
         if: always()
         uses: actions/upload-artifact@v4
         with:
@@ -121,4 +158,7 @@ jobs:
           path: |
             SoftEtherClient/build/outputs/androidTest-results/connected/**
             SoftEtherClient/build/reports/androidTests/connected/**
+            hev-emulator.log
+            hev-logcat.txt
+            hev-emulator-diagnostics.txt
           if-no-files-found: warn
