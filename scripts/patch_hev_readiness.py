@@ -52,6 +52,7 @@ replace_once(jni,
 '''#include "hev-jni.h"
 
 #include <errno.h>
+#include <fcntl.h>
 ''')
 replace_once(jni,
 '''static atomic_int is_running;
@@ -166,6 +167,15 @@ replace_once(jni,
         if (pthread_join (work_thread, NULL) != 0)
             goto exit;
         thread_joinable = 0;
+    }
+
+    /* Reject invalid caller-owned descriptors before a worker can race with fd reuse. */
+    if (fd < 0 || fcntl (fd, F_GETFD) < 0) {
+        int error = fd < 0 ? EBADF : errno;
+        atomic_store_explicit (&last_error, -error, memory_order_release);
+        atomic_store_explicit (&service_state, HEV_STATE_FAILED,
+                               memory_order_release);
+        goto exit;
     }
 ''')
 replace_once(jni,
