@@ -246,6 +246,19 @@ class ConnectionController(
         }
     }
 
+    /**
+     * The validated physical underlay changed while the tunnel was active.
+     * Rebuild the native transport so its new sockets are created on the
+     * selected network; do not attempt to migrate already-connected sockets.
+     */
+    fun onUnderlyingNetworkChanged() {
+        Log.i(TAG, "Physical underlay changed — restarting native transport")
+        isNetworkAvailable = true
+        if (currentState == ConnectionState.CONNECTED && isConnected() && !isCancelled.get()) {
+            triggerReconnect()
+        }
+    }
+
     /** DHCP-assigned local IP address (available after successful connect) */
     var assignedLocalIp: String? = null
         private set
