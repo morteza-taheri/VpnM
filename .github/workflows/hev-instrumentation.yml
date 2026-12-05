@@ -141,8 +141,26 @@ jobs:
           # Poll with bounded adb calls so a wedged daemon cannot block cleanup.
           connected=0
           for attempt in $(seq 1 96); do
-            if timeout 8s adb devices 2>/dev/null | grep -qE '^emulator-[0-9]+[[:space:]]+device
-
+            devices=$(timeout 8s adb devices 2>/dev/null || true)
+            if printf "%s\n" "$devices" | grep -qE "^emulator-[0-9]+[[:space:]]+device$"; then
+              connected=1
+              break
+            fi
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "::error::Android emulator process exited before ADB connected"
+              tail -300 "$EMULATOR_LOG" || true
+              exit 1
+            fi
+            if (( attempt % 12 == 0 )); then
+              echo "Waiting for ADB connection ($((attempt * 5)) seconds elapsed)"
+              tail -40 "$EMULATOR_LOG" || true
+            fi
+            sleep 5
+          done
+          if [ "$connected" != "1" ]; then
+            echo "::error::ADB did not detect the emulator within 8 minutes"
+            exit 1
+          fi
           ready=0
           for attempt in $(seq 1 96); do
             boot=$(timeout 8s adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
