@@ -102,7 +102,14 @@ jobs:
             timeout 8s adb logcat -d -v time > "$LOGCAT_LOG" 2>&1 || true
           }
 
-          sdkmanager --install "system-images;android-30;google_apis;x86"
+          sdkmanager --install "emulator" "system-images;android-30;google_apis;x86"
+          EMULATOR_BIN="$ANDROID_HOME/emulator/emulator"
+          if [[ ! -x "$EMULATOR_BIN" ]]; then
+            echo "::error::Android emulator package installed but executable is missing at $EMULATOR_BIN"
+            find "$ANDROID_HOME" -maxdepth 3 -type f -name emulator -print || true
+            exit 1
+          fi
+          echo "Using emulator executable: $EMULATOR_BIN"
           echo "no" | avdmanager create avd --force --name hev-ci-api30-x86 --package "system-images;android-30;google_apis;x86" --device "pixel_2"
 
           if [[ -c /dev/kvm ]]; then
@@ -112,7 +119,7 @@ jobs:
             echo "KVM unavailable; using TCG software acceleration"
             ACCEL_MODE=off
           fi
-          emulator -avd hev-ci-api30-x86 -no-window -no-audio -no-boot-anim -no-snapshot -no-snapshot-load -wipe-data -no-metrics -camera-back none -gpu swiftshader_indirect -accel "$ACCEL_MODE" -memory 3072 -cores 2 -verbose > "$EMULATOR_LOG" 2>&1 &
+          "$EMULATOR_BIN" -avd hev-ci-api30-x86 -no-window -no-audio -no-boot-anim -no-snapshot -no-snapshot-load -wipe-data -no-metrics -camera-back none -gpu swiftshader_indirect -accel "$ACCEL_MODE" -memory 3072 -cores 2 -verbose > "$EMULATOR_LOG" 2>&1 &
           EMULATOR_PID=$!
           sleep 10
           if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
