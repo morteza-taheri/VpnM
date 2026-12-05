@@ -52,6 +52,9 @@ class AdditionalConnectProtectTest {
     private val clientKt by lazy {
         read("SoftEtherClient/src/main/java/vn/unlimit/softether/client/SoftEtherClient.kt")
     }
+    private val serviceKt by lazy {
+        read("SoftEtherClient/src/main/java/vn/unlimit/softether/SoftEtherVpnService.kt")
+    }
 
     /** Slice of [text] from [startMarker] up to [endMarker] (exclusive). */
     private fun slice(text: String, startMarker: String, endMarker: String): String {
@@ -163,9 +166,14 @@ class AdditionalConnectProtectTest {
         assertTrue("upcall must test for a pending exception", upcall.contains("ExceptionCheck"))
         assertTrue("upcall must clear a pending exception", upcall.contains("ExceptionClear"))
         assertTrue(
-            "upcall must call VpnService.protect(int)",
-            upcall.contains("GetMethodID(env, cls, \"protect\", \"(I)Z\")"),
+            "upcall must call VpnService.protectAndBindSocket(int)",
+            upcall.contains("GetMethodID(env, cls, \"protectAndBindSocket\", \"(I)Z\")"),
         )
+        val protectAndBind = slice(serviceKt, "fun protectAndBindSocket(fd: Int): Boolean {", "\n    }")
+        assertTrue("protectAndBindSocket must protect the descriptor first",
+            protectAndBind.contains("!protect(fd)"))
+        assertTrue("protectAndBindSocket must bind the descriptor to the selected physical network",
+            protectAndBind.contains("network.bindSocket(duplicate.fileDescriptor)"))
         assertTrue(
             "upcall must take a local ref so a concurrent release is safe",
             upcall.contains("NewLocalRef"),
