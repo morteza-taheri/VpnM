@@ -74,9 +74,9 @@ jobs:
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
         with:
-          # Use a lightweight 32-bit Android 10 image: it matches Hev's
-          # APP_PLATFORM=android-29 and boots reliably under hosted-runner TCG.
-          api-level: 29
+          # Use a lightweight 32-bit Android 11 image: it is above Hev's
+          # APP_PLATFORM=android-29 and has a newer dynamic linker than API 28.
+          api-level: 30
           target: google_apis
           arch: x86
           profile: pixel_2
