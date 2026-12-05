@@ -1,0 +1,81 @@
+name: Hev Android Instrumentation
+
+on:
+  push:
+    branches:
+      - feature/iran-split-routing-completion
+    paths:
+      - '.github/workflows/hev-instrumentation.yml'
+      - 'SoftEtherClient/**'
+      - 'scripts/patch_hev_readiness.py'
+      - 'scripts/verify-hev-2.20.0-patch.sh'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hev-instrumentation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  hev-instrumentation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install Android SDK and NDK packages
+        run: |
+          set -euo pipefail
+          sdkmanager --install \
+            "platform-tools" \
+            "platforms;android-37" \
+            "build-tools;37.0.0" \
+            "ndk;28.2.13676358"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          test -x "$ANDROID_HOME/ndk/28.2.13676358/ndk-build"
+
+      - name: Build patched Hev test-only native libraries
+        run: HEV_OUTPUT_DIR="$GITHUB_WORKSPACE/SoftEtherClient/src/androidTest/jniLibs" bash scripts/verify-hev-2.20.0-patch.sh
+
+      - name: Build OpenSSL headers
+        run: |
+          cd SoftEtherClient/src/main/cpp
+          ./build-openssl-android.sh --headers-only
+
+      - name: Run Hev instrumentation tests on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_2
+          disable-animations: true
+          emulator-options: -no-window -no-audio -no-boot-anim -camera-back none
+          script: |
+            ./gradlew --no-daemon :SoftEtherClient:connectedDebugAndroidTest \
+              -Pandroid.testInstrumentationRunnerArguments.class=vn.unlimit.softether.test.HevLifecycleInstrumentationTest,vn.unlimit.softether.test.HevSocks5PacketInstrumentationTest
+
+      - name: Upload instrumentation test results
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hev-instrumentation-results
+          path: |
+            SoftEtherClient/build/outputs/androidTest-results/connected/**
+            SoftEtherClient/build/reports/androidTests/connected/**
+          if-no-files-found: warn
