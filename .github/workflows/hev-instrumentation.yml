@@ -44,7 +44,7 @@ jobs:
         run: |
           set -euo pipefail
           sdkmanager --install "platform-tools"
-          sdkmanager --list | awk '/^[[:space:]]*platforms;android-37([.;[:space:]]|$)/ { print $1 }' | sort -u > /tmp/android37-packages.txt
+          sdkmanager --list | awk '/^[[:space:]]*platforms;android-37/ { print $1 }' | sort -u > /tmp/android37-packages.txt
           if [[ ! -s /tmp/android37-packages.txt ]]; then
             echo "::error::No Android 37 platform package is available from the configured SDK repository"
             sdkmanager --list | grep -E 'platforms;android-3[67]' || true
