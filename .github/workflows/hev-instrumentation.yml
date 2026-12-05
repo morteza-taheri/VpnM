@@ -84,10 +84,7 @@ jobs:
           disable-animations: false
           emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -camera-back none -gpu swiftshader_indirect
           script: |
-            adb wait-for-device && test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1" && adb shell settings put global window_animation_scale 0 || true
-            adb shell settings put global transition_animation_scale 0 || true
-            adb shell settings put global animator_duration_scale 0 || true
-            bash ./gradlew --no-daemon :SoftEtherClient:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=vn.unlimit.softether.test.HevLifecycleInstrumentationTest,vn.unlimit.softether.test.HevSocks5PacketInstrumentationTest
+            bash -c 'set -euo pipefail; adb wait-for-device; ready=0; for attempt in $(seq 1 60); do boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\\r" || true); package=$(adb shell service check package 2>/dev/null || true); activity=$(adb shell service check activity 2>/dev/null || true); if [ "$boot" = "1" ] && echo "$package" | grep -q found && echo "$activity" | grep -q found; then ready=1; break; fi; sleep 5; done; if [ "$ready" != "1" ]; then echo "Android emulator did not finish booting: package/activity services unavailable"; adb shell getprop sys.boot_completed || true; adb shell service list || true; exit 1; fi; adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0; adb shell settings put global animator_duration_scale 0; bash ./gradlew --no-daemon :SoftEtherClient:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=vn.unlimit.softether.test.HevLifecycleInstrumentationTest,vn.unlimit.softether.test.HevSocks5PacketInstrumentationTest'
 
       - name: Upload instrumentation test results
         if: always()
