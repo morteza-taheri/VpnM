@@ -70,21 +70,48 @@ jobs:
           ./build-openssl-android.sh --headers-only
 
       - name: Run Hev instrumentation tests on Android emulator
-        uses: reactivecircus/android-emulator-runner@v2
         env:
           ANDROID_I_WANT_MY_TCG: "yes"
-        with:
-          # Use a lightweight 32-bit Android 11 image: it is above Hev's
-          # APP_PLATFORM=android-29 and has a newer dynamic linker than API 28.
-          api-level: 30
-          target: google_apis
-          arch: x86
-          profile: pixel_2
-          # The runner's animation-setting ADB calls can hang on software-emulated x86.
-          disable-animations: false
-          emulator-options: -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -camera-back none -gpu swiftshader_indirect
-          script: |
-            bash -c 'set -euo pipefail; adb wait-for-device; ready=0; for attempt in $(seq 1 60); do boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d "\\r" || true); package=$(adb shell service check package 2>/dev/null || true); activity=$(adb shell service check activity 2>/dev/null || true); if [ "$boot" = "1" ] && echo "$package" | grep -q found && echo "$activity" | grep -q found; then ready=1; break; fi; sleep 5; done; if [ "$ready" != "1" ]; then echo "Android emulator did not finish booting: package/activity services unavailable"; adb shell getprop sys.boot_completed || true; adb shell service list || true; exit 1; fi; adb shell settings put global window_animation_scale 0; adb shell settings put global transition_animation_scale 0; adb shell settings put global animator_duration_scale 0; bash ./gradlew --no-daemon :SoftEtherClient:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=vn.unlimit.softether.test.HevLifecycleInstrumentationTest,vn.unlimit.softether.test.HevSocks5PacketInstrumentationTest'
+        run: |
+          set -euo pipefail
+          sdkmanager --install "system-images;android-30;google_apis;x86"
+          echo "no" | avdmanager create avd --force --name hev-ci-api30-x86 --package "system-images;android-30;google_apis;x86" --device "pixel_2"
+          emulator -avd hev-ci-api30-x86 -no-window -no-audio -no-boot-anim -no-snapshot -no-metrics -camera-back none -gpu swiftshader_indirect -accel off -memory 2048 -cores 2 > "$RUNNER_TEMP/hev-emulator.log" 2>&1 &
+          EMULATOR_PID=$!
+          cleanup() {
+            adb emu kill >/dev/null 2>&1 || true
+            kill "$EMULATOR_PID" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+          adb wait-for-device
+          ready=0
+          for attempt in $(seq 1 180); do
+            boot=$(adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\\r' || true)
+            package=$(adb shell service check package 2>/dev/null || true)
+            activity=$(adb shell service check activity 2>/dev/null || true)
+            if [ "$boot" = "1" ] && echo "$package" | grep -q found && echo "$activity" | grep -q found; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "::error::Android emulator process exited before boot completed"
+              tail -200 "$RUNNER_TEMP/hev-emulator.log" || true
+              exit 1
+            fi
+            sleep 5
+          done
+          if [ "$ready" != "1" ]; then
+            echo "::error::Android emulator services did not become ready"
+            adb shell getprop sys.boot_completed || true
+            adb shell service list || true
+            tail -200 "$RUNNER_TEMP/hev-emulator.log" || true
+            exit 1
+          fi
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell pm list packages >/dev/null
+          bash ./gradlew --no-daemon :SoftEtherClient:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=vn.unlimit.softether.test.HevLifecycleInstrumentationTest,vn.unlimit.softether.test.HevSocks5PacketInstrumentationTest
 
       - name: Upload instrumentation test results
         if: always()
