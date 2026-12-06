@@ -2768,14 +2768,14 @@ val sstp = AutoModeCandidate(
     @Test
     fun defaultAttemptTimeoutMatchesTheSettingsDefault() {
         assertEquals(
-            "the controller fallback must equal the shipped Settings default (8 s)",
-            8_000L,
+            "the controller fallback must equal the shipped Settings default (12 s)",
+            12_000L,
             AutoModeController.DEFAULT_ATTEMPT_TIMEOUT_MS,
         )
         val dataUtil = sourceOf("src/main/java/vn/unlimit/vpngate/utils/DataUtil.kt")
         assertTrue(
-            "DataUtil must default SETTING_AUTO_MODE_TIMEOUT_SECONDS to 8",
-            dataUtil.contains("getIntSetting(SETTING_AUTO_MODE_TIMEOUT_SECONDS, 8)"),
+            "DataUtil must default SETTING_AUTO_MODE_TIMEOUT_SECONDS to 12",
+            dataUtil.contains("getIntSetting(SETTING_AUTO_MODE_TIMEOUT_SECONDS, 12)"),
         )
         assertTrue(
             "the timeout must stay clamped to the approved 5..30 range " +
@@ -2783,8 +2783,8 @@ val sstp = AutoModeCandidate(
             dataUtil.contains(".coerceIn(5, 30)"),
         )
         assertFalse(
-            "the stale 12 s default must not survive in DataUtil: $dataUtil",
-            dataUtil.contains("SETTING_AUTO_MODE_TIMEOUT_SECONDS, 12)"),
+            "the stale 8 s default must not survive in DataUtil: $dataUtil",
+            dataUtil.contains("SETTING_AUTO_MODE_TIMEOUT_SECONDS, 8)"),
         )
     }
 
@@ -3669,9 +3669,13 @@ val sstp = AutoModeCandidate(
         c.awaitTerminal()
 
         assertEquals(
-            "the post-attempt wait must receive the capped budget: ${adapter.slotWaitTimeouts}",
-            listOf(minOf(AutoModeController.NATIVE_SLOT_AWAIT_MS, attemptBudget)),
-            adapter.slotWaitTimeouts.toList(),
+            "the post-attempt wait must happen exactly once: ${adapter.slotWaitTimeouts}",
+            1,
+            adapter.slotWaitTimeouts.size,
+        )
+        assertTrue(
+            "the post-attempt wait must never exceed the remaining attempt budget: ${adapter.slotWaitTimeouts}",
+            adapter.slotWaitTimeouts.single() in 0L..minOf(AutoModeController.NATIVE_SLOT_AWAIT_MS, attemptBudget),
         )
         assertTrue(
             "the recorded budget must be strictly below the uncapped constant: " +

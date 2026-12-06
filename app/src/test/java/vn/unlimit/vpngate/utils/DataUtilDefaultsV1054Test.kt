@@ -84,6 +84,18 @@ class DataUtilDefaultsV1054Test {
      * emergency default source is pinned by [vn.unlimit.vpngate.db.EmergencyDefaultSeedTest].
      */
     @Test
+    fun `official VPN Gate CSV download defaults to enabled`() {
+        assertTrue(dataUtil().getDownloadVpnGateCsv())
+    }
+
+    @Test
+    fun `Iranian split routing master defaults to off while the IP source remains enabled`() {
+        val util = dataUtil()
+        assertFalse(util.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_ENABLED, false))
+        assertTrue(util.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_USE_IRAN_IPS, true))
+    }
+
+    @Test
     fun `optional notification content defaults to OFF for a fresh install`() {
         val util = dataUtil()
         assertFalse(
@@ -116,8 +128,8 @@ class DataUtilDefaultsV1054Test {
     }
 
     @Test
-    fun `Auto Mode connection budget defaults to 8 seconds per server`() {
-        assertEquals(8, dataUtil().getAutoModeTimeoutSeconds())
+    fun `Auto Mode per-protocol timeout defaults to 12 seconds`() {
+        assertEquals(12, dataUtil().getAutoModeTimeoutSeconds())
     }
 
     // ── PART 2.4: a stored choice always wins ─────────────────────────────

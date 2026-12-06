@@ -19,7 +19,7 @@ extern int ssl_get_peer_cert_fingerprint(ssl_context_t* ctx, uint8_t* out_sha256
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
 
 // ---------------------------------------------------------------------------
-// v1.0.51 (ADDITIONAL-CONNECT-PROTECT): native -> Kotlin socket protector.
+// v1.0.51+: native -> Kotlin physical-network socket protector.
 //
 // softether_additional_connect() runs on a background pthread and creates the
 // additional TCP socket AFTER tun0 exists. Without VpnService.protect() before
@@ -48,8 +48,8 @@ typedef struct {
 
 static JavaVM* g_vm = NULL;
 
-// Calls VpnService.protect(int) on the registered host object.
-// Returns 0 when the fd is protected, non-zero to abort the connect.
+// Calls the host's fail-closed protectAndBindSocket(int) on the registered service.
+// Returns 0 only when the fd is protected and bound to a validated physical network.
 static int jni_protect_upcall(jni_socket_protector_t* p, int fd) {
     if (p == NULL || p->vm == NULL || fd < 0) return -1;
 
@@ -86,16 +86,16 @@ static int jni_protect_upcall(jni_socket_protector_t* p, int fd) {
         if (cls == NULL) {
             LOGE("protect: GetObjectClass failed (fd=%d)", fd);
         } else {
-            jmethodID mid = (*env)->GetMethodID(env, cls, "protect", "(I)Z");
+            jmethodID mid = (*env)->GetMethodID(env, cls, "protectAndBindSocket", "(I)Z");
             if (mid == NULL) {
-                LOGE("protect: VpnService.protect(int) not found (fd=%d)", fd);
+                LOGE("protect: protectAndBindSocket(int) not found (fd=%d)", fd);
             } else {
-                jboolean protected_ok = (*env)->CallBooleanMethod(env, service, mid, (jint)fd);
+                jboolean ready = (*env)->CallBooleanMethod(env, service, mid, (jint)fd);
                 if ((*env)->ExceptionCheck(env)) {
                     (*env)->ExceptionClear(env);
-                    LOGE("protect: VpnService.protect threw (fd=%d)", fd);
+                    LOGE("protect: protectAndBindSocket threw (fd=%d)", fd);
                 } else {
-                    result = (protected_ok == JNI_TRUE) ? 0 : -1;
+                    result = (ready == JNI_TRUE) ? 0 : -1;
                 }
             }
             (*env)->DeleteLocalRef(env, cls);

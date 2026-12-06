@@ -9,6 +9,12 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.Button
+import androidx.compose.material.icons.filled.SystemUpdate
+import vn.unlimit.vpngate.update.AppUpdateChecker
+import vn.unlimit.vpngate.update.AppUpdateDecision
 import androidx.compose.material3.TextButton
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.layout.Arrangement
@@ -32,7 +38,6 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Sort
 import androidx.compose.material.icons.filled.VerticalAlignTop
-import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExtendedFloatingActionButton
@@ -102,6 +107,22 @@ fun HomeScreen(
     val app = context.applicationContext as App
     val dataUtil = remember { app.dataUtil!! }
     val scope = rememberCoroutineScope()
+    var updateManifest by remember { mutableStateOf<vn.unlimit.vpngate.update.AppUpdateManifest?>(null) }
+    var updateCheckBusy by remember { mutableStateOf(false) }
+
+    // Check once when Home is first shown. The existing About action remains
+    // the always-available manual check; this banner is only shown for a newer build.
+    LaunchedEffect(Unit) {
+        if (!updateCheckBusy && updateManifest == null) {
+            updateCheckBusy = true
+            try {
+                val decision = withContext(Dispatchers.IO) { AppUpdateChecker().check() }
+                updateManifest = (decision as? AppUpdateDecision.UpdateAvailable)?.manifest
+            } finally {
+                updateCheckBusy = false
+            }
+        }
+    }
 
     // ----- State (formerly MainActivity menu state + HomeFragment fields)
     // Search state and the displayed rows live together in one owner: the rows
@@ -534,6 +555,64 @@ fun HomeScreen(
                                 ),
                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
+                                updateManifest?.let { manifest ->
+                                    item(key = "app_update_banner") {
+                                        Card(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 2.dp, vertical = 4.dp),
+                                            colors = CardDefaults.cardColors(
+                                                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                                            ),
+                                            elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                            ) {
+                                                Icon(
+                                                    Icons.Filled.SystemUpdate,
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    modifier = Modifier.size(28.dp),
+                                                )
+                                                Column(
+                                                    modifier = Modifier.weight(1f),
+                                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                                ) {
+                                                    Text(
+                                                        stringResource(R.string.update_check_available_title),
+                                                        style = MaterialTheme.typography.titleSmall,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    )
+                                                    Text(
+                                                        stringResource(
+                                                            R.string.update_check_available_body,
+                                                            manifest.versionName,
+                                                            manifest.versionCode,
+                                                        ),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                                    )
+                                                }
+                                                Button(
+                                                    onClick = {
+                                                        runCatching {
+                                                            context.startActivity(
+                                                                Intent(Intent.ACTION_VIEW, android.net.Uri.parse(manifest.releasePageUrl))
+                                                            )
+                                                        }
+                                                    },
+                                                ) {
+                                                    Text(stringResource(R.string.update_check_open_page))
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                                 item(key = "server_list_header") {
                                     Column(
                                         modifier = Modifier

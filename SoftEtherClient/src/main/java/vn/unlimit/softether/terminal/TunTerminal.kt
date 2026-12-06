@@ -92,6 +92,10 @@ class TunTerminal(
      * @param packet IP packet to write
      * @return Number of bytes written
      */
+    // Multiple packet producers (VPN receive and a future DIRECT adapter) may
+    // deliver return packets concurrently. Serialize complete packet writes so
+    // bytes from two IP packets can never interleave on the TUN descriptor.
+    @Synchronized
     fun write(packet: ByteArray): Int {
         if (!isRunning.get()) return -1
 
@@ -110,6 +114,7 @@ class TunTerminal(
      * (Phase 13D: lets batched receive avoid per-packet copyOf).
      * @return Number of bytes written
      */
+    @Synchronized
     fun write(buffer: ByteArray, offset: Int, length: Int): Int {
         if (!isRunning.get()) return -1
 

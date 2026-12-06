@@ -245,6 +245,12 @@ jobs:
           echo "android.jar present but Gradle still fails => Gradle is reading"
           echo "  a different SDK root, or rejects the directory name/hash."
 
+      - name: Verify patched Hev 2.20.0 native build
+        # Rebuild the pinned upstream tag with our readiness-state JNI patch.
+        # This is an isolated native validation; the app does not package or
+        # enable Hev until the relay and device-level proof gates are complete.
+        run: HEV_OUTPUT_DIR="$GITHUB_WORKSPACE/SoftEtherClient/src/androidTest/jniLibs" bash scripts/verify-hev-2.20.0-patch.sh
+
       - name: Build OpenSSL headers
         run: |
           cd SoftEtherClient/src/main/cpp && ./build-openssl-android.sh --headers-only
@@ -257,6 +263,28 @@ jobs:
         # modules. Run the pure routing-core suite and SoftEther's JVM tests
         # explicitly so CIDR planner regressions cannot remain invisible.
         run: ./gradlew :routingCore:test :SoftEtherClient:testDebugUnitTest
+
+      - name: Compile SoftEther Android instrumentation tests
+        # Build the Android test APK so test-only JNI code and Kotlin test
+        # declarations are compiled in CI. Execution still requires a device or
+        # emulator and is deliberately not reported as an executed test here.
+        run: ./gradlew :SoftEtherClient:assembleDebugAndroidTest
+
+      - name: Collect SoftEther instrumentation APKs
+        run: |
+          set -euo pipefail
+          mkdir -p instrumentation-artifacts
+          find SoftEtherClient/build/outputs/apk -type f -name '*.apk' \
+            -exec cp {} instrumentation-artifacts/ \;
+          find instrumentation-artifacts -maxdepth 1 -type f -name '*.apk' -print
+          test -n "$(find instrumentation-artifacts -maxdepth 1 -type f -name '*.apk' -print -quit)"
+
+      - name: Upload SoftEther instrumentation APKs
+        uses: actions/upload-artifact@v7
+        with:
+          name: softether-instrumentation-apks
+          path: instrumentation-artifacts/*.apk
+          if-no-files-found: error
 
       - name: Assemble installable Pro Debug APK
         # Always produce a phone-installable artifact on feature branches,

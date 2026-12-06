@@ -239,10 +239,28 @@ class ConnectionController(
      */
     fun onNetworkChanged(isConnected: Boolean) {
         Log.d(TAG, "Network state changed: connected=$isConnected")
+        val wasAvailable = isNetworkAvailable
         isNetworkAvailable = isConnected
-        
+
         if (!isConnected) {
-            Log.w(TAG, "Network lost — data loops will detect and attempt reconnect")
+            Log.w(TAG, "Network lost — waiting for a validated physical underlay")
+        } else if (!wasAvailable) {
+            // A network returned after a full outage. Existing native sockets
+            // cannot migrate to it, so rebuild the transport on the new underlay.
+            onUnderlyingNetworkChanged()
+        }
+    }
+
+    /**
+     * The validated physical underlay changed while the tunnel was active.
+     * Rebuild the native transport so its new sockets are created on the
+     * selected network; do not attempt to migrate already-connected sockets.
+     */
+    fun onUnderlyingNetworkChanged() {
+        Log.i(TAG, "Physical underlay changed — restarting native transport")
+        isNetworkAvailable = true
+        if (currentState == ConnectionState.CONNECTED && isConnected() && !isCancelled.get()) {
+            triggerReconnect()
         }
     }
 

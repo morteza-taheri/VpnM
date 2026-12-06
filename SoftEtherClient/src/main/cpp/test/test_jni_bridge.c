@@ -4,6 +4,15 @@
 #include <string.h>
 #include <stdlib.h>
 #include <android/log.h>
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/if_tun.h>
+#include <net/if.h>
+#include <poll.h>
+#include <sys/ioctl.h>
+#include <sys/socket.h>
+#include <sys/uio.h>
+#include <unistd.h>
 
 #define TAG "TestJNIBridge"
 #define LOGD(...) __android_log_print(ANDROID_LOG_DEBUG, TAG, __VA_ARGS__)
@@ -503,4 +512,246 @@ JNIEXPORT jobject JNICALL Java_vn_unlimit_softether_test_NativeConnectionTest_na
     LOGD("nativeTestReconnectNoInfoReturns called");
     native_test_result_t result = test_reconnect_no_info_returns();
     return create_test_result(env, &result);
+}
+
+
+// SPLIT-ROUTING SPIKE — hermetic Android SOCK_DGRAM packet-channel test.
+// This proves the Android kernel's packet-preserving full-duplex socketpair
+// behavior used by the proposed Hev adapter. It does NOT load or start Hev.
+JNIEXPORT jobject JNICALL Java_vn_unlimit_softether_test_PacketSocketPairInstrumentationTest_nativeTestPacketSocketPairRoundTrip(
+    JNIEnv *env, jobject thiz) {
+    int fds[2] = {-1, -1};
+    int flags0, flags1;
+    int nonblock = 1;
+    struct ifreq tun_ifr;
+    int error = 0;
+    const char *message = "SOCK_DGRAM socketpair packet round-trip passed";
+    const uint8_t packet_a[] = {
+        0x45, 0x00, 0x00, 0x14, 0x12, 0x34, 0x40, 0x00,
+        0x40, 0x3b, 0x00, 0x00, 0xc0, 0x00, 0x02, 0x01,
+        0xc6, 0x33, 0x64, 0x02
+    };
+    const uint8_t packet_b[] = {
+        0x60, 0x00, 0x00, 0x00, 0x00, 0x00, 0x3b, 0x40,
+        0x20, 0x01, 0x0d, 0xb8, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
+        0x20, 0x01, 0x0d, 0xb8, 0x00, 0x00, 0x00, 0x00,
+        0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02
+    };
+    uint8_t received[128];
+    struct pollfd pfd;
+    struct iovec iov[2];
+    ssize_t n;
+
+    if (socketpair(AF_UNIX, SOCK_DGRAM, 0, fds) != 0) {
+        error = errno;
+        message = "socketpair(AF_UNIX, SOCK_DGRAM) failed";
+        goto done;
+    }
+
+    // Mirror Hev's tunnel_init(): it enables O_NONBLOCK through FIONBIO.
+    if (ioctl(fds[0], FIONBIO, &nonblock) != 0) {
+        error = errno;
+        message = "Hev-compatible FIONBIO ioctl failed on packet socketpair";
+        goto done;
+    }
+    flags0 = fcntl(fds[0], F_GETFL, 0);
+    if (flags0 < 0 || !(flags0 & O_NONBLOCK)) {
+        error = (flags0 < 0) ? errno : EPROTO;
+        message = "FIONBIO did not enable non-blocking mode";
+        goto done;
+    }
+
+    // Hev probes TUNGETIFF for offload. Socketpairs must fall back to plain packets.
+    memset(&tun_ifr, 0, sizeof(tun_ifr));
+    errno = 0;
+    if (ioctl(fds[0], TUNGETIFF, &tun_ifr) == 0 || errno == 0) {
+        error = EPROTO;
+        message = "socketpair unexpectedly passed TUNGETIFF offload probe";
+        goto done;
+    }
+
+    flags0 = fcntl(fds[0], F_GETFL, 0);
+    flags1 = fcntl(fds[1], F_GETFL, 0);
+    if (flags0 < 0 || flags1 < 0 ||
+        fcntl(fds[0], F_SETFL, flags0 | O_NONBLOCK) != 0 ||
+        fcntl(fds[1], F_SETFL, flags1 | O_NONBLOCK) != 0) {
+        error = errno;
+        message = "failed to set socketpair non-blocking mode";
+        goto done;
+    }
+
+    // Hev's packet writer uses writev for chained packet buffers.
+    iov[0].iov_base = (void *)packet_a;
+    iov[0].iov_len = 7;
+    iov[1].iov_base = (void *)(packet_a + 7);
+    iov[1].iov_len = sizeof(packet_a) - 7;
+    n = writev(fds[0], iov, 2);
+    if (n != (ssize_t)sizeof(packet_a)) {
+        error = (n < 0) ? errno : EIO;
+        message = "writev did not enqueue one complete datagram";
+        goto done;
+    }
+    n = write(fds[0], packet_b, sizeof(packet_b));
+    if (n != (ssize_t)sizeof(packet_b)) {
+        error = (n < 0) ? errno : EIO;
+        message = "second packet write failed";
+        goto done;
+    }
+
+    pfd.fd = fds[1];
+    pfd.events = POLLIN;
+    pfd.revents = 0;
+    if (poll(&pfd, 1, 1000) != 1 || !(pfd.revents & POLLIN)) {
+        error = (errno != 0) ? errno : ETIMEDOUT;
+        message = "poll did not report packet readiness";
+        goto done;
+    }
+
+    n = read(fds[1], received, sizeof(received));
+    if (n != (ssize_t)sizeof(packet_a) ||
+        memcmp(received, packet_a, sizeof(packet_a)) != 0) {
+        error = EPROTO;
+        message = "first datagram boundary or payload was not preserved";
+        goto done;
+    }
+    n = read(fds[1], received, sizeof(received));
+    if (n != (ssize_t)sizeof(packet_b) ||
+        memcmp(received, packet_b, sizeof(packet_b)) != 0) {
+        error = EPROTO;
+        message = "second datagram boundary or payload was not preserved";
+        goto done;
+    }
+
+    // Reverse direction: emulate Hev's generated packet returned to the app.
+    n = write(fds[1], packet_b, sizeof(packet_b));
+    if (n != (ssize_t)sizeof(packet_b)) {
+        error = (n < 0) ? errno : EIO;
+        message = "reverse packet write failed";
+        goto done;
+    }
+    pfd.fd = fds[0];
+    pfd.revents = 0;
+    if (poll(&pfd, 1, 1000) != 1 || !(pfd.revents & POLLIN)) {
+        error = (errno != 0) ? errno : ETIMEDOUT;
+        message = "reverse poll did not report packet readiness";
+        goto done;
+    }
+    n = read(fds[0], received, sizeof(received));
+    if (n != (ssize_t)sizeof(packet_b) ||
+        memcmp(received, packet_b, sizeof(packet_b)) != 0) {
+        error = EPROTO;
+        message = "reverse datagram boundary or payload was not preserved";
+        goto done;
+    }
+
+    errno = 0;
+    n = recv(fds[0], received, sizeof(received), MSG_DONTWAIT);
+    if (n >= 0 || (errno != EAGAIN && errno != EWOULDBLOCK)) {
+        error = (errno != 0) ? errno : EPROTO;
+        message = "non-blocking empty-queue behavior was unexpected";
+        goto done;
+    }
+
+done:
+    if (fds[0] >= 0) close(fds[0]);
+    if (fds[1] >= 0) close(fds[1]);
+
+    native_test_result_t result = {0};
+    test_result_init(&result, error == 0, error, message, 0);
+    return create_test_result(env, &result);
+}
+
+
+// Test-only packet socketpair API used to pass a caller-owned fd into Hev.
+// The fd is deliberately not wrapped in a TUN device: this validates the
+// packet-oriented socketpair adapter and keeps all descriptors in the test APK.
+JNIEXPORT jintArray JNICALL
+Java_vn_unlimit_softether_test_NativePacketSocketPair_nativeCreate (
+    JNIEnv *env, jclass clazz)
+{
+    int fds[2] = {-1, -1};
+    jint values[2];
+    jintArray result;
+
+    if (socketpair (AF_UNIX, SOCK_DGRAM | SOCK_CLOEXEC, 0, fds) != 0)
+        return NULL;
+
+    values[0] = fds[0];
+    values[1] = fds[1];
+    result = (*env)->NewIntArray (env, 2);
+    if (!result) {
+        close (fds[0]);
+        close (fds[1]);
+        return NULL;
+    }
+    (*env)->SetIntArrayRegion (env, result, 0, 2, values);
+    if ((*env)->ExceptionCheck (env)) {
+        close (fds[0]);
+        close (fds[1]);
+        return NULL;
+    }
+    return result;
+}
+
+JNIEXPORT jint JNICALL
+Java_vn_unlimit_softether_test_NativePacketSocketPair_nativeWrite (
+    JNIEnv *env, jclass clazz, jint fd, jbyteArray packet)
+{
+    jsize length;
+    jbyte *bytes;
+    ssize_t written;
+
+    if (fd < 0 || packet == NULL)
+        return -EINVAL;
+    length = (*env)->GetArrayLength (env, packet);
+    if (length <= 0 || length > 65535)
+        return -EINVAL;
+    bytes = (*env)->GetByteArrayElements (env, packet, NULL);
+    if (!bytes)
+        return -ENOMEM;
+    written = write (fd, bytes, (size_t)length);
+    (*env)->ReleaseByteArrayElements (env, packet, bytes, JNI_ABORT);
+    if (written < 0)
+        return -errno;
+    return written == length ? (jint)written : -EIO;
+}
+
+JNIEXPORT jbyteArray JNICALL
+Java_vn_unlimit_softether_test_NativePacketSocketPair_nativeRead (
+    JNIEnv *env, jclass clazz, jint fd, jint timeout_ms)
+{
+    uint8_t buffer[65535];
+    struct pollfd pfd;
+    ssize_t count;
+    jbyteArray result;
+
+    if (fd < 0 || timeout_ms < 0)
+        return NULL;
+    pfd.fd = fd;
+    pfd.events = POLLIN;
+    pfd.revents = 0;
+    do {
+        count = poll (&pfd, 1, timeout_ms);
+    } while (count < 0 && errno == EINTR);
+    if (count <= 0 || !(pfd.revents & POLLIN))
+        return NULL;
+
+    count = read (fd, buffer, sizeof (buffer));
+    if (count <= 0)
+        return NULL;
+    result = (*env)->NewByteArray (env, (jsize)count);
+    if (!result)
+        return NULL;
+    (*env)->SetByteArrayRegion (env, result, 0, (jsize)count,
+                                (const jbyte *)buffer);
+    return result;
+}
+
+JNIEXPORT void JNICALL
+Java_vn_unlimit_softether_test_NativePacketSocketPair_nativeClose (
+    JNIEnv *env, jclass clazz, jint fd)
+{
+    if (fd >= 0)
+        close (fd);
 }

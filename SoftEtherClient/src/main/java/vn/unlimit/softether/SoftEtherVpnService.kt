@@ -13,6 +13,7 @@ import android.media.RingtoneManager
 import android.net.ConnectivityManager
 import android.net.IpPrefix
 import android.net.Network
+import android.net.NetworkCapabilities
 import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
@@ -22,6 +23,7 @@ import android.os.Looper
 import android.os.ParcelFileDescriptor
 import android.provider.Settings
 import android.util.Log
+import androidx.annotation.Keep
 import androidx.core.app.NotificationCompat
 import androidx.core.app.ServiceCompat
 import androidx.core.content.ContextCompat
@@ -32,6 +34,8 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import java.io.IOException
+import java.util.concurrent.ConcurrentHashMap
 import kotlinx.coroutines.withContext
 import vn.unlimit.softether.controller.ConnectionController
 import vn.unlimit.softether.model.ConnectionConfig
@@ -364,15 +368,100 @@ class SoftEtherVpnService : VpnService() {
      */
     private var networkCallbackRegistered = false
 
+    /**
+     * Physical internet networks only. VPN transports are explicitly excluded;
+     * the selected network is used for native sockets created after the TUN is up.
+     */
+    @Volatile
+    private var selectedPhysicalNetwork: Network? = null
+
+    private val physicalNetworkCapabilities =
+        ConcurrentHashMap<Network, NetworkCapabilities>()
+
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onAvailable(network: Network) {
-            Log.d(TAG, "Network available")
-            controller?.onNetworkChanged(true)
+            Log.d(TAG, "Candidate network available: $network")
+        }
+
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            val usable = capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+                !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+
+            if (usable) {
+                physicalNetworkCapabilities[network] = NetworkCapabilities(capabilities)
+            } else {
+                physicalNetworkCapabilities.remove(network)
+            }
+            refreshPhysicalNetworkSelection()
         }
 
         override fun onLost(network: Network) {
-            Log.d(TAG, "Network lost")
-            controller?.onNetworkChanged(false)
+            physicalNetworkCapabilities.remove(network)
+            Log.d(TAG, "Physical network lost: $network")
+            refreshPhysicalNetworkSelection()
+        }
+    }
+
+    /**
+     * Keep the current validated network to avoid flapping when another
+     * transport becomes available. On initial selection prefer Wi-Fi, then
+     * Ethernet, then cellular. Only validated, non-VPN networks are eligible.
+     */
+    @Synchronized
+    private fun refreshPhysicalNetworkSelection() {
+        val candidates = physicalNetworkCapabilities.entries
+        val current = selectedPhysicalNetwork
+        val next = if (current != null && physicalNetworkCapabilities.containsKey(current)) {
+            current
+        } else {
+            candidates.maxByOrNull { (_, caps) ->
+                when {
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 3
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 2
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 1
+                    else -> 0
+                }
+            }?.key
+        }
+
+        if (next == current) return
+        selectedPhysicalNetwork = next
+        runCatching { setUnderlyingNetworks(next?.let { arrayOf(it) } ?: emptyArray()) }
+            .onFailure { Log.w(TAG, "Could not update VPN underlying network: ${it.message}") }
+
+        Log.i(TAG, "Underlying physical network changed: $current -> $next")
+        when {
+            current != null && next != null -> controller?.onUnderlyingNetworkChanged()
+            else -> controller?.onNetworkChanged(next != null)
+        }
+    }
+
+    /**
+     * JNI callback for native-created additional TCP sockets. Protection must
+     * succeed before binding; binding must succeed before native connect().
+     * A missing/lost physical network is a hard failure, never an unbound fallback.
+     */
+    @Keep
+    fun protectAndBindSocket(fd: Int): Boolean {
+        if (fd < 0 || !protect(fd)) return false
+        val network = selectedPhysicalNetwork ?: run {
+            Log.e(TAG, "No validated physical network available for native socket fd=$fd")
+            return false
+        }
+
+        return try {
+            ParcelFileDescriptor.fromFd(fd).use { duplicate ->
+                network.bindSocket(duplicate.fileDescriptor)
+            }
+            true
+        } catch (e: Exception) {
+            Log.e(TAG, "Failed to bind native socket fd=$fd to $network", e)
+            false
         }
     }
 
@@ -1949,13 +2038,15 @@ if (sessionPolicy.isRunning) {
         val cm = ContextCompat.getSystemService(this, ConnectivityManager::class.java)
             ?: return
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                cm.registerDefaultNetworkCallback(networkCallback)
-            } else {
-                // registerDefaultNetworkCallback is API 26+; minSdk is 24.
-                @Suppress("DEPRECATION")
-                cm.registerNetworkCallback(NetworkRequest.Builder().build(), networkCallback)
-            }
+            // Observe all internet-capable non-VPN networks, not only the
+            // process default (which is the VPN itself while this service runs).
+            cm.registerNetworkCallback(
+                NetworkRequest.Builder()
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                    .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                    .build(),
+                networkCallback
+            )
             networkCallbackRegistered = true
         } catch (e: Exception) {
             // A refused registration must not fail the connect: the tunnel works
@@ -1974,6 +2065,9 @@ if (sessionPolicy.isRunning) {
             // Callback was not registered
         } finally {
             networkCallbackRegistered = false
+            physicalNetworkCapabilities.clear()
+            selectedPhysicalNetwork = null
+            runCatching { setUnderlyingNetworks(emptyArray()) }
         }
     }
 }

@@ -21,7 +21,7 @@ object SplitRoutingSettings {
         val manual = dataUtil.getSplitRoutingBypassCidrs()
         val iran = if (
             Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
-            dataUtil.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_USE_IRAN_IPS, false)
+            dataUtil.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_USE_IRAN_IPS, true)
         ) {
             IranIpRulesRepository(context).loadCachedSnapshot()?.allCidrs.orEmpty()
         } else {

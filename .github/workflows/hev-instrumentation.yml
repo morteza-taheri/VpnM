@@ -1,0 +1,222 @@
+name: Hev Android Instrumentation
+
+on:
+  push:
+    branches:
+      - feature/iran-split-routing-completion
+    paths:
+      - '.github/workflows/hev-instrumentation.yml'
+      - 'SoftEtherClient/**'
+      - 'scripts/patch_hev_readiness.py'
+      - 'scripts/verify-hev-2.20.0-patch.sh'
+  workflow_dispatch: {}
+
+permissions:
+  contents: read
+
+concurrency:
+  group: hev-instrumentation-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  hev-instrumentation:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up Java 21
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+        with:
+          packages: platform-tools
+
+      - name: Install Android SDK and NDK packages
+        run: |
+          set -euo pipefail
+          sdkmanager --install "platform-tools"
+          sdkmanager --list | awk '/^[[:space:]]*platforms;android-37/ { print $1 }' | sort -u > /tmp/android37-packages.txt
+          if [[ ! -s /tmp/android37-packages.txt ]]; then
+            echo "::error::No Android 37 platform package is available from the configured SDK repository"
+            sdkmanager --list | grep -E 'platforms;android-3[67]' || true
+            exit 1
+          fi
+          sdkmanager --install $(cat /tmp/android37-packages.txt)
+          sdkmanager --install "build-tools;37.0.0" "ndk;28.2.13676358"
+          if [[ ! -e "$ANDROID_HOME/platforms/android-37" ]]; then
+            platform_dir=$(find "$ANDROID_HOME/platforms" -maxdepth 1 -type d -name 'android-37*' | sort | head -n 1)
+            test -n "$platform_dir"
+            ln -s "$platform_dir" "$ANDROID_HOME/platforms/android-37"
+          fi
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
+          test -x "$ANDROID_HOME/ndk/28.2.13676358/ndk-build"
+          test -f "$ANDROID_HOME/platforms/android-37/android.jar"
+
+      - name: Build patched Hev test-only native libraries
+        run: HEV_OUTPUT_DIR="$GITHUB_WORKSPACE/SoftEtherClient/src/androidTest/jniLibs" bash scripts/verify-hev-2.20.0-patch.sh
+
+      - name: Build OpenSSL headers
+        run: |
+          cd SoftEtherClient/src/main/cpp
+          ./build-openssl-android.sh --headers-only
+
+      - name: Run Hev instrumentation tests on Android emulator
+        timeout-minutes: 38
+        env:
+          ANDROID_I_WANT_MY_TCG: "yes"
+        run: |
+          set -euo pipefail
+          EMULATOR_LOG="$GITHUB_WORKSPACE/hev-emulator.log"
+          LOGCAT_LOG="$GITHUB_WORKSPACE/hev-logcat.txt"
+          DIAGNOSTICS="$GITHUB_WORKSPACE/hev-emulator-diagnostics.txt"
+
+          safe_adb() {
+            timeout 6s adb "$@" 2>&1 || true
+          }
+
+          collect_diagnostics() {
+            {
+              echo "=== adb devices ==="
+              safe_adb devices -l
+              echo "=== boot properties ==="
+              safe_adb shell getprop sys.boot_completed
+              safe_adb shell getprop dev.bootcomplete
+              echo "=== Android services ==="
+              safe_adb shell service list
+              echo "=== emulator process ==="
+              ps -ef | grep '[e]mulator' || true
+              echo "=== KVM ==="
+              ls -l /dev/kvm 2>&1 || true
+              echo "=== emulator log tail ==="
+              tail -300 "$EMULATOR_LOG" 2>/dev/null || true
+            } > "$DIAGNOSTICS"
+            timeout 8s adb logcat -d -v time > "$LOGCAT_LOG" 2>&1 || true
+          }
+
+          sdkmanager --install "emulator" "system-images;android-30;google_apis;x86"
+          EMULATOR_BIN="$ANDROID_HOME/emulator/emulator"
+          if [[ ! -x "$EMULATOR_BIN" ]]; then
+            echo "::error::Android emulator package installed but executable is missing at $EMULATOR_BIN"
+            find "$ANDROID_HOME" -maxdepth 3 -type f -name emulator -print || true
+            exit 1
+          fi
+          echo "Using emulator executable: $EMULATOR_BIN"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo "Creating AVD under: $ANDROID_AVD_HOME"
+          echo "no" | avdmanager create avd --force --name hev-ci-api30-x86 --package "system-images;android-30;google_apis;x86" --device "pixel_2"
+          if [[ ! -f "$ANDROID_AVD_HOME/hev-ci-api30-x86.ini" || ! -f "$ANDROID_AVD_HOME/hev-ci-api30-x86.avd/config.ini" ]]; then
+            echo "::error::avdmanager did not create the expected AVD files"
+            avdmanager list avd || true
+            find "$HOME/.android" -maxdepth 4 -type f -name "hev-ci-api30-x86.ini" -o -name "config.ini" || true
+            exit 1
+          fi
+          avdmanager list avd
+
+          if [[ -c /dev/kvm ]]; then
+            # GitHub-hosted runners may expose KVM but omit the runner user from the kvm group.
+            sudo chmod 666 /dev/kvm || true
+          fi
+          if [[ -c /dev/kvm && -r /dev/kvm && -w /dev/kvm ]]; then
+            echo "KVM is accessible; enabling hardware acceleration"
+            ACCEL_MODE=on
+          else
+            echo "::error::KVM is present but not accessible to the runner; x86 Android images cannot boot without hardware acceleration"
+            ls -l /dev/kvm 2>&1 || true
+            id
+            exit 1
+          fi
+          "$EMULATOR_BIN" -avd hev-ci-api30-x86 -no-window -no-audio -no-boot-anim -no-snapshot -no-snapshot-load -wipe-data -no-metrics -camera-back none -gpu swiftshader_indirect -accel "$ACCEL_MODE" -memory 3072 -cores 2 -verbose > "$EMULATOR_LOG" 2>&1 &
+          EMULATOR_PID=$!
+          sleep 10
+          if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+            echo "::error::Android emulator process exited during startup"
+            tail -300 "$EMULATOR_LOG" || true
+            exit 1
+          fi
+          echo "Emulator process started (pid=$EMULATOR_PID, accel=$ACCEL_MODE)"
+          tail -80 "$EMULATOR_LOG" || true
+
+          cleanup() {
+            status=$?
+            if [ "$status" -ne 0 ]; then
+              collect_diagnostics
+              echo "::group::Emulator diagnostics"
+              cat "$DIAGNOSTICS" || true
+              echo "::endgroup::"
+            fi
+            timeout 6s adb emu kill >/dev/null 2>&1 || true
+            kill "$EMULATOR_PID" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          connected=0
+          for attempt in $(seq 1 96); do
+            devices=$(timeout 8s adb devices 2>/dev/null || true)
+            if printf "%s\n" "$devices" | grep -qE '^emulator-[0-9]+[[:space:]]+device$'; then
+              connected=1
+              break
+            fi
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "::error::Android emulator process exited before ADB connected"
+              tail -300 "$EMULATOR_LOG" || true
+              exit 1
+            fi
+            if (( attempt % 12 == 0 )); then
+              echo "Waiting for ADB connection ($((attempt * 5)) seconds elapsed)"
+              tail -40 "$EMULATOR_LOG" || true
+            fi
+            sleep 5
+          done
+          if [ "$connected" != "1" ]; then
+            echo "::error::ADB did not detect the emulator within 8 minutes"
+            exit 1
+          fi
+
+          ready=0
+          for attempt in $(seq 1 96); do
+            boot=$(timeout 8s adb shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)
+            package=$(timeout 8s adb shell service check package 2>/dev/null || true)
+            activity=$(timeout 8s adb shell service check activity 2>/dev/null || true)
+            if [ "$boot" = "1" ] && echo "$package" | grep -q found && echo "$activity" | grep -q found; then
+              ready=1
+              break
+            fi
+            if ! kill -0 "$EMULATOR_PID" 2>/dev/null; then
+              echo "::error::Android emulator process exited before boot completed"
+              exit 1
+            fi
+            sleep 5
+          done
+          if [ "$ready" != "1" ]; then
+            echo "::error::Android emulator services did not become ready within 8 minutes"
+            exit 1
+          fi
+
+          adb shell settings put global window_animation_scale 0
+          adb shell settings put global transition_animation_scale 0
+          adb shell settings put global animator_duration_scale 0
+          adb shell pm list packages >/dev/null
+          timeout 900s bash ./gradlew --no-daemon :SoftEtherClient:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=vn.unlimit.softether.test.HevLifecycleInstrumentationTest,vn.unlimit.softether.test.HevSocks5PacketInstrumentationTest
+
+      - name: Upload instrumentation test results and emulator diagnostics
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: hev-instrumentation-results
+          path: |
+            SoftEtherClient/build/outputs/androidTest-results/connected/**
+            SoftEtherClient/build/reports/androidTests/connected/**
+            hev-emulator.log
+            hev-logcat.txt
+            hev-emulator-diagnostics.txt
+          if-no-files-found: warn

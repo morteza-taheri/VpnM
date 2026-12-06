@@ -67,6 +67,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -197,10 +198,28 @@ fun SettingsScreen(
     }
     val iranIpRulesRepository = remember { IranIpRulesRepository(context) }
     var useIranIpSource by remember {
-        mutableStateOf(dataUtil.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_USE_IRAN_IPS, false))
+        mutableStateOf(dataUtil.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_USE_IRAN_IPS, true))
     }
     var iranIpSnapshot by remember { mutableStateOf(iranIpRulesRepository.loadCachedSnapshot()) }
     var iranIpRefreshBusy by remember { mutableStateOf(false) }
+
+    // First-run bootstrap: obtain a validated Iranian IP snapshot automatically
+    // when Split Routing is enabled and no last-known-good cache exists.
+    LaunchedEffect(splitRoutingEnabled, useIranIpSource) {
+        if (splitRoutingEnabled && useIranIpSource && iranIpSnapshot == null && !iranIpRefreshBusy) {
+            iranIpRefreshBusy = true
+            try {
+                iranIpSnapshot = iranIpRulesRepository.refresh()
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (_: Exception) {
+                // Keep VPN startup and Settings usable; a later visit or manual
+                // refresh can retry, and no invalid/partial cache is installed.
+            } finally {
+                iranIpRefreshBusy = false
+            }
+        }
+    }
     var startupScreenIndex by remember {
         mutableStateOf(dataUtil.getIntSetting(DataUtil.SETTING_STARTUP_SCREEN, 0).coerceIn(0, 2))
     }

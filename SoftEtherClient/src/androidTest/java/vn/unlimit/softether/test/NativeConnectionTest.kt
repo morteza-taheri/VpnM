@@ -802,4 +802,5 @@ class NativeConnectionTest {
         )
         Log.d(TAG, "N-16-B reconnect no-info passed: ${result.errorMessage}")
     }
+
 }

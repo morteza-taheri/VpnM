@@ -14,8 +14,8 @@ The app is designed around three practical workflows:
 > |---|---|
 > | Application | VpnM |
 > | Android application ID | `vn.unlimit.vpngatepro` |
-> | Source version | `2.4.22` |
-> | Version code | `156` |
+> | Source version | `2.4.26` |
+> | Version code | `160` |
 > | Minimum Android version | Android 7.0 (API 24) |
 > | Compile / target SDK | API 37 / API 37 |
 > | Maintainer | Morteza Taheri |
@@ -52,7 +52,7 @@ The version above describes the checked-in source configuration. A locally built
 - Auto Mode with user-configurable protocol order, attempt timeout and per-server retry budget.
 - Temporary quarantine for servers that repeatedly establish a tunnel and then drop quickly.
 - Per-app VPN routing (split tunneling).
-- Experimental, opt-in CIDR split routing for selected IPv4/IPv6 destinations.
+- Opt-in split routing for Iranian IPv4/IPv6 prefixes. Domain-rule parsing, DNS-answer parsing and per-flow policy exist as inactive groundwork; they do not bypass traffic in this release.
 - Material 3 Jetpack Compose interface, Android theme support and localized resources.
 - Optional notification controls for traffic statistics, disconnect/error alerts and Auto Mode progress.
 
@@ -151,7 +151,7 @@ Other rules:
 - Only enabled, supported and automatable protocol/server combinations are considered.
 - L2TP/IPsec is manual-only.
 - OpenVPN requires a usable local profile; Auto Mode does not download one.
-- The default connection-attempt timeout is **8 seconds**; the supported range is **8–30 seconds**.
+- The default connection-attempt timeout is **12 seconds**; the supported range is **5–30 seconds**.
 - Retry allowance is tracked per server rather than consumed globally by unrelated servers. The per-server retry setting is configurable.
 - A tunnel that drops in less than **60 seconds** counts as a rapid drop. After **two consecutive rapid drops**, that server is temporarily quarantined, initially for **5 minutes**. The cooldown can increase in bounded steps, up to **30 minutes**.
 - A tunnel that remains stable for at least **2 minutes** clears the server's rapid-drop strikes.
@@ -159,19 +159,28 @@ Other rules:
 
 These safeguards reduce repeated attempts against unstable servers, but they cannot guarantee that a public VPN Gate endpoint will remain reachable or accept a connection. Remote availability, authentication, server load and the user's network still affect the outcome.
 
-## Experimental CIDR split routing
+## Iranian IP split routing (domain-rule groundwork)
 
-The development branch includes an opt-in CIDR split-routing implementation shared by SoftEther, OpenVPN and SSTP. It is intentionally disabled by default. The Settings screen currently supports manual IPv4/IPv6 CIDRs and an optional Iranian country-IP feed.
+The active split-routing feature in 2.4.26 is destination-IP/CIDR based and remains disabled by default. It combines manually configured IPv4/IPv6 CIDRs with an opt-in Iranian country-IP feed and is shared by SoftEther, OpenVPN and SSTP.
 
-- The Iranian IPv4/IPv6 feed is downloaded from [ipverse/country-ip-blocks](https://github.com/ipverse/country-ip-blocks), which publishes the data under CC0-1.0. Its prefixes are based on Regional Internet Registry records; registration country is not a guarantee of geolocation or the actual path taken by traffic.
-- The complete IPv4 and IPv6 feed is validated together and stored as one atomic last-known-good snapshot. A failed download, malformed line, wrong address family, unexpectedly small feed, checksum mismatch or oversized response does not replace the previous cache.
-- On Android 13 (API 33) and later, the engines use native excluded routes. On Android 7–12, the app calculates positive-route complements with a strict 1,024-route safety bound. The current full Iranian feed expands to more than that bound, so the country-wide feed is deliberately not applied on those older versions; manually entered CIDRs remain available when their route expansion fits the bound.
-- If route planning exceeds its limit, the original VPN routes are preserved. The implementation does not install a truncated or partially parsed ruleset.
-- Changes are applied when the next VPN tunnel is built; changing the settings does not rewrite an already-established TUN interface.
+- The Iranian IPv4/IPv6 feed is downloaded from [ipverse/country-ip-blocks](https://github.com/ipverse/country-ip-blocks) (CC0-1.0). These prefixes reflect Regional Internet Registry allocation records; allocation country does not guarantee physical hosting location or the route taken by a connection.
+- The complete Iranian IPv4/IPv6 feed is validated and stored as one atomic last-known-good snapshot. Failed downloads, malformed lines, wrong address families, unexpectedly small feeds, checksum mismatches or oversized responses must not replace the previous cache.
+- On Android 13 (API 33) and later, the engines can use native excluded routes. On Android 7–12, the app calculates positive-route complements with a strict 1,024-route safety bound. If route planning exceeds that limit, the original VPN routes are preserved; no truncated or partially parsed ruleset is installed.
+- Rules are applied when a VPN tunnel is built. Changing settings or refreshing rule data does not rewrite an already-established TUN interface; reconnect to apply the new snapshot.
+- The master switch is off by default. Enabling it does not enable domain-based routing.
 
-**Domain routing is not implemented yet.** Android's VPN builder accepts IP prefixes, not hostnames. The .ir suffix and the category-ir.txt domain list from [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules) are not treated as active bypass rules until DNS-aware mapping can be implemented without one-time DNS lookups or destabilizing the three VPN engines. Do not assume this experimental CIDR feature covers all Iranian domains or every Iranian-hosted service.
+### Domain-rule status in 2.4.26
 
-The feature has not yet completed device-level verification, including Always-on VPN / lockdown behavior. Keep it disabled unless you are testing it.
+The repository contains pure-JVM groundwork for domain-aware routing: `DomainRule` (including exact and suffix matching), `DomainListParser`, `DnsResponseParser`, `DomainIpMappingCache`, `DomainRoutePolicy`, and `FlowRoutePolicy`. It also contains a validated last-known-good cache for the `bootmortis/iran-hosted-domains` text feed.
+
+None of these components is connected to a production VPN engine in 2.4.26. In particular:
+
+- No component intercepts live DNS traffic or creates a runtime domain-to-IP mapping.
+- No component classifies live TCP/UDP flows or selects DIRECT versus VPN per hostname.
+- The `.ir` suffix and curated domain lists are not used to install routes.
+- Domain-based bypass is therefore **not active**; domain traffic and all unclassified traffic remain VPN-routed.
+
+This is intentional: the three engines do not share a production packet dispatcher, and IP-only inference from DNS answers is unsafe for shared CDN addresses. A future release must add a single-TUN/transport-adapter design and pass the acceptance gates in [SPLIT_ROUTING_ENGINE_AUDIT.md](SPLIT_ROUTING_ENGINE_AUDIT.md) before domain routing can be advertised or enabled. Applications using encrypted DNS, hard-coded IP addresses, unusual DNS behavior, IPv6 paths not covered by the active rules, or cached answers learned before the VPN starts are outside the current IP-only feature's guarantees.
 
 ## Manual servers and CSV import/export
 

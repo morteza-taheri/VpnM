@@ -34,6 +34,14 @@ android {
         }
     }
 
+    sourceSets {
+        // Hev is deliberately packaged into the instrumentation APK only.
+        // The production SoftEtherClient AAR and VpnM APK remain Hev-free.
+        androidTest {
+            jniLibs.srcDirs += ['src/androidTest/jniLibs']
+        }
+    }
+
     buildTypes {
         release {
             minifyEnabled false
