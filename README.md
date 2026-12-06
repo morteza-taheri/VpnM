@@ -52,7 +52,7 @@ The version above describes the checked-in source configuration. A locally built
 - Auto Mode with user-configurable protocol order, attempt timeout and per-server retry budget.
 - Temporary quarantine for servers that repeatedly establish a tunnel and then drop quickly.
 - Per-app VPN routing (split tunneling).
-- Opt-in split routing for Iranian IPv4/IPv6 prefixes and DNS-observed IPs associated with Iranian domains.
+- Opt-in split routing for Iranian IPv4/IPv6 prefixes. Domain-rule parsing, DNS-answer parsing and per-flow policy exist as inactive groundwork; they do not bypass traffic in this release.
 - Material 3 Jetpack Compose interface, Android theme support and localized resources.
 - Optional notification controls for traffic statistics, disconnect/error alerts and Auto Mode progress.
 
@@ -151,7 +151,7 @@ Other rules:
 - Only enabled, supported and automatable protocol/server combinations are considered.
 - L2TP/IPsec is manual-only.
 - OpenVPN requires a usable local profile; Auto Mode does not download one.
-- The default connection-attempt timeout is **8 seconds**; the supported range is **8–30 seconds**.
+- The default connection-attempt timeout is **12 seconds**; the supported range is **5–30 seconds**.
 - Retry allowance is tracked per server rather than consumed globally by unrelated servers. The per-server retry setting is configurable.
 - A tunnel that drops in less than **60 seconds** counts as a rapid drop. After **two consecutive rapid drops**, that server is temporarily quarantined, initially for **5 minutes**. The cooldown can increase in bounded steps, up to **30 minutes**.
 - A tunnel that remains stable for at least **2 minutes** clears the server's rapid-drop strikes.
@@ -159,18 +159,28 @@ Other rules:
 
 These safeguards reduce repeated attempts against unstable servers, but they cannot guarantee that a public VPN Gate endpoint will remain reachable or accept a connection. Remote availability, authentication, server load and the user's network still affect the outcome.
 
-## Iranian domain and IP split routing
+## Iranian IP split routing (domain-rule groundwork)
 
-The opt-in split-routing engine is shared by SoftEther, OpenVPN and SSTP. It combines manually configured IPv4/IPv6 CIDRs, an Iranian country-IP feed, and DNS-observed IP mappings for configured Iranian domains. The feature remains disabled by default until the user enables it in Settings.
+The active split-routing feature in 2.4.26 is destination-IP/CIDR based and remains disabled by default. It combines manually configured IPv4/IPv6 CIDRs with an opt-in Iranian country-IP feed and is shared by SoftEther, OpenVPN and SSTP.
 
 - The Iranian IPv4/IPv6 feed is downloaded from [ipverse/country-ip-blocks](https://github.com/ipverse/country-ip-blocks) (CC0-1.0). These prefixes reflect Regional Internet Registry allocation records; allocation country does not guarantee physical hosting location or the route taken by a connection.
-- Iranian domain rules support the `.ir` suffix and the curated `category-ir.txt` list from [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules). Domain names are not passed to Android's VPN route builder as hostnames. Instead, the routing core parses DNS responses, maps observed domain answers to IP addresses, and applies bounded IP-based route decisions.
-- Domain-to-IP mappings are learned from DNS traffic observed by the VPN packet path; this is not a one-time DNS lookup of every rule. Mapping lifetime and cache size are bounded, and malformed DNS packets or domain lists are rejected rather than trusted.
 - The complete Iranian IPv4/IPv6 feed is validated and stored as one atomic last-known-good snapshot. Failed downloads, malformed lines, wrong address families, unexpectedly small feeds, checksum mismatches or oversized responses must not replace the previous cache.
 - On Android 13 (API 33) and later, the engines can use native excluded routes. On Android 7–12, the app calculates positive-route complements with a strict 1,024-route safety bound. If route planning exceeds that limit, the original VPN routes are preserved; no truncated or partially parsed ruleset is installed.
 - Rules are applied when a VPN tunnel is built. Changing settings or refreshing rule data does not rewrite an already-established TUN interface; reconnect to apply the new snapshot.
+- The master switch is off by default. Enabling it does not enable domain-based routing.
 
-This is DNS-observation-based domain routing, not a guarantee that every Iranian service is detected. Applications using encrypted DNS, hard-coded IP addresses, unusual DNS behavior, IPv6 paths not covered by the active rules, or cached answers learned before the VPN starts may not match the domain list. Keep the feature disabled unless you are testing it, and verify both Iranian direct access and foreign traffic through the tunnel on the target device. Always-on VPN / lockdown behavior also requires device-level verification.
+### Domain-rule status in 2.4.26
+
+The repository contains pure-JVM groundwork for domain-aware routing: `DomainRule` (including exact and suffix matching), `DomainListParser`, `DnsResponseParser`, `DomainIpMappingCache`, `DomainRoutePolicy`, and `FlowRoutePolicy`. It also contains a validated last-known-good cache for the `bootmortis/iran-hosted-domains` text feed.
+
+None of these components is connected to a production VPN engine in 2.4.26. In particular:
+
+- No component intercepts live DNS traffic or creates a runtime domain-to-IP mapping.
+- No component classifies live TCP/UDP flows or selects DIRECT versus VPN per hostname.
+- The `.ir` suffix and curated domain lists are not used to install routes.
+- Domain-based bypass is therefore **not active**; domain traffic and all unclassified traffic remain VPN-routed.
+
+This is intentional: the three engines do not share a production packet dispatcher, and IP-only inference from DNS answers is unsafe for shared CDN addresses. A future release must add a single-TUN/transport-adapter design and pass the acceptance gates in [SPLIT_ROUTING_ENGINE_AUDIT.md](SPLIT_ROUTING_ENGINE_AUDIT.md) before domain routing can be advertised or enabled. Applications using encrypted DNS, hard-coded IP addresses, unusual DNS behavior, IPv6 paths not covered by the active rules, or cached answers learned before the VPN starts are outside the current IP-only feature's guarantees.
 
 ## Manual servers and CSV import/export
 

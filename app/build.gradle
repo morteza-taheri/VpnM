@@ -137,8 +137,9 @@ android {
             // the real one, network callback registered off the FGS deadline).
             // v2.4.25 (159) — robust RFC-4180 CSV import/export, exact preservation
             // of quoted multiline Operator/Message fields, and emergency CSV audit.
-            // v2.4.26 (160) — Iranian IP split-routing defaults and first-run
-            // rules bootstrap; official VPN Gate CSV and 12-second Auto Mode timeout defaults.
+            // v2.4.26 (160) — opt-in Iranian IP/CIDR split routing and first-run
+            // IP-feed bootstrap; domain-rule groundwork remains inactive;
+            // official VPN Gate CSV and 12-second Auto Mode timeout defaults.
             versionCode 160
             versionName "2.4.26"
         }

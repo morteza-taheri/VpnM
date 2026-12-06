@@ -3,5 +3,5 @@
   "versionCode": 160,
   "versionName": "2.4.26",
   "releasePageUrl": "https://github.com/morteza-taheri/VpnM/releases",
-  "notes": "Iranian domain split routing: add DNS-aware .ir and curated Iran-domain rule handling with bounded IP mapping and shared routing policies; strengthen VPN-protected socket handling and HEV instrumentation coverage; preserve Auto Mode timeout and protocol behavior."
+  "notes": "Iranian IP split routing: opt-in Iranian IPv4/IPv6 prefix bypass with validated last-known-good caching and bounded route planning shared by SoftEther, OpenVPN and SSTP. Domain-rule parsing, DNS-answer parsing and per-flow policy are included as inactive groundwork; domain-based bypass is not active in this release. Also strengthens SoftEther protected-network socket handling and HEV instrumentation coverage, and preserves Auto Mode timeout and protocol behavior."
 }
