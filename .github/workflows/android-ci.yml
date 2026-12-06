@@ -414,11 +414,11 @@ jobs:
               printf '%s\n\n' "$NOTES"
             fi
             printf '### Assets\n\n'
-            printf '%s\n' "- `VpnM-$VERSION-arm64-v8a.apk` — 64-bit ARM, with a 32-bit ARM fallback"
-            printf '%s\n' "- `VpnM-$VERSION-armeabi-v7a.apk` — 32-bit ARM"
-            printf '%s\n' "- `VpnM-$VERSION-x86.apk`, `VpnM-$VERSION-x86_64.apk` — emulators"
-            printf '%s\n' "- `VpnM-$VERSION-universal.apk` — all four ABIs"
-            printf '%s\n' "- `SHA256SUMS.txt` — checksums for the five APKs"
+            printf '%s\n' "- VpnM-$VERSION-arm64-v8a.apk — 64-bit ARM, with a 32-bit ARM fallback"
+            printf '%s\n' "- VpnM-$VERSION-armeabi-v7a.apk — 32-bit ARM"
+            printf '%s\n' "- VpnM-$VERSION-x86.apk and VpnM-$VERSION-x86_64.apk — emulators"
+            printf '%s\n' "- VpnM-$VERSION-universal.apk — all four ABIs"
+            printf '%s\n' "- SHA256SUMS.txt — checksums for the five APKs"
           } > release-notes.md
 
       - name: Publish GitHub Release
