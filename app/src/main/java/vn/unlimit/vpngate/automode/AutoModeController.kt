@@ -1403,8 +1403,12 @@ enum class AttemptOutcome {
         connectedWatcher?.cancel()
         // A new tunnel invalidates the previous probe entirely.
         stopLivenessProbe()
+        // Bind every loss callback to the exact Auto Mode session that owned
+        // this tunnel. A callback already queued when the user presses Stop
+        // must not capture the *new* epoch and schedule a fresh reconnect.
+        val watcherEpoch = sessionEpoch.get()
         TunnelStateWatcher.onTunnelLost = {
-            if (_state.value is AutoModeState.Connected) {
+            if (_state.value is AutoModeState.Connected && sessionEpoch.get() == watcherEpoch) {
                 // A-4 (path A): an OS-level revocation is an event, so this is
                 // the fastest detector — but it is the only one that must not
                 // assume it runs inside the watcher coroutine.
@@ -1412,6 +1416,7 @@ enum class AttemptOutcome {
                     "[AUTO] Tunnel disconnected externally / revoked by system",
                     connectedCandidate,
                     HistoryFailureReason.LOST_EXTERNAL,
+                    expectedEpoch = watcherEpoch,
                 )
             }
         }
@@ -1439,6 +1444,7 @@ enum class AttemptOutcome {
                         "[AUTO] GlobalVpnTracker confirmed disconnected",
                         connectedCandidate,
                         HistoryFailureReason.LOST_PASSIVE,
+                        expectedEpoch = watcherEpoch,
                     )
                     break
                 }
@@ -1461,6 +1467,7 @@ enum class AttemptOutcome {
                                 "tunnel considered lost",
                             connectedCandidate,
                             HistoryFailureReason.LOST_SILENT,
+                            expectedEpoch = watcherEpoch,
                         )
                         break
                     }
@@ -1567,7 +1574,20 @@ enum class AttemptOutcome {
         reason: String,
         dropped: AutoModeCandidate?,
         lossReason: String = HistoryFailureReason.UNKNOWN,
+        expectedEpoch: Int = sessionEpoch.get(),
     ) {
+        // Reject a callback from a tunnel/session that the user has already
+        // stopped. The check must happen BEFORE launchRecovery: capturing the
+        // current epoch at callback time would accidentally bless a late SSTP
+        // callback with the post-Stop epoch.
+        if (expectedEpoch != sessionEpoch.get()) {
+            adapter.log("[AUTO] Ignoring tunnel-loss callback from an ended session")
+            return
+        }
+        if (_state.value !is AutoModeState.Connected || dropped == null) {
+            adapter.log("[AUTO] Ignoring tunnel-loss callback without an Auto Mode-owned tunnel")
+            return
+        }
         // v1.0.88: exactly one loss report per established tunnel.
         //
         // Three armed sources can report the same loss (the OS callback, the
@@ -1596,7 +1616,7 @@ enum class AttemptOutcome {
         recordLoss(dropped, lossReason, droppedProtocol)
         connectedProtocolForHistory = null
         noteTunnelUptime(dropped, droppedProtocol)
-        launchRecovery(dropped, droppedProtocol)
+        launchRecovery(dropped, droppedProtocol, expectedEpoch)
     }
 
     /**
@@ -1641,8 +1661,7 @@ enum class AttemptOutcome {
     }
 
     /** Owned launch point for every Auto-Reconnect decision. */
-    private fun launchRecovery(dropped: AutoModeCandidate?, protocol: AutoModeProtocol?) {
-        val epoch = sessionEpoch.get()
+    private fun launchRecovery(dropped: AutoModeCandidate?, protocol: AutoModeProtocol?, epoch: Int) {
         synchronized(transitionLock) {
             recoveryJob?.cancel()
             recoveryJob = scope.launch { onUnexpectedDisconnect(dropped, epoch, protocol) }
@@ -1831,16 +1850,18 @@ enum class AttemptOutcome {
      * in main source calls it.
      */
     @androidx.annotation.VisibleForTesting
-    internal fun onUnexpectedDisconnectForTests() {
-        // v1.0.87: the uptime record is part of the production funnel
-        // (reportArmedTunnelLoss calls it immediately before launchRecovery), so
-        // the seam runs it too — otherwise a JVM test could never observe the
-        // quarantine. It is deliberately the only extra step: the rest of
-        // reportArmedTunnelLoss touches TunnelStateWatcher, which cannot be
-        // class-loaded off-device.
-        noteTunnelUptime(connectedCandidate, connectedProtocolForHistory)
-        launchRecovery(connectedCandidate, connectedProtocolForHistory)
+    internal fun onUnexpectedDisconnectForTests(expectedEpoch: Int = sessionEpoch.get()) {
+        // Exercise the same ownership/epoch gate as the device callback without
+        // loading Android's TunnelStateWatcher in the JVM test process.
+        reportArmedTunnelLoss(
+            "[AUTO] Test-simulated unexpected disconnect",
+            connectedCandidate,
+            expectedEpoch = expectedEpoch,
+        )
     }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun sessionEpochForTests(): Int = sessionEpoch.get()
 
     /** When set, the next runAutoMode uses this candidate list instead of the provider. */
     @Volatile
