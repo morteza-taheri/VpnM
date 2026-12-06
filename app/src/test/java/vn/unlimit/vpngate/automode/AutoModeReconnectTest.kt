@@ -277,7 +277,7 @@ class AutoModeReconnectTest {
         assertEquals("a late callback must not start another protocol attempt", before, adapter.connects.size)
         assertFalse(
             "a late callback must not enter the Auto-Reconnect funnel",
-            adapter.logs.any { it.contains("Test-simulated unexpected disconnect") },
+            adapter.logs.any { it.contains("Unexpected disconnect (test simulation)") },
         )
     }
 
