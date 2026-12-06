@@ -14,8 +14,8 @@ The app is designed around three practical workflows:
 > |---|---|
 > | Application | VpnM |
 > | Android application ID | `vn.unlimit.vpngatepro` |
-> | Source version | `2.4.22` |
-> | Version code | `156` |
+> | Source version | `2.4.26` |
+> | Version code | `160` |
 > | Minimum Android version | Android 7.0 (API 24) |
 > | Compile / target SDK | API 37 / API 37 |
 > | Maintainer | Morteza Taheri |
@@ -52,7 +52,7 @@ The version above describes the checked-in source configuration. A locally built
 - Auto Mode with user-configurable protocol order, attempt timeout and per-server retry budget.
 - Temporary quarantine for servers that repeatedly establish a tunnel and then drop quickly.
 - Per-app VPN routing (split tunneling).
-- Experimental, opt-in CIDR split routing for selected IPv4/IPv6 destinations.
+- Opt-in split routing for Iranian IPv4/IPv6 prefixes and DNS-observed IPs associated with Iranian domains.
 - Material 3 Jetpack Compose interface, Android theme support and localized resources.
 - Optional notification controls for traffic statistics, disconnect/error alerts and Auto Mode progress.
 
@@ -159,19 +159,18 @@ Other rules:
 
 These safeguards reduce repeated attempts against unstable servers, but they cannot guarantee that a public VPN Gate endpoint will remain reachable or accept a connection. Remote availability, authentication, server load and the user's network still affect the outcome.
 
-## Experimental CIDR split routing
+## Iranian domain and IP split routing
 
-The development branch includes an opt-in CIDR split-routing implementation shared by SoftEther, OpenVPN and SSTP. It is intentionally disabled by default. The Settings screen currently supports manual IPv4/IPv6 CIDRs and an optional Iranian country-IP feed.
+The opt-in split-routing engine is shared by SoftEther, OpenVPN and SSTP. It combines manually configured IPv4/IPv6 CIDRs, an Iranian country-IP feed, and DNS-observed IP mappings for configured Iranian domains. The feature remains disabled by default until the user enables it in Settings.
 
-- The Iranian IPv4/IPv6 feed is downloaded from [ipverse/country-ip-blocks](https://github.com/ipverse/country-ip-blocks), which publishes the data under CC0-1.0. Its prefixes are based on Regional Internet Registry records; registration country is not a guarantee of geolocation or the actual path taken by traffic.
-- The complete IPv4 and IPv6 feed is validated together and stored as one atomic last-known-good snapshot. A failed download, malformed line, wrong address family, unexpectedly small feed, checksum mismatch or oversized response does not replace the previous cache.
-- On Android 13 (API 33) and later, the engines use native excluded routes. On Android 7–12, the app calculates positive-route complements with a strict 1,024-route safety bound. The current full Iranian feed expands to more than that bound, so the country-wide feed is deliberately not applied on those older versions; manually entered CIDRs remain available when their route expansion fits the bound.
-- If route planning exceeds its limit, the original VPN routes are preserved. The implementation does not install a truncated or partially parsed ruleset.
-- Changes are applied when the next VPN tunnel is built; changing the settings does not rewrite an already-established TUN interface.
+- The Iranian IPv4/IPv6 feed is downloaded from [ipverse/country-ip-blocks](https://github.com/ipverse/country-ip-blocks) (CC0-1.0). These prefixes reflect Regional Internet Registry allocation records; allocation country does not guarantee physical hosting location or the route taken by a connection.
+- Iranian domain rules support the `.ir` suffix and the curated `category-ir.txt` list from [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules). Domain names are not passed to Android's VPN route builder as hostnames. Instead, the routing core parses DNS responses, maps observed domain answers to IP addresses, and applies bounded IP-based route decisions.
+- Domain-to-IP mappings are learned from DNS traffic observed by the VPN packet path; this is not a one-time DNS lookup of every rule. Mapping lifetime and cache size are bounded, and malformed DNS packets or domain lists are rejected rather than trusted.
+- The complete Iranian IPv4/IPv6 feed is validated and stored as one atomic last-known-good snapshot. Failed downloads, malformed lines, wrong address families, unexpectedly small feeds, checksum mismatches or oversized responses must not replace the previous cache.
+- On Android 13 (API 33) and later, the engines can use native excluded routes. On Android 7–12, the app calculates positive-route complements with a strict 1,024-route safety bound. If route planning exceeds that limit, the original VPN routes are preserved; no truncated or partially parsed ruleset is installed.
+- Rules are applied when a VPN tunnel is built. Changing settings or refreshing rule data does not rewrite an already-established TUN interface; reconnect to apply the new snapshot.
 
-**Domain routing is not implemented yet.** Android's VPN builder accepts IP prefixes, not hostnames. The .ir suffix and the category-ir.txt domain list from [Chocolate4U/Iran-v2ray-rules](https://github.com/Chocolate4U/Iran-v2ray-rules) are not treated as active bypass rules until DNS-aware mapping can be implemented without one-time DNS lookups or destabilizing the three VPN engines. Do not assume this experimental CIDR feature covers all Iranian domains or every Iranian-hosted service.
-
-The feature has not yet completed device-level verification, including Always-on VPN / lockdown behavior. Keep it disabled unless you are testing it.
+This is DNS-observation-based domain routing, not a guarantee that every Iranian service is detected. Applications using encrypted DNS, hard-coded IP addresses, unusual DNS behavior, IPv6 paths not covered by the active rules, or cached answers learned before the VPN starts may not match the domain list. Keep the feature disabled unless you are testing it, and verify both Iranian direct access and foreign traffic through the tunnel on the target device. Always-on VPN / lockdown behavior also requires device-level verification.
 
 ## Manual servers and CSV import/export
 
