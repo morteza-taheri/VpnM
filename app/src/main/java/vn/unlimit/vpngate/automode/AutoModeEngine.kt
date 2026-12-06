@@ -183,7 +183,7 @@ object AutoModeEngine {
                 // active, but do not let probe silence trigger false recovery.
                 isScreenOffOrDeviceIdle = {
                     app.getSystemService(android.os.PowerManager::class.java)
-                        ?.isScreenOffOrDeviceIdleMode == true
+                        ?.let { it.isDeviceIdleMode || !it.isInteractive } == true
                 },
                 isConnectingToAnotherServer = { dropped ->
                     // BLOCK v1.0.80: a reconnect is only refused when a DIFFERENT
