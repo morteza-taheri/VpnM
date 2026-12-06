@@ -178,6 +178,13 @@ object AutoModeEngine {
                 rampupGraceMsProvider = {
                     10_000L + du.getSoftEtherMaxConnections().toLong() * 5_000L
                 },
+                // Android may defer background sockets during deep Doze even
+                // while the VPN remains established. Keep passive state checks
+                // active, but do not let probe silence trigger false recovery.
+                isDeviceIdle = {
+                    app.getSystemService(android.os.PowerManager::class.java)
+                        ?.isDeviceIdleMode == true
+                },
                 isConnectingToAnotherServer = { dropped ->
                     // BLOCK v1.0.80: a reconnect is only refused when a DIFFERENT
                     // server is being connected right now. The tracker reports
