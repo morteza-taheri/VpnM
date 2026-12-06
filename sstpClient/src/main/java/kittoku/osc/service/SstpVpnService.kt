@@ -98,6 +98,7 @@ class SstpVpnService : VpnService() {
     companion object {
         private const val STATS_INTERVAL_MS = 1000L
         private const val TRAFFIC_PREFS_SUFFIX = "_preferences"
+        const val PREF_LAST_CONNECTION_ERROR = "vpnm.sstp.last_connection_error"
         private const val DOWNLOADED_DATA_KEY = "downloaded_data"
         private const val UPLOADED_DATA_KEY = "uploaded_data"
 
@@ -216,8 +217,12 @@ class SstpVpnService : VpnService() {
                 val startValue = startValueField.get(null).toString().toInt()
 
                 intent.putExtra(startKey, startValue)
+            } catch (_: NoSuchFieldException) {
+                // MainActivity is also a valid notification target but does not
+                // define DetailActivity's TYPE_START extras; opening it directly
+                // is intentional, not a notification failure.
             } catch (e: Exception) {
-                Log.e("SstpVpnService", "Failed to set notification intent extras via reflection", e)
+                Log.w("SstpVpnService", "Unable to add optional notification launch extras", e)
             }
 
             contentPendingIntent = PendingIntent.getActivity(
@@ -247,6 +252,10 @@ class SstpVpnService : VpnService() {
     internal fun setRootState(state: Boolean) {
         setBooleanPrefValue(state, OscPrefKey.ROOT_STATE, prefs)
     }
+
+    /** True only when this SSTP service session had reached an established tunnel. */
+    internal fun wasConnectedInCurrentSession(): Boolean =
+        mWasConnected || getBooleanPrefValue(OscPrefKey.ROOT_STATE, prefs)
 
     private fun requestTileListening() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -310,6 +319,7 @@ class SstpVpnService : VpnService() {
                 controller?.kill(false, null)
                 mWasConnected = false
                 currentConnectedIp = ""
+                prefs.edit().putString(PREF_LAST_CONNECTION_ERROR, "").apply()
                 resetTrafficTracking()
 
                 cancelNotification(NOTIFICATION_ERROR_ID)
@@ -473,8 +483,12 @@ class SstpVpnService : VpnService() {
                 val startValue = startValueField.get(null).toString().toInt()
 
                 intent.putExtra(startKey, startValue)
+            } catch (_: NoSuchFieldException) {
+                // MainActivity is also a valid notification target but does not
+                // define DetailActivity's TYPE_START extras; opening it directly
+                // is intentional, not a notification failure.
             } catch (e: Exception) {
-                Log.e("SstpVpnService", "Failed to set notification intent extras via reflection", e)
+                Log.w("SstpVpnService", "Unable to add optional notification launch extras", e)
             }
 
             contentPendingIntent = PendingIntent.getActivity(
@@ -540,8 +554,12 @@ class SstpVpnService : VpnService() {
                 val startValue = startValueField.get(null).toString().toInt()
 
                 intent.putExtra(startKey, startValue)
+            } catch (_: NoSuchFieldException) {
+                // MainActivity is also a valid notification target but does not
+                // define DetailActivity's TYPE_START extras; opening it directly
+                // is intentional, not a notification failure.
             } catch (e: Exception) {
-                Log.e("SstpVpnService", "Failed to set notification intent extras via reflection", e)
+                Log.w("SstpVpnService", "Unable to add optional notification launch extras", e)
             }
 
             contentPendingIntent = PendingIntent.getActivity(
@@ -591,6 +609,10 @@ class SstpVpnService : VpnService() {
     }
 
     internal fun notifyError(message: String) {
+        // SharedPreferences is the UI-facing failure channel: ROOT_STATE may
+        // already be false before an attempt starts, so writing false again
+        // does not notify observers when a connection fails before TUN setup.
+        prefs.edit().putString(PREF_LAST_CONNECTION_ERROR, message).apply()
         if (!mShowDisconnectNotifications) {
             notificationManager.cancel(NOTIFICATION_ERROR_ID)
             notificationManager.cancel(NOTIFICATION_CRITICAL_ID)
