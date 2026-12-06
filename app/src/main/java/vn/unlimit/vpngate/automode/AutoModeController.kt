@@ -1854,7 +1854,7 @@ enum class AttemptOutcome {
         // Exercise the same ownership/epoch gate as the device callback without
         // loading Android's TunnelStateWatcher in the JVM test process.
         reportArmedTunnelLoss(
-            "[AUTO] Test-simulated unexpected disconnect",
+            "[AUTO] Unexpected disconnect (test simulation)",
             connectedCandidate,
             expectedEpoch = expectedEpoch,
         )
