@@ -256,6 +256,32 @@ class AutoModeReconnectTest {
     }
 
     // ------------------------------------------------------------------
+    // T3b — A delayed loss callback from the old SSTP session cannot acquire
+    //       the post-Stop epoch and resurrect a manually-started tunnel.
+    // ------------------------------------------------------------------
+    @Test
+    fun lateLossCallbackFromStoppedSessionCannotReconnect() = runBlocking {
+        val controller = controller(servers = listOf(candidate("alpha")))
+        controller.start()
+        controller.awaitConnected()
+        val stoppedEpoch = controller.sessionEpochForTests()
+        val before = adapter.connects.size
+
+        controller.disconnectNow()
+        // Simulate the SSTP service delivering its terminal callback after the
+        // explicit Stop has already advanced the session epoch.
+        controller.onUnexpectedDisconnectForTests(stoppedEpoch)
+        delay(350)
+
+        assertTrue(controller.state.value is AutoModeState.Disconnected)
+        assertEquals("a late callback must not start another protocol attempt", before, adapter.connects.size)
+        assertFalse(
+            "a late callback must not enter the Auto-Reconnect funnel",
+            adapter.logs.any { it.contains("Test-simulated unexpected disconnect") },
+        )
+    }
+
+    // ------------------------------------------------------------------
     // T4 — Bounded recovery: after the configured number of consecutive
     //      losses Auto Mode PAUSES and then resumes. It must not enter a
     //      terminal Error state (the old ERROR_RECONNECT_LIMIT defect).
