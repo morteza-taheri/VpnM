@@ -55,17 +55,10 @@ fun FirstRunLanguagePicker(
     val systemTag = androidx.compose.ui.platform.LocalConfiguration.current.locales[0].language
 
     fun apply(tag: String?) {
-        val requestedLocales = tag.orEmpty()
-        val currentLocales = androidx.appcompat.app.AppCompatDelegate
-            .getApplicationLocales()
-            .toLanguageTags()
         dataUtil.setSelectedLocale(tag)
         dataUtil.markLocaleAnswered()
         AppCompatDelegateCompat.setLocales(tag)
-        // A real locale change recreates SplashActivity. Let the recreated
-        // instance observe the completed first-run flag and navigate once.
-        // If there is no configuration change, this instance owns navigation.
-        if (currentLocales == requestedLocales) onDone()
+        onDone()
     }
 
     Column(
