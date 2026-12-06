@@ -2669,11 +2669,11 @@ val sstp = AutoModeCandidate(
             source.contains("private fun reportArmedTunnelLoss("),
         )
 
-        // 3 detector call sites + the 1 definition itself.
+        // 3 detector call sites + the definition + the JVM test seam.
         val mentions = Regex("""reportArmedTunnelLoss\(""").findAll(source).count()
         assertEquals(
-            "all three armed paths (event, poll, watchdog) must call the funnel",
-            3 + 1,
+            "all three armed paths and the test seam must use the same funnel",
+            3 + 1 + 1,
             mentions,
         )
 
