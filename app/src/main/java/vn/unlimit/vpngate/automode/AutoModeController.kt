@@ -1502,6 +1502,19 @@ enum class AttemptOutcome {
      * [NETWORK_RETRY_POLL_MS] for at most [NETWORK_RETRY_WINDOW_MS], then gives
      * up quietly (the state stays [ERROR_NO_NETWORK]).
      */
+    /**
+     * A lost physical uplink is not a server verdict. Tear down the in-flight
+     * stack, publish the no-network state, and let the existing retry owner
+     * resume the run when connectivity returns.
+     */
+    private suspend fun stopForNetworkLoss(stage: String) {
+        adapter.log("[AUTO] Physical internet lost $stage; cancelling current attempt without server penalty")
+        withContext(NonCancellable) { adapter.disconnect() }
+        setState(AutoModeState.Error(ERROR_NO_NETWORK))
+        job = null
+        scheduleNetworkRetry()
+    }
+
     private fun scheduleNetworkRetry() {
         if (!autoReconnectEnabled()) {
             adapter.log("[AUTO] No network; Auto-Reconnect is off, not waiting for it")
@@ -2955,6 +2968,10 @@ enum class AttemptOutcome {
                 // that reset — the operator's tap did nothing at all. The press
                 // now cancels the fast attempt (neutral history), and the server
                 // is skipped for this run as an explicit user request.
+                if (!isNetworkAvailable()) {
+                    stopForNetworkLoss("during fast-path connection")
+                    return
+                }
                 val fastSkipped = skipRequested.get()
                 if (fastSkipped) skipRequested.set(false)
                 if (!fastSkipped && fastOutcome == AttemptOutcome.TUNNEL_UP) {
@@ -3421,6 +3438,10 @@ enum class AttemptOutcome {
                 }
 
                 if (!currentCoroutineContext().isActive) return
+                if (!isNetworkAvailable()) {
+                    stopForNetworkLoss("during protocol attempt")
+                    return
+                }
 
                 if (skipRequested.get()) {
                     adapter.log("[AUTO] Protocol skipped by user; trying the next protocol of this server")
@@ -3755,6 +3776,10 @@ enum class AttemptOutcome {
                         AttemptOutcome.TIMED_OUT
                     }
                     if (!currentCoroutineContext().isActive) return
+                    if (!isNetworkAvailable()) {
+                        stopForNetworkLoss("during native-slot recovery attempt")
+                        return
+                    }
                     if (retryOutcome == AttemptOutcome.TUNNEL_UP) {
                         connectedProtocol = protocol
                         break

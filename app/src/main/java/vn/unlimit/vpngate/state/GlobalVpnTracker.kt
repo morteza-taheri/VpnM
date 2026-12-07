@@ -519,11 +519,9 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
      * all" — not "is the VPN usable". Auto Mode's run loop uses this to stop
      * cleanly when the user is offline, before any server is blamed.
      *
-     * Deliberately **not** a check for internet *capability*: a Wi-Fi network
-     * behind a captive portal counts as available here, and the run will still
-     * time out against it. That is the pre-v1.0.42 behaviour for that case and
-     * is out of scope; the finding this closes is "Wi-Fi and mobile data both
-     * off", where there is no network object at all.
+     * Requires a validated physical uplink (Wi-Fi, cellular, or Ethernet).
+     * Captive portals and VPN-only network objects do not count as internet
+     * access, so Auto Mode will wait rather than falsely dialing servers.
      *
      * `true` when the tracker has not been initialised (no `appContext`): an
      * unanswerable question must not block a user's run, and on a real device
@@ -534,7 +532,19 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
         val ctx = appContext ?: return true
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return true
-        return cm.activeNetwork != null
+
+        // Auto Mode needs a validated physical uplink, not merely an active
+        // Network object. In particular, a VPN transport must never make an
+        // otherwise-offline device look online.
+        return cm.allNetworks.any { network ->
+            val capabilities = cm.getNetworkCapabilities(network) ?: return@any false
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+                !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+        }
     }
 
     /** Exposed for the unit tests written for R4a. */

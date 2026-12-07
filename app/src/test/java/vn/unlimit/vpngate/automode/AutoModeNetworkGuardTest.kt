@@ -52,6 +52,26 @@ class AutoModeNetworkGuardTest {
             return host !in failing
         }
 
+        /** Optional gate used to model a connection wait interrupted by offline state. */
+        var awaitUntilOnline: (() -> Boolean)? = null
+
+        override suspend fun awaitArmedOutcome(
+            protocol: AutoModeProtocol,
+            timeoutMs: Long,
+        ): AutoModeController.AttemptOutcome {
+            val online = awaitUntilOnline
+            if (online != null) {
+                val deadline = System.nanoTime() + timeoutMs * 1_000_000
+                while (online() && System.nanoTime() < deadline) delay(10)
+                return AutoModeController.AttemptOutcome.TIMED_OUT
+            }
+            return if (awaitTunnel(protocol, timeoutMs)) {
+                AutoModeController.AttemptOutcome.TUNNEL_UP
+            } else {
+                AutoModeController.AttemptOutcome.TIMED_OUT
+            }
+        }
+
         override fun log(message: String) {
             logs += message
         }
@@ -197,7 +217,33 @@ class AutoModeNetworkGuardTest {
         )
         assertTrue(
             "the mid-run stop must be distinguishable in the log: ${adapter.logs}",
-            adapter.logs.any { it.contains("Network lost; stopping before the next attempt") },
+            adapter.logs.any { it.contains("Physical internet lost during protocol attempt") || it.contains("Network lost; stopping before the next attempt") },
+        )
+    }
+
+    // Regression: losing the uplink while one server is still being dialled
+    // must interrupt the run before it is classified as a server timeout.
+    @Test
+    fun networkLossDuringInFlightAttemptStopsWithoutWedge() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val adapter = RecordingAdapter()
+        val servers = listOf(server("s1"), server("s2"))
+        var online = true
+        adapter.awaitUntilOnline = { online }
+        val c = controller(scope, adapter, servers, isNetworkAvailable = { online })
+
+        c.start()
+        delay(100)
+        online = false
+
+        val terminal = c.awaitTerminal()
+        assertTrue("expected no-network error, got $terminal", terminal is AutoModeState.Error)
+        assertEquals(AutoModeController.ERROR_NO_NETWORK, (terminal as AutoModeState.Error).message)
+        assertEquals("the in-flight attempt must be the only dial", 1, adapter.connects.size)
+        assertEquals("connectivity loss must not penalize the server", 0, c.wedgeCountFor(servers.first()))
+        assertTrue(
+            "the log must identify a mid-attempt network loss: ${adapter.logs}",
+            adapter.logs.any { it.contains("during protocol attempt") },
         )
     }
 }

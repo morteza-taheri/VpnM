@@ -79,9 +79,9 @@ class AutoConnectAttemptClassificationTest {
         ).readText().replace("\r\n", "\n")
 
         val guard = source.indexOf("if (lastMissingConfig)")
-        val wait = source.indexOf("val up = awaitArmedTunnel(protocol, timeoutMs)")
+        val wait = source.indexOf("awaitArmedTunnel(protocol, timeoutMs)")
         assertTrue("the missing-config guard must exist", guard >= 0)
-        assertTrue("the guard must precede the wait", wait > guard)
+        assertTrue("the guard must precede the armed wait", wait > guard)
 
         // The old silent return must be gone: the block now sets the flag.
         assertTrue(source.contains("lastMissingConfig = true"))
