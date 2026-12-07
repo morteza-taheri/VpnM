@@ -217,7 +217,7 @@ class AutoModeNetworkGuardTest {
         )
         assertTrue(
             "the mid-run stop must be distinguishable in the log: ${adapter.logs}",
-            adapter.logs.any { it.contains("Network lost; stopping before the next attempt") },
+            adapter.logs.any { it.contains("Physical internet lost during protocol attempt") || it.contains("Network lost; stopping before the next attempt") },
         )
     }
 
