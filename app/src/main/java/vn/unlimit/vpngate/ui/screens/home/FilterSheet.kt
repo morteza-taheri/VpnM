@@ -18,7 +18,6 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -117,10 +116,6 @@ fun FilterSheet(
                 Text(stringResource(R.string.show_softether_server))
             })
             HorizontalDivider()
-            Text(
-                stringResource(R.string.server_filter_favourites),
-                style = MaterialTheme.typography.titleSmall,
-            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -136,10 +131,6 @@ fun FilterSheet(
                 )
             }
             HorizontalDivider()
-            Text(
-                stringResource(R.string.filter),
-                style = MaterialTheme.typography.titleMedium,
-            )
             NumericFilterRow(
                 label = stringResource(R.string.filter_ping_label),
                 text = pingText,
@@ -181,31 +172,30 @@ fun FilterSheet(
                 }
                 Button(
                     onClick = {
-                    if (!showTcp && !showUdp && !showL2tp && !showSstp && !showSoftether) {
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.must_check_at_least_1_protocol),
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                        return@Button
-                    }
-                    mFilter.isShowTCP = showTcp
-                    mFilter.isShowUDP = showUdp
-                    mFilter.isShowL2TP = showL2tp
-                    mFilter.isShowSSTP = showSstp
-                    mFilter.isShowSoftEther = showSoftether
-                    // BLOCK v1.0.81: the quick test is gone, so the
-                    // reachable-only filter no longer exists.
-                    mFilter.isReachableOnly = false
-                    mFilter.isFavouriteOnly = favouriteOnly
-                    mFilter.ping = pingText.toIntOrNull()
-                    mFilter.pingFilterOperator = pingOperator
-                    mFilter.speed = speedText.toIntOrNull()
-                    mFilter.speedFilterOperator = speedOperator
-                    mFilter.sessionCount = sessionText.toIntOrNull()
-                    mFilter.sessionCountFilterOperator = sessionOperator
-                    onApply(mFilter)
-                },
+                        if (!showTcp && !showUdp && !showL2tp && !showSstp && !showSoftether) {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.must_check_at_least_1_protocol),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                            return@Button
+                        }
+                        mFilter.isShowTCP = showTcp
+                        mFilter.isShowUDP = showUdp
+                        mFilter.isShowL2TP = showL2tp
+                        mFilter.isShowSSTP = showSstp
+                        mFilter.isShowSoftEther = showSoftether
+                        // The reachable-only filter is no longer available.
+                        mFilter.isReachableOnly = false
+                        mFilter.isFavouriteOnly = favouriteOnly
+                        mFilter.ping = pingText.toIntOrNull()
+                        mFilter.pingFilterOperator = pingOperator
+                        mFilter.speed = speedText.toIntOrNull()
+                        mFilter.speedFilterOperator = speedOperator
+                        mFilter.sessionCount = sessionText.toIntOrNull()
+                        mFilter.sessionCountFilterOperator = sessionOperator
+                        onApply(mFilter)
+                    },
                     modifier = Modifier.weight(1f),
                 ) {
                     Text(stringResource(R.string.apply))
