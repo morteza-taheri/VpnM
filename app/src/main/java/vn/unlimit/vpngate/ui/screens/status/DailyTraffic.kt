@@ -26,8 +26,6 @@ internal object DailyTraffic {
     private const val KEY_DAY = "day"
     private const val KEY_IN = "in"
     private const val KEY_OUT = "out"
-    private const val KEY_LAST_IN = "last_session_in"
-    private const val KEY_LAST_OUT = "last_session_out"
 
     private fun prefs(): android.content.SharedPreferences? {
         val ctx: Context = App.instance ?: return null
@@ -42,14 +40,16 @@ internal object DailyTraffic {
      * add zero; a counter reset on reconnect starts a new session contribution.
      */
     @Synchronized
-    fun record(sessionIn: Long, sessionOut: Long): Pair<Long, Long> {
+    fun record(sessionIn: Long, sessionOut: Long, source: String = "default"): Pair<Long, Long> {
         val currentIn = sessionIn.coerceAtLeast(0L)
         val currentOut = sessionOut.coerceAtLeast(0L)
         val p = prefs() ?: return currentIn to currentOut
         val day = today()
         val sameDay = p.getString(KEY_DAY, null) == day
-        val previousIn = if (sameDay) p.getLong(KEY_LAST_IN, 0L) else 0L
-        val previousOut = if (sameDay) p.getLong(KEY_LAST_OUT, 0L) else 0L
+        val lastInKey = "last_${source}_in"
+        val lastOutKey = "last_${source}_out"
+        val previousIn = if (sameDay) p.getLong(lastInKey, 0L) else 0L
+        val previousOut = if (sameDay) p.getLong(lastOutKey, 0L) else 0L
         val deltaIn = if (currentIn >= previousIn) currentIn - previousIn else currentIn
         val deltaOut = if (currentOut >= previousOut) currentOut - previousOut else currentOut
         val inToday = safeAdd(if (sameDay) p.getLong(KEY_IN, 0L) else 0L, deltaIn)
@@ -58,8 +58,8 @@ internal object DailyTraffic {
             .putString(KEY_DAY, day)
             .putLong(KEY_IN, inToday)
             .putLong(KEY_OUT, outToday)
-            .putLong(KEY_LAST_IN, currentIn)
-            .putLong(KEY_LAST_OUT, currentOut)
+            .putLong(lastInKey, currentIn)
+            .putLong(lastOutKey, currentOut)
             .apply()
         return inToday to outToday
     }
@@ -78,6 +78,17 @@ internal object DailyTraffic {
     }
 
     fun clear() {
-        prefs()?.edit()?.putLong(KEY_IN, 0L)?.putLong(KEY_OUT, 0L)?.putLong(KEY_LAST_IN, 0L)?.putLong(KEY_LAST_OUT, 0L)?.apply()
+        prefs()?.edit()
+            ?.putLong(KEY_IN, 0L)
+            ?.putLong(KEY_OUT, 0L)
+            ?.remove("last_openvpn_in")
+            ?.remove("last_openvpn_out")
+            ?.remove("last_softether_in")
+            ?.remove("last_softether_out")
+            ?.remove("last_sstp_in")
+            ?.remove("last_sstp_out")
+            ?.remove("last_default_in")
+            ?.remove("last_default_out")
+            ?.apply()
     }
 }
