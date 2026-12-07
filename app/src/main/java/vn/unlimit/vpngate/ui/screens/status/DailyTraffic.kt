@@ -77,17 +77,12 @@ internal object DailyTraffic {
     }
 
     fun clear() {
+        // Keep the last observed session baselines. If statistics are cleared
+        // while a tunnel is active, the next snapshot must add only new bytes,
+        // not the entire session again.
         prefs()?.edit()
             ?.putLong(KEY_IN, 0L)
             ?.putLong(KEY_OUT, 0L)
-            ?.remove("last_openvpn_in")
-            ?.remove("last_openvpn_out")
-            ?.remove("last_softether_in")
-            ?.remove("last_softether_out")
-            ?.remove("last_sstp_in")
-            ?.remove("last_sstp_out")
-            ?.remove("last_default_in")
-            ?.remove("last_default_out")
             ?.apply()
     }
 }
