@@ -4257,7 +4257,7 @@ enum class AttemptOutcome {
             durationMs = startedAt?.let { (now - it).coerceAtLeast(0L) },
             failureReason = reason,
             at = now,
-            wifiSsid = if (networkType == NetworkType.WIFI) runCatching { wifiSsidProvider() }.getOrNull() else null,
+            wifiSsid = runCatching { wifiSsidProvider() }.getOrNull()?.takeIf { networkType == NetworkType.WIFI },
         )
         val attempts = maxAttempts.coerceAtLeast(1)
         var attempt = 0
