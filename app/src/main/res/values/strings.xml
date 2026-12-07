@@ -9,6 +9,9 @@
     <string name="filter">Filter</string>
     <string name="filter_server_protocol">Show servers supporting</string>
     <string name="filter_protocol_match_hint">A server is shown when it supports at least one selected protocol.</string>
+    <string name="filter_ping_label">Ping (ms)</string>
+    <string name="filter_speed_label">Speed (Mbps)</string>
+    <string name="filter_sessions_label">Active sessions (count)</string>
     <string name="reset">Reset</string>
     <string name="show_tcp_server">TCP Server</string>
     <string name="show_udp_server">UDP Server</string>
