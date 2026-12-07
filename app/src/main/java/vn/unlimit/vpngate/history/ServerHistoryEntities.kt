@@ -233,6 +233,9 @@ data class ServerHistoryEvent(
     @ColumnInfo(defaultValue = "0") val outboundBytes: Long = 0L,
     @ColumnInfo(defaultValue = "0") val trafficSessionQualified: Boolean = false,
 
+    /** Optional user-consented Wi-Fi name captured with this event. */
+    val wifiSsid: String? = null,
+
     val createdAt: Long,
 ) {
     companion object {
