@@ -6,7 +6,8 @@
     <string name="search">جستجو</string>
     <string name="sort">مرتب‌سازی</string>
     <string name="filter">فیلتر</string>
-    <string name="filter_server_protocol">نمایش سرورهای دارای پروتکل</string>
+    <string name="filter_server_protocol">نمایش سرورهای پشتیبان پروتکل‌های</string>
+    <string name="filter_protocol_match_hint">سرورهایی نمایش داده می‌شوند که حداقل از یکی از پروتکل‌های انتخاب‌شده پشتیبانی کنند.</string>
     <string name="reset">بازنشانی</string>
     <string name="show_tcp_server">سرور TCP</string>
     <string name="show_udp_server">سرور UDP</string>
@@ -58,6 +59,8 @@
     <string name="to_top">بازگشت به بالا</string>
     <string name="country">کشور</string>
     <string name="sort_property">مرتب‌سازی بر اساس</string>
+    <string name="sort_default_order">ترتیب پیش‌فرض (بدون مرتب‌سازی)</string>
+    <string name="sort_direction_hint">صعودی: از کم به زیاد · نزولی: از زیاد به کم</string>
     <string name="sort_type">نوع مرتب‌سازی</string>
     <string name="sort_asc">صعودی</string>
     <string name="sort_desc">نزولی</string>
