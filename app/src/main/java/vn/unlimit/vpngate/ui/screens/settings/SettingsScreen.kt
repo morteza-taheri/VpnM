@@ -9,6 +9,7 @@ import android.util.Patterns
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -1427,7 +1428,7 @@ fun SettingsScreen(
                     } else {
                         wifiSsidPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
                     }
-                }) { Text(stringResource(R.string.continue_label)) }
+                }) { Text(stringResource(R.string.apply)) }
             },
             dismissButton = {
                 TextButton(onClick = { showWifiSsidConsent = false }) {
