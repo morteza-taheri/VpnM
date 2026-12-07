@@ -534,7 +534,19 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
         val ctx = appContext ?: return true
         val cm = ctx.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
             ?: return true
-        return cm.activeNetwork != null
+
+        // Auto Mode needs a validated physical uplink, not merely an active
+        // Network object. In particular, a VPN transport must never make an
+        // otherwise-offline device look online.
+        return cm.allNetworks.any { network ->
+            val capabilities = cm.getNetworkCapabilities(network) ?: return@any false
+            capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+                !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN) &&
+                (capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) ||
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
+                    capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
+        }
     }
 
     /** Exposed for the unit tests written for R4a. */
