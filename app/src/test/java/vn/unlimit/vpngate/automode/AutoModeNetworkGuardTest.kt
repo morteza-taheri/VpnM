@@ -219,6 +219,7 @@ class AutoModeNetworkGuardTest {
             "the mid-run stop must be distinguishable in the log: ${adapter.logs}",
             adapter.logs.any { it.contains("Network lost; stopping before the next attempt") },
         )
+    }
 
     // Regression: losing the uplink while one server is still being dialled
     // must interrupt the run before it is classified as a server timeout.
@@ -244,6 +245,5 @@ class AutoModeNetworkGuardTest {
             "the log must identify a mid-attempt network loss: ${adapter.logs}",
             adapter.logs.any { it.contains("during protocol attempt") },
         )
-    }
     }
 }
