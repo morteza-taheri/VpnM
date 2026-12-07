@@ -185,7 +185,7 @@ class EmergencyLadderWiringTest {
         val repo = repository()
         val check = repo.substringAfter("private suspend fun hasEmergencySources()")
         assertTrue("App must expose an awaited seed operation", app.contains("suspend fun ensureEmergencyDefaultSeeded()"))
-        assertTrue("startup and first refresh must share a mutex", app.contains("emergencySeedMutex.withLock"))
+        assertTrue("startup and first refresh must share a mutex", app.contains("emergencySeedMutex.lock()"))
         assertTrue("the repository must await seeding", check.contains("app.ensureEmergencyDefaultSeeded()"))
         assertTrue(
             "the DAO must only be queried after seeding",
