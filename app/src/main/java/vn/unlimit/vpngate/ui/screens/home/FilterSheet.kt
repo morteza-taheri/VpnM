@@ -89,6 +89,11 @@ fun FilterSheet(
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Text(
+                stringResource(R.string.filter_protocol_match_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = showTcp, onClick = { showTcp = !showTcp }, label = {
                     Text(stringResource(R.string.show_tcp_server))
@@ -125,7 +130,7 @@ fun FilterSheet(
                 )
             }
             NumericFilterRow(
-                label = stringResource(R.string.ping),
+                label = stringResource(R.string.filter_ping_label),
                 text = pingText,
                 onText = { pingText = it },
                 operator = pingOperator,
@@ -134,7 +139,7 @@ fun FilterSheet(
                 onOperator = { pingOperator = it },
             )
             NumericFilterRow(
-                label = stringResource(R.string.speed),
+                label = stringResource(R.string.filter_speed_label),
                 text = speedText,
                 onText = { speedText = it },
                 operator = speedOperator,
@@ -143,7 +148,7 @@ fun FilterSheet(
                 onOperator = { speedOperator = it },
             )
             NumericFilterRow(
-                label = stringResource(R.string.session),
+                label = stringResource(R.string.filter_sessions_label),
                 text = sessionText,
                 onText = { sessionText = it },
                 operator = sessionOperator,

@@ -22,6 +22,20 @@ internal object TrafficStats {
         return deltaBytes * 1000L / intervalMs
     }
 
+    /** Delta for a monotonic session counter; a decrease means a reconnect/reset. */
+    fun sessionDelta(previous: Long, current: Long): Long {
+        val before = previous.coerceAtLeast(0L)
+        val now = current.coerceAtLeast(0L)
+        return if (now >= before) now - before else now
+    }
+
+    /** Adds non-negative byte counters without allowing signed overflow. */
+    fun sumNonNegative(vararg values: Long): Long =
+        values.fold(0L) { total, value ->
+            val positive = value.coerceAtLeast(0L)
+            if (Long.MAX_VALUE - total < positive) Long.MAX_VALUE else total + positive
+        }
+
     /**
      * The all-zero speed label, using the same unit the formatter produces
      * (`humanReadableByteCount(0, speed = true, ...)` returns "0 bit/s").

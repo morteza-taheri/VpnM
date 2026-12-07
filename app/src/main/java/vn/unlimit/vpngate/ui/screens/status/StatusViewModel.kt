@@ -123,6 +123,8 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
     private var cachedLifetimeTotals: List<String>? = null
     private var cachedInTotal = -1L
     private var cachedOutTotal = -1L
+    private var cachedSoftEtherTotals: Pair<Long, Long>? = null
+    private var cachedSstpTotals: Pair<Long, Long>? = null
 
     /** Timestamp of the last OpenVPN BYTECOUNT tick, to measure the real interval. */
     private var lastByteCountAtMs = 0L
@@ -549,8 +551,8 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
                 uploadSpeed = OpenVPNService.humanReadableByteCount(snapshot.outBytesPerSecond(), true, appContext.resources),
                 totalDownload = totals.getOrNull(0) ?: TrafficStats.zeroVolume(),
                 totalUpload = totals.getOrNull(1) ?: TrafficStats.zeroVolume(),
-                todayDownload = todayLabels(snapshot.inBytes, snapshot.outBytes).first,
-                todayUpload = todayLabels(snapshot.inBytes, snapshot.outBytes).second,
+                todayDownload = todayLabels(snapshot.inBytes, snapshot.outBytes, "softether").first,
+                todayUpload = todayLabels(snapshot.inBytes, snapshot.outBytes, "softether").second,
             )
         }
     }
@@ -574,17 +576,13 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
                 uploadSpeed = OpenVPNService.humanReadableByteCount(snapshot.outBytesPerSecond(), true, appContext.resources),
                 totalDownload = totals.getOrNull(0) ?: TrafficStats.zeroVolume(),
                 totalUpload = totals.getOrNull(1) ?: TrafficStats.zeroVolume(),
-                todayDownload = todayLabels(snapshot.inBytes, snapshot.outBytes).first,
-                todayUpload = todayLabels(snapshot.inBytes, snapshot.outBytes).second,
+                todayDownload = todayLabels(snapshot.inBytes, snapshot.outBytes, "sstp").first,
+                todayUpload = todayLabels(snapshot.inBytes, snapshot.outBytes, "sstp").second,
             )
         }
     }
 
-    /**
-     * BLOCK v1.0.82: today's (download, upload) labels for the report.
-     * [DailyTraffic] keeps the max session value per calendar day, so a repeated
-     * snapshot cannot double count and a reconnect cannot produce a negative one.
-     */
+    /** Daily traffic is accumulated from per-protocol snapshot deltas. */
     /**
      * BLOCK v1.0.82: the protocol of the live tunnel, for the report card. Falls
      * back to OpenVPN because that is the only stack that connects without an
@@ -596,8 +594,8 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
         else -> "OpenVPN"
     }
 
-    private fun todayLabels(sessionIn: Long, sessionOut: Long): Pair<String, String> {
-        val (inToday, outToday) = DailyTraffic.record(sessionIn, sessionOut)
+    private fun todayLabels(sessionIn: Long, sessionOut: Long, source: String = "openvpn"): Pair<String, String> {
+        val (inToday, outToday) = DailyTraffic.record(sessionIn, sessionOut, source)
         return OpenVPNService.humanReadableByteCount(inToday, false, appContext.resources) to
             OpenVPNService.humanReadableByteCount(outToday, false, appContext.resources)
     }
@@ -613,13 +611,29 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
      * totals actually change (i.e. on a "clear statistics" or a real update).
      */
     private fun lifetimeTotals(): List<String> {
+        // Each tunnel implementation persists its own lifetime counters. The
+        // old report displayed only TotalTraffic (OpenVPN), which made the
+        // lifetime total smaller than a SoftEther/SSTP session.
+        TotalTraffic.getTotalTraffic(appContext)
+        // SoftEther and SSTP deliberately use the same legacy preferences
+        // bucket and keys: they are mutually exclusive tunnel backends, so
+        // this is one combined non-OpenVPN lifetime counter, not two counters.
+        val nonOpenVpn = SoftEtherVpnService.getPersistedTraffic(appContext)
         if (cachedLifetimeTotals == null ||
             TotalTraffic.inTotal != cachedInTotal ||
-            TotalTraffic.outTotal != cachedOutTotal
+            TotalTraffic.outTotal != cachedOutTotal ||
+            nonOpenVpn != cachedSoftEtherTotals
         ) {
-            cachedLifetimeTotals = TotalTraffic.getTotalTraffic(appContext)
+            val download = TrafficStats.sumNonNegative(TotalTraffic.inTotal, nonOpenVpn.first)
+            val upload = TrafficStats.sumNonNegative(TotalTraffic.outTotal, nonOpenVpn.second)
+            cachedLifetimeTotals = listOf(
+                OpenVPNService.humanReadableByteCount(download, false, appContext.resources),
+                OpenVPNService.humanReadableByteCount(upload, false, appContext.resources),
+            )
             cachedInTotal = TotalTraffic.inTotal
             cachedOutTotal = TotalTraffic.outTotal
+            cachedSoftEtherTotals = nonOpenVpn
+            cachedSstpTotals = nonOpenVpn
         }
         return cachedLifetimeTotals!!
     }
@@ -742,6 +756,9 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
         cachedLifetimeTotals = null
         cachedInTotal = -1L
         cachedOutTotal = -1L
+        cachedSoftEtherTotals = null
+        cachedSstpTotals = null
+        DailyTraffic.clear()
         Toast.makeText(appContext, "Statistics clear completed", Toast.LENGTH_SHORT).show()
         update {
             it.copy(

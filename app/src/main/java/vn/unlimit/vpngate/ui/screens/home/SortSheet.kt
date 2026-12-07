@@ -43,6 +43,7 @@ fun SortSheet(
     data class SortOption(val labelRes: Int, val value: String)
 
     val options = listOf(
+        SortOption(R.string.sort_default_order, ""),
         SortOption(R.string.country, VPNGateConnectionList.SortProperty.COUNTRY),
         SortOption(R.string.speed, VPNGateConnectionList.SortProperty.SPEED),
         SortOption(R.string.ping, VPNGateConnectionList.SortProperty.PING),
@@ -81,6 +82,12 @@ fun SortSheet(
                 }
             }
             Text(
+                stringResource(R.string.sort_direction_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = 8.dp),
+            )
+            Text(
                 stringResource(R.string.sort_type),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(top = 12.dp, bottom = 4.dp),
@@ -89,6 +96,7 @@ fun SortSheet(
                 SegmentedButton(
                     selected = type == VPNGateConnectionList.ORDER.ASC,
                     onClick = { type = VPNGateConnectionList.ORDER.ASC },
+                    enabled = property.isNotEmpty(),
                     shape = SegmentedButtonDefaults.itemShape(0, 2),
                 ) {
                     Text(stringResource(R.string.sort_asc))
@@ -96,6 +104,7 @@ fun SortSheet(
                 SegmentedButton(
                     selected = type == VPNGateConnectionList.ORDER.DESC,
                     onClick = { type = VPNGateConnectionList.ORDER.DESC },
+                    enabled = property.isNotEmpty(),
                     shape = SegmentedButtonDefaults.itemShape(1, 2),
                 ) {
                     Text(stringResource(R.string.sort_desc))

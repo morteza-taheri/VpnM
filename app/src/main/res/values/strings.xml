@@ -7,7 +7,11 @@
     <string name="search">Search</string>
     <string name="sort">Sort</string>
     <string name="filter">Filter</string>
-    <string name="filter_server_protocol">Show server with protocol</string>
+    <string name="filter_server_protocol">Show servers supporting</string>
+    <string name="filter_protocol_match_hint">A server is shown when it supports at least one selected protocol.</string>
+    <string name="filter_ping_label">Ping (ms)</string>
+    <string name="filter_speed_label">Speed (Mbps)</string>
+    <string name="filter_sessions_label">Active sessions (count)</string>
     <string name="reset">Reset</string>
     <string name="show_tcp_server">TCP Server</string>
     <string name="show_udp_server">UDP Server</string>
@@ -80,6 +84,8 @@
     <string name="to_top">Back to top</string>
     <string name="country">Country</string>
     <string name="sort_property">Sort by</string>
+    <string name="sort_default_order">Default order (no sorting)</string>
+    <string name="sort_direction_hint">Ascending: low to high · Descending: high to low</string>
     <string name="sort_type">Sort type</string>
     <string name="sort_asc">Ascending</string>
     <string name="sort_desc">Descending</string>
