@@ -15,10 +15,9 @@ import java.util.Locale
  * counters, reset when the calendar day changes.
  *
  * Written from the traffic snapshots the ViewModel already receives: the
- * caller passes the SESSION bytes, and this stores the largest value seen for
- * the day rather than summing deltas. That is deliberate — a listener can fire
- * twice with the same snapshot, and a re-connect restarts the session counter at
- * zero; max-per-session avoids both the double count and the negative delta.
+ * caller passes the SESSION bytes; per-protocol baselines turn each snapshot
+ * into a delta, so repeated callbacks do not double-count and reconnects start
+ * a new contribution to the same day's total.
  */
 internal object DailyTraffic {
 
@@ -50,8 +49,8 @@ internal object DailyTraffic {
         val lastOutKey = "last_${source}_out"
         val previousIn = if (sameDay) p.getLong(lastInKey, 0L) else 0L
         val previousOut = if (sameDay) p.getLong(lastOutKey, 0L) else 0L
-        val deltaIn = if (currentIn >= previousIn) currentIn - previousIn else currentIn
-        val deltaOut = if (currentOut >= previousOut) currentOut - previousOut else currentOut
+        val deltaIn = TrafficStats.sessionDelta(previousIn, currentIn)
+        val deltaOut = TrafficStats.sessionDelta(previousOut, currentOut)
         val inToday = safeAdd(if (sameDay) p.getLong(KEY_IN, 0L) else 0L, deltaIn)
         val outToday = safeAdd(if (sameDay) p.getLong(KEY_OUT, 0L) else 0L, deltaOut)
         p.edit()
