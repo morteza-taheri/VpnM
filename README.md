@@ -48,6 +48,7 @@ The version above describes the checked-in source configuration. A locally built
 - VPN Gate server discovery using the official HTML directory, discovered mirrors and a conditional API fallback.
 - A local server database with cumulative retention and a configurable capacity.
 - Server quality ranking using observed performance, supported connection options and past successful connections.
+- Optional, permission-gated recording of connected Wi-Fi names in local server history (off by default; never used for routing).
 - Manual server entry and CSV import/export.
 - Auto Mode with user-configurable protocol order, attempt timeout and per-server retry budget.
 - Temporary quarantine for servers that repeatedly establish a tunnel and then drop quickly.
