@@ -187,6 +187,12 @@ class AutoModeController(
      */
     private val rampupGraceMsProvider: () -> Long = { 0L },
     /**
+     * True while the screen is off or Android is in deep Doze. Active socket probes
+     * are not a reliable tunnel verdict while the device is backgrounded;
+     * passive VPN revocation/state signals remain active.
+     */
+    private val isScreenOffOrDeviceIdle: () -> Boolean = { false },
+    /**
      * R8 (§11.13.2, OQ-6): whether the "Auto-Reconnect in Auto Mode" setting is
      * ENABLED.
      *
@@ -1454,7 +1460,13 @@ enum class AttemptOutcome {
                 val activeProbe = livenessProbe
                 if (wd != null && activeProbe != null) {
                     val now = System.currentTimeMillis()
-                    if (activeProbe.consumeProof()) {
+                    if (isScreenOffOrDeviceIdle()) {
+                        // Do not spend the liveness silence budget while Android
+                        // defers background network activity in deep Doze. Refresh
+                        // the watchdog baseline; on exit, fresh probes must prove
+                        // life before another silence window can expire.
+                        wd.onProvenAlive(now)
+                    } else if (activeProbe.consumeProof()) {
                         wd.onProvenAlive(now)
                     } else if (now < graceUntil) {
                         // Ramp-up grace: the additional connections are still being

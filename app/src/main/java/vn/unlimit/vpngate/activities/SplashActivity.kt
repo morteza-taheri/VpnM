@@ -5,6 +5,7 @@ import android.content.Intent
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import java.util.concurrent.atomic.AtomicBoolean
 import androidx.activity.compose.setContent
 import androidx.appcompat.app.AppCompatActivity
 import androidx.compose.foundation.Image
@@ -28,6 +29,8 @@ import vn.unlimit.vpngate.ui.theme.VpnGateTheme
 
 @SuppressLint("CustomSplashScreen")
 class SplashActivity : AppCompatActivity() {
+    private val mainLaunchScheduled = AtomicBoolean(false)
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -54,8 +57,14 @@ class SplashActivity : AppCompatActivity() {
     }
 
     fun launchMain() {
+        // Locale changes recreate SplashActivity. The old instance's picker
+        // callback and the recreated instance can otherwise both launch Main.
+        if (!mainLaunchScheduled.compareAndSet(false, true)) return
         Handler(Looper.getMainLooper()).postDelayed({
-            val actIntent = Intent(this, MainActivity::class.java)
+            if (isFinishing || isDestroyed) return@postDelayed
+            val actIntent = Intent(this, MainActivity::class.java).apply {
+                addFlags(Intent.FLAG_ACTIVITY_CLEAR_TOP or Intent.FLAG_ACTIVITY_SINGLE_TOP)
+            }
             startActivity(actIntent)
             finish()
         }, 250)

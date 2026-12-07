@@ -14,6 +14,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
 import vn.unlimit.vpngate.activities.DetailActivity
 import vn.unlimit.vpngate.activities.MainActivity
 import vn.unlimit.vpngate.data.remote.EmergencySourceConfigDao
@@ -89,6 +90,35 @@ class App : Application() {
      * emergency-default seed, which must never block [onCreate].
      */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Ensures the default emergency source has been seeded before a collector
+     * decides whether the EMERGENCY rung is available.
+     *
+     * Startup still schedules this work in the background, but the first
+     * collector refresh also awaits this same serialized operation. This
+     * removes the first-launch race without blocking Application.onCreate.
+     * The existing once-only flag continues to preserve an explicit user
+     * deletion or disable choice.
+     */
+    private val emergencySeedMutex = Mutex()
+
+    suspend fun ensureEmergencyDefaultSeeded(): Boolean {
+        emergencySeedMutex.lock()
+        try {
+            val settings = dataUtil ?: return false
+            return runCatching {
+                seedEmergencyDefaultIfNeeded(
+                    settings,
+                    emergencySourceConfigDao,
+                    getString(R.string.default_emergency_source_url),
+                )
+            }.onFailure { logW("Default emergency source seed failed", it) }
+                .getOrDefault(false)
+        } finally {
+            emergencySeedMutex.unlock()
+        }
+    }
 
     override fun onCreate() {
         super.onCreate()
@@ -172,10 +202,7 @@ class App : Application() {
         // from starting. The "once only" decision lives inside
         // [seedEmergencyDefaultIfNeeded]; this block only supplies the inputs.
         appScope.launch {
-            runCatching {
-                val url = getString(R.string.default_emergency_source_url)
-                seedEmergencyDefaultIfNeeded(dataUtil!!, emergencySourceConfigDao, url)
-            }.onFailure { logW("Default emergency source seed failed", it) }
+            ensureEmergencyDefaultSeeded()
         }
 
         // v1.0.54 (§1.6.50) PART 5: seed the default Excluded Apps list, once

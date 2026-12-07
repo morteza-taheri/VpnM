@@ -172,4 +172,25 @@ class EmergencyLadderWiringTest {
                 updates.contains("val valid = emergencyRecords() ?: return null"),
         )
     }
+    // ------------------------------------------------------- T-NEW-81
+
+    /**
+     * T-NEW-81 — the first collector refresh awaits the serialized default
+     * source seed before it reads the enabled-source table. This pins the
+     * startup ordering that previously allowed a first-launch race.
+     */
+    @Test
+    fun `T-NEW-81 emergency source seeding completes before the first DAO check`() {
+        val app = read("src/main/java/vn/unlimit/vpngate/App.kt")
+        val repo = repository()
+        val check = repo.substringAfter("private suspend fun hasEmergencySources()")
+        assertTrue("App must expose an awaited seed operation", app.contains("suspend fun ensureEmergencyDefaultSeeded()"))
+        assertTrue("startup and first refresh must share a mutex", app.contains("emergencySeedMutex.lock()"))
+        assertTrue("the repository must await seeding", check.contains("app.ensureEmergencyDefaultSeeded()"))
+        assertTrue(
+            "the DAO must only be queried after seeding",
+            check.indexOf("app.ensureEmergencyDefaultSeeded()") < check.indexOf("listEnabled()"),
+        )
+    }
+
 }
