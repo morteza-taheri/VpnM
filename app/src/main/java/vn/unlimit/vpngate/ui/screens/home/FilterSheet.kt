@@ -89,6 +89,11 @@ fun FilterSheet(
                 style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
+            Text(
+                stringResource(R.string.filter_protocol_match_hint),
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 FilterChip(selected = showTcp, onClick = { showTcp = !showTcp }, label = {
                     Text(stringResource(R.string.show_tcp_server))
