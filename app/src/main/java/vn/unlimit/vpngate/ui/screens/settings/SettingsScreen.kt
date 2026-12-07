@@ -250,10 +250,17 @@ fun SettingsScreen(
     }
     var showWifiSsidConsent by remember { mutableStateOf(false) }
     val wifiSsidPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestPermission(),
-    ) { granted ->
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true
         WifiSsidAccess.setEnabled(context, granted)
         recordWifiSsid = granted
+    }
+    LaunchedEffect(Unit) {
+        if (WifiSsidAccess.isEnabled(context) && !WifiSsidAccess.hasPermission(context)) {
+            WifiSsidAccess.setEnabled(context, false)
+            recordWifiSsid = false
+        }
     }
     val lifecycleOwner = LocalLifecycleOwner.current
     DisposableEffect(lifecycleOwner) {
@@ -1426,7 +1433,12 @@ fun SettingsScreen(
                         WifiSsidAccess.setEnabled(context, true)
                         recordWifiSsid = true
                     } else {
-                        wifiSsidPermissionLauncher.launch(Manifest.permission.ACCESS_FINE_LOCATION)
+                        wifiSsidPermissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                            ),
+                        )
                     }
                 }) { Text(stringResource(R.string.apply)) }
             },
