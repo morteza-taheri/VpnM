@@ -6,6 +6,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
@@ -38,8 +41,8 @@ fun SortSheet(
     onApply: (String?, Int) -> Unit,
     onDismiss: () -> Unit,
 ) {
-    var property by remember { mutableStateOf(initialProperty ?: "") }
-    var type by remember { mutableStateOf(initialType) }
+    var property by remember(initialProperty) { mutableStateOf(initialProperty ?: "") }
+    var type by remember(initialType) { mutableStateOf(initialType) }
     data class SortOption(val labelRes: Int, val value: String)
 
     val options = listOf(
@@ -65,22 +68,27 @@ fun SortSheet(
                 style = MaterialTheme.typography.titleLarge,
                 modifier = Modifier.padding(bottom = 8.dp),
             )
-            options.forEach { option ->
+            options.chunked(2).forEach { optionRow ->
                 Row(
-                    verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    RadioButton(
-                        selected = property == option.value,
-                        onClick = { property = option.value },
-                    )
-                    Text(
-                        stringResource(option.labelRes),
-                        style = MaterialTheme.typography.bodyLarge,
-                        modifier = Modifier.padding(start = 4.dp),
-                    )
+                    optionRow.forEach { option ->
+                        FilterChip(
+                            selected = property == option.value,
+                            onClick = { property = option.value },
+                            label = { Text(stringResource(option.labelRes)) },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    if (optionRow.size == 1) {
+                        androidx.compose.foundation.layout.Spacer(
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
                 }
             }
+            HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
             Text(
                 stringResource(R.string.sort_direction_hint),
                 style = MaterialTheme.typography.bodySmall,
@@ -113,10 +121,22 @@ fun SortSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 16.dp),
-                horizontalArrangement = Arrangement.End,
+                    .padding(top = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
-                Button(onClick = { onApply(property, type) }) {
+                OutlinedButton(
+                    onClick = {
+                        property = ""
+                        type = VPNGateConnectionList.ORDER.ASC
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(stringResource(R.string.reset))
+                }
+                Button(
+                    onClick = { onApply(property, type) },
+                    modifier = Modifier.weight(1f),
+                ) {
                     Text(stringResource(R.string.apply))
                 }
             }
