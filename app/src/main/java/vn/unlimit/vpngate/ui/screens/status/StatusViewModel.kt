@@ -582,11 +582,7 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    /**
-     * BLOCK v1.0.82: today's (download, upload) labels for the report.
-     * [DailyTraffic] keeps the max session value per calendar day, so a repeated
-     * snapshot cannot double count and a reconnect cannot produce a negative one.
-     */
+    /** Daily traffic is accumulated from per-protocol snapshot deltas. */
     /**
      * BLOCK v1.0.82: the protocol of the live tunnel, for the report card. Falls
      * back to OpenVPN because that is the only stack that connects without an
@@ -628,8 +624,8 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
             TotalTraffic.outTotal != cachedOutTotal ||
             nonOpenVpn != cachedSoftEtherTotals
         ) {
-            val download = safeTrafficSum(TotalTraffic.inTotal, nonOpenVpn.first)
-            val upload = safeTrafficSum(TotalTraffic.outTotal, nonOpenVpn.second)
+            val download = TrafficStats.sumNonNegative(TotalTraffic.inTotal, nonOpenVpn.first)
+            val upload = TrafficStats.sumNonNegative(TotalTraffic.outTotal, nonOpenVpn.second)
             cachedLifetimeTotals = listOf(
                 OpenVPNService.humanReadableByteCount(download, false, appContext.resources),
                 OpenVPNService.humanReadableByteCount(upload, false, appContext.resources),
@@ -641,12 +637,6 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
         }
         return cachedLifetimeTotals!!
     }
-
-    private fun safeTrafficSum(vararg values: Long): Long =
-        values.fold(0L) { total, value ->
-            val positive = value.coerceAtLeast(0L)
-            if (Long.MAX_VALUE - total < positive) Long.MAX_VALUE else total + positive
-        }
 
     private fun refreshTrafficMonitor() {
         val lastConnectMethod = dataUtil.getStringSetting(DataUtil.LAST_CONNECT_METHOD, "openvpn")
