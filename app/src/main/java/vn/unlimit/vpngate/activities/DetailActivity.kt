@@ -356,6 +356,28 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
                         }
                     }
                 }
+                if (SstpVpnService.PREF_LAST_CONNECTION_ERROR == key) {
+                    val error = prefs.getString(SstpVpnService.PREF_LAST_CONNECTION_ERROR, "").orEmpty()
+                    if (error.isNotBlank()) {
+                        runOnUiThread {
+                            val isSstpAttempt = dataUtil.getStringSetting(DataUtil.LAST_CONNECT_METHOD, "") == "sstp"
+                            if (isSstpAttempt && isConnecting && !isSSTPConnected) {
+                                isConnecting = false
+                                isSSTPConnectOrDisconnecting = false
+                                update {
+                                    it.copy(
+                                        connecting = false,
+                                        connected = false,
+                                        connectText = getString(R.string.retry_connect),
+                                        statusText = getString(R.string.sstp_disconnected_by_error) + " ($error)",
+                                        showCheckIp = false,
+                                        showNetStats = false,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
                 if (OscPrefKey.HOME_CONNECTED_IP.toString() == key) {
                     val connectedIp = prefs.getString(OscPrefKey.HOME_CONNECTED_IP.toString(), "")
                     if (connectedIp!!.isNotEmpty()) {

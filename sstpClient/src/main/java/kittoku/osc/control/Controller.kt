@@ -311,7 +311,11 @@ internal class Controller(
             SSTP_MESSAGE_TYPE_CALL_ABORT
         }
 
-        kill(isReconnectionEnabled) {
+        // A failed first dial is not a dropped established tunnel. Automatic
+        // reconnect is useful only after this service session has actually
+        // reached CONNECTED; otherwise an unreachable host can keep the UI in
+        // Connecting while the service silently schedules another attempt.
+        kill(isReconnectionEnabled && bridge.service.wasConnectedInCurrentSession()) {
             sstpClient?.sendLastPacket(lastPacketType)
 
             val header = "${received.from.name}: ${received.result.name}"
