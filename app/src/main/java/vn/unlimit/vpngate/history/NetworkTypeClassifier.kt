@@ -17,8 +17,9 @@ import android.net.NetworkCapabilities
  *
  * ## What this deliberately does not do
  *
- * - It never reads the SSID and never asks for location permission. An SSID is a
- *   personal identifier and the app does not need one.
+ * - This classifier never reads the SSID or requests permissions. Optional
+ *   SSID history is handled separately by WifiSsidAccess only after explicit
+ *   user consent; it never changes this network classification.
  * - It never treats the VPN transport as the physical network. When this app's
  *   own tunnel is the active network, the classifier looks *through* it at the
  *   remaining physical networks, and answers `UNKNOWN` when that is ambiguous.
