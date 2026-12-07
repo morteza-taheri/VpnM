@@ -47,8 +47,8 @@ internal object DailyTraffic {
         val sameDay = p.getString(KEY_DAY, null) == day
         val lastInKey = "last_${source}_in"
         val lastOutKey = "last_${source}_out"
-        val previousIn = if (sameDay) p.getLong(lastInKey, 0L) else 0L
-        val previousOut = if (sameDay) p.getLong(lastOutKey, 0L) else 0L
+        val previousIn = p.getLong(lastInKey, 0L)
+        val previousOut = p.getLong(lastOutKey, 0L)
         val deltaIn = TrafficStats.sessionDelta(previousIn, currentIn)
         val deltaOut = TrafficStats.sessionDelta(previousOut, currentOut)
         val inToday = safeAdd(if (sameDay) p.getLong(KEY_IN, 0L) else 0L, deltaIn)
