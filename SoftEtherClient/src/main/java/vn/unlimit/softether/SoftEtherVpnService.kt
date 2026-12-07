@@ -1045,13 +1045,16 @@ if (sessionPolicy.isRunning) {
                         stopVpn(disconnectByError = true)
                     },
                     onTrafficUpdate = { snapshot ->
-                        // Stage 2F-F.28C audit: deliberately NOT session-scoped.
-                        // handleTrafficUpdate only accumulates persisted counters,
-                        // notifies traffic listeners and rewrites notification
-                        // text; it cannot cancel a job, destroy a controller or
-                        // touch session lifecycle state, so widening it here would
-                        // be scope creep for a cosmetic-only misattribution.
-                        // Recorded as a lower-severity residual risk instead.
+                        // Traffic is accounting data, not merely presentation.
+                        // A replaced controller can still emit a late callback while
+                        // native teardown completes. Accepting that snapshot would
+                        // add bytes from an obsolete session to lifetime totals and
+                        // could display its counters on the new tunnel.
+                        if (!sessionPolicy.isCurrentSession(session)) {
+                            Log.w(TAG, "Dropping traffic from obsolete session $session " +
+                                "(current ${sessionPolicy.sessionGeneration})")
+                            return@ConnectionController
+                        }
                         handleTrafficUpdate(snapshot)
                     }
                 )
