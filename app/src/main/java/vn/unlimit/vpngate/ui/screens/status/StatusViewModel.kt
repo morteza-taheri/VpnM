@@ -123,6 +123,8 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
     private var cachedLifetimeTotals: List<String>? = null
     private var cachedInTotal = -1L
     private var cachedOutTotal = -1L
+    private var cachedSoftEtherTotals: Pair<Long, Long>? = null
+    private var cachedSstpTotals: Pair<Long, Long>? = null
 
     /** Timestamp of the last OpenVPN BYTECOUNT tick, to measure the real interval. */
     private var lastByteCountAtMs = 0L
@@ -613,16 +615,37 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
      * totals actually change (i.e. on a "clear statistics" or a real update).
      */
     private fun lifetimeTotals(): List<String> {
+        // Each tunnel implementation persists its own lifetime counters. The
+        // old report displayed only TotalTraffic (OpenVPN), which made the
+        // lifetime total smaller than a SoftEther/SSTP session.
+        val openVpn = TotalTraffic.getTotalTraffic(appContext)
+        val softEther = SoftEtherVpnService.getPersistedTraffic(appContext)
+        val sstp = SstpVpnService.getPersistedTraffic(appContext)
         if (cachedLifetimeTotals == null ||
             TotalTraffic.inTotal != cachedInTotal ||
-            TotalTraffic.outTotal != cachedOutTotal
+            TotalTraffic.outTotal != cachedOutTotal ||
+            softEther != cachedSoftEtherTotals ||
+            sstp != cachedSstpTotals
         ) {
-            cachedLifetimeTotals = TotalTraffic.getTotalTraffic(appContext)
+            val download = safeTrafficSum(TotalTraffic.inTotal, softEther.first, sstp.first)
+            val upload = safeTrafficSum(TotalTraffic.outTotal, softEther.second, sstp.second)
+            cachedLifetimeTotals = listOf(
+                OpenVPNService.humanReadableByteCount(download, false, appContext.resources),
+                OpenVPNService.humanReadableByteCount(upload, false, appContext.resources),
+            )
             cachedInTotal = TotalTraffic.inTotal
             cachedOutTotal = TotalTraffic.outTotal
+            cachedSoftEtherTotals = softEther
+            cachedSstpTotals = sstp
         }
         return cachedLifetimeTotals!!
     }
+
+    private fun safeTrafficSum(vararg values: Long): Long =
+        values.fold(0L) { total, value ->
+            val positive = value.coerceAtLeast(0L)
+            if (Long.MAX_VALUE - total < positive) Long.MAX_VALUE else total + positive
+        }
 
     private fun refreshTrafficMonitor() {
         val lastConnectMethod = dataUtil.getStringSetting(DataUtil.LAST_CONNECT_METHOD, "openvpn")
@@ -742,6 +765,9 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
         cachedLifetimeTotals = null
         cachedInTotal = -1L
         cachedOutTotal = -1L
+        cachedSoftEtherTotals = null
+        cachedSstpTotals = null
+        DailyTraffic.clear()
         Toast.makeText(appContext, "Statistics clear completed", Toast.LENGTH_SHORT).show()
         update {
             it.copy(
