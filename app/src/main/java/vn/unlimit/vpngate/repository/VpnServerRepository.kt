@@ -881,13 +881,18 @@ class VpnServerRepository(
      * surrounding [refreshLocked] is a suspend function, so the DAO's
      * `listEnabled()` is called directly rather than through `runBlocking`.
      */
-    private suspend fun hasEmergencySources(): Boolean =
-        runCatching {
-            vn.unlimit.vpngate.App.instance
-                ?.emergencySourceConfigDao
-                ?.listEnabled()
-                ?.isNotEmpty() == true
+    private suspend fun hasEmergencySources(): Boolean {
+        val app = vn.unlimit.vpngate.App.instance ?: return false
+        return runCatching {
+            // First refresh must not race Application's asynchronous default
+            // source seed. Await the same serialized seeding operation before
+            // deciding that no emergency source is configured.
+            app.ensureEmergencyDefaultSeeded()
+            app.emergencySourceConfigDao.listEnabled().isNotEmpty()
+        }.onFailure { error ->
+            CollectorLog.d("Emergency source check failed: ${error.message}")
         }.getOrDefault(false)
+    }
 
     /** v1.0.45: a readable network handle for a rung, for failure diagnostics. */
     private fun networkLabel(path: CollectorPath): String = when (path) {
