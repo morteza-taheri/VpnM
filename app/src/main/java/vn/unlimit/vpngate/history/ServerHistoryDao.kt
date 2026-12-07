@@ -107,7 +107,7 @@ interface ServerHistoryDao {
     )
     fun eventsFor(hostName: String, limit: Int): List<ServerHistoryEvent>
 
-    /** Most recently observed distinct Wi-Fi names for one server (ten by default). */
+    /** Most recently observed distinct Wi-Fi names for one server, bounded by the requested limit. */
     @Query(
         "SELECT wifiSsid FROM server_history_event WHERE hostName = :hostName " +
             "AND networkType = 'WIFI' AND wifiSsid IS NOT NULL " +
