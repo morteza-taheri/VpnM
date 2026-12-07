@@ -292,6 +292,16 @@ class SoftEtherVpnService : VpnService() {
          * service instance is not guaranteed to exist while the user is on the
          * Status screen.
          */
+        /** Returns persisted lifetime traffic as (downloaded, uploaded) bytes. */
+        fun getPersistedTraffic(context: Context): Pair<Long, Long> {
+            val prefs = context.applicationContext.getSharedPreferences(
+                context.packageName + TRAFFIC_PREFS_SUFFIX,
+                Context.MODE_PRIVATE
+            )
+            return prefs.getLong(DOWNLOADED_DATA_KEY, 0L).coerceAtLeast(0L) to
+                prefs.getLong(UPLOADED_DATA_KEY, 0L).coerceAtLeast(0L)
+        }
+
         fun clearPersistedTraffic(context: Context) {
             context.applicationContext.getSharedPreferences(
                 context.packageName + TRAFFIC_PREFS_SUFFIX,
