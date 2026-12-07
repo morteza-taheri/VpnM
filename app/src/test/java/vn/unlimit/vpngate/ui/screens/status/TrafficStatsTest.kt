@@ -49,6 +49,17 @@ class TrafficStatsTest {
     }
 
     @Test
+    fun repeatedSessionSnapshotAddsNoTraffic() {
+        assertEquals(0L, TrafficStats.sessionDelta(50_000L, 50_000L))
+    }
+
+    @Test
+    fun reconnectCounterResetStartsNewDailyContribution() {
+        assertEquals(12_000L, TrafficStats.sessionDelta(90_000L, 12_000L))
+        assertEquals(5_000L, TrafficStats.sessionDelta(10_000L, 15_000L))
+    }
+
+    @Test
     fun lifetimeTotalsCombineTunnelCounters() {
         assertEquals(1_300L, TrafficStats.sumNonNegative(1_000L, 200L, 100L))
     }
