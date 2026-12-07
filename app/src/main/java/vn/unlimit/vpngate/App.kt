@@ -174,6 +174,25 @@ class App : Application() {
         instance = this
         dataUtil = DataUtil(this)
 
+        // Permission revocation is not broadcast to apps. Re-check whenever
+        // any VpnM screen returns to the foreground so the opt-in never remains
+        // enabled after Android has withdrawn the required permission.
+        registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            override fun onActivityCreated(activity: android.app.Activity, state: android.os.Bundle?) = Unit
+            override fun onActivityStarted(activity: android.app.Activity) = Unit
+            override fun onActivityPaused(activity: android.app.Activity) = Unit
+            override fun onActivityStopped(activity: android.app.Activity) = Unit
+            override fun onActivitySaveInstanceState(activity: android.app.Activity, state: android.os.Bundle) = Unit
+            override fun onActivityDestroyed(activity: android.app.Activity) = Unit
+            override fun onActivityResumed(activity: android.app.Activity) {
+                if (vn.unlimit.vpngate.history.WifiSsidAccess.isEnabled(this@App) &&
+                    !vn.unlimit.vpngate.history.WifiSsidAccess.hasPermission(this@App)
+                ) {
+                    vn.unlimit.vpngate.history.WifiSsidAccess.setEnabled(this@App, false)
+                }
+            }
+        })
+
         // Split-routing first-run bootstrap must not depend on the user opening
         // Settings. Download the Iranian IPv4/IPv6 snapshot off the main thread
         // when the feature is enabled and no validated last-known-good cache
