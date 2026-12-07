@@ -614,7 +614,7 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
         // Each tunnel implementation persists its own lifetime counters. The
         // old report displayed only TotalTraffic (OpenVPN), which made the
         // lifetime total smaller than a SoftEther/SSTP session.
-        val openVpn = TotalTraffic.getTotalTraffic(appContext)
+        TotalTraffic.getTotalTraffic(appContext)
         // SoftEther and SSTP deliberately use the same legacy preferences
         // bucket and keys: they are mutually exclusive tunnel backends, so
         // this is one combined non-OpenVPN lifetime counter, not two counters.
