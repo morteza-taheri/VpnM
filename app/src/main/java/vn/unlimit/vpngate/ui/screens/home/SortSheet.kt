@@ -103,6 +103,7 @@ fun SortSheet(
                 SegmentedButton(
                     selected = type == VPNGateConnectionList.ORDER.DESC,
                     onClick = { type = VPNGateConnectionList.ORDER.DESC },
+                    enabled = property.isNotEmpty(),
                     shape = SegmentedButtonDefaults.itemShape(1, 2),
                 ) {
                     Text(stringResource(R.string.sort_desc))
