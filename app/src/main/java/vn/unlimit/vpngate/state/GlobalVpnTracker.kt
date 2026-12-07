@@ -519,11 +519,9 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
      * all" — not "is the VPN usable". Auto Mode's run loop uses this to stop
      * cleanly when the user is offline, before any server is blamed.
      *
-     * Deliberately **not** a check for internet *capability*: a Wi-Fi network
-     * behind a captive portal counts as available here, and the run will still
-     * time out against it. That is the pre-v1.0.42 behaviour for that case and
-     * is out of scope; the finding this closes is "Wi-Fi and mobile data both
-     * off", where there is no network object at all.
+     * Requires a validated physical uplink (Wi-Fi, cellular, or Ethernet).
+     * Captive portals and VPN-only network objects do not count as internet
+     * access, so Auto Mode will wait rather than falsely dialing servers.
      *
      * `true` when the tracker has not been initialised (no `appContext`): an
      * unanswerable question must not block a user's run, and on a real device
