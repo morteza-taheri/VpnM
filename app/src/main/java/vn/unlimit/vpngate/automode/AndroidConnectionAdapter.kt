@@ -15,6 +15,11 @@ import kittoku.osc.service.ACTION_VPN_CONNECT
 import kittoku.osc.service.ACTION_VPN_DISCONNECT
 import kittoku.osc.service.SstpVpnService
 import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.async
+import kotlinx.coroutines.cancelAndJoin
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.selects.select
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -49,6 +54,9 @@ class AndroidConnectionAdapter(
 
     companion object {
         private const val TAG = "AutoMode"
+
+        /** Polling bound for detecting a physical internet drop during a dial. */
+        private const val NETWORK_AVAILABILITY_POLL_MS = 250L
 
         /**
          * Stage 2F-F.28 Fix G: bounded safety net for teardown observation.
@@ -544,7 +552,31 @@ class AndroidConnectionAdapter(
             logClassification(protocol, AutoModeController.AttemptOutcome.MISSING_CONFIG)
             return AutoModeController.AttemptOutcome.MISSING_CONFIG
         }
-        val up = awaitArmedTunnel(protocol, timeoutMs)
+        // Race the normal tunnel/native verdict against loss of the validated
+        // physical uplink. This is deliberately independent of the VPN tunnel
+        // state: the VPN interface itself must not count as internet access.
+        val up = if (!GlobalVpnTracker.isAnyNetworkAvailable()) {
+            false
+        } else {
+            coroutineScope {
+                val attempt = async { awaitArmedTunnel(protocol, timeoutMs) }
+                val networkLost = async {
+                    while (GlobalVpnTracker.isAnyNetworkAvailable()) {
+                        delay(NETWORK_AVAILABILITY_POLL_MS)
+                    }
+                    true
+                }
+                try {
+                    select<Boolean> {
+                        attempt.onAwait { it }
+                        networkLost.onAwait { false }
+                    }
+                } finally {
+                    if (!attempt.isCompleted) attempt.cancelAndJoin()
+                    networkLost.cancel()
+                }
+            }
+        }
         val outcome = when {
             up -> AutoModeController.AttemptOutcome.TUNNEL_UP
             // AUTOCONNECT-AUDIT D-4: the stack reported a terminal failure while this
