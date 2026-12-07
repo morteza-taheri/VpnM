@@ -26,6 +26,8 @@ internal object DailyTraffic {
     private const val KEY_DAY = "day"
     private const val KEY_IN = "in"
     private const val KEY_OUT = "out"
+    private const val KEY_LAST_IN = "last_session_in"
+    private const val KEY_LAST_OUT = "last_session_out"
 
     private fun prefs(): android.content.SharedPreferences? {
         val ctx: Context = App.instance ?: return null
@@ -35,17 +37,37 @@ internal object DailyTraffic {
     private fun today(): String =
         SimpleDateFormat("yyyy-MM-dd", Locale.US).format(Date())
 
-    /** Records a session snapshot and returns today's (in, out) totals. */
+    /**
+     * Adds only the increase since the previous snapshot. Repeated snapshots
+     * add zero; a counter reset on reconnect starts a new session contribution.
+     */
+    @Synchronized
     fun record(sessionIn: Long, sessionOut: Long): Pair<Long, Long> {
-        val p = prefs() ?: return sessionIn to sessionOut
+        val currentIn = sessionIn.coerceAtLeast(0L)
+        val currentOut = sessionOut.coerceAtLeast(0L)
+        val p = prefs() ?: return currentIn to currentOut
         val day = today()
-        if (p.getString(KEY_DAY, null) != day) {
-            p.edit().putString(KEY_DAY, day).putLong(KEY_IN, 0L).putLong(KEY_OUT, 0L).apply()
-        }
-        val inToday = maxOf(p.getLong(KEY_IN, 0L), sessionIn.coerceAtLeast(0L))
-        val outToday = maxOf(p.getLong(KEY_OUT, 0L), sessionOut.coerceAtLeast(0L))
-        p.edit().putLong(KEY_IN, inToday).putLong(KEY_OUT, outToday).apply()
+        val sameDay = p.getString(KEY_DAY, null) == day
+        val previousIn = if (sameDay) p.getLong(KEY_LAST_IN, 0L) else 0L
+        val previousOut = if (sameDay) p.getLong(KEY_LAST_OUT, 0L) else 0L
+        val deltaIn = if (currentIn >= previousIn) currentIn - previousIn else currentIn
+        val deltaOut = if (currentOut >= previousOut) currentOut - previousOut else currentOut
+        val inToday = safeAdd(if (sameDay) p.getLong(KEY_IN, 0L) else 0L, deltaIn)
+        val outToday = safeAdd(if (sameDay) p.getLong(KEY_OUT, 0L) else 0L, deltaOut)
+        p.edit()
+            .putString(KEY_DAY, day)
+            .putLong(KEY_IN, inToday)
+            .putLong(KEY_OUT, outToday)
+            .putLong(KEY_LAST_IN, currentIn)
+            .putLong(KEY_LAST_OUT, currentOut)
+            .apply()
         return inToday to outToday
+    }
+
+    private fun safeAdd(a: Long, b: Long): Long {
+        val left = a.coerceAtLeast(0L)
+        val right = b.coerceAtLeast(0L)
+        return if (Long.MAX_VALUE - left < right) Long.MAX_VALUE else left + right
     }
 
     /** Today's totals without recording anything (for the first paint). */
@@ -56,6 +78,6 @@ internal object DailyTraffic {
     }
 
     fun clear() {
-        prefs()?.edit()?.putLong(KEY_IN, 0L)?.putLong(KEY_OUT, 0L)?.apply()
+        prefs()?.edit()?.putLong(KEY_IN, 0L)?.putLong(KEY_OUT, 0L)?.putLong(KEY_LAST_IN, 0L)?.putLong(KEY_LAST_OUT, 0L)?.apply()
     }
 }
