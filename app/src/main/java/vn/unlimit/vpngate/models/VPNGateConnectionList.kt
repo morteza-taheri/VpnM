@@ -184,25 +184,20 @@ class VPNGateConnectionList : Parcelable {
                 "numVpnSession ${getOperator(filter!!.sessionCountFilterOperator)} ${filter!!.sessionCount}"
             )
         }
-        if (filter?.isShowTCP == true) {
-            whereQuery = appendQuery(
-                whereQuery, "tcpPort > 0"
-            )
-        }
-        if (filter?.isShowUDP == true) {
-            whereQuery = appendQuery(whereQuery, "udpPort > 0")
-        }
+        // Protocol switches are alternatives, not cumulative requirements:
+        // selecting TCP + UDP means "show either kind", not "must support both".
+        val protocolConditions = mutableListOf<String>()
+        if (filter?.isShowTCP == true) protocolConditions += "tcpPort > 0"
+        if (filter?.isShowUDP == true) protocolConditions += "udpPort > 0"
         if (filter?.isShowL2TP == true && Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
-            whereQuery = appendQuery(whereQuery, "isL2TPSupport = 1")
+            protocolConditions += "isL2TPSupport = 1"
         }
-        if (filter?.isShowSSTP == true) {
-            whereQuery = appendQuery(whereQuery, "isSSTPSupport = 1")
-        }
+        if (filter?.isShowSSTP == true) protocolConditions += "isSSTPSupport = 1"
         if (filter?.isShowSoftEther == true) {
-            whereQuery = appendQuery(
-                whereQuery,
-                "(seTcpPort > 0 OR seUdpPort > 0 OR seUdpSupported = 1)"
-            )
+            protocolConditions += "(seTcpPort > 0 OR seUdpPort > 0 OR seUdpSupported = 1)"
+        }
+        if (protocolConditions.isNotEmpty()) {
+            whereQuery = appendQuery(whereQuery, "(${protocolConditions.joinToString(" OR ")})")
         }
         return whereQuery
     }
