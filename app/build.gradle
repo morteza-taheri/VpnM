@@ -140,6 +140,8 @@ android {
             // v2.4.28 (162) — opt-in local Wi-Fi SSID history with explicit
             // consent, runtime permission gating, automatic disable on revocation,
             // and additive Room 15 -> 16 migration.
+            versionCode 162
+            versionName "2.4.28"
         }
     }
 
