@@ -257,6 +257,9 @@ object AutoModeEngine {
                 networkTypeProvider = {
                     NetworkTypeClassifier.current(vn.unlimit.vpngate.App.instance)
                 },
+                wifiSsidProvider = {
+                    vn.unlimit.vpngate.history.WifiSsidAccess.currentSsid(app.applicationContext)
+                },
             )
             controller = created
             _state.value = created.state.value
@@ -309,6 +312,9 @@ object AutoModeEngine {
                                                         inboundBytes = inboundBytes,
                                                         outboundBytes = outboundBytes,
                                                         trafficSessionQualified = qualifiesSession,
+                                                        wifiSsid = if (network == NetworkType.WIFI) {
+                                                            vn.unlimit.vpngate.history.WifiSsidAccess.currentSsid(appContext)
+                                                        } else null,
                                                     ),
                                                 )
                                             }
