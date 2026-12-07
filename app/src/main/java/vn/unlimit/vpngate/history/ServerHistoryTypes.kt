@@ -198,6 +198,8 @@ data class HistoryRecord(
     val outboundBytes: Long = 0L,
     /** True exactly once per tunnel, after sustained real traffic is observed. */
     val trafficSessionQualified: Boolean = false,
+    /** Opt-in SSID snapshot for this event; null for non-Wi-Fi or unavailable data. */
+    val wifiSsid: String? = null,
 )
 
 /**
