@@ -137,11 +137,11 @@ android {
             // the real one, network callback registered off the FGS deadline).
             // v2.4.25 (159) — robust RFC-4180 CSV import/export, exact preservation
             // of quoted multiline Operator/Message fields, and emergency CSV audit.
-            // v2.4.26 (160) — opt-in Iranian IP/CIDR split routing and first-run
-            // IP-feed bootstrap; domain-rule groundwork remains inactive;
-            // official VPN Gate CSV and 12-second Auto Mode timeout defaults.
-            versionCode 160
-            versionName "2.4.26"
+            // v2.4.27 (161) — reject stale SoftEther traffic callbacks so bytes
+            // from replaced sessions cannot inflate lifetime/daily totals; harden
+            // traffic-rate and persisted-counter arithmetic against overflow.
+            versionCode 161
+            versionName "2.4.27"
         }
     }
 
