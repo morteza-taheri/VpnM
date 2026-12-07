@@ -58,17 +58,17 @@ class AutoModeNetworkGuardTest {
         override suspend fun awaitArmedOutcome(
             protocol: AutoModeProtocol,
             timeoutMs: Long,
-        ): AttemptOutcome {
+        ): AutoModeController.AttemptOutcome {
             val online = awaitUntilOnline
             if (online != null) {
                 val deadline = System.nanoTime() + timeoutMs * 1_000_000
                 while (online() && System.nanoTime() < deadline) delay(10)
-                return if (online()) AttemptOutcome.TIMED_OUT else AttemptOutcome.TIMED_OUT
+                return AutoModeController.AttemptOutcome.TIMED_OUT
             }
             return if (awaitTunnel(protocol, timeoutMs)) {
-                AttemptOutcome.TUNNEL_UP
+                AutoModeController.AttemptOutcome.TUNNEL_UP
             } else {
-                AttemptOutcome.TIMED_OUT
+                AutoModeController.AttemptOutcome.TIMED_OUT
             }
         }
 
