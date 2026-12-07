@@ -10,9 +10,15 @@ data class SoftEtherTrafficSnapshot(
     val intervalMs: Long,
     val timestampMs: Long
 ) {
-    fun inBytesPerSecond(): Long = if (intervalMs > 0) diffInBytes * 1000L / intervalMs else 0L
+    fun inBytesPerSecond(): Long = safeRate(diffInBytes, intervalMs)
 
-    fun outBytesPerSecond(): Long = if (intervalMs > 0) diffOutBytes * 1000L / intervalMs else 0L
+    fun outBytesPerSecond(): Long = safeRate(diffOutBytes, intervalMs)
+
+    private fun safeRate(deltaBytes: Long, elapsedMs: Long): Long {
+        if (deltaBytes <= 0L || elapsedMs <= 0L) return 0L
+        if (deltaBytes > Long.MAX_VALUE / 1000L) return Long.MAX_VALUE
+        return deltaBytes * 1000L / elapsedMs
+    }
 
     companion object {
         val EMPTY = SoftEtherTrafficSnapshot(
