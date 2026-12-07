@@ -11,6 +11,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
@@ -46,7 +47,7 @@ fun FilterSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val mFilter = remember { initial ?: VPNGateConnectionList.Filter() }
+    val mFilter = remember(initial) { initial ?: VPNGateConnectionList.Filter() }
     var showTcp by remember { mutableStateOf(mFilter.isShowTCP) }
     var showUdp by remember { mutableStateOf(mFilter.isShowUDP) }
     var showL2tp by remember {
@@ -82,16 +83,16 @@ fun FilterSheet(
         ) {
             Text(
                 stringResource(R.string.filter),
-                style = MaterialTheme.typography.titleLarge,
-            )
-            Text(
-                stringResource(R.string.filter_server_protocol),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.headlineSmall,
             )
             Text(
                 stringResource(R.string.filter_protocol_match_hint),
                 style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                stringResource(R.string.filter_server_protocol),
+                style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -115,6 +116,11 @@ fun FilterSheet(
             FilterChip(selected = showSoftether, onClick = { showSoftether = !showSoftether }, label = {
                 Text(stringResource(R.string.show_softether_server))
             })
+            HorizontalDivider()
+            Text(
+                stringResource(R.string.server_filter_favourites),
+                style = MaterialTheme.typography.titleSmall,
+            )
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -129,6 +135,11 @@ fun FilterSheet(
                     modifier = Modifier.padding(start = 8.dp),
                 )
             }
+            HorizontalDivider()
+            Text(
+                stringResource(R.string.filter),
+                style = MaterialTheme.typography.titleMedium,
+            )
             NumericFilterRow(
                 label = stringResource(R.string.filter_ping_label),
                 text = pingText,
@@ -156,14 +167,20 @@ fun FilterSheet(
                 operatorLabels = operatorLabels,
                 onOperator = { sessionOperator = it },
             )
+            HorizontalDivider()
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onReset) {
+                OutlinedButton(
+                    onClick = onReset,
+                    modifier = Modifier.weight(1f),
+                ) {
                     Text(stringResource(R.string.reset))
                 }
-                Button(onClick = {
+                Button(
+                    onClick = {
                     if (!showTcp && !showUdp && !showL2tp && !showSstp && !showSoftether) {
                         Toast.makeText(
                             context,
@@ -188,7 +205,9 @@ fun FilterSheet(
                     mFilter.sessionCount = sessionText.toIntOrNull()
                     mFilter.sessionCountFilterOperator = sessionOperator
                     onApply(mFilter)
-                }) {
+                },
+                    modifier = Modifier.weight(1f),
+                ) {
                     Text(stringResource(R.string.apply))
                 }
             }
