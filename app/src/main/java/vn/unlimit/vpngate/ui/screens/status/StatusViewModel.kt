@@ -619,24 +619,25 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
         // old report displayed only TotalTraffic (OpenVPN), which made the
         // lifetime total smaller than a SoftEther/SSTP session.
         val openVpn = TotalTraffic.getTotalTraffic(appContext)
-        val softEther = SoftEtherVpnService.getPersistedTraffic(appContext)
-        val sstp = SstpVpnService.getPersistedTraffic(appContext)
+        // SoftEther and SSTP deliberately use the same legacy preferences
+        // bucket and keys: they are mutually exclusive tunnel backends, so
+        // this is one combined non-OpenVPN lifetime counter, not two counters.
+        val nonOpenVpn = SoftEtherVpnService.getPersistedTraffic(appContext)
         if (cachedLifetimeTotals == null ||
             TotalTraffic.inTotal != cachedInTotal ||
             TotalTraffic.outTotal != cachedOutTotal ||
-            softEther != cachedSoftEtherTotals ||
-            sstp != cachedSstpTotals
+            nonOpenVpn != cachedSoftEtherTotals
         ) {
-            val download = safeTrafficSum(TotalTraffic.inTotal, softEther.first, sstp.first)
-            val upload = safeTrafficSum(TotalTraffic.outTotal, softEther.second, sstp.second)
+            val download = safeTrafficSum(TotalTraffic.inTotal, nonOpenVpn.first)
+            val upload = safeTrafficSum(TotalTraffic.outTotal, nonOpenVpn.second)
             cachedLifetimeTotals = listOf(
                 OpenVPNService.humanReadableByteCount(download, false, appContext.resources),
                 OpenVPNService.humanReadableByteCount(upload, false, appContext.resources),
             )
             cachedInTotal = TotalTraffic.inTotal
             cachedOutTotal = TotalTraffic.outTotal
-            cachedSoftEtherTotals = softEther
-            cachedSstpTotals = sstp
+            cachedSoftEtherTotals = nonOpenVpn
+            cachedSstpTotals = nonOpenVpn
         }
         return cachedLifetimeTotals!!
     }
