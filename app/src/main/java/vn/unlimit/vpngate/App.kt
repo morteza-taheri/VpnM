@@ -15,7 +15,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
-import kotlinx.coroutines.sync.withLock
 import vn.unlimit.vpngate.activities.DetailActivity
 import vn.unlimit.vpngate.activities.MainActivity
 import vn.unlimit.vpngate.data.remote.EmergencySourceConfigDao
@@ -104,16 +103,21 @@ class App : Application() {
      */
     private val emergencySeedMutex = Mutex()
 
-    suspend fun ensureEmergencyDefaultSeeded(): Boolean = emergencySeedMutex.withLock {
-        val settings = dataUtil ?: return@withLock false
-        runCatching {
-            seedEmergencyDefaultIfNeeded(
-                settings,
-                emergencySourceConfigDao,
-                getString(R.string.default_emergency_source_url),
-            )
-        }.onFailure { logW("Default emergency source seed failed", it) }
-            .getOrDefault(false)
+    suspend fun ensureEmergencyDefaultSeeded(): Boolean {
+        emergencySeedMutex.lock()
+        try {
+            val settings = dataUtil ?: return false
+            return runCatching {
+                seedEmergencyDefaultIfNeeded(
+                    settings,
+                    emergencySourceConfigDao,
+                    getString(R.string.default_emergency_source_url),
+                )
+            }.onFailure { logW("Default emergency source seed failed", it) }
+                .getOrDefault(false)
+        } finally {
+            emergencySeedMutex.unlock()
+        }
     }
 
     override fun onCreate() {
