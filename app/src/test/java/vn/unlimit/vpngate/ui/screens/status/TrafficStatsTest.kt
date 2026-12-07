@@ -49,6 +49,17 @@ class TrafficStatsTest {
     }
 
     @Test
+    fun lifetimeTotalsCombineTunnelCounters() {
+        assertEquals(1_300L, TrafficStats.sumNonNegative(1_000L, 200L, 100L))
+    }
+
+    @Test
+    fun lifetimeTotalsClampNegativeCountersAndAvoidOverflow() {
+        assertEquals(100L, TrafficStats.sumNonNegative(100L, -50L))
+        assertEquals(Long.MAX_VALUE, TrafficStats.sumNonNegative(Long.MAX_VALUE, 1L))
+    }
+
+    @Test
     fun zeroLabelsMatchTheRenderedFormat() {
         // The formatter's speed branch emits bit/s, so the default state must not
         // claim "kbps" (which would be a different unit than every real value).
