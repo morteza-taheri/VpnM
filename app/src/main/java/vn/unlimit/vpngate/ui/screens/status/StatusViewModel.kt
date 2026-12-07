@@ -551,8 +551,8 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
                 uploadSpeed = OpenVPNService.humanReadableByteCount(snapshot.outBytesPerSecond(), true, appContext.resources),
                 totalDownload = totals.getOrNull(0) ?: TrafficStats.zeroVolume(),
                 totalUpload = totals.getOrNull(1) ?: TrafficStats.zeroVolume(),
-                todayDownload = todayLabels(snapshot.inBytes, snapshot.outBytes).first,
-                todayUpload = todayLabels(snapshot.inBytes, snapshot.outBytes).second,
+                todayDownload = todayLabels(snapshot.inBytes, snapshot.outBytes, "softether").first,
+                todayUpload = todayLabels(snapshot.inBytes, snapshot.outBytes, "softether").second,
             )
         }
     }
@@ -576,8 +576,8 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
                 uploadSpeed = OpenVPNService.humanReadableByteCount(snapshot.outBytesPerSecond(), true, appContext.resources),
                 totalDownload = totals.getOrNull(0) ?: TrafficStats.zeroVolume(),
                 totalUpload = totals.getOrNull(1) ?: TrafficStats.zeroVolume(),
-                todayDownload = todayLabels(snapshot.inBytes, snapshot.outBytes).first,
-                todayUpload = todayLabels(snapshot.inBytes, snapshot.outBytes).second,
+                todayDownload = todayLabels(snapshot.inBytes, snapshot.outBytes, "sstp").first,
+                todayUpload = todayLabels(snapshot.inBytes, snapshot.outBytes, "sstp").second,
             )
         }
     }
@@ -598,8 +598,8 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
         else -> "OpenVPN"
     }
 
-    private fun todayLabels(sessionIn: Long, sessionOut: Long): Pair<String, String> {
-        val (inToday, outToday) = DailyTraffic.record(sessionIn, sessionOut)
+    private fun todayLabels(sessionIn: Long, sessionOut: Long, source: String = "openvpn"): Pair<String, String> {
+        val (inToday, outToday) = DailyTraffic.record(sessionIn, sessionOut, source)
         return OpenVPNService.humanReadableByteCount(inToday, false, appContext.resources) to
             OpenVPNService.humanReadableByteCount(outToday, false, appContext.resources)
     }
