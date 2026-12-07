@@ -113,7 +113,7 @@ interface ServerHistoryDao {
             "AND networkType = 'WIFI' AND wifiSsid IS NOT NULL " +
             "GROUP BY wifiSsid ORDER BY MAX(createdAt) DESC LIMIT :limit",
     )
-    fun wifiNamesFor(hostName: String, limit: Int = 10): List<String>
+    fun wifiNamesFor(hostName: String, limit: Int): List<String>
 
     @Query("SELECT COUNT(*) FROM server_history_event")
     fun eventCount(): Long
