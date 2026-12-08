@@ -170,7 +170,7 @@ int ret = softether_connect_with_hub(conn, config->host, config->port,
                                         "", "", 0,
                                         "", "", "",
                                         "", "", 0,
-                                        "", "", 0);
+                                        "", "", 0, NULL);
   if (ret != ERR_NONE) {
     long d = get_test_timestamp_ms() - start_time;
     char msg[256];
@@ -3910,7 +3910,7 @@ static void* connect_serialize_thread(void* arg) {
   s->result = softether_connect_with_hub(s->conn, "127.0.0.1", 1,
                                          "user", "pass", "vpngate", 1,
                                          "", "", 0, "", "", "",
-                                         "", "", 0, "", "", 0);
+                                         "", "", 0, "", "", 0, NULL);
   s->done = 1;
   return NULL;
 }
