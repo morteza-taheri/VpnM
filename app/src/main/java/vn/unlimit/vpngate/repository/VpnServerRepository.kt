@@ -872,25 +872,34 @@ class VpnServerRepository(
     private fun bindHttpFetcher(): HttpFetcher? = boundFetcherFactory()
 
     /**
-     * v1.0.49 (§1.6.42): whether any emergency source is configured.
+     * True only when the emergency bootstrap is both configured and needed.
      *
-     * Previously a stub returning `false`, which made the ladder log
-     * `skip=EMERGENCY (none configured)` on every refresh even when the
-     * v1.0.46 startup seed had written an enabled default row into
-     * `emergency_source_config`. Now it consults that DAO directly. The
-     * surrounding [refreshLocked] is a suspend function, so the DAO's
-     * `listEnabled()` is called directly rather than through `runBlocking`.
+     * Emergency URLs are not a backup for a failed ordinary refresh. They
+     * exist to recover an empty local list (first launch, all servers removed,
+     * or cleared app data). Any stored VPN Gate row or enabled manual server
+     * suppresses the emergency network request. Failure to inspect local state
+     * also fails closed: never assume that the list is empty.
      */
     private suspend fun hasEmergencySources(): Boolean {
         val app = vn.unlimit.vpngate.App.instance ?: return false
         return runCatching {
             // First refresh must not race Application's asynchronous default
             // source seed. Await the same serialized seeding operation before
-            // deciding that no emergency source is configured.
+            // deciding whether bootstrap sources are available.
             app.ensureEmergencyDefaultSeeded()
-            app.emergencySourceConfigDao.listEnabled().isNotEmpty()
+            val storedServerCount = app.vpnGateItemDao.count()
+            val enabledManualCount = app.manualServerDao.listEnabled().size
+            if (storedServerCount > 0 || enabledManualCount > 0) {
+                fetchLog(
+                    "[ladder] skip=EMERGENCY (local server list is not empty; " +
+                        "stored=$storedServerCount manual=$enabledManualCount)",
+                )
+                false
+            } else {
+                app.emergencySourceConfigDao.listEnabled().isNotEmpty()
+            }
         }.onFailure { error ->
-            CollectorLog.d("Emergency source check failed: ${error.message}")
+            CollectorLog.d("Emergency bootstrap eligibility check failed: ${error.message}")
         }.getOrDefault(false)
     }
 
