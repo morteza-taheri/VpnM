@@ -212,10 +212,19 @@ object ServerListUpdates {
             app.ensureEmergencyDefaultSeeded()
             val storedServerCount = app.vpnGateItemDao.count()
             val enabledManualCount = app.manualServerDao.listEnabled().size
-            if (!EmergencyBootstrapPolicy.shouldFetch(storedServerCount, enabledManualCount)) {
+            // Imported CSV rows are a second user-owned server store; they are
+            // active list entries too and must suppress emergency bootstrap.
+            val importedManualCount = app.manualImportStore?.items()?.size ?: return null
+            if (!EmergencyBootstrapPolicy.shouldFetch(
+                    storedServerCount,
+                    enabledManualCount,
+                    importedManualCount,
+                )
+            ) {
                 CollectorLog.d(
                     "Emergency bootstrap skipped: local server list is not empty " +
-                        "(stored=$storedServerCount, manual=$enabledManualCount)",
+                        "(stored=$storedServerCount, manual=$enabledManualCount, " +
+                        "imported=$importedManualCount)",
                 )
                 return null
             }
