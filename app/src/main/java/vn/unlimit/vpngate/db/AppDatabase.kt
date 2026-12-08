@@ -447,5 +447,15 @@ abstract class AppDatabase: RoomDatabase() {
                 )
             }
         }
+
+        /** Room 16 -> 17: cover the Wi-Fi SSID ranking aggregate. */
+        val MIGRATION_16_17 = object : Migration(16, 17) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_server_history_event_networkType_wifiSsid_hostName_createdAt` " +
+                        "ON `server_history_event` (`networkType`, `wifiSsid`, `hostName`, `createdAt`)"
+                )
+            }
+        }
     }
 }
