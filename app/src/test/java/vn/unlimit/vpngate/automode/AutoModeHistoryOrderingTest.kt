@@ -249,6 +249,35 @@ class AutoModeHistoryOrderingTest {
     }
 
     @Test
+    fun `invalidated exact SSID success falls back to other Wi-Fi evidence for that server`() {
+        val ssid = mapOf(
+            "known" to ServerWifiSsidHistoryView("known", 700L, 900L, 850L),
+            "new" to ServerWifiSsidHistoryView("new", null, null, null),
+        )
+        val history = mapOf(
+            "known" to view("known", successes = 2, failures = 1, consecutive = 1, wifiSuccesses = 2, lastSuccessAt = 850L),
+        )
+        val sorted = listOf(candidate("new"), candidate("known"))
+            .sortedWith(historyComparator(history, NetworkType.WIFI, ssid))
+        assertEquals(listOf("known", "new"), sorted.names())
+    }
+
+    @Test
+    fun `newer exact SSID qualified success wins within the same tier`() {
+        val ssid = mapOf(
+            "older" to ServerWifiSsidHistoryView("older", 700L, null, null),
+            "newer" to ServerWifiSsidHistoryView("newer", 900L, null, null),
+        )
+        val history = mapOf(
+            "older" to view("older", successes = 1, wifiSuccesses = 1, lastSuccessAt = 700L),
+            "newer" to view("newer", successes = 1, wifiSuccesses = 1, lastSuccessAt = 900L),
+        )
+        val sorted = listOf(candidate("older"), candidate("newer"))
+            .sortedWith(historyComparator(history, NetworkType.WIFI, ssid))
+        assertEquals(listOf("newer", "older"), sorted.names())
+    }
+
+    @Test
     fun `exact Wi-Fi evidence does not change cellular ranking`() {
         val ssid = mapOf("a" to ServerWifiSsidHistoryView("a", 900L, null, null))
         val history = mapOf(
