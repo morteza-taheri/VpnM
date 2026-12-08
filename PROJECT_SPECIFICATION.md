@@ -7886,9 +7886,9 @@ without explicit approval.
   That failure was subsequently resolved: Android CI run **#733** completed
   successfully on commit `111dff40f5a74ec4e2ddd95ac8816f898fbca6af`.
 - The Settings flow contains explicit app-level consent and an Android
-  permission request. The remaining SSID audit must still trace all event
-  attribution paths, including failures and network handovers; the traffic
-  snapshot alone does not close the complete Controller history path.
+  permission request. The initial traffic-sample snapshot was not sufficient
+  for Controller history; §12.18.7 records the subsequent per-attempt and
+  connected-session history attribution fix.
 - No physical-device SSID validation is recorded by this section.
 - Emergency-source semantics have since been clarified and implemented as
   bootstrap-only in §12.19; they are no longer a routine fallback priority.
@@ -8013,3 +8013,29 @@ The repository ladder performs the same eligibility check before entering the
 emergency rung. Targeted regression tests and CI verification are tracked by
 the corresponding branch commits; physical-device first-launch and
 all-servers-removed validation remain required before release.
+
+
+### 12.18.7 — Auto Mode history network identity (2026-12-08)
+
+Auto Mode history events now use the network identity captured for the
+operation they describe, rather than re-reading the current SSID when an
+asynchronous database write happens.
+
+- Every protocol attempt captures its network type and Wi-Fi SSID immediately
+  before dialing. All attempt outcomes use that immutable pair.
+- `SERVER_ABANDONED` uses the last protocol attempt's network snapshot; it no
+  longer calls `safeNetworkType()` or reads the current SSID at abandonment.
+- A verified Connected tunnel captures a separate session snapshot before
+  publishing the Connected state.
+- `QUALITY_REJECTED` and `CONNECTION_LOST` use that connected-session
+  snapshot, even if Wi-Fi changes before their asynchronous history writes.
+- Cellular and UNKNOWN snapshots never carry an SSID. An unavailable or
+  permission-denied Wi-Fi SSID remains null; no later read guesses it.
+- `recordHistory` now accepts an explicit SSID and never calls
+  `wifiSsidProvider()` itself.
+
+Regression tests in `AutoModeHistoryRecordingTest` change the provided SSID
+after an attempt starts and after a tunnel connects, then assert that attempt,
+abandonment, and quality-rejection records retain the original SSID.
+Automated CI and physical-device network-transition validation are tracked
+separately; no claim of physical-device verification is made here.
