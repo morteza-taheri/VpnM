@@ -29,7 +29,7 @@ import vn.unlimit.vpngate.models.VPNGateItem
         ServerHistoryEvent::class,
         ServerPerformanceSummary::class,
     ],
-    version = 16,
+    version = 17,
 )
 abstract class AppDatabase: RoomDatabase() {
     abstract fun vpnGateItemDao() : VPNGateItemDao
