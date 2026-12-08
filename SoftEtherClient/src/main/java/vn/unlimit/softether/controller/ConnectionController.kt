@@ -697,6 +697,12 @@ class ConnectionController(
         // call never returning, which leaves the process-wide slot held in TEARDOWN. An
         // "entry without exit" pair in logcat is the on-device signature. The `finally`
         // guarantees the exit line fires on BOTH the normal-return and exception paths.
+        val serverFingerprintKey = ServerKey(
+            hostname = config.serverHost,
+            ip = config.serverHost,
+            port = config.serverPort,
+        )
+        val expectedPeerFingerprint = fingerprintStore.lookup(serverFingerprintKey).orEmpty()
         val diagAttemptId = nativeLease?.attemptId ?: -1L
         val diagEntryMs = System.currentTimeMillis()
         var diagOutcome: String? = null
@@ -721,7 +727,8 @@ class ConnectionController(
                 clientInfo.clientPort,
                 clientInfo.serverHostName,
                 clientInfo.serverIpAddress,
-                clientInfo.serverPort
+                clientInfo.serverPort,
+                expectedPeerFingerprint
             ).also { diagOutcome = "result=$it" }
         } finally {
             stopNativeStateMonitor()
