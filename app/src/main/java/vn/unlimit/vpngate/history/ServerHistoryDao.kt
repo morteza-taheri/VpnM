@@ -129,6 +129,10 @@ interface ServerHistoryDao {
     )
     fun wifiNamesFor(hostName: String, limit: Int): List<String>
 
+    /** Remove identifying Wi-Fi names while preserving every diagnostic event. */
+    @Query("UPDATE server_history_event SET wifiSsid = NULL WHERE wifiSsid IS NOT NULL")
+    fun clearWifiSsidValues(): Int
+
     @Query("SELECT COUNT(*) FROM server_history_event")
     fun eventCount(): Long
 
