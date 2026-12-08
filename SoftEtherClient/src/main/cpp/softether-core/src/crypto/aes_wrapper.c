@@ -64,7 +64,9 @@ static pthread_mutex_t g_openssl_lock = PTHREAD_MUTEX_INITIALIZER;
 
 #ifdef SOFTETHER_PROFILE_TLS_LOCKS
 static uint64_t g_ssl_read_calls, g_ssl_read_lock_wait_ns, g_ssl_read_lock_hold_ns;
+static uint64_t g_ssl_read_lifetime_wait_ns, g_ssl_read_lifetime_hold_ns;
 static uint64_t g_ssl_write_calls, g_ssl_write_lock_wait_ns, g_ssl_write_lock_hold_ns;
+static uint64_t g_ssl_write_lifetime_wait_ns, g_ssl_write_lifetime_hold_ns;
 
 static uint64_t ssl_profile_now_ns(void) {
     struct timespec ts;
@@ -82,9 +84,13 @@ void ssl_reset_tls_lock_stats(void) {
     __atomic_store_n(&g_ssl_read_calls, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&g_ssl_read_lock_wait_ns, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&g_ssl_read_lock_hold_ns, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_ssl_read_lifetime_wait_ns, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_ssl_read_lifetime_hold_ns, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&g_ssl_write_calls, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&g_ssl_write_lock_wait_ns, 0, __ATOMIC_RELAXED);
     __atomic_store_n(&g_ssl_write_lock_hold_ns, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_ssl_write_lifetime_wait_ns, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_ssl_write_lifetime_hold_ns, 0, __ATOMIC_RELAXED);
 #endif
 }
 
@@ -93,16 +99,24 @@ void ssl_log_tls_lock_stats(void) {
     uint64_t rc = __atomic_exchange_n(&g_ssl_read_calls, 0, __ATOMIC_RELAXED);
     uint64_t rw = __atomic_exchange_n(&g_ssl_read_lock_wait_ns, 0, __ATOMIC_RELAXED);
     uint64_t rh = __atomic_exchange_n(&g_ssl_read_lock_hold_ns, 0, __ATOMIC_RELAXED);
+    uint64_t rlw = __atomic_exchange_n(&g_ssl_read_lifetime_wait_ns, 0, __ATOMIC_RELAXED);
+    uint64_t rlh = __atomic_exchange_n(&g_ssl_read_lifetime_hold_ns, 0, __ATOMIC_RELAXED);
     uint64_t wc = __atomic_exchange_n(&g_ssl_write_calls, 0, __ATOMIC_RELAXED);
     uint64_t ww = __atomic_exchange_n(&g_ssl_write_lock_wait_ns, 0, __ATOMIC_RELAXED);
     uint64_t wh = __atomic_exchange_n(&g_ssl_write_lock_hold_ns, 0, __ATOMIC_RELAXED);
-    LOGD("[TLS_LOCK_STATS] read_calls=%llu read_mutex_wait_avg_us=%llu read_mutex_hold_avg_us=%llu write_calls=%llu write_mutex_wait_avg_us=%llu write_mutex_hold_avg_us=%llu",
+    uint64_t wlw = __atomic_exchange_n(&g_ssl_write_lifetime_wait_ns, 0, __ATOMIC_RELAXED);
+    uint64_t wlh = __atomic_exchange_n(&g_ssl_write_lifetime_hold_ns, 0, __ATOMIC_RELAXED);
+    LOGD("[TLS_LOCK_STATS] read_calls=%llu read_mutex_wait_avg_us=%llu read_mutex_hold_avg_us=%llu read_lifetime_wait_avg_us=%llu read_lifetime_hold_avg_us=%llu write_calls=%llu write_mutex_wait_avg_us=%llu write_mutex_hold_avg_us=%llu write_lifetime_wait_avg_us=%llu write_lifetime_hold_avg_us=%llu",
          (unsigned long long)rc,
          (unsigned long long)(rc ? rw / rc / 1000ULL : 0),
          (unsigned long long)(rc ? rh / rc / 1000ULL : 0),
+         (unsigned long long)(rc ? rlw / rc / 1000ULL : 0),
+         (unsigned long long)(rc ? rlh / rc / 1000ULL : 0),
          (unsigned long long)wc,
          (unsigned long long)(wc ? ww / wc / 1000ULL : 0),
-         (unsigned long long)(wc ? wh / wc / 1000ULL : 0));
+         (unsigned long long)(wc ? wh / wc / 1000ULL : 0),
+         (unsigned long long)(wc ? wlw / wc / 1000ULL : 0),
+         (unsigned long long)(wc ? wlh / wc / 1000ULL : 0));
 #endif
 }
 
@@ -585,7 +599,14 @@ int ssl_read(ssl_context_t* ctx, uint8_t* buffer, size_t len) {
 
     // Shared lock: keeps the SSL object alive against concurrent
     // ssl_destroy/shutdown without serializing parallel readers.
+#ifdef SOFTETHER_PROFILE_TLS_LOCKS
+    const uint64_t read_lifetime_wait_start = ssl_profile_now_ns();
+#endif
     pthread_rwlock_rdlock(&g_tls_use_lock);
+#ifdef SOFTETHER_PROFILE_TLS_LOCKS
+    const uint64_t read_lifetime_acquired = ssl_profile_now_ns();
+    SSL_PROFILE_ADD(g_ssl_read_lifetime_wait_ns, read_lifetime_acquired - read_lifetime_wait_start);
+#endif
 
     // Check if there's pending data in the SSL buffer first
     int pending = SSL_pending(ctx->ssl);
@@ -600,6 +621,9 @@ int ssl_read(ssl_context_t* ctx, uint8_t* buffer, size_t len) {
     do {
         if (!ctx->connected) {
             LOGE("SSL read: connection lost");
+#ifdef SOFTETHER_PROFILE_TLS_LOCKS
+            SSL_PROFILE_ADD(g_ssl_read_lifetime_hold_ns, ssl_profile_now_ns() - read_lifetime_acquired);
+#endif
             pthread_rwlock_unlock(&g_tls_use_lock);
             return -1;
         }
@@ -688,6 +712,9 @@ int ssl_read(ssl_context_t* ctx, uint8_t* buffer, size_t len) {
                  err_detail, err_detail ? ERR_error_string(err_detail, NULL) : "none");
         }
     }
+#ifdef SOFTETHER_PROFILE_TLS_LOCKS
+    SSL_PROFILE_ADD(g_ssl_read_lifetime_hold_ns, ssl_profile_now_ns() - read_lifetime_acquired);
+#endif
     pthread_rwlock_unlock(&g_tls_use_lock);
     return result;
 }
@@ -698,7 +725,7 @@ int ssl_write(ssl_context_t* ctx, const uint8_t* data, size_t len) {
     }
 
 #ifdef SOFTETHER_PROFILE_TLS_LOCKS
-    const uint64_t write_lock_wait_start = ssl_profile_now_ns();
+    const uint64_t write_lifetime_wait_start = ssl_profile_now_ns();
 #endif
     pthread_rwlock_wrlock(&g_tls_use_lock);
     // Same provider-registry serialization as the read path: SSL_write's TLS
@@ -708,6 +735,7 @@ int ssl_write(ssl_context_t* ctx, const uint8_t* data, size_t len) {
     // g_openssl_lock. Held only around the SSL_write call itself.
 #ifdef SOFTETHER_PROFILE_TLS_LOCKS
     const uint64_t write_tls_lock_acquired = ssl_profile_now_ns();
+    SSL_PROFILE_ADD(g_ssl_write_lifetime_wait_ns, write_tls_lock_acquired - write_lifetime_wait_start);
 #endif
     pthread_mutex_lock(&g_openssl_lock);
 #ifdef SOFTETHER_PROFILE_TLS_LOCKS
@@ -727,6 +755,9 @@ int ssl_write(ssl_context_t* ctx, const uint8_t* data, size_t len) {
             LOGE("SSL write error: %d", ssl_error);
         }
     }
+#ifdef SOFTETHER_PROFILE_TLS_LOCKS
+    SSL_PROFILE_ADD(g_ssl_write_lifetime_hold_ns, ssl_profile_now_ns() - write_tls_lock_acquired);
+#endif
     pthread_rwlock_unlock(&g_tls_use_lock);
     return result;
 }
