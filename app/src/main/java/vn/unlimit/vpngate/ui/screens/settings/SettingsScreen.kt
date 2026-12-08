@@ -258,7 +258,7 @@ fun SettingsScreen(
     }
     LaunchedEffect(Unit) {
         if (WifiSsidAccess.isEnabled(context) && !WifiSsidAccess.hasPermission(context)) {
-            WifiSsidAccess.setEnabled(context, false)
+            (context.applicationContext as? App)?.disableWifiSsidRecording() ?: WifiSsidAccess.setEnabled(context, false)
             recordWifiSsid = false
         }
     }
@@ -269,7 +269,7 @@ fun SettingsScreen(
                 WifiSsidAccess.isEnabled(context) && !WifiSsidAccess.hasPermission(context)
             ) {
                 // Permission revoked in Android Settings: fail closed immediately.
-                WifiSsidAccess.setEnabled(context, false)
+                (context.applicationContext as? App)?.disableWifiSsidRecording() ?: WifiSsidAccess.setEnabled(context, false)
                 recordWifiSsid = false
             }
         }
@@ -1366,7 +1366,7 @@ fun SettingsScreen(
                         onChecked = { enabled ->
                             if (enabled) showWifiSsidConsent = true
                             else {
-                                WifiSsidAccess.setEnabled(context, false)
+                                (context.applicationContext as? App)?.disableWifiSsidRecording() ?: WifiSsidAccess.setEnabled(context, false)
                                 recordWifiSsid = false
                             }
                         },
