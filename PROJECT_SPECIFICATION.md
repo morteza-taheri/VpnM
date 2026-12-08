@@ -7913,8 +7913,10 @@ sessions never store an SSID.
 
 Implementation:
 - `TrafficNetworkSnapshot` is the immutable capture boundary.
-- `AutoModeEngine` captures it when handling the tunnel's Connected state and
-  uses it for every `THROUGHPUT_SAMPLE`.
+- `AutoModeController` captures the session snapshot before publishing Connected.
+  `AutoModeEngine` reuses that exact immutable snapshot for every
+  `THROUGHPUT_SAMPLE`; it does not perform a second SSID read that could race a
+  Wi-Fi handover.
 - `TrafficNetworkSnapshotTest` covers network changes after capture,
   unavailable SSID, cellular isolation, and a failed network-type read.
 
