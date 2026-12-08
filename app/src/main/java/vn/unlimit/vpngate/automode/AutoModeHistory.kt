@@ -82,6 +82,23 @@ internal fun historyTierOf(view: ServerHistoryView?, network: NetworkType): Hist
 }
 
 /**
+ * Wi-Fi SSID evidence tier used as the outermost server-ranking key.
+ * 0 = qualified success on this exact SSID (not superseded by a server failure),
+ * 1 = qualified success on another Wi-Fi SSID,
+ * 2 = new, unexplored, or invalidated on this SSID with no other-Wi-Fi success.
+ */
+internal fun wifiSsidTierOf(
+    candidate: AutoModeCandidate,
+    wifiSsidHistory: Map<String, ServerWifiSsidHistoryView>,
+): Int {
+    val host = candidate.hostname?.trim()?.takeIf { it.isNotEmpty() } ?: return 2
+    val evidence = wifiSsidHistory[host] ?: return 2
+    val success = evidence.lastQualifiedSuccessAt
+    if (success != null && (evidence.lastServerFailureAt == null || evidence.lastServerFailureAt <= success)) return 0
+    return if (evidence.lastOtherWifiSuccessAt != null) 1 else 2
+}
+
+/**
  * A **total, transitive** comparator over the history keys.
  *
  * It has to be transitive: `sortedWith` delegates to TimSort, which throws
@@ -116,15 +133,8 @@ internal fun historyComparator(
     val b = if (network == NetworkType.WIFI && wifiSsidHistory.isNotEmpty()) adjustedForWifiFallback(right) else history.viewOf(right)
 
     if (network == NetworkType.WIFI && wifiSsidHistory.isNotEmpty()) {
-        fun wifiTier(candidate: AutoModeCandidate): Int {
-            val host = candidate.hostname?.trim()?.takeIf { it.isNotEmpty() } ?: return 2
-            val evidence = wifiSsidHistory[host] ?: return 2
-            val success = evidence.lastQualifiedSuccessAt
-            if (success != null && (evidence.lastServerFailureAt == null || evidence.lastServerFailureAt <= success)) return 0
-            return if (evidence.lastOtherWifiSuccessAt != null) 1 else 2
-        }
-        val leftTier = wifiTier(left)
-        val rightTier = wifiTier(right)
+        val leftTier = wifiSsidTierOf(left, wifiSsidHistory)
+        val rightTier = wifiSsidTierOf(right, wifiSsidHistory)
         if (leftTier != rightTier) return@Comparator leftTier.compareTo(rightTier)
 
         // In the three explicit Wi-Fi tiers, compare recency only within the
