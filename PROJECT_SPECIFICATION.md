@@ -7878,23 +7878,20 @@ Integrate compatible changes selectively, with tests, onto
 `feature/wifi-ssid-aware-server-ranking`; do not modify `main` or merge PR #16
 without explicit approval.
 
-### 12.18.5 — Current verification status at documentation time
+### 12.18.5 — Earlier verification snapshot (superseded by later CI)
 
 - PR #16 remains a draft and is not merged.
-- The branch compiles, but the latest reported unit-test run had one failure
-  among 1,653 tests:
+- An earlier run reported one failure in
   `AutoModeNextServerIdentityTest.theAttemptTimeoutIsReadFreshPerAttempt`.
-  This is a timeout-behaviour regression test, not evidence by itself of an
-  SSID-ranking defect. Its failure must be diagnosed from the exact execution
-  path and test logs; do not weaken or delete the assertion merely to obtain a
-  green CI run.
-- The Settings flow currently contains explicit app-level consent and an
-  Android permission request. The acquisition, normalization and end-to-end
-  storage path still require a complete audit and targeted tests.
+  That failure was subsequently resolved: Android CI run **#733** completed
+  successfully on commit `111dff40f5a74ec4e2ddd95ac8816f898fbca6af`.
+- The Settings flow contains explicit app-level consent and an Android
+  permission request. The remaining SSID audit must still trace all event
+  attribution paths, including failures and network handovers; the traffic
+  snapshot alone does not close the complete Controller history path.
 - No physical-device SSID validation is recorded by this section.
-- The emergency-server bootstrap work (PR #17) remains a later priority:
-  complete the SSID/branch integration and its verification first, then return
-  to the emergency-server list issue.
+- Emergency-source semantics have since been clarified and implemented as
+  bootstrap-only in §12.19; they are no longer a routine fallback priority.
 
 ### 12.18.6 — Traffic-session network identity snapshot (2026-12-08)
 
@@ -7916,11 +7913,13 @@ Implementation:
 - `TrafficNetworkSnapshotTest` covers network changes after capture,
   unavailable SSID, cellular isolation, and a failed network-type read.
 
-Verification status: the targeted tests and the full Android CI run are pending.
-A green CI result will establish automated verification only; physical-device
-validation of SSID permission/visibility and network transitions remains
-required. This change does not alter protocol selection, ranking policy,
-connection timeout behaviour, or `main`.
+Verification status: the targeted tests and full Android CI run **#733**
+completed successfully on commit `111dff40f5a74ec4e2ddd95ac8816f898fbca6af`.
+This establishes automated verification for that branch snapshot only;
+physical-device validation of SSID permission/visibility and network
+transitions remains required. The later emergency-bootstrap changes in §12.19
+are outside the scope of CI #733. This change does not alter protocol
+selection, ranking policy, connection timeout behaviour, or `main`.
 
 
 ## 12.19 — Emergency server sources are bootstrap-only (2026-12-08)
@@ -7987,6 +7986,11 @@ to add it again.
   closed) and verify that Settings copy describes the actual behaviour.
 - Keep this bootstrap feature separate from routine mirror/API discovery and
   from the normal VPN/physical transport selection.
+- Current multi-source behaviour is to fetch all enabled emergency URLs
+  sequentially and aggregate their valid records before validation. There is
+  no first-success short-circuit. Preserve this as the current behaviour unless
+  a separate product decision changes it; the bootstrap-only eligibility rule
+  does not itself change source aggregation.
 
 Implementation has been updated on
 `feature/wifi-ssid-aware-server-ranking`: the shared
