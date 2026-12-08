@@ -83,8 +83,8 @@ class EmergencyLadderWiringTest {
         val repo = repository()
 
         assertTrue(
-            "the 'none configured' skip must remain in the ladder",
-            repo.contains("skip=EMERGENCY (none configured)"),
+            "the bootstrap-ineligible skip must remain in the ladder",
+            repo.contains("skip=EMERGENCY (bootstrap not eligible or no source configured)"),
         )
 
         assertTrue(
