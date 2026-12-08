@@ -152,8 +152,8 @@ fun SettingsScreen(
     val snackbarHostState = remember { SnackbarHostState() }
     val excludeAppsManager = remember { ExcludeAppsManager(context) }
 
-    // Z1-IMPL-B (Roadmap §12.5.2 item B): emergency server sources. The list
-    // is config-only — nothing is fetched from these URLs yet (item C).
+    // Emergency bootstrap sources: these are fetched only when both the
+    // stored VPN Gate list and enabled manual-server list are empty.
     val connectionListViewModel: ConnectionListViewModel = viewModel()
     val emergencySources by connectionListViewModel.emergencySources.collectAsState()
     var emergencyUrlInput by remember { mutableStateOf("") }
@@ -1024,7 +1024,7 @@ fun SettingsScreen(
                 }
             }
 
-            // ---------------- Emergency Server Sources (Z1-IMPL-B, §12.5.2 item B)
+            // ---------------- Emergency Bootstrap Sources (empty local list only)
             item {
                 SettingsSection(title = stringResource(R.string.emergency_source_title),
                     icon = Icons.Outlined.Language,
