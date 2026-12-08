@@ -620,6 +620,17 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
         // otherwise both backends read/write the same keys and lifetime totals
         // either overwrite or double-count one another.
         val nonOpenVpn = SoftEtherVpnService.getPersistedTraffic(appContext)
+
+        // Older builds could lose the live OpenVPN lifetime increment on process
+        // death while DailyTraffic had already persisted it. Recover that known
+        // current-day minimum instead of continuing to show All time below Today.
+        val today = DailyTraffic.peek()
+        TotalTraffic.ensureAtLeast(
+            appContext,
+            (today.first - nonOpenVpn.first).coerceAtLeast(0L),
+            (today.second - nonOpenVpn.second).coerceAtLeast(0L),
+        )
+
         if (cachedLifetimeTotals == null ||
             TotalTraffic.inTotal != cachedInTotal ||
             TotalTraffic.outTotal != cachedOutTotal ||
