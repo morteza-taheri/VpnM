@@ -22,6 +22,20 @@
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
 
+// Monotonic, privacy-safe connection phase timing. Never include credentials,
+// endpoint addresses or packet contents in performance diagnostics.
+static unsigned long long softether_perf_now_ms(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0ULL;
+    return (unsigned long long)ts.tv_sec * 1000ULL +
+           (unsigned long long)ts.tv_nsec / 1000000ULL;
+}
+
+static unsigned long long softether_perf_elapsed_ms(unsigned long long start_ms) {
+    unsigned long long now = softether_perf_now_ms();
+    return (now >= start_ms && start_ms != 0ULL) ? now - start_ms : 0ULL;
+}
+
 // NATIVE-FIX-HANDSHAKE-TIMEOUT (P1): apply SO_RCVTIMEO / SO_SNDTIMEO to a raw
 // socket fd. Defined in tcp_socket.c.
 //
@@ -2806,6 +2820,8 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
     if (conn == NULL || host == NULL || username == NULL || password == NULL) {
         return ERR_UNKNOWN;
     }
+    const unsigned long long perf_start_ms = softether_perf_now_ms();
+    unsigned long long perf_phase_ms = perf_start_ms;
 
     // Fresh connect: clear any abort left over from a previous cancel.
     conn->abort_connect = 0;
@@ -2879,8 +2895,13 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
     if (resolve_hostname(host, resolved_ip, sizeof(resolved_ip)) != 0) {
         LOGE("Failed to resolve hostname: %s", host);
         conn->state = STATE_DISCONNECTED;
+        LOGD("[SOFTETHER_PERF] phase=dns result=failed elapsed_ms=%llu",
+             softether_perf_elapsed_ms(perf_phase_ms));
         return ERR_TCP_CONNECT;
     }
+    LOGD("[SOFTETHER_PERF] phase=dns elapsed_ms=%llu",
+         softether_perf_elapsed_ms(perf_phase_ms));
+    perf_phase_ms = softether_perf_now_ms();
     const char* connect_host = host;
     int preferred_ipv6 = (strchr(resolved_ip, ':') != NULL);
 
@@ -3030,6 +3051,10 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
         }
     }
 
+    LOGD("[SOFTETHER_PERF] phase=transport_connect_and_tls elapsed_ms=%llu transport=%s",
+         softether_perf_elapsed_ms(perf_phase_ms), use_tcp ? "tcp" : "udp");
+    perf_phase_ms = softether_perf_now_ms();
+
     // A cancel that arrived while the transport race was running must not
     // proceed to login (and another timeout budget).
     if (conn->abort_connect) {
@@ -3117,6 +3142,10 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
             result = softether_protocol_login(conn, host, username, password, use_tcp);
         }
     }
+
+    LOGD("[SOFTETHER_PERF] phase=protocol_login elapsed_ms=%llu result=%d",
+         softether_perf_elapsed_ms(perf_phase_ms), result);
+    perf_phase_ms = softether_perf_now_ms();
 
     if (result != ERR_NONE) {
         LOGE("Authentication failed: %d (%s)", result, softether_error_string(result));
@@ -3241,6 +3270,10 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
         // The caller (DHCP, receive loop) will handle missing S2C gracefully.
     }
 
+    LOGD("[SOFTETHER_PERF] phase=session_setup elapsed_ms=%llu",
+         softether_perf_elapsed_ms(perf_phase_ms));
+    LOGD("[SOFTETHER_PERF] phase=connect_total elapsed_ms=%llu result=success",
+         softether_perf_elapsed_ms(perf_start_ms));
     return ERR_NONE;
 }
 
