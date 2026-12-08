@@ -752,13 +752,11 @@ class ConnectionController(
             throw Exception("Connection failed: ${SoftEtherError.getErrorString(result)} ($result)")
         }
 
-        // SEC-01 — TOFU certificate-fingerprint pinning (Design B, audit §2). The TLS
-        // handshake completed inside nativeConnectWithHub, so the peer certificate is
-        // available; [verifyTofuAfterHandshake] pins its SHA-256 per endpoint and
-        // reports the decision. MISMATCH blocks. The native verify policy
-        // (SSL_VERIFY_NONE) is deliberately unchanged — this is a Kotlin-side rejection
-        // after the handshake, which is what the audit specifies (VPN Gate relays are
-        // self-signed and IP-addressed).
+        // SEC-01 — Final TOFU consistency check. Existing pins were already enforced in
+        // Native immediately after TLS and before any SoftEther login/authentication PACK.
+        // This post-connect step stores the first-use fingerprint and rejects a missing or
+        // inconsistent result. VPN Gate endpoints may use self-signed certificates, so the
+        // endpoint pin—not public CA-chain validation—is the current trust mechanism.
         if (verifyTofuAfterHandshake(nativeHandle) == TofuDecision.BLOCK) {
             currentState = ConnectionState.ERROR
             // Route through the existing error channel and stop connect()'s retry loop:
