@@ -34,7 +34,7 @@
 
 ### 1.1 The full server-list update chain as it exists today
 
-`Update button → HomeScreen → ConnectionListViewModel.getAPIData → ServerListUpdater.update → VpnServerRepository.refresh (mirror/api/html discovery on the selected network path) → if the local VPN Gate list is empty and the primary result is absent, unusable, or rejected: one emergency bootstrap attempt (shared fetch gate also checks enabled manual servers) → combine/dedupe → DatasetIntegrity.evaluate → Room → UI`. A routine refresh failure with any saved VPN Gate or enabled manual server preserves that list and does not query emergency URLs.
+`Update button → HomeScreen → ConnectionListViewModel.getAPIData → ServerListUpdater.update → VpnServerRepository.refresh (mirror/api/html discovery on the selected network path) → if the local VPN Gate list is empty and the primary result is absent, unusable, or rejected: one emergency bootstrap attempt (shared fetch gate also checks enabled legacy and imported manual servers) → combine/dedupe → DatasetIntegrity.evaluate → Room → UI`. A routine refresh failure with any saved VPN Gate, enabled legacy manual, or imported manual server preserves that list and does not query emergency URLs.
 
 | Component | File : anchor | Role |
 |---|---|---|
@@ -637,18 +637,18 @@ To be resolved before the generator script (§10.1) is built:
 Emergency CSV sources are a recovery mechanism for an **empty local server list**,
 not a general fallback for ordinary refresh failures. They are intended for first
 launch, after the user removes every server, or after app data is cleared.
-When at least one VPN Gate row or enabled manual server exists, routine refresh
-failures must preserve the local list and must not issue emergency-source HTTP
-requests. With an empty local list, a single emergency attempt is also allowed
+When at least one VPN Gate row, enabled legacy manual server, or imported
+manual server exists, routine refresh failures must preserve the local list and
+must not issue emergency-source HTTP requests. With an empty local list, a single emergency attempt is also allowed
 when the primary fetch returns a non-empty but unusable/truncated candidate,
 or when the common `DatasetIntegrity` gate rejects that candidate.
 
 The shared fetch boundary enforces the rule for both callers:
 `VpnServerRepository.refreshLocked` and the legacy
 `ServerListUpdater` emergency hook. Eligibility is evaluated by the pure
-`EmergencyBootstrapPolicy.shouldFetch(storedServerCount, enabledManualServerCount)`
-rule after reading `VPNGateItemDao.count()` and
-`ManualServerDao.listEnabled()`; inability to read either state fails closed
+`EmergencyBootstrapPolicy.shouldFetch(storedServerCount, enabledManualServerCount, importedManualServerCount)`
+rule after reading `VPNGateItemDao.count()`, `ManualServerDao.listEnabled()`,
+and `ManualImportStore.items()`; inability to read any store fails closed
 rather than assuming the list is empty. Coroutine cancellation is propagated.
 
 When bootstrap is eligible, the current multi-source policy reads every enabled
@@ -668,8 +668,9 @@ update when the local VPN Gate store is empty and the primary result is absent,
 unusable, or rejected. If both primary and emergency rows exist, it combines
 and deduplicates them before running the same `DatasetIntegrity` acceptance
 gate; it never writes the partial primary result first. The shared fetch
-boundary additionally checks enabled manual servers, so manual-only local
-lists suppress the actual emergency HTTP requests.
+boundary additionally checks enabled legacy manual servers and imported CSV
+servers, so either kind of manual-only local list suppresses emergency HTTP
+requests.
 
 Settings exposes the sources as **Emergency Bootstrap Sources**, with
 enable/disable, remove, restore-default, and add-source controls. User-facing
