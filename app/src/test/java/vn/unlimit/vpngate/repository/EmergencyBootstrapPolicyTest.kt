@@ -23,7 +23,12 @@ class EmergencyBootstrapPolicyTest {
     }
 
     @Test
-    fun `both populated lists suppress bootstrap`() {
-        assertFalse(EmergencyBootstrapPolicy.shouldFetch(12, 3))
+    fun `imported manual servers suppress bootstrap even when Room lists are empty`() {
+        assertFalse(EmergencyBootstrapPolicy.shouldFetch(0, 0, 1))
+    }
+
+    @Test
+    fun `all three local server stores must be empty to allow bootstrap`() {
+        assertFalse(EmergencyBootstrapPolicy.shouldFetch(12, 3, 2))
     }
 }
