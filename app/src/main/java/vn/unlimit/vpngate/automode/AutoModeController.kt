@@ -2928,9 +2928,13 @@ enum class AttemptOutcome {
         // a failed read is not a failure — the run proceeds on the existing
         // quality order. Nothing here can remove a candidate, and nothing here
         // runs per server.
-        val runNetworkType = safeNetworkType()
+        val runNetworkSnapshot = TrafficNetworkSnapshot.capture(
+            networkType = { safeNetworkType() },
+            wifiSsid = wifiSsidProvider,
+        )
+        val runNetworkType = runNetworkSnapshot.networkType
         val history = loadHistory()
-        val runWifiSsid = if (runNetworkType == NetworkType.WIFI) wifiSsidProvider() else null
+        val runWifiSsid = runNetworkSnapshot.wifiSsid
         val exactWifiHistory = if (runNetworkType == NetworkType.WIFI) loadWifiSsidHistory(runWifiSsid) else emptyMap()
         val throughputHistory = loadThroughputHistory(runNetworkType)
         val throughputRanked = all.withMeasuredThroughput(
