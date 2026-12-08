@@ -590,11 +590,10 @@ class ConnectionController(
      * fresh `nativeConnectWithHub`, i.e. a brand-new TLS handshake). Both must run this check; checking only
      * the initial connect would leave a relay substituted after first use undetected on reconnect.
      *
-     * The handshake has completed when this runs, so the peer certificate is available. The SHA-256
-     * fingerprint is compared against the per-endpoint pin and the outcome is logged once. Returns the policy
-     * decision: `PROCEED` for MATCH / FIRST_USE / MISSING, `BLOCK` for MISMATCH (a pin that no longer matches,
-     * or a pinned endpoint that can no longer be re-verified). The caller owns the abort, because each call
-     * site has its own teardown path.
+     * Native already checks an existing pin immediately after TLS and before sending login PACKs.
+     * This post-connect check stores the first-use fingerprint and acts as a final consistency check.
+     * Returns PROCEED for MATCH/FIRST_USE and BLOCK for MISMATCH/MISSING. The caller owns the abort,
+     * because each call site has its own teardown path.
      */
     private fun verifyTofuAfterHandshake(handle: Long): TofuDecision {
         val presentedFingerprint = client.getPeerFingerprint(handle)
@@ -610,7 +609,7 @@ class ConnectionController(
             VerifyResult.FIRST_USE ->
                 Log.i(TAG, "[TOFU] first-use stored key=${serverKey.canonical} fp=$presentedFingerprint")
             VerifyResult.MISSING ->
-                Log.i(TAG, "[TOFU] missing key=${serverKey.canonical} (no fingerprint available; proceeding)")
+                Log.e(TAG, "[TOFU] missing key=${serverKey.canonical} (no peer certificate fingerprint; blocking)")
             VerifyResult.MISMATCH ->
                 Log.e(TAG, "[TOFU] mismatch key=${serverKey.canonical} presented=${presentedFingerprint ?: "<none>"}")
         }
