@@ -288,6 +288,15 @@ object AutoModeEngine {
                             val current = throughputMonitor
                             if (current?.matches(identity, protocol) != true) {
                                 current?.stop()
+                                // Freeze the physical network identity once for this tunnel session.
+                                // Later Wi-Fi/Cellular transitions must not relabel traffic samples
+                                // that belong to the already-established tunnel.
+                                val trafficNetworkSnapshot = TrafficNetworkSnapshot.capture(
+                                    networkType = { NetworkTypeClassifier.current(appContext) },
+                                    wifiSsid = {
+                                        vn.unlimit.vpngate.history.WifiSsidAccess.currentSsid(appContext)
+                                    },
+                                )
                                 val trafficSessionToken = "traffic:$identity:${protocol.id}:${System.currentTimeMillis()}"
                                 val monitor = AutoModeThroughputMonitor {
                                     trafficBps, durationMs, inboundBytes, outboundBytes, qualifiesSession ->
@@ -295,7 +304,7 @@ object AutoModeEngine {
                                         ?: candidate.ip?.trim().orEmpty()
                                     if (host.isNotEmpty()) {
                                         val now = System.currentTimeMillis()
-                                        val network = NetworkTypeClassifier.current(appContext)
+                                        val network = trafficNetworkSnapshot.networkType
                                         adapter.log(
                                             "[TRAFFIC] $host ${protocol.id}: rx=$inboundBytes B, " +
                                                 "tx=$outboundBytes B, rate=$trafficBps bps, " +
@@ -320,9 +329,7 @@ object AutoModeEngine {
                                                         inboundBytes = inboundBytes,
                                                         outboundBytes = outboundBytes,
                                                         trafficSessionQualified = qualifiesSession,
-                                                        wifiSsid = if (network == NetworkType.WIFI) {
-                                                            vn.unlimit.vpngate.history.WifiSsidAccess.currentSsid(appContext)
-                                                        } else null,
+                                                        wifiSsid = trafficNetworkSnapshot.wifiSsid,
                                                     ),
                                                 )
                                             }
