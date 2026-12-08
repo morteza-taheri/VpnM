@@ -12,11 +12,11 @@ package vn.unlimit.softether.security
  * > connect, recompute and compare: a **mismatch blocks the connection**. A brand-new
  * > endpoint is TOFU-accepted and recorded.
  *
- * The native tunnel keeps `SSL_VERIFY_NONE` (VPN Gate relays use self-signed certificates
- * and the client connects by IP literal), so this store is the *only* place the certificate
- * is checked. The fingerprint is extracted natively after the handshake
- * (`ssl_get_peer_cert_fingerprint`, exposed as `SoftEtherClient.getPeerFingerprint`) and the
- * decision is made here.
+ * The TLS layer still permits self-signed VPN Gate certificates, so normal CA-chain validation
+ * is not the trust policy for these endpoints. Kotlin persists the per-endpoint SHA-256 pin;
+ * the current native backend now compares an existing pin immediately after TLS and before
+ * sending SoftEther login/authentication PACKs. Kotlin's post-connect check records a first-use
+ * fingerprint and acts as a final consistency check.
  *
  * ## Why this file has no Android imports
  *
