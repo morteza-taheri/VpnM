@@ -71,6 +71,8 @@ class ServerHistoryRecorderTest {
         override fun protocols(hostName: String): List<ServerProtocolSummary> =
             protocols.filterKeys { it.first == hostName }.values.toList()
 
+        override fun wifiNamesFor(hostName: String, limit: Int): List<String> = emptyList()
+
         override fun protocolSummary(hostName: String, protocol: String): ServerProtocolSummary? =
             protocols[hostName to protocol]
 
@@ -433,6 +435,7 @@ class ServerHistoryRecorderTest {
             override fun pruneOldThroughputSamples(before: Long) = inner.pruneOldThroughputSamples(before)
             override fun summary(hostName: String): ServerHistorySummary? = inner.summary(hostName)
             override fun protocols(hostName: String): List<ServerProtocolSummary> = inner.protocols(hostName)
+            override fun wifiNamesFor(hostName: String, limit: Int): List<String> = inner.wifiNamesFor(hostName, limit)
             override fun protocolSummary(hostName: String, protocol: String): ServerProtocolSummary? =
                 inner.protocolSummary(hostName, protocol)
             override fun eventsFor(hostName: String, limit: Int): List<ServerHistoryEvent> =
@@ -466,6 +469,7 @@ class ServerHistoryRecorderTest {
         override fun pruneOldThroughputSamples(before: Long) = throw IllegalStateException("locked")
         override fun summary(hostName: String): ServerHistorySummary? = throw IllegalStateException("locked")
         override fun protocols(hostName: String): List<ServerProtocolSummary> = throw IllegalStateException("locked")
+        override fun wifiNamesFor(hostName: String, limit: Int): List<String> = throw IllegalStateException("locked")
         override fun protocolSummary(hostName: String, protocol: String): ServerProtocolSummary? =
             throw IllegalStateException("locked")
         override fun eventsFor(hostName: String, limit: Int): List<ServerHistoryEvent> =
@@ -492,6 +496,7 @@ class ServerHistoryRecorderTest {
         override fun pruneOldThroughputSamples(before: Long) = Unit
         override fun summary(hostName: String): ServerHistorySummary? = null
         override fun protocols(hostName: String): List<ServerProtocolSummary> = emptyList()
+        override fun wifiNamesFor(hostName: String, limit: Int): List<String> = emptyList()
         override fun protocolSummary(hostName: String, protocol: String): ServerProtocolSummary? = null
         override fun eventsFor(hostName: String, limit: Int): List<ServerHistoryEvent> = emptyList()
         override fun eventCount(): Long = 0L
