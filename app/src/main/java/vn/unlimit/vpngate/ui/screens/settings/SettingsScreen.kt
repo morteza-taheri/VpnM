@@ -605,7 +605,7 @@ fun SettingsScreen(
                                         remove(kittoku.osc.preference.OscPrefKey.DNS_CUSTOM_ADDRESS_SECONDARY.toString())
                                         putBoolean(kittoku.osc.preference.OscPrefKey.DNS_DO_USE_CUSTOM_SERVER.toString(), false)
                                     }
-                                }
+                                }.apply()
                             },
                         )
                         AnimatedVisibility(
