@@ -166,6 +166,7 @@ typedef struct softether_connection {
     char username[256];
     char password[256];
     char expected_peer_fingerprint[65]; // SHA-256 hex; empty means first-use TOFU
+    char observed_peer_fingerprint[65]; // Actual primary TLS peer pin, shared with additional TLS channels
     char hub_name[256];  // Virtual Hub name (required for CONNECT)
     int timeout_ms;
     // Server Hello data (from /vpnsvc/connect.cgi response)
