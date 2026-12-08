@@ -105,7 +105,7 @@ class SoftEtherVpnService : VpnService() {
         private const val NOTIFICATION_ID = 1001
         private const val DISCONNECTED_NOTIFICATION_ID = 1002
         @JvmField var mShowDisconnectNotifications: Boolean = false
-        private const val TRAFFIC_PREFS_SUFFIX = "_preferences"
+        private const val TRAFFIC_PREFS_SUFFIX = "_vpnm_non_openvpn_traffic"
         private const val DOWNLOADED_DATA_KEY = "downloaded_data"
         private const val UPLOADED_DATA_KEY = "uploaded_data"
         private const val KEY_ULA_V6 = "ula_v6"
