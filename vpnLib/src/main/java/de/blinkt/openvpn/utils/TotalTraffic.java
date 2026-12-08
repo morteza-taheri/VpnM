@@ -20,8 +20,7 @@ public class TotalTraffic {
     public static long inTotal;
     public static long outTotal;
 
-
-    public static void calcTraffic(Context context, long in, long out, long diffIn, long diffOut) {
+    public static synchronized void calcTraffic(Context context, long in, long out, long diffIn, long diffOut) {
         List<String> totalTraffic = getTotalTraffic(context, diffIn, diffOut);
 
         Intent traffic = new Intent();
@@ -34,21 +33,27 @@ public class TotalTraffic {
         context.sendBroadcast(traffic);
     }
 
-    public static List<String> getTotalTraffic(Context context) {
+    public static synchronized List<String> getTotalTraffic(Context context) {
         return getTotalTraffic(context, 0, 0);
     }
 
-    public static List<String> getTotalTraffic(Context context, long in, long out) {
+    public static synchronized List<String> getTotalTraffic(Context context, long in, long out) {
         List<String> totalTraffic = new ArrayList<String>();
 
         if (inTotal == 0)
-            inTotal = PropertiesService.getDownloaded(context);
+            inTotal = Math.max(0L, PropertiesService.getDownloaded(context));
 
         if (outTotal == 0)
-            outTotal = PropertiesService.getUploaded(context);
+            outTotal = Math.max(0L, PropertiesService.getUploaded(context));
 
-        inTotal = inTotal + in;
-        outTotal = outTotal + out;
+        inTotal = saturatedAdd(inTotal, in);
+        outTotal = saturatedAdd(outTotal, out);
+
+        // Persist every byte-count update. Previously the running counters were only
+        // held in static memory, so a process death/restart could make All time fall
+        // behind the already-persisted Today counter.
+        PropertiesService.setDownloaded(context, inTotal);
+        PropertiesService.setUploaded(context, outTotal);
 
         totalTraffic.add(OpenVPNService.humanReadableByteCount(inTotal, false, context.getResources()));
         totalTraffic.add(OpenVPNService.humanReadableByteCount(outTotal, false, context.getResources()));
@@ -56,19 +61,21 @@ public class TotalTraffic {
         return totalTraffic;
     }
 
-    public static void saveTotal(Context context) {
-        if (inTotal != 0)
-            PropertiesService.setDownloaded(context, inTotal);
-
-        if (outTotal != 0)
-            PropertiesService.setUploaded(context, outTotal);
+    private static long saturatedAdd(long current, long delta) {
+        long left = Math.max(0L, current);
+        long right = Math.max(0L, delta);
+        return Long.MAX_VALUE - left < right ? Long.MAX_VALUE : left + right;
     }
 
-    public static void clearTotal(Context context) {
-        inTotal = 0;
-        PropertiesService.setDownloaded(context, inTotal);
-        outTotal = 0;
-        PropertiesService.setUploaded(context, outTotal);
+    public static synchronized void saveTotal(Context context) {
+        PropertiesService.setDownloaded(context, Math.max(0L, inTotal));
+        PropertiesService.setUploaded(context, Math.max(0L, outTotal));
     }
 
+    public static synchronized void clearTotal(Context context) {
+        inTotal = 0L;
+        outTotal = 0L;
+        PropertiesService.setDownloaded(context, 0L);
+        PropertiesService.setUploaded(context, 0L);
+    }
 }
