@@ -178,7 +178,7 @@
     <string name="about_features_summary">Browse public VPN Gate relays, connect to private servers, keep a local server list, manage manual entries, and route selected apps through the VPN.</string>
     <string name="about_auto_mode_title">Auto Mode</string>
     <string name="about_auto_mode_summary">Auto Mode follows your enabled protocol order and temporarily cools down servers that repeatedly drop shortly after connecting. OpenVPN is considered only when its profile is already stored on the device; missing profiles are not downloaded during automatic scanning.</string>
-    <string name="about_server_sources_title">Server discovery and fallback</string>
+    <string name="about_server_sources_title">Server discovery and bootstrap</string>
     <string name="about_server_sources_summary">The server collector uses VPN Gate web and API sources with validation and mirror support. Emergency CSV sources are used only to bootstrap an empty local server list, never as a routine fallback when saved servers already exist.</string>
     <string name="about_csv_title">Manual server and CSV tools</string>
     <string name="about_csv_summary">Add private server entries, import the app CSV and VPN Gate API CSV formats by pasting text or choosing a file, and export an individual server from its long-press actions. TCP and UDP port fields are kept separate. Imports are size- and row-limited.</string>
