@@ -144,7 +144,7 @@ Reuse `GlobalVpnTracker` (`GlobalVpnTracker.kt:68` `vpnState`, `:73` `isConnecte
 |---|---|---|---|
 | 1 | Open network (today's default fetch) | always eligible | returns an acceptable dataset → done; else fall through |
 | 2 | VPN tunnel | `GlobalVpnTracker.isConnected == true` AND usability check (§2.2) passes | acceptable dataset → done; timeout/failure/broken → fall through |
-| 3 | Emergency bootstrap sources | persisted VPN Gate list is empty AND enabled manual-server list is empty AND at least one enabled emergency source exists | first acceptable bootstrap dataset → done; otherwise preserve empty local state and report failure |
+| 3 | Emergency bootstrap sources | persisted VPN Gate list is empty AND enabled manual-server list is empty AND at least one enabled emergency source exists | read all enabled URLs sequentially, aggregate valid rows, then validate; otherwise preserve empty local state and report failure |
 | 4 | Manual import | user-triggered, not automatic | user adds record(s) |
 
 Rationale for open-first: it is the only path proven to work today and does not depend on tunnel health. `INFERENCE`.
@@ -646,6 +646,13 @@ The shared fetch boundary enforces the rule for both callers:
 `ServerListUpdater` emergency hook. Eligibility is checked against
 `VPNGateItemDao.count()` and `ManualServerDao.listEnabled()`; inability to read
 either state fails closed rather than assuming the list is empty.
+
+When bootstrap is eligible, the current multi-source policy reads every enabled
+emergency URL sequentially in the user's configured order and aggregates valid
+records before the common merge/validation pass. It does not stop after the
+first source that returns records. This aggregation behaviour is preserved by
+the bootstrap-only change and remains a separate policy from the eligibility
+gate.
 
 No physical-network bypass is introduced. Emergency fetching retains the
 existing default network routing. An active VPN therefore remains authoritative
