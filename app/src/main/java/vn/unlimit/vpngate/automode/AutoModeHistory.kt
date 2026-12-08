@@ -123,8 +123,25 @@ internal fun historyComparator(
             if (success != null && (evidence.lastServerFailureAt == null || evidence.lastServerFailureAt <= success)) return 0
             return if (evidence.lastOtherWifiSuccessAt != null) 1 else 2
         }
-        val tier = wifiTier(left).compareTo(wifiTier(right))
-        if (tier != 0) return@Comparator tier
+        val leftTier = wifiTier(left)
+        val rightTier = wifiTier(right)
+        if (leftTier != rightTier) return@Comparator leftTier.compareTo(rightTier)
+
+        // In the three explicit Wi-Fi tiers, compare recency only within the
+        // same proven-success tier. Tier 2 deliberately remains stable quality
+        // order: cellular history or a stale same-SSID success must not displace
+        // an unexplored server ahead of the Wi-Fi evidence tiers.
+        if (leftTier == 0 || leftTier == 1) {
+            fun successAt(candidate: AutoModeCandidate): Long {
+                val host = candidate.hostname?.trim().orEmpty()
+                val evidence = wifiSsidHistory[host] ?: return 0L
+                return if (leftTier == 0) evidence.lastQualifiedSuccessAt ?: 0L
+                else evidence.lastOtherWifiSuccessAt ?: 0L
+            }
+            val recency = successAt(right).compareTo(successAt(left))
+            if (recency != 0) return@Comparator recency
+        }
+        return@Comparator 0
     }
 
     val byTier = historyTierOf(a, network).ordinal.compareTo(historyTierOf(b, network).ordinal)
