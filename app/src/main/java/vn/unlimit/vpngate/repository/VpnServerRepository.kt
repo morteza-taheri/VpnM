@@ -792,7 +792,7 @@ class VpnServerRepository(
                     fetchLog("[ladder] skip=EMERGENCY (fetch produced no usable records)")
                 }
             } else {
-                fetchLog("[ladder] skip=EMERGENCY (none configured)")
+                fetchLog("[ladder] skip=EMERGENCY (bootstrap not eligible or no source configured)")
             }
         }
 
