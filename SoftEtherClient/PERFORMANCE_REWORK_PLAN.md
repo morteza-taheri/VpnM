@@ -101,11 +101,21 @@ The official Android path may be experimental or have a different release cadenc
 5. **Stability gate:** extended traffic, reconnect, underlay changes and teardown pass on physical devices.
 6. **Release gate:** CI, instrumentation and manual device acceptance are green; only then propose a controlled backend switch.
 
+## Working-branch progress
+
+- [x] Create an isolated branch and draft PR; `main` remains unchanged.
+- [x] Add native monotonic timing for DNS, TLS, transport connect/TLS, protocol login, session setup and total native connect. These timings currently stop at native connection completion; DHCP, TUN establishment and first useful traffic still need separate measurements.
+- [x] Make transport socket protection fail closed before TUN installation. The check accepts a valid fallback transport descriptor rather than assuming the requested UDP mode must produce a direct RUDP socket.
+- [ ] Add focused regression tests for missing descriptors and `VpnService.protect()` failure.
+- [ ] Move peer-certificate verification to the native TLS boundary before login/authentication.
+- [ ] Run Android CI and physical-device tests for TCP, direct RUDP and NAT-T.
+- [ ] Build and benchmark the official SoftEther Android-core proof of concept.
+
 ## Current confirmed issues to investigate first
 
 - TLS peer fingerprint is currently retrieved and evaluated in Kotlin only after `nativeConnectWithHub()` returns. That native call performs the SoftEther protocol login, so the current check does not protect credentials against a substituted certificate.
 - TLS context currently disables OpenSSL certificate-chain verification and allows TLS 1.0 as the minimum, with TLS 1.2 as the maximum. Self-signed VPN Gate certificates require a deliberate pinning/trust policy, not simply disabling all verification.
-- The Kotlin connection path logs failures from `VpnService.protect()` for the primary TCP, RUDP and NAT-T sockets and continues. Required socket protection must be a connection precondition.
+- The original Kotlin path logged failed `VpnService.protect()` calls and continued. The working branch now aborts before TUN installation when no transport descriptor is available or protection of any discovered transport socket fails; this change still requires CI and physical-device validation.
 - The native engine is an independent protocol implementation, so parity with desktop behaviour and performance must be demonstrated rather than assumed.
 - The current CI evidence includes native/JVM tests and APK builds, but instrumentation compilation is not equivalent to running end-to-end tests on physical Android hardware.
 
