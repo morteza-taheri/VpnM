@@ -278,7 +278,7 @@ class AutoModeHistoryOrderingTest {
     }
 
     @Test
-    fun `global Wi-Fi tier key orders exact SSID then other Wi-Fi then unexplored`() {
+    fun `Wi-Fi evidence tiers classify exact SSID, other Wi-Fi and unexplored servers`() {
         val evidence = mapOf(
             "exact" to ServerWifiSsidHistoryView("exact", 900L, null, null),
             "other" to ServerWifiSsidHistoryView("other", null, null, 800L),
@@ -290,7 +290,7 @@ class AutoModeHistoryOrderingTest {
     }
 
     @Test
-    fun `invalidated exact SSID success uses other Wi-Fi tier globally`() {
+    fun `invalidated exact SSID success is classified in the other-Wi-Fi tier`() {
         val evidence = mapOf(
             "stale" to ServerWifiSsidHistoryView("stale", 700L, 900L, 850L),
             "exact" to ServerWifiSsidHistoryView("exact", 800L, null, null),
