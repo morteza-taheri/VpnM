@@ -50,6 +50,9 @@ Use at least 10 repeated runs per configuration, report median and p90, and keep
 
 ### B. Current implementation: correctness and hot-path audit
 
+**High-priority performance hypothesis found in the TLS data path:** the current module bundles OpenSSL 3.5.8. In `aes_wrapper.c`, `ssl_read()` and `ssl_write()` take process-global locks around OpenSSL record I/O. In particular, every `ssl_write()` takes the global `g_tls_use_lock` write lock, which excludes every reader and writer across all TLS contexts; `g_openssl_lock` is also held while `SSL_read()` / `SSL_write()` executes. A blocking or slow TLS operation on one transport can therefore delay unrelated connections. The source comments say these locks were added to contain observed OpenSSL 3.5.8 provider/multiblock concurrency corruption, so removing them blindly would risk memory corruption. Measure lock wait/hold time and reproduce concurrency behaviour first; compare against the official POC's newer OpenSSL dependency (the pinned vcpkg baseline resolves OpenSSL 3.5.10), then evaluate non-blocking I/O, per-SSL lifetime locks, or an upstream fix.
+
+
 Trace the complete lifecycle from `ConnectionController` through `SoftEtherClient`, JNI and the native protocol core. Specifically profile:
 
 - Socket creation, physical-network binding and `VpnService.protect()`
@@ -59,6 +62,7 @@ Trace the complete lifecycle from `ConnectionController` through `SoftEtherClien
 - RUDP V1/V2 negotiation, retransmission, congestion/window behaviour and NAT-T
 - Additional TCP connection creation and negotiated connection count
 - Packet framing, compression, encryption, copies, allocations and JNI crossings
+- Global TLS lock contention: wait/hold time for `g_tls_use_lock` and `g_openssl_lock`; distinguish time spent blocked on network I/O from CPU time
 - TUN read/write batching, buffer sizing, polling/timeouts and thread scheduling
 - Keepalive cadence, receive batching and idle wakeups
 - Native locks, shared OpenSSL locks and contention across data and control paths
