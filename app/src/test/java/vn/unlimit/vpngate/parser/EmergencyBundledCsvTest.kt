@@ -12,7 +12,7 @@ import java.io.File
 class EmergencyBundledCsvTest {
 
     @Test
-    fun `bundled emergency snapshot has usable rows and required protocols`() {
+    fun `bundled emergency snapshot has parseable, unique server rows`() {
         val asset = listOf(
             File("src/main/assets/emergency/Servers.csv"),
             File("app/src/main/assets/emergency/Servers.csv"),
