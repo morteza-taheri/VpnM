@@ -97,7 +97,7 @@ class SstpVpnService : VpnService() {
 
     companion object {
         private const val STATS_INTERVAL_MS = 1000L
-        private const val TRAFFIC_PREFS_SUFFIX = "_preferences"
+        private const val TRAFFIC_PREFS_SUFFIX = "_vpnm_non_openvpn_traffic"
         const val PREF_LAST_CONNECTION_ERROR = "vpnm.sstp.last_connection_error"
         private const val DOWNLOADED_DATA_KEY = "downloaded_data"
         private const val UPLOADED_DATA_KEY = "uploaded_data"
