@@ -761,25 +761,15 @@ class VpnServerRepository(
         // BLOCK v1.0.76 audit fix: set when the EMERGENCY rung contributes rows.
         var emergencySupplied = false
         if (records.isEmpty()) {
-            // v1.0.49 (§1.6.42): attempt the EMERGENCY rung before falling
-            // back to the last-known-good snapshot. The operator's requirement
-            // is PHYSICAL -> TUNNEL -> EMERGENCY: if the network rungs cannot
-            // deliver a dataset, the bundled/seed servers.csv must be tried.
+            // Emergency sources are bootstrap-only: this branch is reachable
+            // only while every local server store is empty. It is not a routine
+            // fallback for a failed refresh and must never bypass the selected
+            // network/VPN routing policy.
             //
-            // Before this revision `hasEmergencySources()` was a stub returning
-            // `false`, so this branch only ever logged the skip and the rung
-            // was never attempted. The snapshot (returned just below) is
-            // non-null whenever one exists, so ServerListUpdater's
-            // emergencyFetch — the only other place that reaches
-            // emergencyDataset() — was almost never reached either: the
-            // snapshot intercepted the fallthrough.
-            //
-            // The rung calls the existing v1.0.21 fetch path via
-            // `ServerListUpdates.emergencyRecords()` (which reuses
-            // EmergencySourceFetcher + EmergencyCsvParser); no fetch logic is
-            // duplicated, and the records fold into the SAME `collected`
-            // pipeline as PHYSICAL/TUNNEL, so DatasetIntegrity still gates the
-            // eventual write.
+            // The shared fetch gate checks VPN Gate rows, enabled legacy manual
+            // rows and imported CSV rows again before reading any emergency URL.
+            // Returned records join the ordinary candidate pipeline and remain
+            // subject to DatasetIntegrity before the single persistence write.
             if (hasEmergencySources()) {
                 val emergency = ServerListUpdates.emergencyRecords()
                 if (!emergency.isNullOrEmpty()) {
