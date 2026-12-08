@@ -346,6 +346,10 @@ class AutoModeHistoryRecordingTest {
         c.start()
         val terminal = c.awaitTerminal()
         assertTrue("expected Connected, got $terminal", terminal is AutoModeState.Connected)
+        assertEquals(
+            TrafficNetworkSnapshot(NetworkType.WIFI, "Factory-WiFi"),
+            c.connectedSessionNetworkSnapshot(),
+        )
 
         currentSsid = "Changed-WiFi"
         c.disconnectNow()
