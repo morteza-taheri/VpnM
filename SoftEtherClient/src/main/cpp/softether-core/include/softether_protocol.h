@@ -67,6 +67,7 @@ static inline uint64_t softether_tick_ms(void) {
 #define ERR_SESSION             5
 #define ERR_DATA_TRANSMISSION   6
 #define ERR_TIMEOUT             7
+#define ERR_CERTIFICATE_MISMATCH 8
 #define ERR_UNKNOWN             99
 
 // Connection state
@@ -164,6 +165,7 @@ typedef struct softether_connection {
     int server_port;
     char username[256];
     char password[256];
+    char expected_peer_fingerprint[65]; // SHA-256 hex; empty means first-use TOFU
     char hub_name[256];  // Virtual Hub name (required for CONNECT)
     int timeout_ms;
     // Server Hello data (from /vpnsvc/connect.cgi response)
