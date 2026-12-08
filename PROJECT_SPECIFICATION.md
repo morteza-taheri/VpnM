@@ -8035,7 +8035,8 @@ asynchronous database write happens.
   `wifiSsidProvider()` itself.
 
 Regression tests in `AutoModeHistoryRecordingTest` change the provided SSID
-after an attempt starts and after a tunnel connects, then assert that attempt,
-abandonment, and quality-rejection records retain the original SSID.
+after a fast/normal attempt begins and after a tunnel connects, then assert
+that attempt, abandonment, quality-rejection, and connection-loss records
+retain the original SSID.
 Automated CI and physical-device network-transition validation are tracked
 separately; no claim of physical-device verification is made here.
