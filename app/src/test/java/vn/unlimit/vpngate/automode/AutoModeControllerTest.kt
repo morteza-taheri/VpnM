@@ -4581,8 +4581,8 @@ val sstp = AutoModeCandidate(
             val exactSsid = candidateWith("exact-ssid", seTcp = 443)
             val otherWifi = candidateWith("other-wifi", seTcp = 443)
             val samples = mapOf(
-                "exact-ssid\\u001fSOFTETHER_TCP" to ThroughputRankingSample(1, 1_000L, 1_000L, 2_000L),
-                "other-wifi\\u001fSOFTETHER_TCP" to ThroughputRankingSample(3, 30_000L, 30_000L, 40_000L),
+                "exact-ssid\u001fSOFTETHER_TCP" to ThroughputRankingSample(1, 1_000L, 1_000L, 2_000L),
+                "other-wifi\u001fSOFTETHER_TCP" to ThroughputRankingSample(3, 30_000L, 30_000L, 40_000L),
             )
             val c = controller(servers = emptyList(), priorities = priorities)
             val ranked = with(c) {
@@ -4611,9 +4611,9 @@ val sstp = AutoModeCandidate(
             val unexplored = candidateWith("unexplored", seTcp = 443)
             val sameSample = ThroughputRankingSample(2, 20_000L, 10_000L, 15_000L)
             val samples = mapOf(
-                "exact-ssid\\u001fSOFTETHER_TCP" to sameSample,
-                "other-wifi\\u001fSOFTETHER_TCP" to sameSample,
-                "unexplored\\u001fSOFTETHER_TCP" to sameSample,
+                "exact-ssid\u001fSOFTETHER_TCP" to sameSample,
+                "other-wifi\u001fSOFTETHER_TCP" to sameSample,
+                "unexplored\u001fSOFTETHER_TCP" to sameSample,
             )
             val c = controller(servers = emptyList(), priorities = priorities)
             val ranked = with(c) {
