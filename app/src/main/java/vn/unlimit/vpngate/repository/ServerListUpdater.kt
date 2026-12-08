@@ -278,13 +278,54 @@ class ServerListUpdater(
         // BLOCK v1.0.69 PART 1B: one stable refresh marker for every accepted row.
         val refreshMarker = System.currentTimeMillis()
         try {
+            // Emergency bootstrap is a last recovery option for an EMPTY local
+            // list only. The production emergencyFetch repeats this check at the
+            // shared Room boundary (including enabled manual servers); this
+            // store-level guard avoids unnecessary calls for the common case.
+            var suppliedByEmergency = false
+            var emergencyAttempted = false
+            suspend fun fetchEmergencyForEmptyStore(): List<VPNGateItem>? {
+                if (emergencyAttempted || suppliedByEmergency) return null
+                emergencyAttempted = true
+                val storedCount = try {
+                    store.currentCount()
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    CollectorLog.d("Emergency bootstrap skipped: cannot inspect stored list: ${e.message}")
+                    return null
+                }
+                if (storedCount != 0) {
+                    CollectorLog.d(
+                        "Emergency bootstrap skipped: ${storedCount} VPN Gate server(s) already stored",
+                    )
+                    return null
+                }
+                return try {
+                    emergencyFetch()?.takeIf { it.isNotEmpty() }?.also {
+                        suppliedByEmergency = true
+                        CollectorLog.d("Emergency bootstrap supplied ${it.size} server(s)")
+                    }
+                } catch (e: kotlinx.coroutines.CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    CollectorLog.d("Emergency fetch threw: ${e.message}")
+                    null
+                }
+            }
+
             var downloaded = try {
                 fetch()
             } catch (e: kotlinx.coroutines.CancellationException) {
                 // BLOCK v1.0.76 audit fix: rethrow user/lifecycle cancellation.
                 throw e
             } catch (e: Exception) {
-                return Outcome.Preserved(classify(e), store.currentCount())
+                // On a fresh/empty install even a thrown primary fetch can be
+                // recovered by the configured bootstrap sources.
+                fetchEmergencyForEmptyStore() ?: return Outcome.Preserved(
+                    classify(e),
+                    store.currentCount(),
+                )
             }
 
             // Read once, inside the gate, right after the fetch: the fetch
@@ -292,51 +333,36 @@ class ServerListUpdater(
             // network or a fallback it already had.
             val fromCache = try {
                 fetchedFromCache()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 false
             }
 
-            // v1.0.58 (BLOCK v1.0.58 PART B): whether the dataset about to be
-            // stored came from the EMERGENCY rung rather than from a network
-            // observation of the full feed.
-            //
-            // It is tracked separately from [fromCache] because it must not
-            // reuse that flag's meaning: an emergency dataset IS a fresh
-            // download (so the "last updated" label may move), but it is a
-            // *supplement* — a subset of the catalogue, produced by
-            // `emergency_csv_publisher.py` from the same feed — and it must
-            // never become the last-known-good dataset. See the snapshot
-            // decision below for the defect this closes.
-            var suppliedByEmergency = false
-
-            if (downloaded == null) {
-                // Emergency rung. Every failure is contained here: a source
-                // that yields nothing, a body that is refused or oversized,
-                // or a lambda that throws all leave `emergency` null, and the
-                // outcome is exactly what it was before this rung existed.
-                val emergency = try {
-                    emergencyFetch()
-                } catch (e: kotlinx.coroutines.CancellationException) {
-                    // BLOCK v1.0.76 audit fix: rethrow cancellation.
-                    throw e
-                } catch (e: Exception) {
-                    CollectorLog.d("Emergency fetch threw: ${e.message}")
-                    null
+            // Emergency data is a supplementary bootstrap candidate. It is
+            // never promoted to the last-known-good snapshot or counted as a
+            // fresh full-feed observation.
+            if (downloaded == null || downloaded.isEmpty()) {
+                val emergency = fetchEmergencyForEmptyStore()
+                if (emergency == null) {
+                    val reason = if (downloaded == null) Reason.NETWORK_FAILURE else Reason.EMPTY_RESPONSE
+                    return Outcome.Preserved(reason, store.currentCount())
                 }
-                if (emergency.isNullOrEmpty()) {
-                    return Outcome.Preserved(Reason.NETWORK_FAILURE, store.currentCount())
-                }
-                CollectorLog.d("Emergency rung supplied ${emergency.size} server(s); using it")
                 downloaded = emergency
-                suppliedByEmergency = true
-            }
-            if (downloaded.isEmpty()) {
-                return Outcome.Preserved(Reason.EMPTY_RESPONSE, store.currentCount())
             }
 
             // Structural validation, independent of whatever the parser already
-            // did: a server without an address can never be dialled.
-            val usable = downloaded.filter { isUsable(it) }
+            // did: a server without an address can never be dialled. A partial
+            // primary response that has no usable rows may still be rescued by
+            // emergency bootstrap, but only while the local list is empty.
+            var usable = downloaded.orEmpty().filter { isUsable(it) }
+            if (usable.isEmpty()) {
+                val emergency = fetchEmergencyForEmptyStore()
+                if (emergency != null) {
+                    downloaded = downloaded.orEmpty() + emergency
+                    usable = downloaded.orEmpty().filter { isUsable(it) }
+                }
+            }
             if (usable.isEmpty()) {
                 return Outcome.Preserved(Reason.INVALID_DATASET, store.currentCount())
             }
@@ -348,7 +374,7 @@ class ServerListUpdater(
             // user the whole refresh. Doing it here — rather than only inside
             // the DAO — means dataset integrity validates exactly the rows that
             // will be stored, and the snapshot cannot drift from the table.
-            val usableRows = VPNGateItem.dedupeForStorage(usable)
+            var usableRows = VPNGateItem.dedupeForStorage(usable)
             if (usableRows.size != usable.size) {
                 CollectorLog.d(
                     "Collapsed ${usable.size} row(s) to ${usableRows.size} by Room identity " +
@@ -375,31 +401,56 @@ class ServerListUpdater(
             // against the dataset that is already stored.
             val capability = try {
                 fetchCapability()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
             } catch (e: Exception) {
                 SourceCapability.UNKNOWN
             }
             // BLOCK v1.0.75 + v1.0.76 FIX: three write semantics, three gates.
-            //  - FRESH network feed: never size-rejected (the size varies with
-            //    which supplementary sources are enabled; the retention merge
-            //    cannot shrink the store) — the recorded baseline is advisory.
+            //  - FRESH network feed: never size-rejected.
             //  - CACHE candidate: strict, judged against what is stored now.
-            //  - EMERGENCY supplement (BLOCK v1.0.76 audit fix): merge-only —
-            //    it adds missing servers and cannot shrink the store, so no
-            //    size gate; it also never marks history or promotes the
-            //    snapshot (the origin flag handles that).
-            val strictGate = fromCache
-            val baselineForThisRun = when {
+            //  - EMERGENCY bootstrap: merge-only and never snapshot-promoted.
+            var strictGate = fromCache
+            var baselineForThisRun = when {
                 fromCache -> store.currentCount()
                 suppliedByEmergency -> 0
                 else -> store.lastAcceptedFreshSize()
             }
-            val verdict = DatasetIntegrity.evaluate(
+            var verdict = DatasetIntegrity.evaluate(
                 usableRows,
                 store.currentDataset(),
                 capability,
                 lastAcceptedSize = baselineForThisRun,
                 strictSizeBaseline = strictGate,
             )
+
+            // A primary response can be non-empty yet still fail acceptance
+            // (for example, a truncated first-run response below the absolute
+            // floor). Previously this returned immediately and never reached
+            // emergency bootstrap. Retry with the emergency dataset only when
+            // the local VPN Gate list is empty; the shared production fetch
+            // boundary additionally checks enabled manual servers.
+            if (!verdict.accepted && !suppliedByEmergency) {
+                val emergency = fetchEmergencyForEmptyStore()
+                if (emergency != null) {
+                    downloaded = downloaded.orEmpty() + emergency
+                    usable = downloaded.orEmpty().filter { isUsable(it) }
+                    usableRows = VPNGateItem.dedupeForStorage(usable)
+                    strictGate = fromCache
+                    baselineForThisRun = when {
+                        fromCache -> store.currentCount()
+                        suppliedByEmergency -> 0
+                        else -> store.lastAcceptedFreshSize()
+                    }
+                    verdict = DatasetIntegrity.evaluate(
+                        usableRows,
+                        store.currentDataset(),
+                        capability,
+                        lastAcceptedSize = baselineForThisRun,
+                        strictSizeBaseline = strictGate,
+                    )
+                }
+            }
             if (!verdict.accepted) {
                 CollectorLog.d(
                     "Dataset rejected (${verdict.defect}): ${verdict.detail}; " +
