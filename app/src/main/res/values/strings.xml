@@ -119,7 +119,7 @@
     <string name="setting_wifi_ssid_history_label">Record Wi-Fi network names</string>
     <string name="setting_wifi_ssid_history_summary">Save the connected Wi-Fi name with server history on this device only.</string>
     <string name="setting_wifi_ssid_consent_title">Allow Wi-Fi name recording?</string>
-    <string name="setting_wifi_ssid_consent_message">VpnM will save the name of the connected Wi-Fi network alongside local server-history events. Android requires Location permission to reveal this network name, but VpnM does not collect or store your geographic location. The name is stored only in this app's local database and is never sent to a server. You can turn this off at any time.</string>
+    <string name="setting_wifi_ssid_consent_message">VpnM saves the connected Wi-Fi name with local server history. Android requires Location permission to show this name. VpnM does not collect geographic location. The Wi-Fi name stays in the app database on this device and is not sent to any server. You can disable this option at any time.</string>
     <string name="setting_language_label">Language</string>
     <string name="setting_language_system">System default</string>
     <string name="setting_theme_label">Theme</string>
