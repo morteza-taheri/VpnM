@@ -179,7 +179,7 @@
     <string name="about_auto_mode_title">Auto Mode</string>
     <string name="about_auto_mode_summary">Auto Mode follows your enabled protocol order and temporarily cools down servers that repeatedly drop shortly after connecting. OpenVPN is considered only when its profile is already stored on the device; missing profiles are not downloaded during automatic scanning.</string>
     <string name="about_server_sources_title">Server discovery and fallback</string>
-    <string name="about_server_sources_summary">The server collector uses VPN Gate web and API sources with validation and mirror support. Optional emergency CSV sources are disabled by default and are used only as a fallback when live sources cannot provide an acceptable result.</string>
+    <string name="about_server_sources_summary">The server collector uses VPN Gate web and API sources with validation and mirror support. Emergency CSV sources are used only to bootstrap an empty local server list, never as a routine fallback when saved servers already exist.</string>
     <string name="about_csv_title">Manual server and CSV tools</string>
     <string name="about_csv_summary">Add private server entries, import the app CSV and VPN Gate API CSV formats by pasting text or choosing a file, and export an individual server from its long-press actions. TCP and UDP port fields are kept separate. Imports are size- and row-limited.</string>
     <string name="about_android_compatibility_title">Android compatibility</string>
@@ -424,9 +424,9 @@
     <string name="setting_server_update_interval_1h">Every hour</string>
     <string name="setting_server_update_interval_24h">Every day</string>
     <string name="setting_server_update_interval_168h">Every week</string>
-    <!-- Emergency Server Sources (Z1-IMPL-B, Roadmap §12.5.2 item B). Config-only for now: retrieval wiring is item C. -->
-    <string name="emergency_source_title">Emergency Server Sources</string>
-    <string name="emergency_source_summary">Optional fallback server-list sources. The bundled default source is preconfigured and enabled; turn it off or add your own source. Emergency fetching runs only after the built-in sources fail.</string>
+    <!-- Emergency bootstrap sources: used only when no local VPN Gate or enabled manual servers exist. -->
+    <string name="emergency_source_title">Emergency Bootstrap Sources</string>
+    <string name="emergency_source_summary">These sources are used only to build a server list when the local list is empty — for example, on first launch, after all servers are removed, or after app data is cleared. They are not queried during routine update failures when saved servers already exist. The default source is enabled; you can disable it, remove it, or add your own.</string>
     <string name="emergency_source_empty">No emergency sources configured</string>
     <string name="emergency_source_url_label">Source URL</string>
     <string name="emergency_source_label_label">Label (optional)</string>
