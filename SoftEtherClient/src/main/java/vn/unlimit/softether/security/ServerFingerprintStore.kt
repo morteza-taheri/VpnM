@@ -29,7 +29,7 @@ package vn.unlimit.softether.security
  *
  * The **opt-in strict mode** ("a pin must exist before connect is allowed") is a *default-off*
  * sub-option in §2.4. It is not part of this phase, and the default TOFU behaviour below is
- * exactly what §2.3/§2.4 specify: first use auto-accepts, only a later mismatch blocks.
+ * first use auto-accepts a presented certificate; a missing certificate is rejected.
  */
 enum class VerifyResult {
     /** A pin already exists and matches the presented fingerprint — proceed. */
@@ -41,10 +41,7 @@ enum class VerifyResult {
     /** A pin exists and the presented fingerprint differs — block (possible MITM). */
     MISMATCH,
 
-    /**
-     * No pin existed **and** no fingerprint was presented (e.g. the native extraction
-     * returned null). Nothing to compare and nothing to store — treated as first use.
-     */
+    /** No pin existed but the peer certificate fingerprint was unavailable — fail closed. */
     MISSING,
 }
 
@@ -60,13 +57,12 @@ enum class TofuDecision {
 /**
  * Map a [VerifyResult] to the connect-path decision.
  *
- * MATCH, FIRST_USE and MISSING all proceed (the design auto-accepts a brand-new endpoint);
- * only MISMATCH blocks. This is the single "policy hook" the controller consults, so the
- * decision table is stated once and is directly unit-testable.
+ * MATCH and FIRST_USE proceed; MISMATCH and MISSING block. A missing certificate is not
+ * a valid first-use event. This policy is directly unit-testable.
  */
 fun VerifyResult.toDecision(): TofuDecision = when (this) {
-    VerifyResult.MATCH, VerifyResult.FIRST_USE, VerifyResult.MISSING -> TofuDecision.PROCEED
-    VerifyResult.MISMATCH -> TofuDecision.BLOCK
+    VerifyResult.MATCH, VerifyResult.FIRST_USE -> TofuDecision.PROCEED
+    VerifyResult.MISMATCH, VerifyResult.MISSING -> TofuDecision.BLOCK
 }
 
 /**
@@ -110,7 +106,7 @@ interface ServerFingerprintStore {
      * TOFU decision for a freshly presented [fingerprintHex].
      *
      * - no pin + a fingerprint  -> store it and return [VerifyResult.FIRST_USE]
-     * - no pin + no fingerprint -> [VerifyResult.MISSING] (nothing to pin)
+     * - no pin + no fingerprint -> [VerifyResult.MISSING] (reject; peer identity unavailable)
      * - pin == fingerprint      -> [VerifyResult.MATCH]
      * - pin != fingerprint      -> [VerifyResult.MISMATCH] (fail closed)
      * - pin exists + no fingerprint presented -> [VerifyResult.MISMATCH] (cannot re-verify a
