@@ -8021,8 +8021,11 @@ Auto Mode history events now use the network identity captured for the
 operation they describe, rather than re-reading the current SSID when an
 asynchronous database write happens.
 
-- Every protocol attempt captures its network type and Wi-Fi SSID immediately
-  before dialing. All attempt outcomes use that immutable pair.
+- The run's ranking context captures network type and SSID together through
+  the safe snapshot helper; failed/permission-denied SSID reads become null.
+- Every protocol attempt captures its own network type and Wi-Fi SSID
+  immediately before dialing. All attempt outcomes use that immutable pair,
+  including the known-good fast path.
 - `SERVER_ABANDONED` uses the last protocol attempt's network snapshot; it no
   longer calls `safeNetworkType()` or reads the current SSID at abandonment.
 - A verified Connected tunnel captures a separate session snapshot before
