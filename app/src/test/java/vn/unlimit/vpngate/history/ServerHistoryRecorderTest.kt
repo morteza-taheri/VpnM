@@ -241,7 +241,7 @@ class ServerHistoryRecorderTest {
         assertEquals(2, dao.clearWifiSsidValues())
         assertEquals(2, dao.eventCount())
         assertTrue(dao.events.all { it.wifiSsid == null })
-        assertEquals(2, dao.summaryCount())
+        assertEquals(1, dao.summaryCount())
     }
 
     @Test
