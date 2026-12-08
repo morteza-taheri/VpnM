@@ -18,6 +18,8 @@ import vn.unlimit.vpngate.history.ServerProtocolSummary
 import vn.unlimit.vpngate.models.ExcludedApp
 import vn.unlimit.vpngate.models.VPNGateItem
 
+internal const val APP_DATABASE_VERSION = 17
+
 @Database(
     entities = [
         VPNGateItem::class,
@@ -29,7 +31,7 @@ import vn.unlimit.vpngate.models.VPNGateItem
         ServerHistoryEvent::class,
         ServerPerformanceSummary::class,
     ],
-    version = 17,
+    version = APP_DATABASE_VERSION,
 )
 abstract class AppDatabase: RoomDatabase() {
     abstract fun vpnGateItemDao() : VPNGateItemDao
