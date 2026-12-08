@@ -52,6 +52,17 @@ class TrafficNetworkSnapshotTest {
         assertEquals(0, ssidReads)
     }
 
+    @Test
+    fun `failed SSID read degrades to null without changing WiFi classification`() {
+        val snapshot = TrafficNetworkSnapshot.capture(
+            networkType = { NetworkType.WIFI },
+            wifiSsid = { error("SSID permission unavailable") },
+        )
+
+        assertEquals(NetworkType.WIFI, snapshot.networkType)
+        assertNull(snapshot.wifiSsid)
+    }
+
     @Test(expected = kotlinx.coroutines.CancellationException::class)
     fun `network snapshot does not swallow coroutine cancellation`() {
         TrafficNetworkSnapshot.capture(
