@@ -34,13 +34,13 @@
 
 ### 1.1 The full server-list update chain as it exists today
 
-`Update button → HomeScreen → ConnectionListViewModel.getAPIData → ServerListUpdater.update → VpnServerRepository.refresh (mirror/api/html discovery on the selected network path) → only if the persisted VPN Gate list AND enabled manual-server list are both empty: emergency bootstrap (EmergencySourceFetcher → EmergencyCsvParser) → DatasetIntegrity.evaluate → VpnServerMerger → Room → CollectorSnapshotStore → UI`. A routine refresh failure with any local server already present preserves that list and does not query emergency URLs.
+`Update button → HomeScreen → ConnectionListViewModel.getAPIData → ServerListUpdater.update → VpnServerRepository.refresh (mirror/api/html discovery on the selected network path) → if the local VPN Gate list is empty and the primary result is absent, unusable, or rejected: one emergency bootstrap attempt (shared fetch gate also checks enabled manual servers) → combine/dedupe → DatasetIntegrity.evaluate → Room → UI`. A routine refresh failure with any saved VPN Gate or enabled manual server preserves that list and does not query emergency URLs.
 
 | Component | File : anchor | Role |
 |---|---|---|
 | Update trigger / ViewModel | `app/src/main/java/vn/unlimit/vpngate/ui/screens/home/HomeScreen.kt:251,336`; `app/src/main/java/vn/unlimit/vpngate/viewmodels/ConnectionListViewModel.kt:266` (`getAPIData`), `:83`–`:86` (`ServerListUpdates.forUpdateTrigger(...)`), `:278` (`updater.update()`) | UI entry point; launches the update and maps the `Outcome` to UI state. |
 | Production wiring | `app/src/main/java/vn/unlimit/vpngate/repository/ServerListUpdates.kt:51` (`object ServerListUpdates`), fetch lambda `:89`–`:110`, `daoStore` `:225`–`:275`, `emergencyDataset()` `:146`–`:215` | Wires the concrete `fetch` + `store` + `emergencyFetch` closures into the pure-JVM orchestrator. |
-| Orchestrator | `app/src/main/java/vn/unlimit/vpngate/repository/ServerListUpdater.kt:58` (class); mutex gate `:222`,`:253`; emergency rung `:271`–`:287`; `DatasetIntegrity.evaluate` `:326`; single write `store.replaceAll` `:336`; snapshot after acceptance `:340`–`:352` | Pure JVM. Enforces atomic replace, "never replace by a less-connectable dataset", single writer. |
+| Orchestrator | `app/src/main/java/vn/unlimit/vpngate/repository/ServerListUpdater.kt` (class); mutex gate; empty-list emergency retry after absent/unusable/rejected primary candidates; `DatasetIntegrity.evaluate`; single write and snapshot after acceptance | Pure JVM. Enforces atomic replace, "never replace by a less-connectable dataset", single writer, and one bootstrap retry only for an empty local list. |
 | Routing (path selection) | `app/src/main/java/vn/unlimit/vpngate/repository/VpnServerRepository.kt:197` (`refresh()`), `:112` (`productionRouting()`), `:133` (`resolvePrimary()`), `:362`–`:422` (`fetchOnChosenPath()`), `:143`–`:147` (`productionBoundFetcher()`) | OPEN-first / VPN-fallback (§1.2). |
 | Legacy single-call chooser | `app/src/main/java/vn/unlimit/vpngate/data/remote/HttpFetcher.kt:321`–`:336` (`CollectorRouting.choose`) | Still unit-tested; **no longer the production decision point** — `resolvePrimary` + `fetchOnChosenPath` are. |
 | HTTP fetcher | `HttpFetcher.kt` (`OkHttpFetcher`); timeouts `:106`–`:113`; per-request VPN binding `boundToSocketFactory` `:132`–`:133`; hand-followed redirects `:167`–`:243` | Single-shot GET returning a provenance-rich `HttpResponse`. |
@@ -635,11 +635,13 @@ To be resolved before the generator script (§10.1) is built:
 ## Section 11 — Owner-approved emergency bootstrap policy (2026-12-08)
 
 Emergency CSV sources are a recovery mechanism for an **empty local server list**,
-not a general fallback for an unavailable or rejected live feed. They are intended
-for first launch, after the user removes every server, or after app data is cleared.
+not a general fallback for ordinary refresh failures. They are intended for first
+launch, after the user removes every server, or after app data is cleared.
 When at least one VPN Gate row or enabled manual server exists, routine refresh
 failures must preserve the local list and must not issue emergency-source HTTP
-requests.
+requests. With an empty local list, a single emergency attempt is also allowed
+when the primary fetch returns a non-empty but unusable/truncated candidate,
+or when the common `DatasetIntegrity` gate rejects that candidate.
 
 The shared fetch boundary enforces the rule for both callers:
 `VpnServerRepository.refreshLocked` and the legacy
@@ -660,6 +662,14 @@ No physical-network bypass is introduced. Emergency fetching retains the
 existing default network routing. An active VPN therefore remains authoritative
 for the request path; a failed tunnel request must not silently be rebound to
 Wi-Fi or cellular for the sake of emergency data.
+
+The pure-JVM `ServerListUpdater` performs at most one emergency retry per
+update when the local VPN Gate store is empty and the primary result is absent,
+unusable, or rejected. If both primary and emergency rows exist, it combines
+and deduplicates them before running the same `DatasetIntegrity` acceptance
+gate; it never writes the partial primary result first. The shared fetch
+boundary additionally checks enabled manual servers, so manual-only local
+lists suppress the actual emergency HTTP requests.
 
 Settings exposes the sources as **Emergency Bootstrap Sources**, with
 enable/disable, remove, restore-default, and add-source controls. User-facing
