@@ -212,7 +212,7 @@ object ServerListUpdates {
             app.ensureEmergencyDefaultSeeded()
             val storedServerCount = app.vpnGateItemDao.count()
             val enabledManualCount = app.manualServerDao.listEnabled().size
-            if (storedServerCount > 0 || enabledManualCount > 0) {
+            if (!EmergencyBootstrapPolicy.shouldFetch(storedServerCount, enabledManualCount)) {
                 CollectorLog.d(
                     "Emergency bootstrap skipped: local server list is not empty " +
                         "(stored=$storedServerCount, manual=$enabledManualCount)",
