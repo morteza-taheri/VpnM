@@ -67,7 +67,7 @@ interface ServerHistoryDao {
         "SELECT hostName AS hostName, " +
             "MAX(CASE WHEN eventType = 'THROUGHPUT_SAMPLE' AND trafficSessionQualified = 1 " +
             "AND wifiSsid = :ssid THEN createdAt ELSE NULL END) AS lastQualifiedSuccessAt, " +
-            "MAX(CASE WHEN eventType IN ('SERVER_ABANDONED', 'CONNECTION_LOST') " +
+            "MAX(CASE WHEN eventType = 'SERVER_ABANDONED' " +
             "AND outcome = 'FAILURE' AND wifiSsid = :ssid THEN createdAt ELSE NULL END) AS lastServerFailureAt, " +
             "MAX(CASE WHEN eventType = 'THROUGHPUT_SAMPLE' AND trafficSessionQualified = 1 " +
             "AND wifiSsid IS NOT NULL AND wifiSsid != :ssid THEN createdAt ELSE NULL END) AS lastOtherWifiSuccessAt " +
