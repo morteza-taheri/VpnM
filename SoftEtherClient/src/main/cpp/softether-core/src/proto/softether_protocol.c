@@ -1767,7 +1767,7 @@ int softether_connect(softether_connection_t* conn, const char* host, int port,
     return softether_connect_with_hub(conn, host, port, username, password, "vpngate", 1,
         "", "", 0, "", "", "",
         "", "", 0,
-        "", "", 0);
+        "", "", 0, NULL);
 }
 
 // Establish the primary connection over NAT-T + RUDP transport. Runs the
@@ -3397,7 +3397,8 @@ int softether_connect_with_hub(softether_connection_t* conn, const char* host, i
                                const char* client_product_name, const char* client_product_version, int client_product_build,
                                const char* client_os_name, const char* client_os_version, const char* client_os_product_id,
                                const char* client_host_name, const char* client_ip_address, int client_port,
-                               const char* server_host_name, const char* server_ip_address, int server_port) {
+                               const char* server_host_name, const char* server_ip_address, int server_port,
+                               const char* expected_peer_fingerprint) {
     // Preserve the original null guard at the public boundary so a NULL conn
     // does not dereference conn->connect_mutex below.
     if (conn == NULL) {
@@ -3405,6 +3406,13 @@ int softether_connect_with_hub(softether_connection_t* conn, const char* host, i
     }
 
     pthread_mutex_lock(&conn->connect_mutex);
+    // Update the endpoint pin under the same serialization lock as the connect
+    // flow. NULL preserves a previously stored pin for legacy/reconnect callers;
+    // an empty string explicitly selects first-use TOFU.
+    if (expected_peer_fingerprint != NULL) {
+        snprintf(conn->expected_peer_fingerprint, sizeof(conn->expected_peer_fingerprint),
+                 "%s", expected_peer_fingerprint);
+    }
     int result = softether_connect_with_hub_nolock(conn, host, port, username, password, hub_name, use_tcp,
         client_product_name, client_product_version, client_product_build,
         client_os_name, client_os_version, client_os_product_id,
@@ -4818,5 +4826,5 @@ int softether_reconnect(softether_connection_t* conn) {
                                       conn->username, conn->password, conn->hub_name, 1,
         "", "", 0, "", "", "",
         "", "", 0,
-        "", "", 0);
+        "", "", 0, NULL);
 }
