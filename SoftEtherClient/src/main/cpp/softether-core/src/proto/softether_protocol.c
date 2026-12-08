@@ -66,6 +66,13 @@ static int softether_verify_expected_peer_fingerprint(softether_connection_t* co
         LOGE("TLS peer certificate fingerprint unavailable; refusing SoftEther login");
         return ERR_CERTIFICATE_MISMATCH;
     }
+    // Preserve the primary TLS identity so every later additional TLS channel
+    // must authenticate as the same endpoint, including on first-use TOFU.
+    for (size_t i = 0; i < sizeof(actual); ++i) {
+        snprintf(conn->observed_peer_fingerprint + i * 2, 3, "%02x", actual[i]);
+    }
+    conn->observed_peer_fingerprint[64] = '\0';
+
     const char* expected = conn->expected_peer_fingerprint;
     if (expected[0] == '\0') {
         LOGD("[TOFU] first-use TLS peer certificate present; no stored pin to compare");
@@ -4404,6 +4411,23 @@ int softether_additional_connect(softether_connection_t* conn) {
 
     if (ssl_connect(ssl_ctx, fd, conn->server_ip) != 0) {
         LOGE("additional_connect: TLS handshake failed");
+        ssl_destroy(ssl_ctx);
+        close(fd);
+        conn->additional_failed_count++;
+        return -1;
+    }
+
+    // Each additional TCP channel carries session-authenticated user traffic.
+    // Bind it to the same peer identity as the already verified primary TLS
+    // channel before sending the watermark or session_key.
+    uint8_t additional_peer_fingerprint[32];
+    if (conn->observed_peer_fingerprint[0] == '\0' ||
+        ssl_get_peer_cert_fingerprint(ssl_ctx, additional_peer_fingerprint,
+                                      sizeof(additional_peer_fingerprint)) != 0 ||
+        softether_compare_peer_fingerprint_hex(additional_peer_fingerprint,
+                                               conn->observed_peer_fingerprint) != 0) {
+        LOGE("additional_connect: peer certificate does not match the primary TLS identity; refusing channel");
+        ssl_shutdown(ssl_ctx);
         ssl_destroy(ssl_ctx);
         close(fd);
         conn->additional_failed_count++;
