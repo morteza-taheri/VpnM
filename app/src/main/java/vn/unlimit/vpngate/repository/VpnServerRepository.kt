@@ -890,10 +890,19 @@ class VpnServerRepository(
             app.ensureEmergencyDefaultSeeded()
             val storedServerCount = app.vpnGateItemDao.count()
             val enabledManualCount = app.manualServerDao.listEnabled().size
-            if (!EmergencyBootstrapPolicy.shouldFetch(storedServerCount, enabledManualCount)) {
+            // Imported CSV rows are active user-owned servers even though they
+            // live in a JSON store rather than the legacy manual_server table.
+            val importedManualCount = app.manualImportStore?.items()?.size ?: return false
+            if (!EmergencyBootstrapPolicy.shouldFetch(
+                    storedServerCount,
+                    enabledManualCount,
+                    importedManualCount,
+                )
+            ) {
                 fetchLog(
                     "[ladder] skip=EMERGENCY (local server list is not empty; " +
-                        "stored=$storedServerCount manual=$enabledManualCount)",
+                        "stored=$storedServerCount manual=$enabledManualCount " +
+                        "imported=$importedManualCount)",
                 )
                 false
             } else {
