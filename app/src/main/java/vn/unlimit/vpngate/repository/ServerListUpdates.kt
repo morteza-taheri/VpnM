@@ -228,11 +228,11 @@ object ServerListUpdates {
         val fetcher = EmergencySourceFetcher()
         val collected = mutableListOf<VpnServerRecord>()
 
-        // §2.5 path 3 exit condition: the first acceptable dataset wins, and
-        // a source that produces nothing is simply skipped. Sources are read
-        // sequentially, not raced: they are user-configured URLs whose order
-        // the user chose, and a race would make the outcome depend on which
-        // host happened to answer first.
+        // Existing multi-source policy: read every enabled source sequentially
+        // in its configured order and aggregate valid records before the shared
+        // merge/validation pass. A source that produces no usable rows is
+        // skipped. Do not race these user-configured URLs: that would make the
+        // resulting list depend on which host happened to answer first.
         for (config in sources) {
             when (val fetched = fetcher.fetch(config.url)) {
                 is EmergencySourceFetcher.FetchResult.Success -> {
