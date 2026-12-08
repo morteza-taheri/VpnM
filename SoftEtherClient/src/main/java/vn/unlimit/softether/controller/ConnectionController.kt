@@ -780,37 +780,37 @@ class ConnectionController(
             throw CancellationException("Connection cancelled by user")
         }
 
-        // Protect VPN socket from routing through TUN (prevents routing loop)
+        // Protect every transport socket before the TUN interface is installed.
+        // A failed protect() is fatal: continuing would let the VPN's own
+        // transport be captured by the TUN it is about to create (routing loop).
         val socketFd = client.nativeGetSocketFd(nativeHandle)
-        if (socketFd >= 0) {
-            if (!service.protect(socketFd)) {
-                Log.e(TAG, "Failed to protect VPN socket fd=$socketFd")
-            } else {
-                Log.d(TAG, "VPN socket fd=$socketFd protected from TUN routing")
-            }
-        } else {
-            Log.e(TAG, "Invalid socket fd, cannot protect")
-        }
-
-        // Also protect RUDP UDP socket from routing through TUN (prevents RUDP routing loop)
         val rudpFd = client.nativeGetRudpSocketFd(nativeHandle)
-        if (rudpFd >= 0) {
-            if (!service.protect(rudpFd)) {
-                Log.e(TAG, "Failed to protect RUDP socket fd=$rudpFd")
-            } else {
-                Log.d(TAG, "RUDP socket fd=$rudpFd protected from TUN routing")
-            }
+        val natTUdpFd = client.nativeGetNatTUdpSocketFd(nativeHandle)
+
+        val requiredTransportFd = if (config.useTcp) {
+            socketFd
+        } else {
+            // Direct RUDP exposes rudpFd; NAT-T fallback exposes natTUdpFd.
+            listOf(rudpFd, natTUdpFd).firstOrNull { it >= 0 } ?: -1
+        }
+        if (requiredTransportFd < 0) {
+            throw IllegalStateException(
+                "Required SoftEther ${if (config.useTcp) "TCP" else "UDP/NAT-T"} transport socket is unavailable"
+            )
         }
 
-        // Protect NAT-T RUDP transport UDP socket (used when the primary
-        // connection runs over the NAT-T fallback; -1 otherwise)
-        val natTUdpFd = client.nativeGetNatTUdpSocketFd(nativeHandle)
-        if (natTUdpFd >= 0) {
-            if (!service.protect(natTUdpFd)) {
-                Log.e(TAG, "Failed to protect NAT-T UDP socket fd=$natTUdpFd")
-            } else {
-                Log.d(TAG, "NAT-T UDP socket fd=$natTUdpFd protected from TUN routing")
+        val transportSockets = listOf(
+            "TCP/control" to socketFd,
+            "RUDP" to rudpFd,
+            "NAT-T" to natTUdpFd,
+        ).filter { it.second >= 0 }.distinctBy { it.second }
+
+        for ((label, fd) in transportSockets) {
+            if (!service.protect(fd)) {
+                Log.e(TAG, "Failed to protect $label transport socket fd=$fd; aborting before TUN setup")
+                throw IllegalStateException("Failed to protect SoftEther $label transport socket")
             }
+            Log.d(TAG, "$label transport socket fd=$fd protected from TUN routing")
         }
 
         // Perform DHCP over the SoftEther tunnel to get IP configuration
