@@ -253,7 +253,9 @@ fun SettingsScreen(
         ActivityResultContracts.RequestMultiplePermissions(),
     ) { grants ->
         val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true
-        WifiSsidAccess.setEnabled(context, granted)
+        if (granted) WifiSsidAccess.setEnabled(context, true)
+        else (context.applicationContext as? App)?.disableWifiSsidRecording()
+            ?: WifiSsidAccess.setEnabled(context, false)
         recordWifiSsid = granted
     }
     LaunchedEffect(Unit) {
