@@ -148,13 +148,16 @@ interface ServerHistoryDao {
     @Query(
         "DELETE FROM server_history_event WHERE eventType = 'THROUGHPUT_SAMPLE' " +
             "AND hostName = :hostName AND protocol = :protocol AND networkType = :networkType " +
+            "AND wifiSsid IS :wifiSsid " +
             "AND id NOT IN (SELECT id FROM server_history_event WHERE eventType = 'THROUGHPUT_SAMPLE' " +
             "AND hostName = :hostName AND protocol = :protocol AND networkType = :networkType " +
-            "ORDER BY createdAt DESC, id DESC LIMIT 5)",
+            "AND wifiSsid IS :wifiSsid ORDER BY createdAt DESC, id DESC LIMIT 5)",
     )
-    fun pruneThroughputSamples(hostName: String, protocol: String, networkType: String)
+    fun pruneThroughputSamples(hostName: String, protocol: String, networkType: String, wifiSsid: String?)
 
-    @Query("DELETE FROM server_history_event WHERE eventType = 'THROUGHPUT_SAMPLE' AND createdAt < :before")
+    // Keep qualified sessions as the durable per-SSID success evidence; only
+    // unqualified diagnostic windows age out after the short retention window.
+    @Query("DELETE FROM server_history_event WHERE eventType = 'THROUGHPUT_SAMPLE' AND trafficSessionQualified = 0 AND createdAt < :before")
     fun pruneOldThroughputSamples(before: Long)
 
     // ---------------------------------------------------------------------
@@ -229,7 +232,7 @@ interface ServerHistoryDao {
                     at = record.at,
                 ),
             )
-            pruneThroughputSamples(record.hostName, protocol, record.networkType.name)
+            pruneThroughputSamples(record.hostName, protocol, record.networkType.name, record.wifiSsid)
             pruneOldThroughputSamples(record.at - 7L * 24L * 60L * 60L * 1000L)
             return
         }
