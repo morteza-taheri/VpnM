@@ -1,5 +1,6 @@
 package vn.unlimit.vpngate.automode
 
+import kotlinx.coroutines.CancellationException
 import vn.unlimit.vpngate.history.NetworkType
 
 /**
@@ -22,9 +23,21 @@ internal data class TrafficNetworkSnapshot(
             networkType: () -> NetworkType,
             wifiSsid: () -> String?,
         ): TrafficNetworkSnapshot {
-            val capturedNetwork = runCatching(networkType).getOrDefault(NetworkType.UNKNOWN)
+            val capturedNetwork = try {
+                networkType()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                NetworkType.UNKNOWN
+            }
             val capturedSsid = if (capturedNetwork == NetworkType.WIFI) {
-                runCatching(wifiSsid).getOrNull()?.trim()?.takeIf { it.isNotEmpty() }
+                try {
+                    wifiSsid()?.trim()?.takeIf { it.isNotEmpty() }
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
             } else {
                 null
             }
