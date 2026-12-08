@@ -92,6 +92,18 @@ class App : Application() {
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /**
+     * Opting out removes stored SSID identifiers without deleting server events
+     * or the aggregate history used by Auto Mode.
+     */
+    fun disableWifiSsidRecording() {
+        vn.unlimit.vpngate.history.WifiSsidAccess.setEnabled(this, false)
+        appScope.launch {
+            runCatching { serverHistoryDao.clearWifiSsidValues() }
+                .onFailure { logW("Could not clear stored Wi-Fi SSIDs after opt-out", it) }
+        }
+    }
+
+    /**
      * Ensures the default emergency source has been seeded before a collector
      * decides whether the EMERGENCY rung is available.
      *
@@ -168,7 +180,10 @@ class App : Application() {
         serverHistoryDao = appDatabase.serverHistoryDao()
         // The sink is constructed after the DAO exists but before any Auto Mode
         // run can start, so a run can never observe a half-built sink.
-        serverHistorySink = RoomServerHistorySink(serverHistoryDao)
+        serverHistorySink = RoomServerHistorySink(
+            serverHistoryDao,
+            wifiSsidEnabled = { vn.unlimit.vpngate.history.WifiSsidAccess.isEnabled(this) },
+        )
 
         // Initialize default excluded apps
         initializeDefaultExcludedApps()
@@ -189,7 +204,7 @@ class App : Application() {
                 if (vn.unlimit.vpngate.history.WifiSsidAccess.isEnabled(this@App) &&
                     !vn.unlimit.vpngate.history.WifiSsidAccess.hasPermission(this@App)
                 ) {
-                    vn.unlimit.vpngate.history.WifiSsidAccess.setEnabled(this@App, false)
+                    disableWifiSsidRecording()
                 }
             }
         })
