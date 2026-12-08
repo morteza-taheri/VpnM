@@ -7982,8 +7982,11 @@ to add it again.
   rules; emergency data must not gain privileged acceptance.
 - Regression coverage must prove that an empty list can use configured
   emergency sources, while a populated VPN Gate list or enabled manual list
-  suppresses the request. Also cover a failure to inspect local state (fail
-  closed) and verify that Settings copy describes the actual behaviour.
+  suppresses the request. `EmergencyBootstrapPolicyTest` covers the four
+  empty/populated list combinations, and T-NEW-82 pins the shared-fetch guard.
+  Eligibility-query failures fail closed, and coroutine cancellation must be
+  propagated rather than swallowed. Settings copy must describe the actual
+  behaviour.
 - Keep this bootstrap feature separate from routine mirror/API discovery and
   from the normal VPN/physical transport selection.
 - Current multi-source behaviour is to fetch all enabled emergency URLs
