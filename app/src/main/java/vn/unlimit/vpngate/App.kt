@@ -158,6 +158,7 @@ class App : Application() {
             .addMigrations(AppDatabase.MIGRATION_13_14)
             .addMigrations(AppDatabase.MIGRATION_14_15)
             .addMigrations(AppDatabase.MIGRATION_15_16)
+            .addMigrations(AppDatabase.MIGRATION_16_17)
             .allowMainThreadQueries() // Allow main thread queries for VPN profile configuration
             .build()
         vpnGateItemDao = appDatabase.vpnGateItemDao()
