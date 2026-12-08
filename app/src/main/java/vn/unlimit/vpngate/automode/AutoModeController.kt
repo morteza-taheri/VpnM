@@ -865,6 +865,7 @@ enum class AttemptOutcome {
             skipInFlight = false
             // BLOCK v1.0.69 PART 1A: leaving Connected closes the quality window.
             connectedAt = 0L
+            connectedNetworkSnapshot = null
         }
         _state.value = state
         onStateChange?.invoke(state)
@@ -1644,8 +1645,10 @@ enum class AttemptOutcome {
         // half-updated pair. A loss never erases the CONNECTED record — it is
         // a separate event with NEUTRAL outcome.
         val droppedProtocol = connectedProtocolForHistory
-        recordLoss(dropped, lossReason, droppedProtocol)
+        val droppedNetworkSnapshot = connectedNetworkSnapshot
+        recordLoss(dropped, lossReason, droppedProtocol, droppedNetworkSnapshot)
         connectedProtocolForHistory = null
+        connectedNetworkSnapshot = null
         noteTunnelUptime(dropped, droppedProtocol)
         launchRecovery(dropped, droppedProtocol, expectedEpoch)
     }
@@ -2020,6 +2023,10 @@ enum class AttemptOutcome {
      */
     @Volatile
     private var connectedProtocolForHistory: AutoModeProtocol? = null
+
+    /** Immutable network identity of the active tunnel for later history events. */
+    @Volatile
+    private var connectedNetworkSnapshot: TrafficNetworkSnapshot? = null
 
     /**
      * F.29: monotonic run counter used only to build attempt tokens.
@@ -2633,6 +2640,10 @@ enum class AttemptOutcome {
         // Auto Connect" instead of degrading to MANUAL — but only after matching
         // the stored key against the live tunnel, so a stale record is inert.
         persistOrigin(runOrigin, serverKey(server))
+        connectedNetworkSnapshot = TrafficNetworkSnapshot.capture(
+            networkType = { safeNetworkType() },
+            wifiSsid = wifiSsidProvider,
+        )
         setState(
             AutoModeState.Connected(
                 hostname = server.hostname,
@@ -3035,6 +3046,7 @@ enum class AttemptOutcome {
                         outcome = HistoryOutcome.NEUTRAL,
                         reason = HistoryFailureReason.USER_CANCELLED,
                         networkType = runNetworkType,
+                        wifiSsid = runWifiSsid,
                         token = fastToken,
                         startedAt = fastStartedAt,
                     )
@@ -3046,6 +3058,7 @@ enum class AttemptOutcome {
                         outcome = HistoryOutcome.NEUTRAL,
                         reason = HistoryFailureReason.NO_VERDICT,
                         networkType = runNetworkType,
+                        wifiSsid = runWifiSsid,
                         token = fastToken,
                         startedAt = fastStartedAt,
                     )
@@ -3329,6 +3342,7 @@ enum class AttemptOutcome {
             var lastAttemptProtocol: AutoModeProtocol? = null
             var lastAttemptToken: String? = null
             var lastAttemptNetwork: NetworkType = NetworkType.UNKNOWN
+            var lastAttemptWifiSsid: String? = null
             var lastAttemptStartedAt: Long? = null
             for (protocol in protocolOrder) {
                 if (!currentCoroutineContext().isActive) return
@@ -3347,12 +3361,18 @@ enum class AttemptOutcome {
                 fun remainingProtocolBudgetMs(): Long =
                     (protocolDeadlineMs - System.currentTimeMillis()).coerceAtLeast(0L)
                 val attemptToken = historyToken(runToken, server, protocol)
-                val attemptNetwork = safeNetworkType()
+                val attemptNetworkSnapshot = TrafficNetworkSnapshot.capture(
+                    networkType = { safeNetworkType() },
+                    wifiSsid = wifiSsidProvider,
+                )
+                val attemptNetwork = attemptNetworkSnapshot.networkType
+                val attemptWifiSsid = attemptNetworkSnapshot.wifiSsid
                 // Mirrored for the success funnel, which runs after this loop
                 // has closed (see the declarations above).
                 lastAttemptProtocol = protocol
                 lastAttemptToken = attemptToken
                 lastAttemptNetwork = attemptNetwork
+                lastAttemptWifiSsid = attemptWifiSsid
                 lastAttemptStartedAt = attemptStartedAt
 
                 setState(
@@ -3407,6 +3427,7 @@ enum class AttemptOutcome {
                             outcome = HistoryOutcome.NEUTRAL,
                             reason = HistoryFailureReason.PERMISSION_DENIED,
                             networkType = attemptNetwork,
+                            wifiSsid = attemptWifiSsid,
                             token = attemptToken,
                             startedAt = attemptStartedAt,
                         )
@@ -3447,6 +3468,7 @@ enum class AttemptOutcome {
                         outcome = HistoryOutcome.NEUTRAL,
                         reason = HistoryFailureReason.CONNECT_THREW,
                         networkType = attemptNetwork,
+                        wifiSsid = attemptWifiSsid,
                         token = attemptToken,
                         startedAt = attemptStartedAt,
                     )
@@ -3480,6 +3502,7 @@ enum class AttemptOutcome {
                         outcome = HistoryOutcome.NEUTRAL,
                         reason = HistoryFailureReason.USER_CANCELLED,
                         networkType = attemptNetwork,
+                        wifiSsid = attemptWifiSsid,
                         token = attemptToken,
                         startedAt = attemptStartedAt,
                     )
@@ -3523,6 +3546,7 @@ enum class AttemptOutcome {
                         outcome = HistoryOutcome.NEUTRAL,
                         reason = HistoryFailureReason.DATA_MISSING_CONFIG,
                         networkType = attemptNetwork,
+                        wifiSsid = attemptWifiSsid,
                         token = attemptToken,
                         startedAt = attemptStartedAt,
                     )
@@ -3559,6 +3583,7 @@ enum class AttemptOutcome {
                         outcome = HistoryOutcome.NEUTRAL,
                         reason = HistoryFailureReason.NATIVE_SLOT_BUSY,
                         networkType = attemptNetwork,
+                        wifiSsid = attemptWifiSsid,
                         token = attemptToken,
                         startedAt = attemptStartedAt,
                     )
@@ -3880,6 +3905,7 @@ enum class AttemptOutcome {
                         outcome = HistoryOutcome.NEUTRAL,
                         reason = HistoryFailureReason.TIMEOUT_UNATTRIBUTED,
                         networkType = attemptNetwork,
+                        wifiSsid = attemptWifiSsid,
                         token = attemptToken,
                         startedAt = attemptStartedAt,
                     )
@@ -3912,6 +3938,7 @@ enum class AttemptOutcome {
                         outcome = HistoryOutcome.FAILURE,
                         reason = HistoryFailureReason.SERVER_REJECTED,
                         networkType = attemptNetwork,
+                        wifiSsid = attemptWifiSsid,
                         token = attemptToken,
                         startedAt = attemptStartedAt,
                     )
@@ -4021,7 +4048,8 @@ enum class AttemptOutcome {
                     eventType = HistoryEventType.SERVER_ABANDONED,
                     outcome = if (sawEndpointRejection) HistoryOutcome.FAILURE else HistoryOutcome.NEUTRAL,
                     reason = if (sawEndpointRejection) HistoryFailureReason.SERVER_REJECTED else HistoryFailureReason.NO_VERDICT,
-                    networkType = safeNetworkType(),
+                    networkType = lastAttemptNetwork,
+                    wifiSsid = lastAttemptWifiSsid,
                     token = null,
                     startedAt = null,
                 )
@@ -4255,6 +4283,7 @@ enum class AttemptOutcome {
         if (now - connectedAtMs > vn.unlimit.vpngate.history.QualityRejectWindow.QUALITY_REJECT_WINDOW_MS) return
         if (!qualityRejectWindow.shouldRecord(host)) return
         val protocol = connectedProtocolForHistory
+        val networkSnapshot = connectedNetworkSnapshot
         scope.launch {
             recordHistory(
                 server = server,
@@ -4262,7 +4291,8 @@ enum class AttemptOutcome {
                 eventType = HistoryEventType.QUALITY_REJECTED,
                 outcome = HistoryOutcome.NEUTRAL,
                 reason = null,
-                networkType = safeNetworkType(),
+                networkType = networkSnapshot?.networkType ?: NetworkType.UNKNOWN,
+                wifiSsid = networkSnapshot?.wifiSsid,
                 token = null,
                 startedAt = connectedAtMs.takeIf { it > 0L },
             )
@@ -4278,6 +4308,7 @@ enum class AttemptOutcome {
         networkType: NetworkType,
         token: String?,
         startedAt: Long?,
+        wifiSsid: String? = null,
         maxAttempts: Int = 1,
     ): Boolean {
         val sink = historySink ?: return false
@@ -4293,7 +4324,7 @@ enum class AttemptOutcome {
             durationMs = startedAt?.let { (now - it).coerceAtLeast(0L) },
             failureReason = reason,
             at = now,
-            wifiSsid = runCatching { wifiSsidProvider() }.getOrNull()?.takeIf { networkType == NetworkType.WIFI },
+            wifiSsid = wifiSsid?.trim()?.takeIf { networkType == NetworkType.WIFI && it.isNotEmpty() },
         )
         val attempts = maxAttempts.coerceAtLeast(1)
         var attempt = 0
@@ -4334,7 +4365,12 @@ enum class AttemptOutcome {
      * suspend in. It is dispatched onto [scope] so it still leaves the callback
      * thread, and it cannot affect anything — the tunnel is already gone.
      */
-    private fun recordLoss(dropped: AutoModeCandidate?, reason: String, protocol: AutoModeProtocol?) {
+    private fun recordLoss(
+        dropped: AutoModeCandidate?,
+        reason: String,
+        protocol: AutoModeProtocol?,
+        networkSnapshot: TrafficNetworkSnapshot?,
+    ) {
         if (historySink == null || dropped == null) return
         scope.launch {
             recordHistory(
@@ -4343,7 +4379,8 @@ enum class AttemptOutcome {
                 eventType = HistoryEventType.CONNECTION_LOST,
                 outcome = HistoryOutcome.NEUTRAL,
                 reason = reason,
-                networkType = safeNetworkType(),
+                networkType = networkSnapshot?.networkType ?: NetworkType.UNKNOWN,
+                wifiSsid = networkSnapshot?.wifiSsid,
                 token = null,
                 startedAt = null,
             )
