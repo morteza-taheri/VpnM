@@ -43,6 +43,20 @@ static int softether_hex_nibble(char c) {
     return -1;
 }
 
+int softether_compare_peer_fingerprint_hex(const uint8_t actual[32], const char* expected_hex) {
+    if (actual == NULL || expected_hex == NULL || strlen(expected_hex) != 64) return -1;
+    uint8_t expected_bytes[32];
+    for (size_t i = 0; i < 32; ++i) {
+        int hi = softether_hex_nibble(expected_hex[i * 2]);
+        int lo = softether_hex_nibble(expected_hex[i * 2 + 1]);
+        if (hi < 0 || lo < 0) return -1;
+        expected_bytes[i] = (uint8_t)((hi << 4) | lo);
+    }
+    uint8_t difference = 0;
+    for (size_t i = 0; i < 32; ++i) difference |= (uint8_t)(actual[i] ^ expected_bytes[i]);
+    return difference == 0 ? 0 : -1;
+}
+
 // Check the stored endpoint pin after TLS and before sending any login PACK.
 // First-use remains TOFU, but the peer certificate must always be present.
 static int softether_verify_expected_peer_fingerprint(softether_connection_t* conn) {
@@ -57,24 +71,8 @@ static int softether_verify_expected_peer_fingerprint(softether_connection_t* co
         LOGD("[TOFU] first-use TLS peer certificate present; no stored pin to compare");
         return ERR_NONE;
     }
-    if (strlen(expected) != 64) {
-        LOGE("Stored TLS peer fingerprint has invalid length; refusing SoftEther login");
-        return ERR_CERTIFICATE_MISMATCH;
-    }
-    uint8_t expected_bytes[32];
-    for (size_t i = 0; i < 32; ++i) {
-        int hi = softether_hex_nibble(expected[i * 2]);
-        int lo = softether_hex_nibble(expected[i * 2 + 1]);
-        if (hi < 0 || lo < 0) {
-            LOGE("Stored TLS peer fingerprint is malformed; refusing SoftEther login");
-            return ERR_CERTIFICATE_MISMATCH;
-        }
-        expected_bytes[i] = (uint8_t)((hi << 4) | lo);
-    }
-    uint8_t difference = 0;
-    for (size_t i = 0; i < sizeof(actual); ++i) difference |= (uint8_t)(actual[i] ^ expected_bytes[i]);
-    if (difference != 0) {
-        LOGE("TLS peer certificate does not match the stored endpoint pin; refusing login");
+    if (softether_compare_peer_fingerprint_hex(actual, expected) != 0) {
+        LOGE("TLS peer certificate does not match a valid stored endpoint pin; refusing login");
         return ERR_CERTIFICATE_MISMATCH;
     }
     LOGD("[TOFU] stored TLS peer certificate pin matched before SoftEther login");
