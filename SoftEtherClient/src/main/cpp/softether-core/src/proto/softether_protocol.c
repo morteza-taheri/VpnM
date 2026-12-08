@@ -1068,6 +1068,7 @@ softether_connection_t* softether_create(void) {
     }
 
     conn->socket_fd = -1;
+    ssl_log_tls_lock_stats();
     conn->state = STATE_DISCONNECTED;
     conn->session_id = 0;
     conn->sequence_num = 0;
@@ -2871,6 +2872,7 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
     if (conn == NULL || host == NULL || username == NULL || password == NULL) {
         return ERR_UNKNOWN;
     }
+    ssl_reset_tls_lock_stats();
     const unsigned long long perf_start_ms = softether_perf_now_ms();
     unsigned long long perf_phase_ms = perf_start_ms;
 
