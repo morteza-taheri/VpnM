@@ -82,6 +82,12 @@ class ServerHistoryRecorderTest {
                 .sortedByDescending { it.createdAt }
                 .take(limit)
 
+        override fun clearWifiSsidValues(): Int {
+            val changed = events.count { it.wifiSsid != null }
+            events.replaceAll { it.copy(wifiSsid = null) }
+            return changed
+        }
+
         override fun eventCount(): Long = events.size.toLong()
 
         override fun summaryCount(): Int = summaries.size
@@ -224,6 +230,29 @@ class ServerHistoryRecorderTest {
         assertEquals(4_242L, event.createdAt)
         // Reserved with no producer (OD-5): always null.
         assertNull(event.qualityResult)
+    }
+
+    @Test
+    fun `opt out clears SSID metadata but preserves diagnostic events`() {
+        val dao = FakeHistoryDao()
+        dao.apply(record().copy(wifiSsid = "Office Wi-Fi"))
+        dao.apply(record(at = 2_000L).copy(wifiSsid = "Office Wi-Fi"))
+
+        assertEquals(2, dao.clearWifiSsidValues())
+        assertEquals(2, dao.eventCount())
+        assertTrue(dao.events.all { it.wifiSsid == null })
+        assertEquals(2, dao.summaryCount())
+    }
+
+    @Test
+    fun `sink does not persist a previously captured SSID after opt out`() = runBlocking {
+        val dao = FakeHistoryDao()
+        val sink = RoomServerHistorySink(dao, log = {}, wifiSsidEnabled = { false })
+
+        sink.record(record().copy(wifiSsid = "Office Wi-Fi"))
+
+        assertEquals(1, dao.eventCount())
+        assertNull(dao.events.single().wifiSsid)
     }
 
     // ---------------------------------------------------------------------
