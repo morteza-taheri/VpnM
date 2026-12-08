@@ -227,6 +227,12 @@ class EmergencyLadderWiringTest {
                 0 until emergency.indexOf("app.emergencySourceConfigDao.listEnabled()"))
         assertTrue("an existing local list must be explicitly skipped",
             emergency.contains("Emergency bootstrap skipped: local server list is not empty"))
+        assertTrue("cancellation must propagate through the shared fetch seam",
+            emergency.contains("catch (e: CancellationException)") && emergency.contains("throw e"))
+        val repoSource = repository()
+        assertTrue("cancellation must propagate through the repository eligibility check",
+            repoSource.contains("catch (error: CancellationException)") &&
+                repoSource.contains("throw error"))
     }
 
 }
