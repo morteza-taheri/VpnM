@@ -58,10 +58,10 @@ class EmergencySourceFetcher(
         // cause a redirect to, or trust, an unrelated host.
         for (candidate in candidates) {
             val identity = SourceUrl.parse(candidate, SourceKind.EMERGENCY_CSV)
-                ?: run {
-                    last = FetchResult.NetworkError("not a usable http(s) source url")
-                    continue
-                }
+            if (identity == null) {
+                last = FetchResult.NetworkError("not a usable http(s) source url")
+                continue
+            }
 
             val outcome = withTimeoutOrNull(DEADLINE_MS) {
                 var candidateResult: FetchResult = FetchResult.NetworkError("no attempt was made")
