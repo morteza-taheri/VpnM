@@ -471,6 +471,7 @@ class ServerHistoryRecorderTest {
                 inner.protocolSummary(hostName, protocol)
             override fun eventsFor(hostName: String, limit: Int): List<ServerHistoryEvent> =
                 inner.eventsFor(hostName, limit)
+            override fun clearWifiSsidValues(): Int = inner.clearWifiSsidValues()
             override fun eventCount(): Long = inner.eventCount()
             override fun summaryCount(): Int = inner.summaryCount()
             override fun countToken(token: String, eventType: String): Int = inner.countToken(token, eventType)
@@ -506,6 +507,7 @@ class ServerHistoryRecorderTest {
             throw IllegalStateException("locked")
         override fun eventsFor(hostName: String, limit: Int): List<ServerHistoryEvent> =
             throw IllegalStateException("locked")
+        override fun clearWifiSsidValues(): Int = throw IllegalStateException("locked")
         override fun eventCount(): Long = throw IllegalStateException("locked")
         override fun summaryCount(): Int = throw IllegalStateException("locked")
         override fun countToken(token: String, eventType: String): Int = throw IllegalStateException("locked")
@@ -532,6 +534,7 @@ class ServerHistoryRecorderTest {
         override fun wifiNamesFor(hostName: String, limit: Int): List<String> = emptyList()
         override fun protocolSummary(hostName: String, protocol: String): ServerProtocolSummary? = null
         override fun eventsFor(hostName: String, limit: Int): List<ServerHistoryEvent> = emptyList()
+        override fun clearWifiSsidValues(): Int = 0
         override fun eventCount(): Long = 0L
         override fun summaryCount(): Int = 0
         override fun countToken(token: String, eventType: String): Int = 0
