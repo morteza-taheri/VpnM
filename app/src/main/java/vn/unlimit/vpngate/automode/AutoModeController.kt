@@ -2655,12 +2655,13 @@ enum class AttemptOutcome {
         network: NetworkType,
         priorities: List<AutoModeProtocol>,
         now: Long,
+        wifiSsidHistory: Map<String, ServerWifiSsidHistoryView> = emptyMap(),
     ): Pair<AutoModeCandidate, AutoModeProtocol>? {
         if (history.isEmpty() || network == NetworkType.UNKNOWN) return null
         val cutoff = now - KNOWN_GOOD_WINDOW_MS
         val best = all
             .filter { isKnownGood(it, history, network, cutoff) }
-            .sortedWith(byQuality)
+            .sortedForAutoConnect(history, network, now, wifiSsidHistory)
             .firstOrNull() ?: return null
         val usable = usableProtocols(best, priorities)
         if (usable.isEmpty()) return null
@@ -2927,7 +2928,9 @@ enum class AttemptOutcome {
         var fastFailedProtocol: Pair<String, AutoModeProtocol>? = null
         var fastSkippedKey: String? = null
         if (runOrigin == ConnectionOrigin.AUTO_CONNECT && !wasOverride && !wasReconnect) {
-            val fastTarget = knownGoodFastTarget(throughputRanked, history, runNetworkType, priorities, System.currentTimeMillis())
+            val fastTarget = knownGoodFastTarget(
+                throughputRanked, history, runNetworkType, priorities, System.currentTimeMillis(), exactWifiHistory,
+            )
             if (fastTarget != null) {
                 val (fastServer, fastProtocol) = fastTarget
                 val fastStart = System.currentTimeMillis()
