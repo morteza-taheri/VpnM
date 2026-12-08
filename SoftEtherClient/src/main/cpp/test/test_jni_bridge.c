@@ -755,3 +755,11 @@ Java_vn_unlimit_softether_test_NativePacketSocketPair_nativeClose (
     if (fd >= 0)
         close (fd);
 }
+
+JNIEXPORT jobject JNICALL
+Java_vn_unlimit_softether_test_NativeSecurityTest_nativeTestPeerFingerprintPin(
+    JNIEnv *env, jobject thiz)
+{
+    native_test_result_t result = test_peer_fingerprint_pin();
+    return create_test_result(env, &result);
+}
