@@ -263,6 +263,18 @@ class AutoModeHistoryOrderingTest {
     }
 
     @Test
+    fun `same-millisecond server failure conservatively invalidates exact SSID success`() {
+        val ssid = mapOf(
+            "ambiguous" to ServerWifiSsidHistoryView("ambiguous", 900L, 900L, null),
+            "new" to ServerWifiSsidHistoryView("new", null, null, null),
+        )
+        val sorted = listOf(candidate("ambiguous"), candidate("new"))
+            .sortedWith(historyComparator(emptyMap(), NetworkType.WIFI, ssid))
+        assertEquals(listOf("ambiguous", "new"), sorted.names())
+        assertEquals(2, wifiSsidTierOf(candidate("ambiguous"), ssid))
+    }
+
+    @Test
     fun `newer exact SSID qualified success wins within the same tier`() {
         val ssid = mapOf(
             "older" to ServerWifiSsidHistoryView("older", 700L, null, null),
