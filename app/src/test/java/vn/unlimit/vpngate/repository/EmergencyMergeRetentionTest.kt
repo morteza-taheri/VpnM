@@ -192,22 +192,51 @@ class EmergencyMergeRetentionTest {
 
     @Test
     fun `an emergency dataset is stored but never promoted to last-known-good`() = runBlocking {
-        val store = FakeStore(storedDataset())
+        // Emergency sources are bootstrap-only: this test must start with an
+        // empty VPN Gate list, just like a first launch / cleared app data.
+        val store = FakeStore()
+        var emergencyCalls = 0
         val updater = ServerListUpdater(
             fetch = { null },
             store = store,
-            emergencyFetch = { emergencyDataset() },
+            emergencyFetch = {
+                emergencyCalls++
+                emergencyDataset()
+            },
         )
 
         val outcome = updater.update()
 
         assertTrue("the emergency dataset is usable and must be stored", outcome is ServerListUpdater.Outcome.Updated)
+        assertEquals(1, emergencyCalls)
         assertEquals(1, store.replaceCount)
         assertEquals(
             "the emergency excerpt must not overwrite the complete snapshot",
             0,
             store.snapshotWrites,
         )
+    }
+
+    @Test
+    fun `a populated list suppresses emergency bootstrap after primary failure`() = runBlocking {
+        val original = storedDataset()
+        val store = FakeStore(original)
+        var emergencyCalls = 0
+
+        val outcome = ServerListUpdater(
+            fetch = { null },
+            store = store,
+            emergencyFetch = {
+                emergencyCalls++
+                emergencyDataset()
+            },
+        ).update()
+
+        assertTrue(outcome is ServerListUpdater.Outcome.Preserved)
+        assertEquals("emergency URLs must not be requested while servers exist", 0, emergencyCalls)
+        assertEquals("the existing list must remain untouched", 0, store.replaceCount)
+        assertEquals(original.map { it.hostName }.toSet(), store.items.map { it.hostName }.toSet())
+        assertEquals(0, store.snapshotWrites)
     }
 
     @Test
@@ -232,19 +261,22 @@ class EmergencyMergeRetentionTest {
      */
     @Test
     fun `an emergency run followed by a snapshot fallback keeps the full dataset`() = runBlocking {
-        val store = FakeStore(storedDataset())
-        // The last complete observation: the 261 stored rows, already promoted.
+        val store = FakeStore()
+        // The last complete observation is retained on disk even when the
+        // active table is empty (for example, after the app's list was cleared).
         store.saveLastKnownGood(storedDataset())
         store.snapshotWrites = 0
         val completeSnapshot = store.lastSnapshot
 
-        ServerListUpdater(
+        val emergencyOutcome = ServerListUpdater(
             fetch = { null },
             store = store,
             emergencyFetch = { emergencyDataset() },
         ).update()
 
+        assertTrue(emergencyOutcome is ServerListUpdater.Outcome.Updated)
         assertEquals("the emergency run must not touch the snapshot", 0, store.snapshotWrites)
+        assertEquals(170, store.items.size)
         assertEquals(261, completeSnapshot.size)
 
         // Now the fallback: the fetch returns the snapshot, flagged as such.
@@ -271,17 +303,23 @@ class EmergencyMergeRetentionTest {
         // bytes (server-list update fix), so accepting it can no longer degrade
         // the dataset — the rule that still MUST hold is the V9 one: an
         // emergency dataset is never promoted to last-known-good.
-        val store = FakeStore(
-            (1..261).map { row("stored-$it", profile = it <= 103) },
-        )
+        // Bootstrap on an empty list: emergency data is accepted, but it is
+        // never promoted to the complete last-known-good snapshot.
+        val store = FakeStore()
+        var emergencyCalls = 0
         val updater = ServerListUpdater(
             fetch = { null },
             store = store,
-            emergencyFetch = { (1..170).map { row("stored-$it") } },
+            emergencyFetch = {
+                emergencyCalls++
+                (1..170).map { row("stored-$it") }
+            },
         )
 
         val outcome = updater.update()
 
+        assertTrue(outcome is ServerListUpdater.Outcome.Updated)
+        assertEquals(1, emergencyCalls)
         assertEquals(1, store.replaceCount)
         assertEquals(
             "the emergency rung must never overwrite the last-known-good snapshot",
