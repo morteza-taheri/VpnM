@@ -111,7 +111,7 @@ The official Android path may be experimental or have a different release cadenc
 - [x] Add native monotonic timing for DNS, TLS, transport connect/TLS, protocol login, session setup and total native connect. These timings currently stop at native connection completion; DHCP, TUN establishment and first useful traffic still need separate measurements.
 - [x] Make transport socket protection fail closed before TUN installation. The check accepts a valid fallback transport descriptor rather than assuming the requested UDP mode must produce a direct RUDP socket.
 - [ ] Add focused regression tests for missing descriptors and `VpnService.protect()` failure.
-- [x] Add native pin-comparison tests covering match, mismatch, malformed/short fingerprints and overlong stored pins; expose them as an Android instrumentation test (compiled by CI, physical-device execution still pending).
+- [x] Add native pin-comparison tests covering match, mismatch, malformed/short fingerprints and overlong stored pins; expose them as an Android instrumentation test (latest CI compile is pending; physical-device execution remains required).
 - [x] Move existing endpoint-pin comparison into Native immediately after the selected TLS handshake and before the first SoftEther login PACK; repeat the check after NAT-T fallback creates a new TLS session.
 - [x] Reject missing peer certificates and malformed/mismatched stored pins before login; add a distinct native/Kotlin error code.
 - [ ] Design an explicit first-use trust confirmation/bootstrap policy. Current first-use TOFU still accepts and stores the first presented certificate, so first-connection MITM risk remains.
