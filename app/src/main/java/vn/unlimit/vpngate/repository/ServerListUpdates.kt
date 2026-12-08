@@ -188,25 +188,39 @@ object ServerListUpdates {
      * merge -> validate -> score the live collector does. Nothing is written
      * here.
      *
-     * Two callers consume it:
-     *  - [emergencyDataset] maps it to `List<VPNGateItem>` for
-     *    `ServerListUpdater`'s emergency rung (the legacy hook, unchanged).
-     *  - `VpnServerRepository.refreshLocked` folds it into the *same*
-     *    `collected` pipeline as PHYSICAL/TUNNEL, so the ladder itself
-     *    attempts the EMERGENCY rung (not only when the snapshot is empty)
-     *    and the records still pass through `DatasetIntegrity` on write.
+     * Both callers share one strict bootstrap gate: emergency sources are
+     * consulted only while the user's local server list is empty. A first
+     * launch, explicit removal of every server, or cleared app data can
+     * therefore recover a usable list; a routine refresh failure must never
+     * replace or supplement an already-populated local list with emergency
+     * data. The gate checks both VPNGate rows and enabled manual-server rows.
+     * The fetch uses the existing default network routing; it does not create
+     * a physical-network bypass around an active VPN.
      */
     internal suspend fun emergencyRecords(): List<VpnServerRecord>? {
-        val dao = try {
-            vn.unlimit.vpngate.App.instance?.emergencySourceConfigDao
+        val app = try {
+            vn.unlimit.vpngate.App.instance
         } catch (e: Exception) {
             null
         } ?: return null
 
+        // Keep the policy at the shared fetch boundary, not only in the
+        // repository ladder: ServerListUpdater also has a legacy emergency
+        // hook, and it must obey exactly the same bootstrap-only rule.
         val sources = try {
-            dao.listEnabled()
+            app.ensureEmergencyDefaultSeeded()
+            val storedServerCount = app.vpnGateItemDao.count()
+            val enabledManualCount = app.manualServerDao.listEnabled().size
+            if (storedServerCount > 0 || enabledManualCount > 0) {
+                CollectorLog.d(
+                    "Emergency bootstrap skipped: local server list is not empty " +
+                        "(stored=$storedServerCount, manual=$enabledManualCount)",
+                )
+                return null
+            }
+            app.emergencySourceConfigDao.listEnabled()
         } catch (e: Exception) {
-            CollectorLog.d("Emergency source list unavailable: ${e.message}")
+            CollectorLog.d("Emergency bootstrap eligibility check failed: ${e.message}")
             return null
         }
         if (sources.isEmpty()) return null
