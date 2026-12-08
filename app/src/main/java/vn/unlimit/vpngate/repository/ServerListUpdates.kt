@@ -1,5 +1,6 @@
 package vn.unlimit.vpngate.repository
 
+import kotlinx.coroutines.CancellationException
 import vn.unlimit.vpngate.data.model.CollectorLog
 import vn.unlimit.vpngate.data.model.VpnServerRecord
 import vn.unlimit.vpngate.data.remote.EmergencySourceFetcher
@@ -219,6 +220,8 @@ object ServerListUpdates {
                 return null
             }
             app.emergencySourceConfigDao.listEnabled()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
             CollectorLog.d("Emergency bootstrap eligibility check failed: ${e.message}")
             return null
