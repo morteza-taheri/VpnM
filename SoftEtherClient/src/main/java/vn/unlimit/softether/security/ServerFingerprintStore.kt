@@ -121,9 +121,9 @@ interface ServerFingerprintStore {
 /**
  * Pure in-memory reference implementation of [ServerFingerprintStore].
  *
- * This is the normative TOFU semantics: [verify] is the only place the decision is made, and
- * it auto-stores on first use (the design's "TOFU-accepted and recorded"). The Android-backed
- * store delegates to the same logic against a persistent map.
+ * This is the Kotlin persistence/reference semantics for TOFU first use. Existing stored pins
+ * are also enforced by the native TLS path before authentication; this store records a new pin
+ * after the first successful connection and supplies the expected pin to subsequent native dials.
  */
 class InMemoryServerFingerprintStore : ServerFingerprintStore {
 
@@ -152,7 +152,7 @@ class InMemoryServerFingerprintStore : ServerFingerprintStore {
  * [presentedRaw] is the fingerprint freshly extracted from the peer certificate.
  *
  * - no pin + a fingerprint  -> [VerifyResult.FIRST_USE] (the caller must store it)
- * - no pin + no fingerprint -> [VerifyResult.MISSING] (nothing to pin; treat as first use)
+ * - no pin + no fingerprint -> [VerifyResult.MISSING] (no peer identity; reject)
  * - pin == fingerprint      -> [VerifyResult.MATCH]
  * - pin != fingerprint      -> [VerifyResult.MISMATCH]
  * - pin exists + no fingerprint presented -> [VerifyResult.MISMATCH]: a previously pinned
