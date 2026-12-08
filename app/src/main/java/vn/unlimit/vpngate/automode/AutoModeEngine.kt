@@ -9,6 +9,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import vn.unlimit.vpngate.data.model.VpnPortSource
 import vn.unlimit.vpngate.history.NetworkTypeClassifier
+import vn.unlimit.vpngate.history.NetworkType
 import vn.unlimit.vpngate.history.HistoryEventType
 import vn.unlimit.vpngate.history.HistoryOutcome
 import vn.unlimit.vpngate.history.HistoryRecord
