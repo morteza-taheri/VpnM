@@ -4022,3 +4022,54 @@ native_test_result_t test_reconnect_no_info_returns(void) {
 
 
 
+
+native_test_result_t test_peer_fingerprint_pin(void) {
+  long start_time = get_test_timestamp_ms();
+  native_test_result_t result;
+  uint8_t actual[32];
+  char expected[65];
+  char malformed[65];
+  char short_pin[64];
+
+  for (size_t i = 0; i < sizeof(actual); ++i) actual[i] = (uint8_t)i;
+  for (size_t i = 0; i < sizeof(actual); ++i) {
+    snprintf(expected + i * 2, 3, "%02x", actual[i]);
+  }
+  expected[64] = '\0';
+  bool match_ok = (softether_compare_peer_fingerprint_hex(actual, expected) == 0);
+
+  memcpy(malformed, expected, sizeof(expected));
+  malformed[17] = 'g';
+  bool malformed_rejected = (softether_compare_peer_fingerprint_hex(actual, malformed) != 0);
+
+  memcpy(short_pin, expected, sizeof(short_pin));
+  short_pin[63] = '\0';
+  bool short_rejected = (softether_compare_peer_fingerprint_hex(actual, short_pin) != 0);
+
+  expected[0] = (expected[0] == '0') ? '1' : '0';
+  bool mismatch_rejected = (softether_compare_peer_fingerprint_hex(actual, expected) != 0);
+
+  softether_connection_t* conn = softether_create();
+  bool overlong_rejected = false;
+  if (conn != NULL) {
+    char overlong[66];
+    memset(overlong, 'a', 65);
+    overlong[65] = '\0';
+    int rc = softether_connect_with_hub(conn, "127.0.0.1", 1,
+        "user", "pass", "vpngate", 1,
+        "", "", 0, "", "", "",
+        "", "", 0, "", "", 0, overlong);
+    overlong_rejected = (rc == ERR_CERTIFICATE_MISMATCH);
+    softether_destroy(conn);
+  }
+
+  bool pass = match_ok && malformed_rejected && short_rejected &&
+              mismatch_rejected && overlong_rejected;
+  char message[256];
+  snprintf(message, sizeof(message),
+      "TLS pin checks: match=%d malformed=%d short=%d mismatch=%d overlong=%d",
+      match_ok, malformed_rejected, short_rejected, mismatch_rejected, overlong_rejected);
+  test_result_init(&result, pass, pass ? ERR_NONE : ERR_CERTIFICATE_MISMATCH,
+                   message, get_test_timestamp_ms() - start_time);
+  return result;
+}
