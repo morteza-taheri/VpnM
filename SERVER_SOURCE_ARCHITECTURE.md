@@ -13,6 +13,12 @@
 > `071462816b1eef7e7f7459483fcd69909938cd11` (branch `main`), is preserved verbatim in
 > **Appendix A** and is HISTORICAL. Where a design recommendation is not directly supported by
 > source, it is tagged `INFERENCE`.
+>
+> **Policy update (2026-12-08):** Emergency CSV sources are **bootstrap-only** and may be
+> queried only when the persisted VPN Gate list and enabled manual-server list are both empty.
+> They are not a routine fallback for failed refreshes. This owner-approved rule is canonical
+> in `PROJECT_SPECIFICATION.md` §12.19 and supersedes older fallback wording in this document,
+> including the original §2 target sequence and §2.5 entry condition.
 
 ---
 
@@ -28,7 +34,7 @@
 
 ### 1.1 The full server-list update chain as it exists today
 
-`Update button → HomeScreen → ConnectionListViewModel.getAPIData → ServerListUpdater.update (pure-JVM orchestrator) → primary fetch: VpnServerRepository.refresh (mirror/api/html race via HttpFetcher on the chosen network path) → if primary returned null: emergency rung (ServerListUpdates.emergencyDataset → EmergencySourceFetcher → EmergencyCsvParser) → parse (VpnGateApiParser for the canonical feeds) → DatasetIntegrity.evaluate → VpnServerMerger → Room (VPNGateItemDao.replaceAll, with manual rows merged via withManualRows) → CollectorSnapshotStore (snapshot only after acceptance) → UI`
+`Update button → HomeScreen → ConnectionListViewModel.getAPIData → ServerListUpdater.update → VpnServerRepository.refresh (mirror/api/html discovery on the selected network path) → only if the persisted VPN Gate list AND enabled manual-server list are both empty: emergency bootstrap (EmergencySourceFetcher → EmergencyCsvParser) → DatasetIntegrity.evaluate → VpnServerMerger → Room → CollectorSnapshotStore → UI`. A routine refresh failure with any local server already present preserves that list and does not query emergency URLs.
 
 | Component | File : anchor | Role |
 |---|---|---|
@@ -43,7 +49,7 @@
 | Source identity | `app/src/main/java/vn/unlimit/vpngate/data/remote/SourceIdentity.kt:12`–`:41` (`SourceKind`), tags `:102`–`:135`, `:152`–`:174` | Seven kinds, including **`EMERGENCY_CSV`** (`:32`, tag `"emergency"`) and **`MANUAL`** (`:40`, tag `"manual"`). The `when` is exhaustive with no `else` (v1.0.23). |
 | Canonical CSV parser | `app/src/main/java/vn/unlimit/vpngate/parser/VpnGateApiParser.kt` | Port of the VPN Gate `/api/iphone/` 15-column CSV parse. |
 | Emergency CSV parser | `app/src/main/java/vn/unlimit/vpngate/parser/EmergencyCsvParser.kt` — required columns `HostName, IP, schema_version, SourceTag` (`:64`); `schema_version` fail-closed on anything but `"1.0"` (`:51`,`:233`–`:242`); snake-case column names (`:73`–`:80`); IPv4-only identity (`:98`–`:99`,`:318`–`:322`); BOM / non-UTF-8 rejected (`:198`–`:207`); header-driven, not positional | Implements **§10** of this document (landed v1.0.21). |
-| Emergency fetcher | `app/src/main/java/vn/unlimit/vpngate/data/remote/EmergencySourceFetcher.kt` — 2 attempts + 40 s deadline (`:141`,`:151`); 1 MiB body cap (`:168`); redirect-confined (`:52`–`:111`) | Open-network only; last automatic rung (§1.2). |
+| Emergency fetcher | `app/src/main/java/vn/unlimit/vpngate/data/remote/EmergencySourceFetcher.kt` — 2 attempts + 40 s deadline (`:141`,`:151`); 1 MiB body cap (`:168`); redirect-confined (`:52`–`:111`) | Bootstrap-only: called only when persisted VPN Gate rows and enabled manual rows are both zero. Uses existing default routing; no forced physical-network bypass. |
 | Integrity gate | `app/src/main/java/vn/unlimit/vpngate/repository/DatasetIntegrity.kt` — `MIN_ACCEPTABLE_DATASET_SIZE = 10` (`:180`), `MIN_RELATIVE_DATASET_RATIO = 0.5` (`:183`), `MIN_PROTOCOL_COVERAGE_RATIO = 0.5` / `BASELINE = 20` (`:186`,`:189`), `MIN_PROFILE_COVERAGE_RATIO = 0.5` / `BASELINE = 20` (`:192`,`:195`); `DatasetOutcome` classification (`ACCEPT_NEW` / `MERGE_WITH_EXISTING` / `REJECT_DEGRADED`) added v1.0.23 — **names/logged only, the update still replaces** (§9 not implemented) | Produces the `DatasetVerdict`; rejects empty/degraded datasets. |
 | Merger | `app/src/main/java/vn/unlimit/vpngate/merger/VpnServerMerger.kt:48` (`SOURCE_PRIORITY`: `api` 0 > `html` 10 > default 20 — mirrors **and** `emergency` — > `manual` 30; default at `:62`–`:63`) | Conflict-aware multi-source merge. |
 | Manual servers | `app/src/main/java/vn/unlimit/vpngate/data/remote/ManualServerEntity.kt:20`–`:34` (table `manual_server`, unique index host+port+protocol); `app/src/main/java/vn/unlimit/vpngate/repository/ManualServerStore.kt:27`, `toItems` `:122`, `materialize` `:145`–`:146`; merge `withManualRows` `ServerListUpdates.kt:356`–`:369` (invoked inside `daoStore.replaceAll` `:268`); add-time materialize `ConnectionListViewModel.kt:217`–`:228` | User-owned records; preserved across refreshes; visible immediately on add (v1.0.26). |
@@ -60,7 +66,7 @@
 - The VPN `Network` is captured by the system-VPN watcher in `GlobalVpnTracker.kt:432`–`:437` and exposed via `currentVpnNetwork()` (`:397`).
 - `productionBoundFetcher()` (`VpnServerRepository.kt:143`–`:147`) builds an OkHttp client on `network.socketFactory` (`boundToSocketFactory`, `HttpFetcher.kt:132`–`:133`). The process-wide `bindProcessToNetwork()` is **never** used (honouring §7 Q2).
 - Path order (landed v1.0.27, commit `c4c0311`): `resolvePrimary()` picks the primary rung from the user opt-in **only** (`PREF_ALWAYS_PREFER_VPN`, default `false` → OPEN); `fetchOnChosenPath()` tries the primary and falls back to the other rung only when it is reachable, emitting `[fetch]` diagnostics.
-- The emergency rung is **open-network only** and runs **last** — only when the primary fetch returned `null` (`ServerListUpdater.kt:271`–`:287`; `EmergencySourceFetcher`).
+- Emergency CSV retrieval is **bootstrap-only**, not a routine last rung: the shared `ServerListUpdates.emergencyRecords()` boundary checks that both `vpnGateItemDao.count() == 0` and `manualServerDao.listEnabled().isEmpty()` before reading source URLs. If either list has a server, no emergency request is made, even when the primary refresh fails. Emergency requests use the existing default network routing; they are not specially bound to a physical NOT_VPN network.
 - Manual import is user-triggered, never automatic (§4 design; implemented v1.0.22/v1.0.26).
 
 ### 1.3 Where a VPN `Network` object is reachable by the downloader, and the usability signal
@@ -107,7 +113,7 @@ All of §2 is a design proposal. ~~Nothing here is implemented today; §1 shows 
 
 ### 2.1 Target sequence (proposal)
 
-`normal open network → VPN tunnel (only if active AND usable) → emergency sources → manual import`
+`selected normal collector network path → (only when no local servers exist) emergency bootstrap → manual import`
 
 The orchestrator (`ServerListUpdater`) is pure JVM and already models "try, then fall back, then preserve" via `Outcome.Preserved(Reason…)`. The proposal keeps that contract: each path is an attempt; a path that cannot produce an acceptable dataset yields `Preserved` and the next path is tried. A successful path runs the same parse → `DatasetIntegrity` → atomic replace.
 
@@ -138,7 +144,7 @@ Reuse `GlobalVpnTracker` (`GlobalVpnTracker.kt:68` `vpnState`, `:73` `isConnecte
 |---|---|---|---|
 | 1 | Open network (today's default fetch) | always eligible | returns an acceptable dataset → done; else fall through |
 | 2 | VPN tunnel | `GlobalVpnTracker.isConnected == true` AND usability check (§2.2) passes | acceptable dataset → done; timeout/failure/broken → fall through |
-| 3 | Emergency sources | enabled user-configured sources exist | first acceptable dataset → done; none acceptable → fall through |
+| 3 | Emergency bootstrap sources | persisted VPN Gate list is empty AND enabled manual-server list is empty AND at least one enabled emergency source exists | first acceptable bootstrap dataset → done; otherwise preserve empty local state and report failure |
 | 4 | Manual import | user-triggered, not automatic | user adds record(s) |
 
 Rationale for open-first: it is the only path proven to work today and does not depend on tunnel health. `INFERENCE`.
@@ -624,3 +630,30 @@ To be resolved before the generator script (§10.1) is built:
 - `INFERENCE`: there is currently **no user-configurable emergency URL or manual-import plumbing wired into this chain**; §11.9/§11.10 of the spec describe these as requirements, not implemented features. The mirror CSV feed is intentionally refused because its schema is undefined.
 
 ---
+
+
+## Section 11 — Owner-approved emergency bootstrap policy (2026-12-08)
+
+Emergency CSV sources are a recovery mechanism for an **empty local server list**,
+not a general fallback for an unavailable or rejected live feed. They are intended
+for first launch, after the user removes every server, or after app data is cleared.
+When at least one VPN Gate row or enabled manual server exists, routine refresh
+failures must preserve the local list and must not issue emergency-source HTTP
+requests.
+
+The shared fetch boundary enforces the rule for both callers:
+`VpnServerRepository.refreshLocked` and the legacy
+`ServerListUpdater` emergency hook. Eligibility is checked against
+`VPNGateItemDao.count()` and `ManualServerDao.listEnabled()`; inability to read
+either state fails closed rather than assuming the list is empty.
+
+No physical-network bypass is introduced. Emergency fetching retains the
+existing default network routing. An active VPN therefore remains authoritative
+for the request path; a failed tunnel request must not silently be rebound to
+Wi-Fi or cellular for the sake of emergency data.
+
+Settings exposes the sources as **Emergency Bootstrap Sources**, with
+enable/disable, remove, restore-default, and add-source controls. User-facing
+copy explicitly explains the empty-list-only condition and that saved servers
+suppress emergency fetching during ordinary refresh failures. See
+`PROJECT_SPECIFICATION.md` §12.19 for the canonical product requirement.
