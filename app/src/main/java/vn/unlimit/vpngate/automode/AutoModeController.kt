@@ -2028,6 +2028,10 @@ enum class AttemptOutcome {
     @Volatile
     private var connectedNetworkSnapshot: TrafficNetworkSnapshot? = null
 
+    /** The immutable snapshot shared with AutoModeEngine's traffic monitor. */
+    internal fun connectedSessionNetworkSnapshot(): TrafficNetworkSnapshot? =
+        connectedNetworkSnapshot
+
     /**
      * F.29: monotonic run counter used only to build attempt tokens.
      *
