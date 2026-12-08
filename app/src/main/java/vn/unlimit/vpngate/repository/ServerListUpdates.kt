@@ -290,16 +290,15 @@ object ServerListUpdates {
     }
 
     /**
-     * The emergency rung's dataset: the enabled user-configured sources,
-     * fetched and parsed into the same `List<VPNGateItem>` the primary fetch
-     * produces. v1.0.49 (§1.6.42): delegates the validated records to
-     * [emergencyRecords] and maps them to items for `ServerListUpdater`.
+     * The bootstrap dataset: enabled user-configured emergency sources,
+     * fetched and parsed into the same `List<VPNGateItem>` shape as the primary
+     * collector. It may be requested only when VPN Gate, enabled legacy manual,
+     * and imported manual stores are all empty.
      *
-     * It is the **last** rung, exactly as `SERVER_SOURCE_ARCHITECTURE.md`
-     * §2.5 orders them. [fetch][ServerListUpdater] already covers the open
-     * and VPN rungs and the repository's own snapshot / stored / bundled-seed
-     * fallbacks, so by the time this runs every in-app source has answered
-     * "nothing" and only a source the user configured by hand is left.
+     * This is not a routine fallback after the live collector, cache, or VPN
+     * transport fails. The shared [emergencyRecords] gate rechecks eligibility
+     * immediately before reading source URLs, and requests use the existing
+     * default network routing without a physical-network bypass.
      *
      * Returns `null` — never an empty list — whenever there is nothing to
      * say: no enabled source, an unusable URL, a refused or oversized body,
