@@ -82,7 +82,7 @@ internal fun historyTierOf(view: ServerHistoryView?, network: NetworkType): Hist
 }
 
 /**
- * Wi-Fi SSID evidence tier used as the outermost server-ranking key.
+ * Wi-Fi SSID evidence tier used only to break equal-quality ranking ties.
  * 0 = qualified success on this exact SSID (not superseded by a server failure),
  * 1 = qualified success on another Wi-Fi SSID,
  * 2 = new, unexplored, or invalidated on this SSID with no other-Wi-Fi success.
