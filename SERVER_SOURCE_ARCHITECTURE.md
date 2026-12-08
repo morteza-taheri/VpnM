@@ -57,7 +57,7 @@
 | Room schema | `app/src/main/java/vn/unlimit/vpngate/db/AppDatabase.kt:23` (`version = 7`), entities `:16`–`:22` (`VPNGateItem`, `ExcludedApp`, `EmergencySourceConfigEntity`, `ManualServerEntity`); `MIGRATION_5_6` `:97`, `MIGRATION_6_7` `:125` | Device migration 5 → 6 → 7 verified on hardware (v1.0.24, spec §1.6.17). |
 | Record model | `app/src/main/java/vn/unlimit/vpngate/models/VPNGateItem.kt:9`–`:41` | **No** `firstSeenAt` / `lastSeenAt` / `healthScore` fields — §9 cumulative retention is **NOT IMPLEMENTED**. |
 | Snapshot store | `app/src/main/java/vn/unlimit/vpngate/data/persistence/CollectorSnapshotStore.kt:32`–`:38` (`collector_vpn_servers.json`) | Last-known-good snapshot; written only after an accepted update (`VpnServerRepository.kt:471`–`:495`). |
-| Settings UI | `app/src/main/java/vn/unlimit/vpngate/ui/screens/settings/SettingsScreen.kt:598`,`:696` (emergency sources), `:723+` (manual servers) | **No settings UI exists for `vpn_always_prefer_vpn`** — the key lives only in `GlobalVpnTracker.kt:639` (read `:408`–`:410`) and can only be set out-of-band. |
+| Settings UI | `app/src/main/java/vn/unlimit/vpngate/ui/screens/settings/SettingsScreen.kt:1027+` (emergency bootstrap sources), `:1180+` (manual CSV import) | Emergency sources can be enabled/disabled, removed, restored to default, and added. **No settings UI exists for `vpn_always_prefer_vpn`** — see the routing owner in `GlobalVpnTracker.kt`. |
 
 ### 1.2 Network binding model today
 
@@ -95,7 +95,7 @@
 
 - Canonical HTML/API URLs are compile-time constants (`VpnGateSources.kt:22`–`:25`); bootstrap mirrors remain hard-coded `http://IP:PORT` entries.
 - `SourceKind` now has seven members including **`EMERGENCY_CSV`** and **`MANUAL`** (`SourceIdentity.kt:12`–`:41`) — the historical "no `EMERGENCY_CSV` or `MANUAL` kind yet" finding (Appendix A §A.5) is **superseded**.
-- Emergency sources are **user-configured only** (no hardcoded default URL — §7 Q4) and stored in Room: table `emergency_source_config` (`EmergencySourceConfigEntity.kt:21`–`:29`, `MIGRATION_5_6` `AppDatabase.kt:97`–`:109`).
+- The default emergency source URL is seeded once from `R.string.default_emergency_source_url`; the user can add additional URLs. All configured sources are stored in Room: table `emergency_source_config` (`EmergencySourceConfigEntity.kt:21`–`:29`, `MIGRATION_5_6` `AppDatabase.kt:97`–`:109`).
 - Manual servers are stored in Room: table `manual_server` (`ManualServerEntity.kt:20`–`:34`, `MIGRATION_6_7` `AppDatabase.kt:125`).
 - Merge priority (`VpnServerMerger.kt:48`,`:62`–`:63`): `api` (0) > `html` (10) > **mirror = `emergency`** (default 20) > `manual` (30). Note the nuance against §3.3/§3.8: `canonical > emergency > manual` **holds**, but an emergency record ranks **equal to a mirror**, not above it.
 
