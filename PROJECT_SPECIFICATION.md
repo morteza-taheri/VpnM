@@ -7978,6 +7978,14 @@ to add it again.
 - Consider both persisted VPN Gate rows and enabled manual-server rows when
   deciding whether the user already has a usable local list.
 - Do not issue emergency HTTP requests when either category contains a row.
+- An empty local list may need bootstrap even when the primary collector returns
+  a non-empty but unusable/truncated response. If the primary candidate has no
+  usable rows or is rejected by `DatasetIntegrity`, the updater may make one
+  emergency attempt, but only while the local list is empty. A primary network
+  exception or empty response may use the same one-shot recovery path.
+- When primary and emergency rows are both available, combine and deduplicate
+  them before the common acceptance check; do not write the partial primary
+  result first and do not let emergency rows bypass validation.
 - Keep normal dataset validation and the existing safe-write/preservation
   rules; emergency data must not gain privileged acceptance.
 - Regression coverage must prove that an empty list can use configured
@@ -7985,8 +7993,10 @@ to add it again.
   suppresses the request. `EmergencyBootstrapPolicyTest` covers the four
   empty/populated list combinations, and T-NEW-82 pins the shared-fetch guard.
   Eligibility-query failures fail closed, and coroutine cancellation must be
-  propagated rather than swallowed. Settings copy must describe the actual
-  behaviour.
+  propagated rather than swallowed. `ServerListUpdaterTest` also covers
+  recovery from a non-empty-but-too-small primary response, an unusable
+  non-empty response, and suppression when the local list is populated.
+  Settings copy must describe the actual behaviour.
 - Keep this bootstrap feature separate from routine mirror/API discovery and
   from the normal VPN/physical transport selection.
 - Current multi-source behaviour is to fetch all enabled emergency URLs
