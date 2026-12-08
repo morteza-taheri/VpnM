@@ -45,12 +45,13 @@ import vn.unlimit.vpngate.models.VPNGateItem
  *     but it is not a new observation, so it never replaces the
  *     last-known-good snapshot and never counts as a successful refresh.
  *
- *  6. **The emergency rung is last and is not a bypass.** It runs only when
- *     [fetch] produced nothing at all, it is injected (so a caller with no
- *     configured source cannot reach it), and a dataset it supplies goes
- *     through the identical acceptance sequence — including
- *     `DatasetIntegrity`, which is what refuses an emergency file too small
- *     to be a server list when a healthy list is already stored.
+ *  6. **Emergency sources are empty-list bootstrap only, never a routine
+ *     fallback.** They may be tried when the local VPN Gate list is empty and
+ *     the primary fetch fails, returns no usable rows, or produces a candidate
+ *     rejected by `DatasetIntegrity`. The production fetch boundary also
+ *     checks enabled manual servers and fails closed if local state is unknown.
+ *     Any combined primary/emergency candidate goes through the identical
+ *     acceptance sequence; emergency data cannot bypass `DatasetIntegrity`.
  *
  * Pure JVM: [fetch] and [store] are injected, so the whole contract is
  * unit-testable without Android, Room or the network.
@@ -77,10 +78,11 @@ class ServerListUpdater(
     /**
      * The emergency rung (`SERVER_SOURCE_ARCHITECTURE.md` §2.5 path 3).
      *
-     * Tried only when [fetch] returned `null` — no dataset at all. [fetch]
-     * already covers the open and VPN rungs and the repository's own
-     * snapshot / stored / bundled-seed fallbacks, so this really is the last
-     * rung before the update gives up and keeps what is stored.
+     * Tried only as empty-list bootstrap recovery: when the primary fetch
+     * returns no data, no usable rows, or a candidate rejected by
+     * `DatasetIntegrity`. A non-empty VPN Gate table suppresses the attempt;
+     * the production fetch boundary additionally checks enabled manual rows.
+     * A populated local list is never refreshed from emergency URLs.
      *
      * Injected rather than looked up so this class stays the pure-JVM
      * orchestrator it has always been, and so a caller with no emergency
