@@ -78,7 +78,7 @@ class ServerFingerprintStoreTest {
 
     /** E1.4: MISSING means the peer identity could not be verified and must be blocked. */
     @Test
-    fun missingIsTreatedAsFirstUse() {
+    fun missingFingerprintFailsClosed() {
         val store = InMemoryServerFingerprintStore()
 
         val result = store.verify(key, "")
