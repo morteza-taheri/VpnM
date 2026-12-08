@@ -421,8 +421,10 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
         lastByteCountAtMs = now
         val inRate = TrafficStats.bytesPerSecond(lastOpenVpnDiffInBytes, interval)
         val outRate = TrafficStats.bytesPerSecond(lastOpenVpnDiffOutBytes, interval)
-        val totals = lifetimeTotals()
+        // Record the newest session snapshot before reconciling lifetime totals.
+        // Otherwise reconciliation sees a one-tick-old DailyTraffic value.
         val (todayDown, todayUp) = todayLabels(lastOpenVpnInBytes, lastOpenVpnOutBytes)
+        val totals = lifetimeTotals()
         update {
             it.copy(
                 todayDownload = todayDown,
@@ -542,6 +544,7 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun renderSoftEtherTraffic(snapshot: SoftEtherTrafficSnapshot) {
+        val today = todayLabels(snapshot.inBytes, snapshot.outBytes, "softether")
         val totals = lifetimeTotals()
         update {
             it.copy(
@@ -551,8 +554,8 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
                 uploadSpeed = OpenVPNService.humanReadableByteCount(snapshot.outBytesPerSecond(), true, appContext.resources),
                 totalDownload = totals.getOrNull(0) ?: TrafficStats.zeroVolume(),
                 totalUpload = totals.getOrNull(1) ?: TrafficStats.zeroVolume(),
-                todayDownload = todayLabels(snapshot.inBytes, snapshot.outBytes, "softether").first,
-                todayUpload = todayLabels(snapshot.inBytes, snapshot.outBytes, "softether").second,
+                todayDownload = today.first,
+                todayUpload = today.second,
             )
         }
     }
@@ -567,6 +570,7 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun renderSstpTraffic(snapshot: SstpTrafficSnapshot) {
+        val today = todayLabels(snapshot.inBytes, snapshot.outBytes, "sstp")
         val totals = lifetimeTotals()
         update {
             it.copy(
@@ -576,8 +580,8 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
                 uploadSpeed = OpenVPNService.humanReadableByteCount(snapshot.outBytesPerSecond(), true, appContext.resources),
                 totalDownload = totals.getOrNull(0) ?: TrafficStats.zeroVolume(),
                 totalUpload = totals.getOrNull(1) ?: TrafficStats.zeroVolume(),
-                todayDownload = todayLabels(snapshot.inBytes, snapshot.outBytes, "sstp").first,
-                todayUpload = todayLabels(snapshot.inBytes, snapshot.outBytes, "sstp").second,
+                todayDownload = today.first,
+                todayUpload = today.second,
             )
         }
     }
