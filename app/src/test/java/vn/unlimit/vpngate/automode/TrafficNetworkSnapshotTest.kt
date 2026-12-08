@@ -52,6 +52,14 @@ class TrafficNetworkSnapshotTest {
         assertEquals(0, ssidReads)
     }
 
+    @Test(expected = kotlinx.coroutines.CancellationException::class)
+    fun `network snapshot does not swallow coroutine cancellation`() {
+        TrafficNetworkSnapshot.capture(
+            networkType = { throw kotlinx.coroutines.CancellationException("cancelled") },
+            wifiSsid = { null },
+        )
+    }
+
     @Test
     fun `failed network read degrades safely to unknown`() {
         val snapshot = TrafficNetworkSnapshot.capture(
