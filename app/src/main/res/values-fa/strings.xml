@@ -96,7 +96,7 @@
     <string name="setting_developer_mode_summary">لاگ‌های تشخیصی برای عیب‌یابی روشن بمانند. برای حداکثر سرعت خاموش کنید.</string>
     <string name="setting_wifi_ssid_history_title">سوابق سرورها</string>
     <string name="setting_wifi_ssid_history_label">ثبت نام شبکه‌های وای‌فای</string>
-    <string name="setting_wifi_ssid_history_summary">نام شبکهٔ وای‌فای متصل، در صورت دسترسی، همراه سوابق سرورها ذخیره شود. اطلاعات فقط روی همین دستگاه نگهداری می‌شود.</string>
+    <string name="setting_wifi_ssid_history_summary">نام وای‌فای متصل همراه سوابق سرور و فقط در همین دستگاه ذخیره می‌شود.</string>
     <string name="setting_wifi_ssid_consent_title">اجازهٔ ثبت نام شبکهٔ وای‌فای؟</string>
     <string name="setting_wifi_ssid_consent_message">VpnM نام شبکهٔ وای‌فای متصل را در کنار رویدادهای سوابق سرورها ذخیره می‌کند. اندروید برای نمایش این نام، مجوز موقعیت مکانی می‌خواهد؛ اما VpnM موقعیت جغرافیایی شما را جمع‌آوری یا ذخیره نمی‌کند. نام شبکه فقط در پایگاه دادهٔ محلی برنامه می‌ماند و به هیچ سروری ارسال نمی‌شود. هر زمان بخواهید می‌توانید این قابلیت را خاموش کنید.</string>
     <string name="setting_language_label">زبان</string>
