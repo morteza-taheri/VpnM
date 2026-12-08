@@ -305,6 +305,8 @@ class AutoModeController(
      * ordering conservative (tier 0 becomes unreachable) rather than optimistic.
      */
     private val networkTypeProvider: () -> NetworkType = { NetworkType.UNKNOWN },
+    /** Optional user-consented SSID snapshot; null when disabled or unavailable. */
+    private val wifiSsidProvider: () -> String? = { null },
     /**
      * BLOCK v1.0.77 (REQ-ORIGIN-001): where the origin of the live tunnel is
      * persisted, so D-3's label survives a process death while the tunnel stays
@@ -4255,6 +4257,7 @@ enum class AttemptOutcome {
             durationMs = startedAt?.let { (now - it).coerceAtLeast(0L) },
             failureReason = reason,
             at = now,
+            wifiSsid = runCatching { wifiSsidProvider() }.getOrNull()?.takeIf { networkType == NetworkType.WIFI },
         )
         val attempts = maxAttempts.coerceAtLeast(1)
         var attempt = 0

@@ -11,13 +11,13 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -46,7 +46,7 @@ fun FilterSheet(
     onDismiss: () -> Unit,
 ) {
     val context = LocalContext.current
-    val mFilter = remember { initial ?: VPNGateConnectionList.Filter() }
+    val mFilter = remember(initial) { initial ?: VPNGateConnectionList.Filter() }
     var showTcp by remember { mutableStateOf(mFilter.isShowTCP) }
     var showUdp by remember { mutableStateOf(mFilter.isShowUDP) }
     var showL2tp by remember {
@@ -82,16 +82,16 @@ fun FilterSheet(
         ) {
             Text(
                 stringResource(R.string.filter),
-                style = MaterialTheme.typography.titleLarge,
-            )
-            Text(
-                stringResource(R.string.filter_server_protocol),
-                style = MaterialTheme.typography.titleSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                style = MaterialTheme.typography.headlineSmall,
             )
             Text(
                 stringResource(R.string.filter_protocol_match_hint),
                 style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+            Text(
+                stringResource(R.string.filter_server_protocol),
+                style = MaterialTheme.typography.titleSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -115,6 +115,7 @@ fun FilterSheet(
             FilterChip(selected = showSoftether, onClick = { showSoftether = !showSoftether }, label = {
                 Text(stringResource(R.string.show_softether_server))
             })
+            HorizontalDivider()
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -129,6 +130,7 @@ fun FilterSheet(
                     modifier = Modifier.padding(start = 8.dp),
                 )
             }
+            HorizontalDivider()
             NumericFilterRow(
                 label = stringResource(R.string.filter_ping_label),
                 text = pingText,
@@ -156,39 +158,46 @@ fun FilterSheet(
                 operatorLabels = operatorLabels,
                 onOperator = { sessionOperator = it },
             )
+            HorizontalDivider()
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                verticalAlignment = Alignment.CenterVertically,
             ) {
-                TextButton(onClick = onReset) {
+                OutlinedButton(
+                    onClick = onReset,
+                    modifier = Modifier.weight(1f),
+                ) {
                     Text(stringResource(R.string.reset))
                 }
-                Button(onClick = {
-                    if (!showTcp && !showUdp && !showL2tp && !showSstp && !showSoftether) {
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.must_check_at_least_1_protocol),
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                        return@Button
-                    }
-                    mFilter.isShowTCP = showTcp
-                    mFilter.isShowUDP = showUdp
-                    mFilter.isShowL2TP = showL2tp
-                    mFilter.isShowSSTP = showSstp
-                    mFilter.isShowSoftEther = showSoftether
-                    // BLOCK v1.0.81: the quick test is gone, so the
-                    // reachable-only filter no longer exists.
-                    mFilter.isReachableOnly = false
-                    mFilter.isFavouriteOnly = favouriteOnly
-                    mFilter.ping = pingText.toIntOrNull()
-                    mFilter.pingFilterOperator = pingOperator
-                    mFilter.speed = speedText.toIntOrNull()
-                    mFilter.speedFilterOperator = speedOperator
-                    mFilter.sessionCount = sessionText.toIntOrNull()
-                    mFilter.sessionCountFilterOperator = sessionOperator
-                    onApply(mFilter)
-                }) {
+                Button(
+                    onClick = {
+                        if (!showTcp && !showUdp && !showL2tp && !showSstp && !showSoftether) {
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.must_check_at_least_1_protocol),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                            return@Button
+                        }
+                        mFilter.isShowTCP = showTcp
+                        mFilter.isShowUDP = showUdp
+                        mFilter.isShowL2TP = showL2tp
+                        mFilter.isShowSSTP = showSstp
+                        mFilter.isShowSoftEther = showSoftether
+                        // The reachable-only filter is no longer available.
+                        mFilter.isReachableOnly = false
+                        mFilter.isFavouriteOnly = favouriteOnly
+                        mFilter.ping = pingText.toIntOrNull()
+                        mFilter.pingFilterOperator = pingOperator
+                        mFilter.speed = speedText.toIntOrNull()
+                        mFilter.speedFilterOperator = speedOperator
+                        mFilter.sessionCount = sessionText.toIntOrNull()
+                        mFilter.sessionCountFilterOperator = sessionOperator
+                        onApply(mFilter)
+                    },
+                    modifier = Modifier.weight(1f),
+                ) {
                     Text(stringResource(R.string.apply))
                 }
             }

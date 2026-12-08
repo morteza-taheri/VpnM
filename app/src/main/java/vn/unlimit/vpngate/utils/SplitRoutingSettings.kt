@@ -14,7 +14,7 @@ import java.net.InetAddress
 object SplitRoutingSettings {
     private const val MAX_EFFECTIVE_CIDRS = 4096
     fun enabled(dataUtil: DataUtil): Boolean =
-        dataUtil.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_ENABLED, false)
+        dataUtil.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_ENABLED, true)
 
     fun bypassCidrs(dataUtil: DataUtil, context: android.content.Context): List<String> {
         if (!enabled(dataUtil)) return emptyList()

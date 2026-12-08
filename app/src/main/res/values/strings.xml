@@ -115,6 +115,11 @@
     <string name="startup_screen_status">Status screen</string>
     <string name="setting_developer_mode_label">Developer Mode (logging)</string>
     <string name="setting_developer_mode_summary">Keep diagnostic logs enabled for troubleshooting. Turn off for maximum speed.</string>
+    <string name="setting_wifi_ssid_history_title">Server history</string>
+    <string name="setting_wifi_ssid_history_label">Record Wi-Fi network names</string>
+    <string name="setting_wifi_ssid_history_summary">Save the connected Wi-Fi name with server history on this device only.</string>
+    <string name="setting_wifi_ssid_consent_title">Allow Wi-Fi name recording?</string>
+    <string name="setting_wifi_ssid_consent_message">VpnM saves the connected Wi-Fi name with local server history. Android requires Location permission to show this name. VpnM does not collect geographic location. The Wi-Fi name stays in the app database on this device and is not sent to any server. You can disable this option at any time.</string>
     <string name="setting_language_label">Language</string>
     <string name="setting_language_system">System default</string>
     <string name="setting_theme_label">Theme</string>

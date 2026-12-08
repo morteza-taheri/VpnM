@@ -9,6 +9,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import vn.unlimit.vpngate.data.model.VpnPortSource
 import vn.unlimit.vpngate.history.NetworkTypeClassifier
+import vn.unlimit.vpngate.history.NetworkType
 import vn.unlimit.vpngate.history.HistoryEventType
 import vn.unlimit.vpngate.history.HistoryOutcome
 import vn.unlimit.vpngate.history.HistoryRecord
@@ -257,6 +258,9 @@ object AutoModeEngine {
                 networkTypeProvider = {
                     NetworkTypeClassifier.current(vn.unlimit.vpngate.App.instance)
                 },
+                wifiSsidProvider = {
+                    vn.unlimit.vpngate.history.WifiSsidAccess.currentSsid(app.applicationContext)
+                },
             )
             controller = created
             _state.value = created.state.value
@@ -309,6 +313,9 @@ object AutoModeEngine {
                                                         inboundBytes = inboundBytes,
                                                         outboundBytes = outboundBytes,
                                                         trafficSessionQualified = qualifiesSession,
+                                                        wifiSsid = if (network == NetworkType.WIFI) {
+                                                            vn.unlimit.vpngate.history.WifiSsidAccess.currentSsid(appContext)
+                                                        } else null,
                                                     ),
                                                 )
                                             }

@@ -401,6 +401,11 @@ fun HomeScreen(
                                         Icon(
                                             Icons.Filled.Sort,
                                             contentDescription = stringResource(R.string.sort),
+                                            tint = if (sortProperty.isNotEmpty()) {
+                                                MaterialTheme.colorScheme.primary
+                                            } else {
+                                                MaterialTheme.colorScheme.onSurface
+                                            },
                                         )
                                     }
                                     IconButton(onClick = { showFilterSheet = true }) {

@@ -206,6 +206,7 @@ data class ServerProtocolSummary(
         // The traffic-qualified sample is idempotent on its monitor-session token;
         // this index keeps that check a lookup rather than a scan.
         Index(value = ["attemptToken", "eventType"]),
+        Index(value = ["hostName", "wifiSsid", "createdAt"]),
     ],
 )
 data class ServerHistoryEvent(
@@ -232,6 +233,9 @@ data class ServerHistoryEvent(
     @ColumnInfo(defaultValue = "0") val outboundBytes: Long = 0L,
     @ColumnInfo(defaultValue = "0") val trafficSessionQualified: Boolean = false,
 
+    /** Optional user-consented Wi-Fi name captured with this event. */
+    val wifiSsid: String? = null,
+
     val createdAt: Long,
 ) {
     companion object {
@@ -250,6 +254,7 @@ data class ServerHistoryEvent(
             inboundBytes = record.inboundBytes,
             outboundBytes = record.outboundBytes,
             trafficSessionQualified = record.trafficSessionQualified,
+            wifiSsid = record.wifiSsid?.takeIf { record.networkType == NetworkType.WIFI },
             createdAt = record.at,
         )
     }

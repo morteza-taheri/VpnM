@@ -421,8 +421,10 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
         lastByteCountAtMs = now
         val inRate = TrafficStats.bytesPerSecond(lastOpenVpnDiffInBytes, interval)
         val outRate = TrafficStats.bytesPerSecond(lastOpenVpnDiffOutBytes, interval)
-        val totals = lifetimeTotals()
+        // Record the newest session snapshot before reconciling lifetime totals.
+        // Otherwise reconciliation sees a one-tick-old DailyTraffic value.
         val (todayDown, todayUp) = todayLabels(lastOpenVpnInBytes, lastOpenVpnOutBytes)
+        val totals = lifetimeTotals()
         update {
             it.copy(
                 todayDownload = todayDown,
@@ -542,6 +544,7 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun renderSoftEtherTraffic(snapshot: SoftEtherTrafficSnapshot) {
+        val today = todayLabels(snapshot.inBytes, snapshot.outBytes, "softether")
         val totals = lifetimeTotals()
         update {
             it.copy(
@@ -551,8 +554,8 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
                 uploadSpeed = OpenVPNService.humanReadableByteCount(snapshot.outBytesPerSecond(), true, appContext.resources),
                 totalDownload = totals.getOrNull(0) ?: TrafficStats.zeroVolume(),
                 totalUpload = totals.getOrNull(1) ?: TrafficStats.zeroVolume(),
-                todayDownload = todayLabels(snapshot.inBytes, snapshot.outBytes, "softether").first,
-                todayUpload = todayLabels(snapshot.inBytes, snapshot.outBytes, "softether").second,
+                todayDownload = today.first,
+                todayUpload = today.second,
             )
         }
     }
@@ -567,6 +570,7 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     private fun renderSstpTraffic(snapshot: SstpTrafficSnapshot) {
+        val today = todayLabels(snapshot.inBytes, snapshot.outBytes, "sstp")
         val totals = lifetimeTotals()
         update {
             it.copy(
@@ -576,8 +580,8 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
                 uploadSpeed = OpenVPNService.humanReadableByteCount(snapshot.outBytesPerSecond(), true, appContext.resources),
                 totalDownload = totals.getOrNull(0) ?: TrafficStats.zeroVolume(),
                 totalUpload = totals.getOrNull(1) ?: TrafficStats.zeroVolume(),
-                todayDownload = todayLabels(snapshot.inBytes, snapshot.outBytes, "sstp").first,
-                todayUpload = todayLabels(snapshot.inBytes, snapshot.outBytes, "sstp").second,
+                todayDownload = today.first,
+                todayUpload = today.second,
             )
         }
     }
@@ -615,10 +619,22 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
         // old report displayed only TotalTraffic (OpenVPN), which made the
         // lifetime total smaller than a SoftEther/SSTP session.
         TotalTraffic.getTotalTraffic(appContext)
-        // SoftEther and SSTP deliberately use the same legacy preferences
-        // bucket and keys: they are mutually exclusive tunnel backends, so
-        // this is one combined non-OpenVPN lifetime counter, not two counters.
+        // SoftEther and SSTP share a dedicated non-OpenVPN preferences bucket.
+        // It is intentionally separate from OpenVPN's default preferences,
+        // otherwise both backends read/write the same keys and lifetime totals
+        // either overwrite or double-count one another.
         val nonOpenVpn = SoftEtherVpnService.getPersistedTraffic(appContext)
+
+        // Older builds could lose the live OpenVPN lifetime increment on process
+        // death while DailyTraffic had already persisted it. Recover that known
+        // current-day minimum instead of continuing to show All time below Today.
+        val today = DailyTraffic.peek()
+        TotalTraffic.ensureAtLeast(
+            appContext,
+            (today.first - nonOpenVpn.first).coerceAtLeast(0L),
+            (today.second - nonOpenVpn.second).coerceAtLeast(0L),
+        )
+
         if (cachedLifetimeTotals == null ||
             TotalTraffic.inTotal != cachedInTotal ||
             TotalTraffic.outTotal != cachedOutTotal ||
@@ -745,11 +761,9 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
 
 
     fun clearStatistics() {
-        // Three independent persisted counters back the "total" row, and two of
-        // them are written by the tunnel services, not by TotalTraffic. Clearing
-        // only TotalTraffic left the SoftEther/SSTP totals in place, and the next
-        // getTotalTraffic() read them back from disk — so the numbers the user
-        // asked to erase reappeared. Clear all three sources.
+        // OpenVPN and the combined SoftEther/SSTP backend persist in separate
+        // preference stores. Clear both stores so no backend can restore stale
+        // lifetime values on the next status refresh.
         TotalTraffic.clearTotal(appContext)
         SoftEtherVpnService.clearPersistedTraffic(appContext)
         SstpVpnService.clearPersistedTraffic(appContext)

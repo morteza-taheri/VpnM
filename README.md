@@ -14,8 +14,8 @@ The app is designed around three practical workflows:
 > |---|---|
 > | Application | VpnM |
 > | Android application ID | `vn.unlimit.vpngatepro` |
-> | Source version | `2.4.26` |
-> | Version code | `160` |
+> | Source version | `2.4.28` |
+> | Version code | `162` |
 > | Minimum Android version | Android 7.0 (API 24) |
 > | Compile / target SDK | API 37 / API 37 |
 > | Maintainer | Morteza Taheri |
@@ -48,6 +48,7 @@ The version above describes the checked-in source configuration. A locally built
 - VPN Gate server discovery using the official HTML directory, discovered mirrors and a conditional API fallback.
 - A local server database with cumulative retention and a configurable capacity.
 - Server quality ranking using observed performance, supported connection options and past successful connections.
+- Optional, permission-gated recording of connected Wi-Fi names in local server history (off by default; never used for routing).
 - Manual server entry and CSV import/export.
 - Auto Mode with user-configurable protocol order, attempt timeout and per-server retry budget.
 - Temporary quarantine for servers that repeatedly establish a tunnel and then drop quickly.

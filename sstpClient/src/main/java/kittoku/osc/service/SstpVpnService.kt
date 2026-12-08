@@ -97,7 +97,7 @@ class SstpVpnService : VpnService() {
 
     companion object {
         private const val STATS_INTERVAL_MS = 1000L
-        private const val TRAFFIC_PREFS_SUFFIX = "_preferences"
+        private const val TRAFFIC_PREFS_SUFFIX = "_vpnm_non_openvpn_traffic"
         const val PREF_LAST_CONNECTION_ERROR = "vpnm.sstp.last_connection_error"
         private const val DOWNLOADED_DATA_KEY = "downloaded_data"
         private const val UPLOADED_DATA_KEY = "uploaded_data"
@@ -742,10 +742,28 @@ class SstpVpnService : VpnService() {
     private fun accumulatePersistedTraffic(downloadedDelta: Long, uploadedDelta: Long) {
         if (downloadedDelta <= 0L && uploadedDelta <= 0L) return
         val prefs = getTrafficPrefs()
-        prefs.edit()
-            .putLong(DOWNLOADED_DATA_KEY, prefs.getLong(DOWNLOADED_DATA_KEY, 0L) + downloadedDelta)
-            .putLong(UPLOADED_DATA_KEY, prefs.getLong(UPLOADED_DATA_KEY, 0L) + uploadedDelta)
-            .apply()
+        // SharedPreferences read-modify-write must be serialized: otherwise two
+        // callbacks can both read the same old total and one increment is lost.
+        synchronized(prefs) {
+            val downloaded = saturatedAdd(
+                prefs.getLong(DOWNLOADED_DATA_KEY, 0L),
+                downloadedDelta.coerceAtLeast(0L)
+            )
+            val uploaded = saturatedAdd(
+                prefs.getLong(UPLOADED_DATA_KEY, 0L),
+                uploadedDelta.coerceAtLeast(0L)
+            )
+            prefs.edit()
+                .putLong(DOWNLOADED_DATA_KEY, downloaded)
+                .putLong(UPLOADED_DATA_KEY, uploaded)
+                .apply()
+        }
+    }
+
+    private fun saturatedAdd(current: Long, delta: Long): Long {
+        val left = current.coerceAtLeast(0L)
+        val right = delta.coerceAtLeast(0L)
+        return if (Long.MAX_VALUE - left < right) Long.MAX_VALUE else left + right
     }
 
     private fun getTrafficPrefs(): SharedPreferences {

@@ -105,7 +105,7 @@ class SoftEtherVpnService : VpnService() {
         private const val NOTIFICATION_ID = 1001
         private const val DISCONNECTED_NOTIFICATION_ID = 1002
         @JvmField var mShowDisconnectNotifications: Boolean = false
-        private const val TRAFFIC_PREFS_SUFFIX = "_preferences"
+        private const val TRAFFIC_PREFS_SUFFIX = "_vpnm_non_openvpn_traffic"
         private const val DOWNLOADED_DATA_KEY = "downloaded_data"
         private const val UPLOADED_DATA_KEY = "uploaded_data"
         private const val KEY_ULA_V6 = "ula_v6"
@@ -1045,13 +1045,16 @@ if (sessionPolicy.isRunning) {
                         stopVpn(disconnectByError = true)
                     },
                     onTrafficUpdate = { snapshot ->
-                        // Stage 2F-F.28C audit: deliberately NOT session-scoped.
-                        // handleTrafficUpdate only accumulates persisted counters,
-                        // notifies traffic listeners and rewrites notification
-                        // text; it cannot cancel a job, destroy a controller or
-                        // touch session lifecycle state, so widening it here would
-                        // be scope creep for a cosmetic-only misattribution.
-                        // Recorded as a lower-severity residual risk instead.
+                        // Traffic is accounting data, not merely presentation.
+                        // A replaced controller can still emit a late callback while
+                        // native teardown completes. Accepting that snapshot would
+                        // add bytes from an obsolete session to lifetime totals and
+                        // could display its counters on the new tunnel.
+                        if (!sessionPolicy.isCurrentSession(session)) {
+                            Log.w(TAG, "Dropping traffic from obsolete session $session " +
+                                "(current ${sessionPolicy.sessionGeneration})")
+                            return@ConnectionController
+                        }
                         handleTrafficUpdate(snapshot)
                     }
                 )
@@ -1878,10 +1881,28 @@ if (sessionPolicy.isRunning) {
     private fun accumulatePersistedTraffic(downloadedDelta: Long, uploadedDelta: Long) {
         if (downloadedDelta <= 0L && uploadedDelta <= 0L) return
         val prefs = getTrafficPrefs()
-        prefs.edit()
-            .putLong(DOWNLOADED_DATA_KEY, prefs.getLong(DOWNLOADED_DATA_KEY, 0L) + downloadedDelta)
-            .putLong(UPLOADED_DATA_KEY, prefs.getLong(UPLOADED_DATA_KEY, 0L) + uploadedDelta)
-            .apply()
+        // SharedPreferences read-modify-write must be serialized: otherwise two
+        // callbacks can both read the same old total and one increment is lost.
+        synchronized(prefs) {
+            val downloaded = saturatedAdd(
+                prefs.getLong(DOWNLOADED_DATA_KEY, 0L),
+                downloadedDelta.coerceAtLeast(0L)
+            )
+            val uploaded = saturatedAdd(
+                prefs.getLong(UPLOADED_DATA_KEY, 0L),
+                uploadedDelta.coerceAtLeast(0L)
+            )
+            prefs.edit()
+                .putLong(DOWNLOADED_DATA_KEY, downloaded)
+                .putLong(UPLOADED_DATA_KEY, uploaded)
+                .apply()
+        }
+    }
+
+    private fun saturatedAdd(current: Long, delta: Long): Long {
+        val left = current.coerceAtLeast(0L)
+        val right = delta.coerceAtLeast(0L)
+        return if (Long.MAX_VALUE - left < right) Long.MAX_VALUE else left + right
     }
 
     private fun getTrafficPrefs(): SharedPreferences {

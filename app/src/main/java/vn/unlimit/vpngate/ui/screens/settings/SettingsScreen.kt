@@ -2,11 +2,14 @@ package vn.unlimit.vpngate.ui.screens.settings
 
 import android.app.Activity
 import android.content.Intent
+import android.Manifest
 import android.net.InetAddresses
 import android.os.Build
 import android.util.Patterns
 import android.widget.Toast
 import androidx.appcompat.app.AppCompatDelegate
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
@@ -48,6 +51,7 @@ import androidx.compose.material.icons.outlined.Speed
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.outlined.Timer
 import androidx.compose.material.icons.outlined.Translate
+import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Checkbox
@@ -68,6 +72,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -84,6 +89,9 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.core.os.LocaleListCompat
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.preference.PreferenceManager
 import de.blinkt.openvpn.core.OpenVPNService
 import kotlinx.coroutines.Dispatchers
@@ -97,6 +105,7 @@ import vn.unlimit.vpngate.automode.AutoModeLogStore
 import vn.unlimit.vpngate.automode.AutoModeProtocol
 import vn.unlimit.vpngate.data.model.CollectorLog
 import vn.unlimit.vpngate.history.NetworkType
+import vn.unlimit.vpngate.history.WifiSsidAccess
 import vn.unlimit.vpngate.provider.BaseProvider
 import vn.unlimit.vpngate.repository.ManualCsvImport
 import vn.unlimit.vpngate.repository.ServerListUpdateScheduler
@@ -191,7 +200,7 @@ fun SettingsScreen(
     var dnsPresetId by remember { mutableStateOf(DnsPresets.idFor(dns1, dns2)) }
     var useDomain by remember { mutableStateOf(dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)) }
     var splitRoutingEnabled by remember {
-        mutableStateOf(dataUtil.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_ENABLED, false))
+        mutableStateOf(dataUtil.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_ENABLED, true))
     }
     var splitRoutingCidrs by remember {
         mutableStateOf(dataUtil.getStringSetting(DataUtil.SETTING_SPLIT_ROUTING_BYPASS_CIDRS, "") ?: "")
@@ -236,6 +245,37 @@ fun SettingsScreen(
         )
     }
     var developerMode by remember { mutableStateOf(dataUtil.getDeveloperMode()) }
+    var recordWifiSsid by remember {
+        mutableStateOf(WifiSsidAccess.isEnabled(context) && WifiSsidAccess.hasPermission(context))
+    }
+    var showWifiSsidConsent by remember { mutableStateOf(false) }
+    val wifiSsidPermissionLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.RequestMultiplePermissions(),
+    ) { grants ->
+        val granted = grants[Manifest.permission.ACCESS_FINE_LOCATION] == true
+        WifiSsidAccess.setEnabled(context, granted)
+        recordWifiSsid = granted
+    }
+    LaunchedEffect(Unit) {
+        if (WifiSsidAccess.isEnabled(context) && !WifiSsidAccess.hasPermission(context)) {
+            WifiSsidAccess.setEnabled(context, false)
+            recordWifiSsid = false
+        }
+    }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME &&
+                WifiSsidAccess.isEnabled(context) && !WifiSsidAccess.hasPermission(context)
+            ) {
+                // Permission revoked in Android Settings: fail closed immediately.
+                WifiSsidAccess.setEnabled(context, false)
+                recordWifiSsid = false
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
     var excludedAppsCount by remember { mutableStateOf(excludeAppsManager.getExcludedAppsCount()) }
     var showExcludedApps by remember { mutableStateOf(false) }
     var autoTimeout by remember { mutableStateOf(dataUtil.getAutoModeTimeoutSeconds()) }
@@ -565,7 +605,7 @@ fun SettingsScreen(
                                         remove(kittoku.osc.preference.OscPrefKey.DNS_CUSTOM_ADDRESS_SECONDARY.toString())
                                         putBoolean(kittoku.osc.preference.OscPrefKey.DNS_DO_USE_CUSTOM_SERVER.toString(), false)
                                     }
-                                }
+                                }.apply()
                             },
                         )
                         AnimatedVisibility(
@@ -1312,6 +1352,28 @@ fun SettingsScreen(
                 }
             }
 
+            // ---------------- Optional server-history metadata
+            item {
+                SettingsSection(
+                    title = stringResource(R.string.setting_wifi_ssid_history_title),
+                    icon = Icons.Outlined.Wifi,
+                ) {
+                    SettingSwitchRow(
+                        title = stringResource(R.string.setting_wifi_ssid_history_label),
+                        subtitle = stringResource(R.string.setting_wifi_ssid_history_summary),
+                        icon = Icons.Outlined.Wifi,
+                        checked = recordWifiSsid,
+                        onChecked = { enabled ->
+                            if (enabled) showWifiSsidConsent = true
+                            else {
+                                WifiSsidAccess.setEnabled(context, false)
+                                recordWifiSsid = false
+                            }
+                        },
+                    )
+                }
+            }
+
             // ---------------- Startup + Appearance
             item {
                 SettingsSection(title = stringResource(R.string.setting_theme_label),
@@ -1355,6 +1417,37 @@ fun SettingsScreen(
 
             }
         }
+    }
+
+    // The app-level consent is deliberately separate from Android's permission
+    // dialog: no permission is requested until the user explicitly opts in.
+    if (showWifiSsidConsent) {
+        AlertDialog(
+            onDismissRequest = { showWifiSsidConsent = false },
+            title = { Text(stringResource(R.string.setting_wifi_ssid_consent_title)) },
+            text = { Text(stringResource(R.string.setting_wifi_ssid_consent_message)) },
+            confirmButton = {
+                TextButton(onClick = {
+                    showWifiSsidConsent = false
+                    if (WifiSsidAccess.hasPermission(context)) {
+                        WifiSsidAccess.setEnabled(context, true)
+                        recordWifiSsid = true
+                    } else {
+                        wifiSsidPermissionLauncher.launch(
+                            arrayOf(
+                                Manifest.permission.ACCESS_FINE_LOCATION,
+                                Manifest.permission.ACCESS_COARSE_LOCATION,
+                            ),
+                        )
+                    }
+                }) { Text(stringResource(R.string.apply)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showWifiSsidConsent = false }) {
+                    Text(stringResource(R.string.cancel))
+                }
+            },
+        )
     }
 
     // ---- Dialog Pickers

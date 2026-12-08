@@ -29,7 +29,7 @@ import vn.unlimit.vpngate.models.VPNGateItem
         ServerHistoryEvent::class,
         ServerPerformanceSummary::class,
     ],
-    version = 15,
+    version = 16,
 )
 abstract class AppDatabase: RoomDatabase() {
     abstract fun vpnGateItemDao() : VPNGateItemDao
@@ -433,6 +433,17 @@ abstract class AppDatabase: RoomDatabase() {
                         "`measuredDurationMs` INTEGER NOT NULL, `averageTrafficBps` INTEGER NOT NULL, " +
                         "`peakTrafficBps` INTEGER NOT NULL, `lastTrafficAt` INTEGER, " +
                         "PRIMARY KEY(`hostName`, `protocol`, `networkType`))"
+                )
+            }
+        }
+
+        /** Room 15 -> 16: opt-in SSID snapshot on each server-history event. */
+        val MIGRATION_15_16 = object : Migration(15, 16) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("ALTER TABLE `server_history_event` ADD COLUMN `wifiSsid` TEXT")
+                database.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_server_history_event_hostName_wifiSsid_createdAt` " +
+                        "ON `server_history_event` (`hostName`, `wifiSsid`, `createdAt`)"
                 )
             }
         }
