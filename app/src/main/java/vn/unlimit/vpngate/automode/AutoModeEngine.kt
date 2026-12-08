@@ -229,6 +229,13 @@ object AutoModeEngine {
                         }.getOrNull().orEmpty()
                     }
                 },
+                wifiSsidHistoryProvider = { ssid ->
+                    withContext(Dispatchers.IO) {
+                        runCatching {
+                            app.serverHistoryDao?.wifiSsidHistoryViews(ssid)?.associateBy { it.hostName.trim() }
+                        }.getOrNull().orEmpty()
+                    }
+                },
                 throughputHistoryProvider = { networkType ->
                     withContext(Dispatchers.IO) {
                         runCatching {

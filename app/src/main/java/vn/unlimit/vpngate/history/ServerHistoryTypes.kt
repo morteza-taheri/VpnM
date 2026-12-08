@@ -234,6 +234,14 @@ data class ServerThroughputSampleView(
 internal fun throughputSampleKey(hostName: String, protocolId: String): String =
     "${hostName.trim()}\u001f$protocolId"
 
+/** Per-server outcome snapshot for one exact, user-consented Wi-Fi SSID. */
+data class ServerWifiSsidHistoryView(
+    val hostName: String,
+    val lastQualifiedSuccessAt: Long?,
+    val lastServerFailureAt: Long?,
+    val lastOtherWifiSuccessAt: Long?,
+)
+
 /** Narrow projection for history-aware server ordering. */
 data class ServerHistoryView(
     val hostName: String,

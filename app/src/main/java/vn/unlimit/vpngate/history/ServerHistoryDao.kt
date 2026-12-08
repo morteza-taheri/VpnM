@@ -62,6 +62,20 @@ interface ServerHistoryDao {
     )
     fun historyViews(): List<ServerHistoryView>
 
+    /** Exact-SSID evidence from sustained real-traffic sessions. */
+    @Query(
+        "SELECT hostName AS hostName, " +
+            "MAX(CASE WHEN eventType = 'THROUGHPUT_SAMPLE' AND trafficSessionQualified = 1 " +
+            "AND wifiSsid = :ssid THEN createdAt ELSE NULL END) AS lastQualifiedSuccessAt, " +
+            "MAX(CASE WHEN eventType IN ('SERVER_ABANDONED', 'CONNECTION_LOST') " +
+            "AND outcome = 'FAILURE' AND wifiSsid = :ssid THEN createdAt ELSE NULL END) AS lastServerFailureAt, " +
+            "MAX(CASE WHEN eventType = 'THROUGHPUT_SAMPLE' AND trafficSessionQualified = 1 " +
+            "AND wifiSsid IS NOT NULL AND wifiSsid != :ssid THEN createdAt ELSE NULL END) AS lastOtherWifiSuccessAt " +
+            "FROM server_history_event WHERE networkType = 'WIFI' AND wifiSsid IS NOT NULL " +
+            "GROUP BY hostName",
+    )
+    fun wifiSsidHistoryViews(ssid: String): List<ServerWifiSsidHistoryView>
+
     /** Latest throughput windows for one physical network; bounded to recent observations. */
     @Query(
         "SELECT hostName AS hostName, protocol AS protocol, networkType AS networkType, " +

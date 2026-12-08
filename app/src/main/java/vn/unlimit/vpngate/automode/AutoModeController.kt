@@ -20,6 +20,7 @@ import vn.unlimit.vpngate.history.HistoryRecord
 import vn.unlimit.vpngate.history.NetworkType
 import vn.unlimit.vpngate.history.ServerHistorySink
 import vn.unlimit.vpngate.history.ServerHistoryView
+import vn.unlimit.vpngate.history.ServerWifiSsidHistoryView
 import vn.unlimit.vpngate.history.throughputSampleKey
 import vn.unlimit.vpngate.state.GlobalVpnTracker
 import vn.unlimit.vpngate.state.VpnConnectionStatus
@@ -307,6 +308,7 @@ class AutoModeController(
     private val networkTypeProvider: () -> NetworkType = { NetworkType.UNKNOWN },
     /** Optional user-consented SSID snapshot; null when disabled or unavailable. */
     private val wifiSsidProvider: () -> String? = { null },
+    private val wifiSsidHistoryProvider: suspend (String) -> Map<String, ServerWifiSsidHistoryView> = { emptyMap() },
     /**
      * BLOCK v1.0.77 (REQ-ORIGIN-001): where the origin of the live tunnel is
      * persisted, so D-3's label survives a process death while the tunnel stays
@@ -1170,11 +1172,12 @@ enum class AttemptOutcome {
                     val priorities = protocolPriorityProvider()
                     val history = loadHistory()
                     val networkType = safeNetworkType()
+                    val exactWifiHistory = if (networkType == NetworkType.WIFI) loadWifiSsidHistory(wifiSsidProvider()) else emptyMap()
                     val throughputHistory = loadThroughputHistory(networkType)
                     val all = (overrideServers ?: serverProvider())
                         .withMeasuredThroughput(priorities, history, throughputHistory)
                         .withActiveRtt(priorities)
-                        .sortedForAutoConnect(history, networkType)
+                        .sortedForAutoConnect(history, networkType, wifiSsidHistory = exactWifiHistory)
                     var untried = all.filter {
                         serverKey(it) !in sessionTriedKeys &&
                             usableProtocols(it, priorities).isNotEmpty()
@@ -1338,11 +1341,12 @@ enum class AttemptOutcome {
                 val priorities = protocolPriorityProvider()
                 val history = loadHistory()
                 val networkType = safeNetworkType()
+                val exactWifiHistory = if (networkType == NetworkType.WIFI) loadWifiSsidHistory(wifiSsidProvider()) else emptyMap()
                 val throughputHistory = loadThroughputHistory(networkType)
                 val all = (overrideServers ?: serverProvider())
                     .withMeasuredThroughput(priorities, history, throughputHistory)
                     .withActiveRtt(priorities)
-                    .sortedForAutoConnect(history, networkType)
+                    .sortedForAutoConnect(history, networkType, wifiSsidHistory = exactWifiHistory)
                 var untried = all.filter {
                     serverKey(it) !in sessionTriedKeys &&
                         usableProtocols(it, priorities).isNotEmpty()
@@ -2461,6 +2465,7 @@ enum class AttemptOutcome {
         history: Map<String, ServerHistoryView> = emptyMap(),
         network: NetworkType = NetworkType.UNKNOWN,
         now: Long = System.currentTimeMillis(),
+        wifiSsidHistory: Map<String, ServerWifiSsidHistoryView> = emptyMap(),
     ): List<AutoModeCandidate> {
         val ordered = sortedWith(byQuality).toMutableList()
         var runStart = 0
@@ -2474,7 +2479,7 @@ enum class AttemptOutcome {
             // so it refines the RTT order instead of replacing it. The sort is
             // stable, which is what makes "RTT first, then history, ties keep
             // their order" true rather than merely intended.
-            applyHistoryTieBreak(ordered, runStart, runEnd, history, network)
+            applyHistoryTieBreak(ordered, runStart, runEnd, history, network, wifiSsidHistory)
             runStart = runEnd
         }
         // Traffic-qualified observations are the ranking signal. History only
@@ -2687,10 +2692,11 @@ enum class AttemptOutcome {
         to: Int,
         history: Map<String, ServerHistoryView>,
         network: NetworkType,
+        wifiSsidHistory: Map<String, ServerWifiSsidHistoryView>,
     ) {
-        if (history.isEmpty() || to - from < 2) return
+        if ((history.isEmpty() && wifiSsidHistory.isEmpty()) || to - from < 2) return
         val slice = ordered.subList(from, to)
-        val reordered = slice.sortedWith(historyComparator(history, network))
+        val reordered = slice.sortedWith(historyComparator(history, network, wifiSsidHistory))
         for (i in reordered.indices) slice[i] = reordered[i]
     }
 
@@ -2903,6 +2909,8 @@ enum class AttemptOutcome {
         // runs per server.
         val runNetworkType = safeNetworkType()
         val history = loadHistory()
+        val runWifiSsid = if (runNetworkType == NetworkType.WIFI) wifiSsidProvider() else null
+        val exactWifiHistory = if (runNetworkType == NetworkType.WIFI) loadWifiSsidHistory(runWifiSsid) else emptyMap()
         val throughputHistory = loadThroughputHistory(runNetworkType)
         val throughputRanked = all.withMeasuredThroughput(
             priorities = priorities,
@@ -3037,7 +3045,7 @@ enum class AttemptOutcome {
 
         val qualitySortedByQuality = throughputRanked
             .withActiveRtt(priorities)
-            .sortedForAutoConnect(history, runNetworkType)
+            .sortedForAutoConnect(history, runNetworkType, wifiSsidHistory = exactWifiHistory)
         // An unexpected drop seeds its server as the recovery target. Preserve
         // that target at the head after quality sorting so the remaining
         // protocols on that server are tested before a different server.
@@ -4156,6 +4164,22 @@ enum class AttemptOutcome {
                 "using advertised server speeds",
         )
         emptyMap()
+    }
+
+    private suspend fun loadWifiSsidHistory(ssid: String?): Map<String, ServerWifiSsidHistoryView> {
+        val exactSsid = ssid?.trim()?.takeIf { it.isNotEmpty() } ?: return emptyMap()
+        return try {
+            withTimeoutOrNull(HISTORY_READ_TIMEOUT_MS) { wifiSsidHistoryProvider(exactSsid) }
+                ?: run {
+                    adapter.log("[HISTORY] exact Wi-Fi history read timed out; using general Wi-Fi history")
+                    emptyMap()
+                }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            adapter.log("[HISTORY] exact Wi-Fi history read failed: ${e.javaClass.simpleName}; using general Wi-Fi history")
+            emptyMap()
+        }
     }
 
     private suspend fun loadHistory(): Map<String, ServerHistoryView> = try {

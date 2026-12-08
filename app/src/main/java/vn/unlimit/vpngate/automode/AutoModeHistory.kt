@@ -2,6 +2,7 @@ package vn.unlimit.vpngate.automode
 
 import vn.unlimit.vpngate.history.NetworkType
 import vn.unlimit.vpngate.history.ServerHistoryView
+import vn.unlimit.vpngate.history.ServerWifiSsidHistoryView
 
 /**
  * F.29 §10 — the history-aware ordering, as a **tie-break inside equal quality**.
@@ -93,9 +94,22 @@ internal fun historyTierOf(view: ServerHistoryView?, network: NetworkType): Hist
 internal fun historyComparator(
     history: Map<String, ServerHistoryView>,
     network: NetworkType,
+    wifiSsidHistory: Map<String, ServerWifiSsidHistoryView> = emptyMap(),
 ): Comparator<AutoModeCandidate> = Comparator { left, right ->
     val a = history.viewOf(left)
     val b = history.viewOf(right)
+
+    if (network == NetworkType.WIFI && wifiSsidHistory.isNotEmpty()) {
+        fun wifiTier(candidate: AutoModeCandidate): Int {
+            val host = candidate.hostname?.trim()?.takeIf { it.isNotEmpty() } ?: return 2
+            val evidence = wifiSsidHistory[host] ?: return 2
+            val success = evidence.lastQualifiedSuccessAt
+            if (success != null && (evidence.lastServerFailureAt == null || evidence.lastServerFailureAt <= success)) return 0
+            return if (evidence.lastOtherWifiSuccessAt != null) 1 else 2
+        }
+        val tier = wifiTier(left).compareTo(wifiTier(right))
+        if (tier != 0) return@Comparator tier
+    }
 
     val byTier = historyTierOf(a, network).ordinal.compareTo(historyTierOf(b, network).ordinal)
     if (byTier != 0) return@Comparator byTier
