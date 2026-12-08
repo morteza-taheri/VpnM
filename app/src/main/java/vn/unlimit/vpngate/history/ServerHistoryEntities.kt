@@ -207,6 +207,8 @@ data class ServerProtocolSummary(
         // this index keeps that check a lookup rather than a scan.
         Index(value = ["attemptToken", "eventType"]),
         Index(value = ["hostName", "wifiSsid", "createdAt"]),
+        // The Auto Mode SSID aggregate filters WIFI + non-null SSID, then groups by host.
+        Index(value = ["networkType", "wifiSsid", "hostName", "createdAt"]),
     ],
 )
 data class ServerHistoryEvent(
