@@ -96,8 +96,24 @@ internal fun historyComparator(
     network: NetworkType,
     wifiSsidHistory: Map<String, ServerWifiSsidHistoryView> = emptyMap(),
 ): Comparator<AutoModeCandidate> = Comparator { left, right ->
-    val a = history.viewOf(left)
-    val b = history.viewOf(right)
+    fun adjustedForWifiFallback(candidate: AutoModeCandidate): ServerHistoryView? {
+        val view = history.viewOf(candidate) ?: return null
+        val host = candidate.hostname?.trim().orEmpty()
+        val exact = wifiSsidHistory[host] ?: return view
+        val success = exact.lastQualifiedSuccessAt
+        val invalidated = success != null && exact.lastServerFailureAt != null &&
+            exact.lastServerFailureAt > success
+        // Do not let the aggregate Wi-Fi counters resurrect a stale success
+        // from this very SSID after its later attributable failure.
+        return if (network == NetworkType.WIFI && invalidated && exact.lastOtherWifiSuccessAt == null) {
+            view.copy(
+                successCount = (view.successCount - view.wifiSuccessCount).coerceAtLeast(0),
+                wifiSuccessCount = 0,
+            )
+        } else view
+    }
+    val a = if (network == NetworkType.WIFI && wifiSsidHistory.isNotEmpty()) adjustedForWifiFallback(left) else history.viewOf(left)
+    val b = if (network == NetworkType.WIFI && wifiSsidHistory.isNotEmpty()) adjustedForWifiFallback(right) else history.viewOf(right)
 
     if (network == NetworkType.WIFI && wifiSsidHistory.isNotEmpty()) {
         fun wifiTier(candidate: AutoModeCandidate): Int {
