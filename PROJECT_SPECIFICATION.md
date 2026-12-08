@@ -7939,11 +7939,11 @@ Internet. Expected cases are:
 3. Application data is cleared, removing the locally stored server list.
 
 Emergency sources are **not** a general-purpose backup for ordinary refresh
-failures. If the app already has any locally stored VPN Gate server, or any
-enabled manually configured server, a failed, blocked, partial, or rejected
-routine refresh must preserve the existing list and must not request emergency
-CSV URLs. This remains true even when the primary source returns no records.
-A populated local list is not a reason to invoke emergency sources.
+failures. If the app already has any locally stored VPN Gate server, any enabled legacy
+manual server, or any imported CSV server, a failed, blocked, partial, or
+rejected routine refresh must preserve the existing list and must not request
+emergency CSV URLs. This remains true even when the primary source returns no
+records. A populated local list is not a reason to invoke emergency sources.
 
 The eligibility check must fail closed: if the app cannot reliably determine
 whether local servers exist, it must not assume the list is empty and start an
@@ -7989,9 +7989,10 @@ to add it again.
 - Keep normal dataset validation and the existing safe-write/preservation
   rules; emergency data must not gain privileged acceptance.
 - Regression coverage must prove that an empty list can use configured
-  emergency sources, while a populated VPN Gate list or enabled manual list
-  suppresses the request. `EmergencyBootstrapPolicyTest` covers the four
-  empty/populated list combinations, and T-NEW-82 pins the shared-fetch guard.
+  emergency sources, while a populated VPN Gate list, enabled legacy manual
+  list, or imported manual list suppresses the request.
+  `EmergencyBootstrapPolicyTest` covers these eligibility cases, and T-NEW-82
+  pins the shared-fetch guard.
   Eligibility-query failures fail closed, and coroutine cancellation must be
   propagated rather than swallowed. `ServerListUpdaterTest` also covers
   recovery from a non-empty-but-too-small primary response, an unusable
