@@ -1,6 +1,5 @@
 package vn.unlimit.vpngate.db
 
-import androidx.room.Database
 import androidx.sqlite.db.SupportSQLiteDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -36,7 +35,7 @@ class Migration16to17Test {
 
     @Test
     fun `database schema version is 17`() {
-        assertEquals(17, AppDatabase::class.java.getAnnotation(Database::class.java).version)
+        assertEquals(17, APP_DATABASE_VERSION)
     }
 
     @Test
