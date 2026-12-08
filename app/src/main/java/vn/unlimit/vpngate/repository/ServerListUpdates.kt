@@ -197,19 +197,20 @@ object ServerListUpdates {
      *    and the records still pass through `DatasetIntegrity` on write.
      */
     internal suspend fun emergencyRecords(): List<VpnServerRecord>? {
-        val dao = try {
+        val dao = runCatching {
             vn.unlimit.vpngate.App.instance?.emergencySourceConfigDao
-        } catch (e: Exception) {
-            null
-        } ?: return null
+        }.getOrNull()
 
-        val sources = try {
-            dao.listEnabled()
-        } catch (e: Exception) {
-            CollectorLog.d("Emergency source list unavailable: ${e.message}")
-            return null
+        // The bundled snapshot is independent of user-configured network
+        // sources, so an empty/disabled source table must not prevent offline
+        // first-run bootstrap.
+        val sources = if (dao == null) {
+            emptyList()
+        } else {
+            runCatching { dao.listEnabled() }
+                .onFailure { CollectorLog.d("Emergency source list unavailable: ${it.message}") }
+                .getOrDefault(emptyList())
         }
-        if (sources.isEmpty()) return null
 
         val fetcher = EmergencySourceFetcher()
         val collected = mutableListOf<VpnServerRecord>()
