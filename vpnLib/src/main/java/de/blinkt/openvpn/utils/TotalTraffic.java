@@ -67,6 +67,31 @@ public class TotalTraffic {
         return Long.MAX_VALUE - left < right ? Long.MAX_VALUE : left + right;
     }
 
+    /**
+     * Repairs a stale lifetime value using the persisted current-day total as a
+     * lower bound. This covers traffic recorded by DailyTraffic before a process
+     * was killed while the older OpenVPN implementation had not persisted its
+     * in-memory lifetime counter yet. The non-OpenVPN amount is subtracted by the
+     * caller so bytes are not counted twice.
+     */
+    public static synchronized void ensureAtLeast(Context context, long minimumIn, long minimumOut) {
+        if (inTotal == 0L) {
+            inTotal = Math.max(0L, PropertiesService.getDownloaded(context));
+        }
+        if (outTotal == 0L) {
+            outTotal = Math.max(0L, PropertiesService.getUploaded(context));
+        }
+
+        long correctedIn = Math.max(inTotal, Math.max(0L, minimumIn));
+        long correctedOut = Math.max(outTotal, Math.max(0L, minimumOut));
+        if (correctedIn != inTotal || correctedOut != outTotal) {
+            inTotal = correctedIn;
+            outTotal = correctedOut;
+            PropertiesService.setDownloaded(context, inTotal);
+            PropertiesService.setUploaded(context, outTotal);
+        }
+    }
+
     public static synchronized void saveTotal(Context context) {
         PropertiesService.setDownloaded(context, Math.max(0L, inTotal));
         PropertiesService.setUploaded(context, Math.max(0L, outTotal));
