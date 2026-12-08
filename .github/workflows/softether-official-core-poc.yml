@@ -53,6 +53,11 @@ jobs:
             "cmake;4.1.2"
           echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/30.0.16248370" >> "$GITHUB_ENV"
 
+      - name: Install native build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf autoconf-archive automake libtool libtool-bin pkg-config
+
       - name: Bootstrap vcpkg
         run: |
           git init "$RUNNER_TEMP/vcpkg"
