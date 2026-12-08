@@ -3034,7 +3034,8 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
             }
         }
         LOGD("[SOFTETHER_PERF] phase=tcp_connect elapsed_ms=%llu result=%s",
-             softether_perf_elapsed_ms(tcp_connect_start_ms), tcp_ok ? "success" : "failed");
+             softether_perf_elapsed_ms(tcp_connect_start_ms),
+             force_nat_t ? "skipped" : (tcp_ok ? "success" : "failed"));
 
         if (tcp_ok) {
             // ---- NATIVE-FIX-HANDSHAKE-TIMEOUT (P1) -------------------------
@@ -3100,7 +3101,10 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
         if (result != ERR_NONE) {
             LOGD("TCP+TLS failed (%d); falling back to parallel UDP race", result);
             softether_disconnect(conn);
+            const unsigned long long fallback_race_start_ms = softether_perf_now_ms();
             result = softether_connect_parallel_race(conn, host, resolved_ip, port, connect_host);
+            LOGD("[SOFTETHER_PERF] phase=udp_fallback_race elapsed_ms=%llu result=%d",
+                 softether_perf_elapsed_ms(fallback_race_start_ms), result);
             if (result == ERR_NONE && (conn->socket_fd < 0 || conn->ssl == NULL)) {
                 LOGE("Parallel race returned success but fd=%d ssl=%p is invalid",
                      conn->socket_fd, conn->ssl);
