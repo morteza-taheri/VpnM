@@ -108,16 +108,20 @@ The official Android path may be experimental or have a different release cadenc
 ## Working-branch progress
 
 - [x] Create an isolated branch and draft PR; `main` remains unchanged.
-- [x] Add native monotonic timing for DNS, TLS, transport connect/TLS, protocol login, session setup and total native connect. These timings currently stop at native connection completion; DHCP, TUN establishment and first useful traffic still need separate measurements.
+- [x] Add native monotonic timing for DNS, TCP connect, UDP transport race/fallback, TLS handshake, protocol login, session setup and total native connect. These timings currently stop at native connection completion; DHCP, TUN establishment and first useful traffic still need separate measurements.
+- [x] Add Debug-only global TLS lock wait/hold diagnostics emitted as `[TLS_LOCK_STATS]` at disconnect; no synchronization was removed.
+- [x] Pass stored peer pins through the serialized JNI/native connect API, enforce them before login on primary and NAT-T fallback TLS sessions, and bind additional TLS channels to the primary peer identity.
+- [x] Enforce the same stored pin on reconnect; primary TCP sockets now invoke the registered protector callback before dialing.
+- [ ] Apply the pre-connect protector callback to direct RUDP and NAT-T rendezvous sockets on reconnect; current post-connect protection remains a final fail-closed check for those transports.
 - [x] Make transport socket protection fail closed before TUN installation. The check accepts a valid fallback transport descriptor rather than assuming the requested UDP mode must produce a direct RUDP socket.
 - [ ] Add focused regression tests for missing descriptors and `VpnService.protect()` failure.
 - [x] Add native pin-comparison tests covering match, mismatch, malformed/short fingerprints and overlong stored pins; expose them as an Android instrumentation test (latest CI compile is pending; physical-device execution remains required).
 - [x] Move existing endpoint-pin comparison into Native immediately after the selected TLS handshake and before the first SoftEther login PACK; repeat the check after NAT-T fallback creates a new TLS session.
 - [x] Reject missing peer certificates and malformed/mismatched stored pins before login; add a distinct native/Kotlin error code.
 - [ ] Design an explicit first-use trust confirmation/bootstrap policy. Current first-use TOFU still accepts and stores the first presented certificate, so first-connection MITM risk remains.
-- [ ] Move peer-certificate verification to the native TLS boundary before login/authentication.
+- [x] Move peer-certificate verification to the native TLS boundary before login/authentication.
 - [ ] Run Android CI and physical-device tests for TCP, direct RUDP and NAT-T.
-- [ ] Build and benchmark the official SoftEther Android-core proof of concept.
+- [x] Build the standalone official SoftEther Android POC for arm64-v8a (toolchain/core build gate passed); integration and performance benchmarking remain open.
 
 ## Current confirmed issues to investigate first
 
