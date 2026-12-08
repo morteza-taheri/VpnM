@@ -102,14 +102,14 @@ class EmergencyLadderWiringTest {
             repo.contains("emergencySourceConfigDao") && repo.contains("listEnabled()"),
         )
         assertTrue(
-            "a populated VPN Gate table must suppress emergency fetching",
-            repo.contains("app.vpnGateItemDao.count()") &&
-                repo.contains("storedServerCount > 0"),
+            "the repository must use the shared empty-list policy",
+            repo.contains("EmergencyBootstrapPolicy.shouldFetch") &&
+                repo.contains("app.vpnGateItemDao.count()"),
         )
         assertTrue(
-            "enabled manual servers must also count as a non-empty local list",
+            "enabled manual servers must be included in the shared policy",
             repo.contains("app.manualServerDao.listEnabled()") &&
-                repo.contains("enabledManualCount > 0"),
+                repo.contains("EmergencyBootstrapPolicy.shouldFetch"),
         )
     }
 
@@ -223,7 +223,7 @@ class EmergencyLadderWiringTest {
         assertTrue("the shared fetch seam must inspect enabled manual rows",
             emergency.contains("app.manualServerDao.listEnabled()"))
         assertTrue("a populated list must return before source URLs are read",
-            emergency.indexOf("storedServerCount > 0 || enabledManualCount > 0") in
+            emergency.indexOf("EmergencyBootstrapPolicy.shouldFetch") in
                 0 until emergency.indexOf("app.emergencySourceConfigDao.listEnabled()"))
         assertTrue("an existing local list must be explicitly skipped",
             emergency.contains("Emergency bootstrap skipped: local server list is not empty"))
