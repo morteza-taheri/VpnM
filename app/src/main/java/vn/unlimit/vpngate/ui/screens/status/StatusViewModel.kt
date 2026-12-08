@@ -615,9 +615,10 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
         // old report displayed only TotalTraffic (OpenVPN), which made the
         // lifetime total smaller than a SoftEther/SSTP session.
         TotalTraffic.getTotalTraffic(appContext)
-        // SoftEther and SSTP deliberately use the same legacy preferences
-        // bucket and keys: they are mutually exclusive tunnel backends, so
-        // this is one combined non-OpenVPN lifetime counter, not two counters.
+        // SoftEther and SSTP share a dedicated non-OpenVPN preferences bucket.
+        // It is intentionally separate from OpenVPN's default preferences,
+        // otherwise both backends read/write the same keys and lifetime totals
+        // either overwrite or double-count one another.
         val nonOpenVpn = SoftEtherVpnService.getPersistedTraffic(appContext)
         if (cachedLifetimeTotals == null ||
             TotalTraffic.inTotal != cachedInTotal ||
@@ -745,11 +746,9 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
 
 
     fun clearStatistics() {
-        // Three independent persisted counters back the "total" row, and two of
-        // them are written by the tunnel services, not by TotalTraffic. Clearing
-        // only TotalTraffic left the SoftEther/SSTP totals in place, and the next
-        // getTotalTraffic() read them back from disk — so the numbers the user
-        // asked to erase reappeared. Clear all three sources.
+        // OpenVPN and the combined SoftEther/SSTP backend persist in separate
+        // preference stores. Clear both stores so no backend can restore stale
+        // lifetime values on the next status refresh.
         TotalTraffic.clearTotal(appContext)
         SoftEtherVpnService.clearPersistedTraffic(appContext)
         SstpVpnService.clearPersistedTraffic(appContext)
