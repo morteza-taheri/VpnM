@@ -6,6 +6,8 @@
 - Reference commit: `5be682bda753b65a24b9ee87edf336a105a9a87a`
 - Android project: `SoftEtherVPN-Android/`
 - Android build instructions: `BUILD_ANDROID.md`
+- **Standalone POC build: successful** — GitHub Actions run [#48098881891](https://github.com/morteza-taheri/VpnM/actions/runs/48098881891) built the upstream Android debug APK for arm64-v8a at the pinned commit. Artifact: `softether-official-android-poc-arm64` (14.8 MB; available until 2026-12-22).
+- This is the upstream sample APK, not an integrated VpnM build. It validates the toolchain and upstream Android project compile only; it does not establish VpnM compatibility or comparative speed.
 
 The upstream Android project drives the real SoftEther `src/Mayaqua` + `src/Cedar` core through JNI. Its Android-specific `src/Cedar/VLanAndroid.c` bridges the core's L2 packet adapter to an Android L3 TUN descriptor. It is materially different from the current VpnM `SoftEtherClient/` implementation, which is an independent protocol implementation rather than the official Cedar/Mayaqua client core.
 
