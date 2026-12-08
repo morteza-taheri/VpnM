@@ -36,6 +36,51 @@ static unsigned long long softether_perf_elapsed_ms(unsigned long long start_ms)
     return (now >= start_ms && start_ms != 0ULL) ? now - start_ms : 0ULL;
 }
 
+static int softether_hex_nibble(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+// Check the stored endpoint pin after TLS and before sending any login PACK.
+// First-use remains TOFU, but the peer certificate must always be present.
+static int softether_verify_expected_peer_fingerprint(softether_connection_t* conn) {
+    if (conn == NULL || conn->ssl_ctx == NULL) return ERR_CERTIFICATE_MISMATCH;
+    uint8_t actual[32];
+    if (ssl_get_peer_cert_fingerprint((ssl_context_t*)conn->ssl_ctx, actual, sizeof(actual)) != 0) {
+        LOGE("TLS peer certificate fingerprint unavailable; refusing SoftEther login");
+        return ERR_CERTIFICATE_MISMATCH;
+    }
+    const char* expected = conn->expected_peer_fingerprint;
+    if (expected[0] == '\0') {
+        LOGD("[TOFU] first-use TLS peer certificate present; no stored pin to compare");
+        return ERR_NONE;
+    }
+    if (strlen(expected) != 64) {
+        LOGE("Stored TLS peer fingerprint has invalid length; refusing SoftEther login");
+        return ERR_CERTIFICATE_MISMATCH;
+    }
+    uint8_t expected_bytes[32];
+    for (size_t i = 0; i < 32; ++i) {
+        int hi = softether_hex_nibble(expected[i * 2]);
+        int lo = softether_hex_nibble(expected[i * 2 + 1]);
+        if (hi < 0 || lo < 0) {
+            LOGE("Stored TLS peer fingerprint is malformed; refusing SoftEther login");
+            return ERR_CERTIFICATE_MISMATCH;
+        }
+        expected_bytes[i] = (uint8_t)((hi << 4) | lo);
+    }
+    uint8_t difference = 0;
+    for (size_t i = 0; i < sizeof(actual); ++i) difference |= (uint8_t)(actual[i] ^ expected_bytes[i]);
+    if (difference != 0) {
+        LOGE("TLS peer certificate does not match the stored endpoint pin; refusing login");
+        return ERR_CERTIFICATE_MISMATCH;
+    }
+    LOGD("[TOFU] stored TLS peer certificate pin matched before SoftEther login");
+    return ERR_NONE;
+}
+
 // NATIVE-FIX-HANDSHAKE-TIMEOUT (P1): apply SO_RCVTIMEO / SO_SNDTIMEO to a raw
 // socket fd. Defined in tcp_socket.c.
 //
@@ -1236,6 +1281,7 @@ const char* softether_error_string(int error_code) {
         case ERR_SESSION: return "Session setup failed";
         case ERR_DATA_TRANSMISSION: return "Data transmission failed";
         case ERR_TIMEOUT: return "Operation timed out";
+        case ERR_CERTIFICATE_MISMATCH: return "Server certificate fingerprint mismatch";
         case ERR_UNKNOWN: return "Unknown error";
         default: return "Undefined error";
     }
@@ -3082,6 +3128,13 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
         LOGD("IPv4 server detected: %s", resolved_ip);
     }
 
+    // Verify the selected transport TLS peer before sending VPNCONNECT or any authentication PACK.
+    result = softether_verify_expected_peer_fingerprint(conn);
+    if (result != ERR_NONE) {
+        softether_disconnect(conn);
+        return result;
+    }
+
     // ---- SoftEther Protocol: Steps 1+2 (VPNCONNECT watermark + PACK login) ----
     // If the direct-TCP login is rejected (e.g. a node that only accepts
     // NAT-T/UDP-mode clients, or rejects the TCP path while the relay path
@@ -3146,7 +3199,13 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
                 return result;
             }
             LOGD("Connected via NAT-T + RUDP transport");
-            result = softether_protocol_login(conn, host, username, password, use_tcp);
+            // Re-check the new TLS session before sending credentials over fallback.
+            result = softether_verify_expected_peer_fingerprint(conn);
+            if (result == ERR_NONE) {
+                result = softether_protocol_login(conn, host, username, password, use_tcp);
+            } else {
+                softether_disconnect(conn);
+            }
         }
     }
 
