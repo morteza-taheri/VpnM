@@ -1,6 +1,7 @@
 package vn.unlimit.vpngate.repository
 
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
@@ -882,7 +883,7 @@ class VpnServerRepository(
      */
     private suspend fun hasEmergencySources(): Boolean {
         val app = vn.unlimit.vpngate.App.instance ?: return false
-        return runCatching {
+        return try {
             // First refresh must not race Application's asynchronous default
             // source seed. Await the same serialized seeding operation before
             // deciding whether bootstrap sources are available.
@@ -898,9 +899,12 @@ class VpnServerRepository(
             } else {
                 app.emergencySourceConfigDao.listEnabled().isNotEmpty()
             }
-        }.onFailure { error ->
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
             CollectorLog.d("Emergency bootstrap eligibility check failed: ${error.message}")
-        }.getOrDefault(false)
+            false
+        }
     }
 
     /** v1.0.45: a readable network handle for a rung, for failure diagnostics. */
