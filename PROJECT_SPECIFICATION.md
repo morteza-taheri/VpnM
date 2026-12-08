@@ -5,8 +5,8 @@
 > **Canonical repository name:** `SoftEthergai` (see §2.6 for local mirrors)
 **Branch:** `main`
 **HEAD:** `744767c` (`release: v2.4.14 (versionCode 147) - deep-audit remediation`), recorded 2026-10-31. The v1.0.64–v1.0.77 work is recorded in §12.8–§12.11; §1.6.x entries keep their original HEAD fields as history.
-**Document version:** 1.0.77
-**Last updated:** 2026-10-31
+**Document version:** 1.0.78
+**Last updated:** 2026-12-08
 
 > **Document status:** This is a living specification created from the read-only audit completed at lifecycle stage F.28AD-B. It captures the verified repository state, the architecture that was audited, the F.28-family defect history, the current native-lifetime and teardown-completion design, and the open requirements (including F.28AA, which is completed). All source files were inspected at HEAD; no code or configuration was modified in producing this document.
 
@@ -7921,3 +7921,78 @@ A green CI result will establish automated verification only; physical-device
 validation of SSID permission/visibility and network transitions remains
 required. This change does not alter protocol selection, ranking policy,
 connection timeout behaviour, or `main`.
+
+
+## 12.19 — Emergency server sources are bootstrap-only (2026-12-08)
+
+This section records the owner's explicit product decision. It supersedes any
+older wording in this document or `SERVER_SOURCE_ARCHITECTURE.md` that describes
+emergency CSV sources as a routine fallback whenever a live refresh fails.
+
+### 12.19.1 — Intended purpose and activation conditions
+
+Emergency CSV sources exist only to recover an **empty local server list** so
+the user can obtain an initial usable server and connect to the uncensored
+Internet. Expected cases are:
+
+1. First application launch, before any server has been downloaded.
+2. The user deliberately removes every server from the local list.
+3. Application data is cleared, removing the locally stored server list.
+
+Emergency sources are **not** a general-purpose backup for ordinary refresh
+failures. If the app already has any locally stored VPN Gate server, or any
+enabled manually configured server, a failed, blocked, partial, or rejected
+routine refresh must preserve the existing list and must not request emergency
+CSV URLs. This remains true even when the primary source returns no records.
+A populated local list is not a reason to invoke emergency sources.
+
+The eligibility check must fail closed: if the app cannot reliably determine
+whether local servers exist, it must not assume the list is empty and start an
+emergency request.
+
+### 12.19.2 — Network routing
+
+Emergency bootstrap must not introduce a special physical-network bypass.
+It uses the existing default network routing of the application. In
+particular, do not bind emergency requests to a NOT_VPN/physical network merely
+because an ordinary fetch failed while a VPN is active. The normal collector
+routing policy remains authoritative.
+
+### 12.19.3 — Settings behaviour and user-facing explanation
+
+The Settings section is named **Emergency Bootstrap Sources**. It allows the
+user to enable/disable configured sources, remove them, restore the bundled
+default source, and add another HTTP(S) CSV source. Its description must make
+the empty-list-only rule explicit and must state that routine update failures
+do not trigger emergency requests while saved servers exist.
+
+The default source remains preconfigured and enabled on a fresh installation.
+Removing it is a deliberate user choice; it is not silently recreated by the
+one-shot seed. The explicit **Restore default source** action remains the way
+to add it again.
+
+### 12.19.4 — Implementation and regression requirements
+
+- Enforce the empty-list rule at the shared emergency-fetch boundary so both
+  `VpnServerRepository` and the legacy `ServerListUpdater` emergency hook
+  obey the same policy.
+- Consider both persisted VPN Gate rows and enabled manual-server rows when
+  deciding whether the user already has a usable local list.
+- Do not issue emergency HTTP requests when either category contains a row.
+- Keep normal dataset validation and the existing safe-write/preservation
+  rules; emergency data must not gain privileged acceptance.
+- Regression coverage must prove that an empty list can use configured
+  emergency sources, while a populated VPN Gate list or enabled manual list
+  suppresses the request. Also cover a failure to inspect local state (fail
+  closed) and verify that Settings copy describes the actual behaviour.
+- Keep this bootstrap feature separate from routine mirror/API discovery and
+  from the normal VPN/physical transport selection.
+
+Implementation has been updated on
+`feature/wifi-ssid-aware-server-ranking`: the shared
+`ServerListUpdates.emergencyRecords()` boundary checks the Room VPN Gate row
+count and enabled manual-server rows before reading configured source URLs.
+The repository ladder performs the same eligibility check before entering the
+emergency rung. Targeted regression tests and CI verification are tracked by
+the corresponding branch commits; physical-device first-launch and
+all-servers-removed validation remain required before release.
