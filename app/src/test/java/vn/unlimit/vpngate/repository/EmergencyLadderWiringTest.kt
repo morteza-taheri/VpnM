@@ -107,8 +107,13 @@ class EmergencyLadderWiringTest {
                 repo.contains("app.vpnGateItemDao.count()"),
         )
         assertTrue(
-            "enabled manual servers must be included in the shared policy",
+            "enabled legacy manual servers must be included in the shared policy",
             repo.contains("app.manualServerDao.listEnabled()") &&
+                repo.contains("EmergencyBootstrapPolicy.shouldFetch"),
+        )
+        assertTrue(
+            "imported manual servers must also suppress emergency bootstrap",
+            repo.contains("app.manualImportStore?.items()?.size") &&
                 repo.contains("EmergencyBootstrapPolicy.shouldFetch"),
         )
     }
@@ -220,8 +225,10 @@ class EmergencyLadderWiringTest {
 
         assertTrue("the shared fetch seam must inspect persisted VPN Gate rows",
             emergency.contains("app.vpnGateItemDao.count()"))
-        assertTrue("the shared fetch seam must inspect enabled manual rows",
+        assertTrue("the shared fetch seam must inspect enabled legacy manual rows",
             emergency.contains("app.manualServerDao.listEnabled()"))
+        assertTrue("the shared fetch seam must inspect imported manual rows",
+            emergency.contains("app.manualImportStore?.items()?.size"))
         assertTrue("a populated list must return before source URLs are read",
             emergency.indexOf("EmergencyBootstrapPolicy.shouldFetch") in
                 0 until emergency.indexOf("app.emergencySourceConfigDao.listEnabled()"))
