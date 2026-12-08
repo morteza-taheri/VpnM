@@ -93,6 +93,7 @@ native_test_result_t test_rudp_ref_balance(void);
 native_test_result_t test_softether_connect_with_hub_takes_lock(void);
 // N-16-B: softether_reconnect with no stored server info returns cleanly.
 native_test_result_t test_reconnect_no_info_returns(void);
+native_test_result_t test_peer_fingerprint_pin(void);
 
 // Utility functions
 void test_result_init(native_test_result_t* result, bool success, int error_code, 
