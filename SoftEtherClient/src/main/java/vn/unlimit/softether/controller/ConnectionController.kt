@@ -748,6 +748,12 @@ class ConnectionController(
 
         if (result != 0) {
             currentState = ConnectionState.ERROR
+            if (result == SoftEtherError.ERR_CERTIFICATE_MISMATCH) {
+                // A peer-identity failure is deterministic and must not enter the
+                // ordinary reconnect retry budget. No credentials were sent.
+                isCancelled.set(true)
+                onError("Server TLS identity could not be verified")
+            }
             throw Exception("Connection failed: ${SoftEtherError.getErrorString(result)} ($result)")
         }
 
