@@ -13,8 +13,8 @@ import vn.unlimit.vpngate.history.ServerWifiSsidHistoryView
  * These tests exercise the pure comparator and the tier mapping. The
  * controller-level guarantees (history only permutes inside an equal-quality
  * window, the reachability gate still runs afterwards, protocol priority is
- * untouched) are covered by `AutoModeHistoryOrderingControllerTest`, which
- * drives the real `sortedForAutoConnect`.
+ * untouched) are covered by `AutoModeControllerTest`, which drives the real
+ * `sortedForAutoConnect`.
  */
 class AutoModeHistoryOrderingTest {
 
