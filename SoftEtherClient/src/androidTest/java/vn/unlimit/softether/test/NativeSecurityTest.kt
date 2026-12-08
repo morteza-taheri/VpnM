@@ -21,6 +21,6 @@ class NativeSecurityTest {
     @Test
     fun nativePeerFingerprintPinValidation() {
         val result = nativeTestPeerFingerprintPin()
-        assertTrue("Native TLS pin validation failed: ${result.message}", result.success)
+        assertTrue("Native TLS pin validation failed: ${result.errorMessage}", result.success)
     }
 }
