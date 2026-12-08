@@ -3404,6 +3404,12 @@ int softether_connect_with_hub(softether_connection_t* conn, const char* host, i
     if (conn == NULL) {
         return ERR_UNKNOWN;
     }
+    // Never silently truncate a persisted pin into a different 64-hex value.
+    if (expected_peer_fingerprint != NULL &&
+        strlen(expected_peer_fingerprint) >= sizeof(conn->expected_peer_fingerprint)) {
+        LOGE("Stored TLS peer fingerprint exceeds the SHA-256 hex length; refusing connect");
+        return ERR_CERTIFICATE_MISMATCH;
+    }
 
     pthread_mutex_lock(&conn->connect_mutex);
     // Update the endpoint pin under the same serialization lock as the connect
