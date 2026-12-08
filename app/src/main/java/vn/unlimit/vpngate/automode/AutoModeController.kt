@@ -2475,15 +2475,9 @@ enum class AttemptOutcome {
         wifiSsidHistory: Map<String, ServerWifiSsidHistoryView> = emptyMap(),
     ): List<AutoModeCandidate> {
         val ordered = sortedWith(byQuality).toMutableList()
-        // Exact Wi-Fi history is the outermost server-ranking key: preserve
-        // quality/RTT order inside each evidence tier, but never let a faster
-        // unexplored server jump ahead of a proven server for this Wi-Fi.
-        // sortedBy is stable, so each tier retains the existing byQuality order.
-        if (network == NetworkType.WIFI && wifiSsidHistory.isNotEmpty()) {
-            val tierOrdered = ordered.sortedBy { wifiSsidTierOf(it, wifiSsidHistory) }
-            ordered.clear()
-            ordered.addAll(tierOrdered)
-        }
+        // SSID evidence is deliberately applied only by applyHistoryTieBreak
+        // inside each equal-byQuality window below. A same-SSID success must
+        // never move a lower-quality server ahead of a better measured server.
         var runStart = 0
         while (runStart < ordered.size) {
             var runEnd = runStart + 1
