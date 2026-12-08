@@ -7895,3 +7895,29 @@ without explicit approval.
 - The emergency-server bootstrap work (PR #17) remains a later priority:
   complete the SSID/branch integration and its verification first, then return
   to the emergency-server list issue.
+
+### 12.18.6 — Traffic-session network identity snapshot (2026-12-08)
+
+A verified Auto Mode tunnel now captures its physical network identity once when
+the Connected state is published. The snapshot contains the classified network
+type and, only for Wi-Fi, the consent/permission-gated SSID value. Every traffic
+monitor sample for that tunnel uses this immutable snapshot.
+
+A later Wi-Fi-to-cellular transition, roaming event, or SSID change therefore
+cannot relabel samples from the already-running traffic session. If the SSID is
+unavailable at capture time, it remains null for that session; the monitor does
+not retry the read and guess a later network identity. Cellular and UNKNOWN
+sessions never store an SSID.
+
+Implementation:
+- `TrafficNetworkSnapshot` is the immutable capture boundary.
+- `AutoModeEngine` captures it when handling the tunnel's Connected state and
+  uses it for every `THROUGHPUT_SAMPLE`.
+- `TrafficNetworkSnapshotTest` covers network changes after capture,
+  unavailable SSID, cellular isolation, and a failed network-type read.
+
+Verification status: the targeted tests and the full Android CI run are pending.
+A green CI result will establish automated verification only; physical-device
+validation of SSID permission/visibility and network transitions remains
+required. This change does not alter protocol selection, ranking policy,
+connection timeout behaviour, or `main`.
