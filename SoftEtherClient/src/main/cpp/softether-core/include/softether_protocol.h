@@ -329,6 +329,7 @@ int softether_connect_with_hub(softether_connection_t* conn, const char* host, i
                                const char* client_host_name, const char* client_ip_address, int client_port,
                                const char* server_host_name, const char* server_ip_address, int server_port,
                                const char* expected_peer_fingerprint);
+int softether_compare_peer_fingerprint_hex(const uint8_t actual[32], const char* expected_hex);
 void softether_disconnect(softether_connection_t* conn);
 
 // State management
