@@ -278,6 +278,30 @@ class AutoModeHistoryOrderingTest {
     }
 
     @Test
+    fun `global Wi-Fi tier key orders exact SSID then other Wi-Fi then unexplored`() {
+        val evidence = mapOf(
+            "exact" to ServerWifiSsidHistoryView("exact", 900L, null, null),
+            "other" to ServerWifiSsidHistoryView("other", null, null, 800L),
+            "new" to ServerWifiSsidHistoryView("new", null, null, null),
+        )
+        val input = listOf(candidate("new"), candidate("other"), candidate("exact"))
+        val sorted = input.sortedBy { wifiSsidTierOf(it, evidence) }
+        assertEquals(listOf("exact", "other", "new"), sorted.names())
+    }
+
+    @Test
+    fun `invalidated exact SSID success uses other Wi-Fi tier globally`() {
+        val evidence = mapOf(
+            "stale" to ServerWifiSsidHistoryView("stale", 700L, 900L, 850L),
+            "exact" to ServerWifiSsidHistoryView("exact", 800L, null, null),
+            "new" to ServerWifiSsidHistoryView("new", null, null, null),
+        )
+        val input = listOf(candidate("new"), candidate("stale"), candidate("exact"))
+        val sorted = input.sortedBy { wifiSsidTierOf(it, evidence) }
+        assertEquals(listOf("exact", "stale", "new"), sorted.names())
+    }
+
+    @Test
     fun `exact Wi-Fi evidence does not change cellular ranking`() {
         val ssid = mapOf("a" to ServerWifiSsidHistoryView("a", 900L, null, null))
         val history = mapOf(
