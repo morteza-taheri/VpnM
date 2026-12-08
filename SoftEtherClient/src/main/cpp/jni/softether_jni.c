@@ -324,11 +324,6 @@ JNIEXPORT jint JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeCo
     }
     
     softether_connection_t* conn = (softether_connection_t*)handle;
-    // Empty pin means first-use TOFU. Native code still requires a peer certificate
-    // and checks any existing pin before protocol login/authentication.
-    snprintf(conn->expected_peer_fingerprint, sizeof(conn->expected_peer_fingerprint),
-             "%s", expected_peer_fingerprint_str);
-
     // N-16: connect_mutex is now held by softether_connect_with_hub itself;
     // see softether_protocol.c. The lock used to live here, which left
     // nativeConnect() and softether_reconnect() — the other two paths into
@@ -337,7 +332,8 @@ JNIEXPORT jint JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeCo
         client_product_name_str, client_version_str, (int)clientBuild,
         client_os_name_str, client_os_version_str, client_os_product_id_str,
         client_host_name_str, client_ip_address_str, (int)clientPort,
-        server_host_name_str, server_ip_address_str, (int)serverPort);
+        server_host_name_str, server_ip_address_str, (int)serverPort,
+        expected_peer_fingerprint_str);
     
     (*env)->ReleaseStringUTFChars(env, host, host_str);
     (*env)->ReleaseStringUTFChars(env, username, username_str);
