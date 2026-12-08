@@ -116,6 +116,7 @@ endif()
 # symbolicate (that is why this is scoped to the else() below and not applied
 # globally).
 if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+    target_compile_definitions(softether PRIVATE SOFTETHER_PROFILE_TLS_LOCKS=1)
     target_compile_options(softether PRIVATE -g -O0)
 else()
     target_compile_options(softether PRIVATE -O2)
@@ -174,6 +175,9 @@ if(BUILD_TESTING)
     endif()
 
     # Compiler flags for test library
+    if(CMAKE_BUILD_TYPE STREQUAL "Debug")
+        target_compile_definitions(softether_test PRIVATE SOFTETHER_PROFILE_TLS_LOCKS=1)
+    endif()
     target_compile_options(softether_test PRIVATE
         -Wall
         -Wno-unused-parameter
