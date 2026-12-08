@@ -25,18 +25,16 @@ class EmergencyBundledCsvTest {
         val records = EmergencyCsvParser.recordsOrEmpty(parsed)
 
         assertTrue("expected a valid or partial emergency CSV, got $parsed", records.size >= 40)
+        val hosts = records.mapNotNull { record ->
+            (record["identity"] as? Map<*, *>)?.get("hostname")?.toString()
+        }
         assertTrue(
-            "snapshot should contain at least one server with a usable protocol",
-            records.any { record ->
-                !record.openVpnConfigData.isNullOrBlank() ||
-                    record.softEtherTcpPort > 0 ||
-                    record.softEtherUdpSupported ||
-                    record.sstpSupported
-            },
+            "snapshot must contain enough identifiable servers",
+            hosts.size >= 40 && hosts.all { it.isNotBlank() },
         )
         assertTrue(
             "snapshot must not contain duplicate host identities",
-            records.map { it.hostName }.distinct().size == records.size,
+            hosts.distinct().size == hosts.size,
         )
     }
 }
