@@ -49,7 +49,8 @@ object WifiSsidAccess {
         val ctx = context?.applicationContext ?: return null
         if (!isEnabled(ctx)) return null
         if (!hasPermission(ctx)) {
-            setEnabled(ctx, false)
+            val app = vn.unlimit.vpngate.App.instance
+            if (app != null) app.disableWifiSsidRecording() else setEnabled(ctx, false)
             return null
         }
 
