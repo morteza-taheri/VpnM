@@ -1246,6 +1246,7 @@ static int perform_tls_handshake(softether_connection_t* conn, const char* hostn
     if (conn == NULL || conn->socket_fd < 0) {
         return ERR_TLS_HANDSHAKE;
     }
+    const unsigned long long tls_start_ms = softether_perf_now_ms();
 
     LOGD("Starting TLS handshake with %s", hostname);
     conn->state = STATE_TLS_HANDSHAKE;
@@ -1269,6 +1270,8 @@ static int perform_tls_handshake(softether_connection_t* conn, const char* hostn
     ssl_context_t* ssl_ctx = ssl_create_client();
     if (ssl_ctx == NULL) {
         LOGE("Failed to create SSL context");
+        LOGD("[SOFTETHER_PERF] phase=tls_handshake elapsed_ms=%llu result=context_error",
+             softether_perf_elapsed_ms(tls_start_ms));
         return ERR_TLS_HANDSHAKE;
     }
 
@@ -1284,6 +1287,8 @@ static int perform_tls_handshake(softether_connection_t* conn, const char* hostn
         int stalled = (hs_errno == EAGAIN || hs_errno == EWOULDBLOCK) ? 1 : 0;
         LOGE("SSL handshake failed (errno=%d%s)", hs_errno,
              stalled ? " - socket timeout, server did not answer" : "");
+        LOGD("[SOFTETHER_PERF] phase=tls_handshake elapsed_ms=%llu result=failed",
+             softether_perf_elapsed_ms(tls_start_ms));
         ssl_destroy(ssl_ctx);
         conn->ssl_ctx = NULL;
         return stalled ? ERR_TIMEOUT : ERR_TLS_HANDSHAKE;
@@ -1296,6 +1301,8 @@ static int perform_tls_handshake(softether_connection_t* conn, const char* hostn
     setsockopt(conn->socket_fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
     
     LOGD("TLS handshake successful");
+    LOGD("[SOFTETHER_PERF] phase=tls_handshake elapsed_ms=%llu result=success",
+         softether_perf_elapsed_ms(tls_start_ms));
     return ERR_NONE;
 }
 
