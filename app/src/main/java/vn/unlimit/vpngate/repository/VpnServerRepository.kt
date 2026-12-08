@@ -883,14 +883,23 @@ class VpnServerRepository(
      */
     private suspend fun hasEmergencySources(): Boolean {
         val app = vn.unlimit.vpngate.App.instance ?: return false
-        return runCatching {
+        val configured = runCatching {
             // First refresh must not race Application's asynchronous default
             // source seed. Await the same serialized seeding operation before
-            // deciding that no emergency source is configured.
+            // deciding whether network sources are configured.
             app.ensureEmergencyDefaultSeeded()
             app.emergencySourceConfigDao.listEnabled().isNotEmpty()
         }.onFailure { error ->
             CollectorLog.d("Emergency source check failed: ${error.message}")
+        }.getOrDefault(false)
+        if (configured) return true
+
+        // The APK snapshot is an offline emergency source even when the user
+        // has no enabled network source or the default seed could not be read.
+        runCatching {
+            app.assets.open("emergency/Servers.csv").use { true }
+        }.onFailure {
+            CollectorLog.d("Bundled emergency snapshot missing: ${it.message}")
         }.getOrDefault(false)
     }
 

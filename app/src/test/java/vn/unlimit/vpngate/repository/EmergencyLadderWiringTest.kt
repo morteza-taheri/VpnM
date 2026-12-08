@@ -95,8 +95,12 @@ class EmergencyLadderWiringTest {
         )
 
         assertTrue(
-            "the real decision must consult the DAO, not a constant",
+            "the real decision must consult the DAO",
             repo.contains("emergencySourceConfigDao") && repo.contains("listEnabled()"),
+        )
+        assertTrue(
+            "the bundled offline snapshot must also make the emergency rung available",
+            repo.contains("app.assets.open(\"emergency/Servers.csv\")"),
         )
     }
 

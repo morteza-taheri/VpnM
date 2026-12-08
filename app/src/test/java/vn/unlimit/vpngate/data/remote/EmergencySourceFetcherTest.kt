@@ -188,6 +188,47 @@ class EmergencySourceFetcherTest {
         assertTrue(fetcher.fetch(url) is EmergencySourceFetcher.FetchResult.Success)
     }
 
+    @Test
+    fun `built in GitHub source falls back to jsDelivr after raw host fails`() = runBlocking {
+        val cdn = EmergencySourceFallbacks.DEFAULT_JSDELIVR_URL
+        val fake = FakeFetcher(
+            response(status = 503, body = null),
+            response(status = 503, body = null),
+            HttpResponse(
+                requestedUrl = cdn,
+                finalUrl = cdn,
+                status = 200,
+                contentType = "text/csv",
+                body = "HostName,IP\\n1.2.3.4,h\\n",
+                redirectRejected = false,
+                redirectRejectionReason = null,
+            ),
+        )
+
+        val result = EmergencySourceFetcher(fake)
+            .fetch(EmergencySourceFallbacks.DEFAULT_GITHUB_URL)
+
+        assertTrue("expected CDN Success, got $result", result is EmergencySourceFetcher.FetchResult.Success)
+        assertEquals(
+            listOf(
+                EmergencySourceFallbacks.DEFAULT_GITHUB_URL,
+                EmergencySourceFallbacks.DEFAULT_GITHUB_URL,
+                cdn,
+            ),
+            fake.urls,
+        )
+        assertEquals(setOf("raw.githubusercontent.com"), fake.policies[0]?.allowedAuthorities)
+        assertEquals(setOf("cdn.jsdelivr.net"), fake.policies[2]?.allowedAuthorities)
+    }
+
+    @Test
+    fun `user configured emergency URL is never rewritten to a public mirror`() = runBlocking {
+        val fake = FakeFetcher(response())
+        EmergencySourceFetcher(fake).fetch(url)
+
+        assertEquals(listOf(url), fake.urls)
+    }
+
     // ── retry ─────────────────────────────────────────────────────────────
 
     @Test

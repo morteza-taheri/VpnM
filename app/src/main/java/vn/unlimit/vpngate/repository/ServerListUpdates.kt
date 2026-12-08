@@ -197,19 +197,20 @@ object ServerListUpdates {
      *    and the records still pass through `DatasetIntegrity` on write.
      */
     internal suspend fun emergencyRecords(): List<VpnServerRecord>? {
-        val dao = try {
+        val dao = runCatching {
             vn.unlimit.vpngate.App.instance?.emergencySourceConfigDao
-        } catch (e: Exception) {
-            null
-        } ?: return null
+        }.getOrNull()
 
-        val sources = try {
-            dao.listEnabled()
-        } catch (e: Exception) {
-            CollectorLog.d("Emergency source list unavailable: ${e.message}")
-            return null
+        // The bundled snapshot is independent of user-configured network
+        // sources, so an empty/disabled source table must not prevent offline
+        // first-run bootstrap.
+        val sources = if (dao == null) {
+            emptyList()
+        } else {
+            runCatching { dao.listEnabled() }
+                .onFailure { CollectorLog.d("Emergency source list unavailable: ${it.message}") }
+                .getOrDefault(emptyList())
         }
-        if (sources.isEmpty()) return null
 
         val fetcher = EmergencySourceFetcher()
         val collected = mutableListOf<VpnServerRecord>()
@@ -247,6 +248,45 @@ object ServerListUpdates {
                     "Emergency source ${config.url} body of ${fetched.length} chars exceeds " +
                         "${EmergencySourceFetcher.MAX_BODY_CHARS}",
                 )
+            }
+        }
+
+        // Final offline bootstrap rung: the APK carries a compact, validated
+        // snapshot so a clean install can still populate its first server list
+        // when both GitHub and its CDN are unreachable. It is only consulted
+        // when every configured network source yielded no usable records.
+        if (collected.isEmpty()) {
+            val bundledText = runCatching {
+                vn.unlimit.vpngate.App.instance?.assets
+                    ?.open("emergency/Servers.csv")
+                    ?.bufferedReader(Charsets.UTF_8)
+                    ?.use { it.readText() }
+            }.onFailure {
+                CollectorLog.d("Bundled emergency CSV unavailable: ${it.message}")
+            }.getOrNull()
+
+            if (!bundledText.isNullOrBlank()) {
+                when (
+                    val parsed = EmergencyCsvParser.parse(
+                        bundledText,
+                        SourceIdentity.EMERGENCY_TAG,
+                    )
+                ) {
+                    is EmergencyCsvParser.Result.Valid,
+                    is EmergencyCsvParser.Result.Partial,
+                    -> {
+                        val bundledRecords = EmergencyCsvParser.recordsOrEmpty(parsed)
+                        if (bundledRecords.isNotEmpty()) {
+                            CollectorLog.d(
+                                "Emergency bundled snapshot supplied ${bundledRecords.size} records",
+                            )
+                            collected.addAll(bundledRecords)
+                        }
+                    }
+                    is EmergencyCsvParser.Result.Malformed -> CollectorLog.d(
+                        "Bundled emergency CSV rejected: ${parsed.reason}",
+                    )
+                }
             }
         }
 

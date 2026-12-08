@@ -50,28 +50,38 @@ class EmergencySourceFetcher(
      *   because the configuration was written at a different time.
      */
     suspend fun fetch(url: String): FetchResult {
-        val identity = SourceUrl.parse(url, SourceKind.EMERGENCY_CSV)
-            ?: return FetchResult.NetworkError("not a usable http(s) source url")
+        val candidates = EmergencySourceFallbacks.candidates(url)
+        var last: FetchResult = FetchResult.NetworkError("no usable emergency source")
 
-        var last: FetchResult = FetchResult.NetworkError("no attempt was made")
-
-        // §2.6: "Emergency: existing pair; retry each enabled source once",
-        // under one deadline so a cascading fallback cannot run unbounded.
-        val outcome = withTimeoutOrNull(DEADLINE_MS) {
-            for (attempt in 1..ATTEMPTS) {
-                val result = attempt(identity)
-                last = result
-                if (result is FetchResult.Success) return@withTimeoutOrNull result
-                CollectorLog.d(
-                    "Emergency source attempt $attempt/$ATTEMPTS for ${identity.url}: $result",
-                )
+        // Each host is validated independently and receives its own redirect
+        // authority. A failure on raw.githubusercontent.com therefore cannot
+        // cause a redirect to, or trust, an unrelated host.
+        for (candidate in candidates) {
+            val identity = SourceUrl.parse(candidate, SourceKind.EMERGENCY_CSV)
+            if (identity == null) {
+                last = FetchResult.NetworkError("not a usable http(s) source url")
+                continue
             }
-            last
-        }
 
-        return outcome ?: FetchResult.NetworkError(
-            "deadline of ${DEADLINE_MS}ms exceeded for ${identity.url}",
-        )
+            val outcome = withTimeoutOrNull(DEADLINE_MS) {
+                var candidateResult: FetchResult = FetchResult.NetworkError("no attempt was made")
+                for (attempt in 1..ATTEMPTS) {
+                    val result = attempt(identity)
+                    candidateResult = result
+                    if (result is FetchResult.Success) return@withTimeoutOrNull result
+                    CollectorLog.d(
+                        "Emergency source attempt $attempt/$ATTEMPTS for ${identity.url}: $result",
+                    )
+                }
+                candidateResult
+            }
+            last = outcome ?: FetchResult.NetworkError(
+                "deadline of ${DEADLINE_MS}ms exceeded for ${identity.url}",
+            )
+            if (last is FetchResult.Success) return last
+            CollectorLog.d("Emergency source candidate failed: ${identity.url}: $last")
+        }
+        return last
     }
 
     private suspend fun attempt(identity: SourceIdentity): FetchResult {
