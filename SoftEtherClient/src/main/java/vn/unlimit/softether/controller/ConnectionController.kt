@@ -1480,6 +1480,13 @@ class ConnectionController(
             val reconnectClientInfo = buildClientInfo(0)
             // [DIAG] T5-SLOT diagnosis — LOG-ONLY (no behavior change). See the matching
             // entry/exit pair in performConnectInner().
+            val reconnectServerKey = ServerKey(
+                hostname = config.serverHost,
+                ip = config.serverHost,
+                port = config.serverPort,
+            )
+            val reconnectExpectedPeerFingerprint =
+                fingerprintStore.lookup(reconnectServerKey).orEmpty()
             val diagAttemptId = nativeLease?.attemptId ?: -1L
             val diagEntryMs = System.currentTimeMillis()
             var diagOutcome: String? = null
@@ -1496,7 +1503,8 @@ class ConnectionController(
                     reconnectClientInfo.productName, reconnectClientInfo.productVersion, reconnectClientInfo.productBuild,
                     reconnectClientInfo.osName, reconnectClientInfo.osVersion, reconnectClientInfo.osProductId,
                     reconnectClientInfo.hostName, reconnectClientInfo.clientIpAddress, reconnectClientInfo.clientPort,
-                    reconnectClientInfo.serverHostName, reconnectClientInfo.serverIpAddress, reconnectClientInfo.serverPort
+                    reconnectClientInfo.serverHostName, reconnectClientInfo.serverIpAddress, reconnectClientInfo.serverPort,
+                    reconnectExpectedPeerFingerprint
                 ).also { diagOutcome = "result=$it" }
             } finally {
                 stopNativeStateMonitor()
@@ -1510,6 +1518,13 @@ class ConnectionController(
             }
 
             if (result != 0) {
+                if (result == SoftEtherError.ERR_CERTIFICATE_MISMATCH) {
+                    currentState = ConnectionState.ERROR
+                    isCancelled.set(true)
+                    claimAndDestroyNativeHandle()
+                    onError("Server TLS identity could not be verified")
+                    return
+                }
                 throw Exception("Reconnection failed with error code: $result")
             }
 
@@ -1543,34 +1558,25 @@ class ConnectionController(
                 return
             }
 
-            // Protect VPN socket from routing through TUN
+            // Verify that every active primary transport descriptor is protected.
+            // The native socket-protector callback is also armed before connects;
+            // this post-connect pass is a final fail-closed assertion.
             val socketFd = client.nativeGetSocketFd(nativeHandle)
-            if (socketFd >= 0) {
-                if (!service.protect(socketFd)) {
-                    Log.e(TAG, "Failed to protect VPN socket fd=$socketFd during reconnect")
-                } else {
-                    Log.d(TAG, "VPN socket fd=$socketFd protected during reconnect")
-                }
-            }
-
-            // Protect RUDP UDP socket
             val rudpFd = client.nativeGetRudpSocketFd(nativeHandle)
-            if (rudpFd >= 0) {
-                if (!service.protect(rudpFd)) {
-                    Log.e(TAG, "Failed to protect RUDP socket fd=$rudpFd during reconnect")
-                } else {
-                    Log.d(TAG, "RUDP socket fd=$rudpFd protected during reconnect")
-                }
-            }
-
-            // Protect NAT-T RUDP transport UDP socket during reconnect
             val natTUdpFd = client.nativeGetNatTUdpSocketFd(nativeHandle)
-            if (natTUdpFd >= 0) {
-                if (!service.protect(natTUdpFd)) {
-                    Log.e(TAG, "Failed to protect NAT-T UDP socket fd=$natTUdpFd during reconnect")
-                } else {
-                    Log.d(TAG, "NAT-T UDP socket fd=$natTUdpFd protected during reconnect")
+            val transportSockets = listOf(
+                "TCP/control" to socketFd,
+                "RUDP" to rudpFd,
+                "NAT-T" to natTUdpFd,
+            ).filter { it.second >= 0 }.distinctBy { it.second }
+            if (transportSockets.isEmpty()) {
+                throw IllegalStateException("No SoftEther transport socket is available after reconnect")
+            }
+            for ((label, fd) in transportSockets) {
+                if (!service.protect(fd)) {
+                    throw IllegalStateException("Failed to protect SoftEther $label socket during reconnect")
                 }
+                Log.d(TAG, "$label socket fd=$fd protected during reconnect")
             }
 
             client.externalHandle = nativeHandle
