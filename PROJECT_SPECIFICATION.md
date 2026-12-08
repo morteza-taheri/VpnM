@@ -7783,3 +7783,115 @@ Verified: `versionCode 155` / `versionName 2.4.21`, no `application-debuggable`
 on any asset, one certificate on all five, `zipalign -c -v 4` clean, ABI gate
 PASSED. Existing installations need one uninstall because the signing identity
 changed; `app-update/version.json` now tracks `155 / 2.4.21`.
+
+
+## 12.18 — SSID-aware Auto Mode ranking: agreed requirements and remaining verification (2026-12-08)
+
+This section records the product decisions and verification obligations for the
+SSID-aware server-ranking work on
+`feature/wifi-ssid-aware-server-ranking` (PR #16). These requirements are
+deliberate and must not be silently changed during later refactoring or branch
+integration.
+
+### 12.18.1 — User-approved ranking policy
+
+1. **Exact current SSID match has first preference.** A server with a
+   traffic-qualified successful session recorded on the same exact Wi-Fi SSID
+   as the current connection ranks ahead of servers whose successful history
+   belongs only to other Wi-Fi networks.
+2. **Other Wi-Fi history is the second tier.** A server with qualified success
+   on a different known SSID ranks after same-SSID successes.
+3. **New or untested servers follow the known-success tiers.** Missing history
+   is neutral within the general behavioural ranking; it must not be fabricated
+   into a success or failure.
+4. **Keep protocol preference global by network type.** There are only the
+   existing general Wi-Fi and cellular protocol-priority profiles. Do not
+   introduce a separate protocol-priority order for every SSID.
+5. **Preserve behavioural quality ordering within the applicable tier.**
+   The existing evidence-based ranking (traffic-qualified successful sessions,
+   cumulative real traffic, average throughput and peak throughput) remains the
+   quality basis. CSV/HTML publisher metrics and ping must not become ranking
+   substitutes.
+6. **Do not attribute ambiguous network identity.** A missing, hidden,
+   blank, placeholder, or otherwise unknown SSID must never be treated as an
+   exact match to a stored SSID. In that case, fall back safely to general
+   Wi-Fi ranking; do not borrow another network's SSID history.
+7. **Failure attribution must remain conservative.** Only a valid,
+   server-attributed failure on the matching SSID may weaken that server's
+   same-SSID preference. Local errors, timeouts not attributable to the
+   selected server, user cancellation, and device/network-wide failures must
+   not be misclassified as proof that the server is bad.
+
+### 12.18.2 — SSID privacy, consent and Android permission behaviour
+
+- SSID recording is optional and must remain disabled until the user explicitly
+  opts in through Settings.
+- Explain the purpose before requesting Android permission. Do not request
+  location permission merely because the app starts or Auto Mode runs.
+- If permission is denied or later revoked, disable SSID recording and use
+  general Wi-Fi ranking without blocking VPN connection or Auto Mode.
+- Read the current SSID only when Android provides a usable value and the
+  required permission/consent is present. Normalize platform formatting
+  (including surrounding quotes) and reject unknown placeholders such as
+  `<unknown ssid>`; never substitute BSSID, MAC address, or another identifier
+  as if it were the SSID.
+- Store only the SSID value needed for the user's opt-in history feature.
+  Do not expose SSID values in public diagnostics, analytics, or routine logs.
+- Switching Wi-Fi networks must change the exact-SSID history context without
+  mixing records across networks. Cellular and unknown-network histories
+  remain separate from Wi-Fi histories.
+
+### 12.18.3 — Required implementation and regression checks
+
+Before PR #16 is considered ready for merge, verify all of the following:
+
+- Trace the complete SSID path: Android permission and consent, live SSID
+  acquisition, normalization, network-type classification, Auto Mode provider
+  wiring, history-event recording, Room persistence, and ranking query.
+- Confirm that a network handover during a run cannot attach a result to the
+  wrong SSID; use the network identity applicable to the actual attempt/event.
+- Confirm that null/unknown SSID uses general Wi-Fi history and cannot match
+  any stored exact-SSID bucket.
+- Test same-SSID success ahead of other-SSID success, other-SSID success ahead
+  of new/untested candidates, and behavioural quality ordering within each
+  tier.
+- Test permission denied, permission revoked in Settings, consent disabled,
+  Android returning an unknown SSID, and Wi-Fi-to-cellular handover.
+- Verify failure classification: server-attributed failure may affect that
+  server's matching-SSID preference; local/network-wide/cancelled outcomes do
+  not.
+- Keep the existing two global protocol-priority profiles (Wi-Fi and cellular);
+  add no per-SSID protocol-order settings or migration.
+- Run the complete relevant JVM test suite and Android build/CI. Report exact
+  test totals and failures; do not mark the feature verified from compilation
+  alone. Physical-device validation of SSID visibility and permission behaviour
+  remains a separate evidence requirement.
+
+### 12.18.4 — Branch integration rule
+
+The older branch `feature/ssid-aware-auto-mode-profiles` must not be merged
+wholesale. It is substantially behind the current development line and
+contains a per-SSID protocol-profile concept that the project owner rejected.
+Review it only for isolated, demonstrably compatible fixes or tests. Preserve
+the global Wi-Fi/cellular protocol profiles and the ranking policy above.
+Integrate compatible changes selectively, with tests, onto
+`feature/wifi-ssid-aware-server-ranking`; do not modify `main` or merge PR #16
+without explicit approval.
+
+### 12.18.5 — Current verification status at documentation time
+
+- PR #16 remains a draft and is not merged.
+- The branch compiles, but the latest reported unit-test run had one failure
+  among 1,653 tests:
+  `AutoModeNextServerIdentityTest.theAttemptTimeoutIsReadFreshPerAttempt`.
+  This is a timeout-behaviour regression test, not evidence by itself of an
+  SSID-ranking defect. Its failure must be diagnosed from the exact execution
+  path and test logs; do not weaken or delete the assertion merely to obtain a
+  green CI run.
+- The Settings flow currently contains explicit app-level consent and an
+  Android permission request. The acquisition, normalization and end-to-end
+  storage path still require a complete audit and targeted tests.
+- No physical-device SSID validation is recorded by this section.
+- The emergency-server bootstrap work (PR #17) remains a later priority:
+  complete the SSID/branch integration and its verification first, then return
+  to the emergency-server list issue.
