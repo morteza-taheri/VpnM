@@ -359,6 +359,35 @@ class AutoModeHistoryRecordingTest {
     }
 
     @Test
+    fun `connection loss uses the connected tunnel SSID after WiFi changes`() = runBlocking {
+        val adapter = RecordingAdapter()
+        val sink = RecordingSink()
+        var currentSsid: String? = "Factory-WiFi"
+        val c = controller(
+            newScope(),
+            adapter,
+            listOf(server("s1")),
+            sink = sink,
+            wifiSsidProvider = { currentSsid },
+        )
+
+        c.start()
+        val terminal = c.awaitTerminal()
+        assertTrue("expected Connected, got $terminal", terminal is AutoModeState.Connected)
+
+        currentSsid = "Changed-WiFi"
+        c.onUnexpectedDisconnectForTests()
+        withTimeoutOrNull(2_000) {
+            while (sink.records.none { it.eventType == HistoryEventType.CONNECTION_LOST }) delay(10)
+        }
+        c.stop()
+
+        val loss = sink.records.single { it.eventType == HistoryEventType.CONNECTION_LOST }
+        assertEquals("Factory-WiFi", loss.wifiSsid)
+        assertEquals(NetworkType.WIFI, loss.networkType)
+    }
+
+    @Test
     fun `each recorded event carries the network type the run is on`() = runBlocking {
         val adapter = RecordingAdapter()
         val sink = RecordingSink()
