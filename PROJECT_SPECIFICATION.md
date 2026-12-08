@@ -5,7 +5,7 @@
 > **Canonical repository name:** `SoftEthergai` (see §2.6 for local mirrors)
 **Branch:** `main`
 **HEAD:** `744767c` (`release: v2.4.14 (versionCode 147) - deep-audit remediation`), recorded 2026-10-31. The v1.0.64–v1.0.77 work is recorded in §12.8–§12.11; §1.6.x entries keep their original HEAD fields as history.
-**Document version:** 1.0.78
+**Document version:** 1.0.79
 **Last updated:** 2026-12-08
 
 > **Document status:** This is a living specification created from the read-only audit completed at lifecycle stage F.28AD-B. It captures the verified repository state, the architecture that was audited, the F.28-family defect history, the current native-lifetime and teardown-completion design, and the open requirements (including F.28AA, which is completed). All source files were inspected at HEAD; no code or configuration was modified in producing this document.
@@ -7795,10 +7795,12 @@ integration.
 
 ### 12.18.1 — User-approved ranking policy
 
-1. **Exact current SSID match has first preference.** A server with a
+1. **Exact current SSID match has first preference within equal quality.** A server with a
    traffic-qualified successful session recorded on the same exact Wi-Fi SSID
    as the current connection ranks ahead of servers whose successful history
-   belongs only to other Wi-Fi networks.
+   belongs only to other Wi-Fi networks, but only when their behavioural quality
+   is equal. SSID history must never move a lower-quality server ahead of a
+   server with better traffic-qualified measurements.
 2. **Other Wi-Fi history is the second tier.** A server with qualified success
    on a different known SSID ranks after same-SSID successes.
 3. **New or untested servers follow the known-success tiers.** Missing history
@@ -7807,10 +7809,11 @@ integration.
 4. **Keep protocol preference global by network type.** There are only the
    existing general Wi-Fi and cellular protocol-priority profiles. Do not
    introduce a separate protocol-priority order for every SSID.
-5. **Preserve behavioural quality ordering within the applicable tier.**
+5. **Behavioural quality remains the primary ranking authority.**
    The existing evidence-based ranking (traffic-qualified successful sessions,
    cumulative real traffic, average throughput and peak throughput) remains the
-   quality basis. CSV/HTML publisher metrics and ping must not become ranking
+   quality basis. SSID evidence may only break ties inside an equal-quality
+   window; it must not reorder candidates across quality windows. CSV/HTML publisher metrics and ping must not become ranking
    substitutes.
 6. **Do not attribute ambiguous network identity.** A missing, hidden,
    blank, placeholder, or otherwise unknown SSID must never be treated as an
@@ -7840,6 +7843,8 @@ integration.
 - Switching Wi-Fi networks must change the exact-SSID history context without
   mixing records across networks. Cellular and unknown-network histories
   remain separate from Wi-Fi histories.
+
+- Test that a same-SSID success can reorder candidates only inside an equal-behavioural-quality window and can never override stronger measured traffic quality.
 
 ### 12.18.3 — Required implementation and regression checks
 
