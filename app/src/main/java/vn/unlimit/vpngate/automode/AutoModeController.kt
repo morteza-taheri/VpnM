@@ -2959,6 +2959,10 @@ enum class AttemptOutcome {
                 )
                 val fastToken = historyToken(runSequence.incrementAndGet(), fastServer, fastProtocol)
                 val fastStartedAt = System.currentTimeMillis()
+                val fastNetworkSnapshot = TrafficNetworkSnapshot.capture(
+                    networkType = { safeNetworkType() },
+                    wifiSsid = wifiSsidProvider,
+                )
                 setState(
                     AutoModeState.Connecting(
                         hostname = fastServer.hostname,
@@ -3045,8 +3049,8 @@ enum class AttemptOutcome {
                         eventType = HistoryEventType.ATTEMPT_CANCELLED,
                         outcome = HistoryOutcome.NEUTRAL,
                         reason = HistoryFailureReason.USER_CANCELLED,
-                        networkType = runNetworkType,
-                        wifiSsid = runWifiSsid,
+                        networkType = fastNetworkSnapshot.networkType,
+                        wifiSsid = fastNetworkSnapshot.wifiSsid,
                         token = fastToken,
                         startedAt = fastStartedAt,
                     )
@@ -3057,8 +3061,8 @@ enum class AttemptOutcome {
                         eventType = HistoryEventType.PROTOCOL_ATTEMPT,
                         outcome = HistoryOutcome.NEUTRAL,
                         reason = HistoryFailureReason.NO_VERDICT,
-                        networkType = runNetworkType,
-                        wifiSsid = runWifiSsid,
+                        networkType = fastNetworkSnapshot.networkType,
+                        wifiSsid = fastNetworkSnapshot.wifiSsid,
                         token = fastToken,
                         startedAt = fastStartedAt,
                     )
