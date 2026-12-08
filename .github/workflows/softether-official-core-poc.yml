@@ -26,6 +26,7 @@ jobs:
           repository: SoftEtherVPN/SoftEtherVPN
           ref: 5be682bda753b65a24b9ee87edf336a105a9a87a
           path: official-softether
+          submodules: recursive
           persist-credentials: false
 
       - name: Set up JDK 25
