@@ -787,15 +787,14 @@ class ConnectionController(
         val rudpFd = client.nativeGetRudpSocketFd(nativeHandle)
         val natTUdpFd = client.nativeGetNatTUdpSocketFd(nativeHandle)
 
-        val requiredTransportFd = if (config.useTcp) {
-            socketFd
-        } else {
-            // Direct RUDP exposes rudpFd; NAT-T fallback exposes natTUdpFd.
-            listOf(rudpFd, natTUdpFd).firstOrNull { it >= 0 } ?: -1
-        }
+        // Some servers fall back to the TCP-backed transport even when the
+        // user requested UDP. Require an actual primary transport descriptor,
+        // not a specific UDP descriptor based only on the requested mode.
+        val requiredTransportFd = listOf(socketFd, rudpFd, natTUdpFd)
+            .firstOrNull { it >= 0 } ?: -1
         if (requiredTransportFd < 0) {
             throw IllegalStateException(
-                "Required SoftEther ${if (config.useTcp) "TCP" else "UDP/NAT-T"} transport socket is unavailable"
+                "Required SoftEther transport socket is unavailable"
             )
         }
 
