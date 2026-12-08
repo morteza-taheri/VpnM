@@ -2971,11 +2971,15 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
         // concurrently. Matching the official client's ConnectEx4 where the
         // non-TCP transports run in parallel for unreachable-TCP servers.
         LOGD("UDP-only server (seTcpPort=0) - parallel race: R-UDP direct + NAT-T");
+        const unsigned long long race_start_ms = softether_perf_now_ms();
         result = softether_connect_parallel_race(conn, host, resolved_ip, port, connect_host);
+        LOGD("[SOFTETHER_PERF] phase=udp_transport_race elapsed_ms=%llu result=%d",
+             softether_perf_elapsed_ms(race_start_ms), result);
     } else {
         // ---- TCP-available servers: sequential TCP-first (original flow) ----
         // TCP is the fastest, most reliable path. Only fall back to R-UDP / NAT-T
         // when TCP+TLS or login fails.
+        const unsigned long long tcp_connect_start_ms = softether_perf_now_ms();
         softether_socket_t* sock = force_nat_t ? NULL : socket_create(SOCKET_TYPE_TCP);
         int tcp_ok = 0;
         if (sock != NULL) {
@@ -3029,6 +3033,8 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
                 LOGE("Failed to create socket");
             }
         }
+        LOGD("[SOFTETHER_PERF] phase=tcp_connect elapsed_ms=%llu result=%s",
+             softether_perf_elapsed_ms(tcp_connect_start_ms), tcp_ok ? "success" : "failed");
 
         if (tcp_ok) {
             // ---- NATIVE-FIX-HANDSHAKE-TIMEOUT (P1) -------------------------
