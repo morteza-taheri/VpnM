@@ -250,6 +250,45 @@ object ServerListUpdates {
             }
         }
 
+        // Final offline bootstrap rung: the APK carries a compact, validated
+        // snapshot so a clean install can still populate its first server list
+        // when both GitHub and its CDN are unreachable. It is only consulted
+        // when every configured network source yielded no usable records.
+        if (collected.isEmpty()) {
+            val bundledText = runCatching {
+                vn.unlimit.vpngate.App.instance?.assets
+                    ?.open("emergency/Servers.csv")
+                    ?.bufferedReader(Charsets.UTF_8)
+                    ?.use { it.readText() }
+            }.onFailure {
+                CollectorLog.d("Bundled emergency CSV unavailable: ${it.message}")
+            }.getOrNull()
+
+            if (!bundledText.isNullOrBlank()) {
+                when (
+                    val parsed = EmergencyCsvParser.parse(
+                        bundledText,
+                        SourceIdentity.EMERGENCY_TAG,
+                    )
+                ) {
+                    is EmergencyCsvParser.Result.Valid,
+                    is EmergencyCsvParser.Result.Partial,
+                    -> {
+                        val bundledRecords = EmergencyCsvParser.recordsOrEmpty(parsed)
+                        if (bundledRecords.isNotEmpty()) {
+                            CollectorLog.d(
+                                "Emergency bundled snapshot supplied ${bundledRecords.size} records",
+                            )
+                            collected.addAll(bundledRecords)
+                        }
+                    }
+                    is EmergencyCsvParser.Result.Malformed -> CollectorLog.d(
+                        "Bundled emergency CSV rejected: ${parsed.reason}",
+                    )
+                }
+            }
+        }
+
         if (collected.isEmpty()) return null
 
         // The same merge the live collector runs, so an emergency record and
