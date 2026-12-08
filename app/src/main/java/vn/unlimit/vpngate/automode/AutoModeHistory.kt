@@ -94,7 +94,7 @@ internal fun wifiSsidTierOf(
     val host = candidate.hostname?.trim()?.takeIf { it.isNotEmpty() } ?: return 2
     val evidence = wifiSsidHistory[host] ?: return 2
     val success = evidence.lastQualifiedSuccessAt
-    if (success != null && (evidence.lastServerFailureAt == null || evidence.lastServerFailureAt <= success)) return 0
+    if (success != null && (evidence.lastServerFailureAt == null || evidence.lastServerFailureAt < success)) return 0
     return if (evidence.lastOtherWifiSuccessAt != null) 1 else 2
 }
 
@@ -119,7 +119,7 @@ internal fun historyComparator(
         val exact = wifiSsidHistory[host] ?: return view
         val success = exact.lastQualifiedSuccessAt
         val invalidated = success != null && exact.lastServerFailureAt != null &&
-            exact.lastServerFailureAt > success
+            exact.lastServerFailureAt >= success
         // Do not let the aggregate Wi-Fi counters resurrect a stale success
         // from this very SSID after its later attributable failure.
         return if (network == NetworkType.WIFI && invalidated && exact.lastOtherWifiSuccessAt == null) {
