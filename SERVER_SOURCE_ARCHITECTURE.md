@@ -643,9 +643,11 @@ requests.
 
 The shared fetch boundary enforces the rule for both callers:
 `VpnServerRepository.refreshLocked` and the legacy
-`ServerListUpdater` emergency hook. Eligibility is checked against
-`VPNGateItemDao.count()` and `ManualServerDao.listEnabled()`; inability to read
-either state fails closed rather than assuming the list is empty.
+`ServerListUpdater` emergency hook. Eligibility is evaluated by the pure
+`EmergencyBootstrapPolicy.shouldFetch(storedServerCount, enabledManualServerCount)`
+rule after reading `VPNGateItemDao.count()` and
+`ManualServerDao.listEnabled()`; inability to read either state fails closed
+rather than assuming the list is empty. Coroutine cancellation is propagated.
 
 When bootstrap is eligible, the current multi-source policy reads every enabled
 emergency URL sequentially in the user's configured order and aggregates valid
