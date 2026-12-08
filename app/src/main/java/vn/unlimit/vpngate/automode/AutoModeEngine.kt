@@ -291,12 +291,18 @@ object AutoModeEngine {
                                 // Freeze the physical network identity once for this tunnel session.
                                 // Later Wi-Fi/Cellular transitions must not relabel traffic samples
                                 // that belong to the already-established tunnel.
-                                val trafficNetworkSnapshot = TrafficNetworkSnapshot.capture(
-                                    networkType = { NetworkTypeClassifier.current(appContext) },
-                                    wifiSsid = {
-                                        vn.unlimit.vpngate.history.WifiSsidAccess.currentSsid(appContext)
-                                    },
-                                )
+                                // Reuse the exact snapshot captured by the controller
+                                // before it published Connected. A second read here could
+                                // observe a Wi-Fi handover and split one tunnel's history
+                                // across two physical network identities.
+                                val trafficNetworkSnapshot =
+                                    created.connectedSessionNetworkSnapshot()
+                                        ?: TrafficNetworkSnapshot.capture(
+                                            networkType = { NetworkTypeClassifier.current(appContext) },
+                                            wifiSsid = {
+                                                vn.unlimit.vpngate.history.WifiSsidAccess.currentSsid(appContext)
+                                            },
+                                        )
                                 val trafficSessionToken = "traffic:$identity:${protocol.id}:${System.currentTimeMillis()}"
                                 val monitor = AutoModeThroughputMonitor {
                                     trafficBps, durationMs, inboundBytes, outboundBytes, qualifiesSession ->
