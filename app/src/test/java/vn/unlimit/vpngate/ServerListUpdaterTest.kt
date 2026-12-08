@@ -334,6 +334,26 @@ class ServerListUpdaterTest {
     }
 
     @Test
+    fun `a primary network exception can be recovered on an empty local list`() = runBlocking {
+        val store = FakeStore()
+        var emergencyCalls = 0
+        val updater = ServerListUpdater(
+            fetch = { throw java.net.SocketTimeoutException("primary timeout") },
+            store = store,
+            emergencyFetch = {
+                emergencyCalls++
+                serversN(12, "bootstrap-after-timeout")
+            },
+        )
+
+        val outcome = updater.update()
+
+        assertEquals(ServerListUpdater.Outcome.Updated(12), outcome)
+        assertEquals(1, emergencyCalls)
+        assertEquals((1..12).map { "bootstrap-after-timeout-$it" }, store.items.map { it.hostName })
+    }
+
+    @Test
     fun `a populated local list suppresses emergency retry after a rejected response`() = runBlocking {
         val existing = serversN(12, "existing")
         val store = FakeStore(existing)
