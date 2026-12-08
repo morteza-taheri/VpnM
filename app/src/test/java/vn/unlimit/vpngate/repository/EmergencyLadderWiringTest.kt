@@ -24,10 +24,14 @@ import java.io.File
  *
  * ## What is actually being protected
  *
- * The operator's original requirement: "if the physical path is blocked,
- * update through the app's own tunnel; if the tunnel also fails, use
- * servers.csv." The ladder is `PHYSICAL -> TUNNEL -> EMERGENCY`, but three
- * things had to change for the EMERGENCY rung to be reachable:
+ * Emergency sources are bootstrap-only. They may populate an empty local
+ * server list on first launch, after the user removes every server, or after
+ * app data is cleared. They must not be queried as a routine fallback when
+ * the local list already contains VPN Gate or enabled manual servers. The
+ * shared fetch seam enforces this for both repository and updater callers.
+ *
+ * The earlier "PHYSICAL -> TUNNEL -> EMERGENCY on every network failure"
+ * interpretation is explicitly retired by the product owner.
  *
  *  1. `hasEmergencySources()` was a stub returning `false` (v1.0.45), so the
  *     ladder logged `skip=EMERGENCY (none configured)` on every refresh even
@@ -70,10 +74,9 @@ class EmergencyLadderWiringTest {
     // ------------------------------------------------------- T-NEW-78
 
     /**
-     * T-NEW-78 — with zero enabled emergency sources the ladder still logs the
-     * "none configured" skip and does NOT attempt a fetch. The pre-fix behaviour
-     * (a correct outcome for the no-source case) must be preserved; what changes
-     * is only that the decision is now real instead of a hardcoded `false`.
+     * T-NEW-78 — emergency bootstrap is gated by an empty local list as well as
+     * by at least one enabled emergency source. The local-list check includes
+     * enabled manual servers and fails closed if the state cannot be read.
      */
     @Test
     fun `T-NEW-78 no enabled source keeps the EMERGENCY skip and skips the fetch`() {
@@ -95,8 +98,18 @@ class EmergencyLadderWiringTest {
         )
 
         assertTrue(
-            "the real decision must consult the DAO, not a constant",
+            "the emergency decision must consult the configured-source DAO",
             repo.contains("emergencySourceConfigDao") && repo.contains("listEnabled()"),
+        )
+        assertTrue(
+            "a populated VPN Gate table must suppress emergency fetching",
+            repo.contains("app.vpnGateItemDao.count()") &&
+                repo.contains("storedServerCount > 0"),
+        )
+        assertTrue(
+            "enabled manual servers must also count as a non-empty local list",
+            repo.contains("app.manualServerDao.listEnabled()") &&
+                repo.contains("enabledManualCount > 0"),
         )
     }
 
@@ -191,6 +204,29 @@ class EmergencyLadderWiringTest {
             "the DAO must only be queried after seeding",
             check.indexOf("app.ensureEmergencyDefaultSeeded()") < check.indexOf("listEnabled()"),
         )
+    }
+
+    // ------------------------------------------------------- T-NEW-82
+
+    /**
+     * T-NEW-82 — pin the shared fetch boundary too. The legacy
+     * ServerListUpdater emergency hook must not bypass the bootstrap policy
+     * enforced by VpnServerRepository's ladder.
+     */
+    @Test
+    fun `T-NEW-82 shared emergency fetch refuses a populated local list`() {
+        val updates = updates()
+        val emergency = updates.substringAfter("internal suspend fun emergencyRecords()")
+
+        assertTrue("the shared fetch seam must inspect persisted VPN Gate rows",
+            emergency.contains("app.vpnGateItemDao.count()"))
+        assertTrue("the shared fetch seam must inspect enabled manual rows",
+            emergency.contains("app.manualServerDao.listEnabled()"))
+        assertTrue("a populated list must return before source URLs are read",
+            emergency.indexOf("storedServerCount > 0 || enabledManualCount > 0") in
+                0 until emergency.indexOf("app.emergencySourceConfigDao.listEnabled()"))
+        assertTrue("an existing local list must be explicitly skipped",
+            emergency.contains("Emergency bootstrap skipped: local server list is not empty"))
     }
 
 }
