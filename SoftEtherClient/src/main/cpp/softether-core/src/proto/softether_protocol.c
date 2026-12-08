@@ -2989,6 +2989,17 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
         const unsigned long long tcp_connect_start_ms = softether_perf_now_ms();
         softether_socket_t* sock = force_nat_t ? NULL : socket_create(SOCKET_TYPE_TCP);
         int tcp_ok = 0;
+        if (sock != NULL && conn->protect_socket_fn != NULL) {
+            // On reconnect the TUN is already active. Protect the primary
+            // transport fd before connect(), not after TLS/session setup.
+            if (conn->protect_socket_fn(conn->protect_socket_ctx, sock->fd) != 0) {
+                LOGE("Primary TCP socket protect failed (fd=%d); refusing unprotected connect", sock->fd);
+                socket_destroy(sock);
+                sock = NULL;
+            } else {
+                LOGD("Primary TCP socket fd=%d protected before connect", sock->fd);
+            }
+        }
         if (sock != NULL) {
             if (socket_connect_timeout_cancel(sock, connect_host, port, conn->timeout_ms,
                                               &conn->abort_connect) != 0) {
