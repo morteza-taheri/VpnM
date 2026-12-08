@@ -12,6 +12,7 @@
 #include <stdlib.h>
 #include <unistd.h>
 #include <pthread.h>
+#include <time.h>
 #include <android/log.h>
 
 #define TAG "SoftEtherCrypto"
@@ -60,6 +61,50 @@ static pthread_rwlock_t g_tls_use_lock = PTHREAD_RWLOCK_INITIALIZER;
 // every entry point into OpenSSL crypto with this single mutex makes all
 // provider access single-threaded, preventing the race.
 static pthread_mutex_t g_openssl_lock = PTHREAD_MUTEX_INITIALIZER;
+
+#ifdef SOFTETHER_PROFILE_TLS_LOCKS
+static uint64_t g_ssl_read_calls, g_ssl_read_lock_wait_ns, g_ssl_read_lock_hold_ns;
+static uint64_t g_ssl_write_calls, g_ssl_write_lock_wait_ns, g_ssl_write_lock_hold_ns;
+
+static uint64_t ssl_profile_now_ns(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (uint64_t)ts.tv_sec * 1000000000ULL + (uint64_t)ts.tv_nsec;
+}
+
+#define SSL_PROFILE_ADD(counter, value) __atomic_fetch_add(&(counter), (uint64_t)(value), __ATOMIC_RELAXED)
+#else
+#define SSL_PROFILE_ADD(counter, value) ((void)0)
+#endif
+
+void ssl_reset_tls_lock_stats(void) {
+#ifdef SOFTETHER_PROFILE_TLS_LOCKS
+    __atomic_store_n(&g_ssl_read_calls, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_ssl_read_lock_wait_ns, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_ssl_read_lock_hold_ns, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_ssl_write_calls, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_ssl_write_lock_wait_ns, 0, __ATOMIC_RELAXED);
+    __atomic_store_n(&g_ssl_write_lock_hold_ns, 0, __ATOMIC_RELAXED);
+#endif
+}
+
+void ssl_log_tls_lock_stats(void) {
+#ifdef SOFTETHER_PROFILE_TLS_LOCKS
+    uint64_t rc = __atomic_exchange_n(&g_ssl_read_calls, 0, __ATOMIC_RELAXED);
+    uint64_t rw = __atomic_exchange_n(&g_ssl_read_lock_wait_ns, 0, __ATOMIC_RELAXED);
+    uint64_t rh = __atomic_exchange_n(&g_ssl_read_lock_hold_ns, 0, __ATOMIC_RELAXED);
+    uint64_t wc = __atomic_exchange_n(&g_ssl_write_calls, 0, __ATOMIC_RELAXED);
+    uint64_t ww = __atomic_exchange_n(&g_ssl_write_lock_wait_ns, 0, __ATOMIC_RELAXED);
+    uint64_t wh = __atomic_exchange_n(&g_ssl_write_lock_hold_ns, 0, __ATOMIC_RELAXED);
+    LOGD("[TLS_LOCK_STATS] read_calls=%llu read_mutex_wait_avg_us=%llu read_mutex_hold_avg_us=%llu write_calls=%llu write_mutex_wait_avg_us=%llu write_mutex_hold_avg_us=%llu",
+         (unsigned long long)rc,
+         (unsigned long long)(rc ? rw / rc / 1000ULL : 0),
+         (unsigned long long)(rc ? rh / rc / 1000ULL : 0),
+         (unsigned long long)wc,
+         (unsigned long long)(wc ? ww / wc / 1000ULL : 0),
+         (unsigned long long)(wc ? wh / wc / 1000ULL : 0));
+#endif
+}
 
 // Per-connection SSL_CTX (Phase 16): sharing one CTX across connections with
 // concurrent I/O corrupted TLS digest state (scudo aborts in EVP_MD_CTX_free).
@@ -570,8 +615,20 @@ int ssl_read(ssl_context_t* ctx, uint8_t* buffer, size_t len) {
         // provider-touching path. Lock order stays g_tls_use_lock ->
         // g_openssl_lock, matching the handshake.
         errno = 0;
+#ifdef SOFTETHER_PROFILE_TLS_LOCKS
+        const uint64_t read_lock_wait_start = ssl_profile_now_ns();
+#endif
         pthread_mutex_lock(&g_openssl_lock);
+#ifdef SOFTETHER_PROFILE_TLS_LOCKS
+        const uint64_t read_lock_acquired = ssl_profile_now_ns();
+#endif
         result = SSL_read(ctx->ssl, buffer, (int)len);
+#ifdef SOFTETHER_PROFILE_TLS_LOCKS
+        const uint64_t read_lock_released = ssl_profile_now_ns();
+        SSL_PROFILE_ADD(g_ssl_read_calls, 1);
+        SSL_PROFILE_ADD(g_ssl_read_lock_wait_ns, read_lock_acquired - read_lock_wait_start);
+        SSL_PROFILE_ADD(g_ssl_read_lock_hold_ns, read_lock_released - read_lock_acquired);
+#endif
         // errno is only meaningful for the call that just failed, and
         // SSL_get_error() may clobber it, so sample it here.
         const int read_errno = errno;
@@ -640,14 +697,29 @@ int ssl_write(ssl_context_t* ctx, const uint8_t* data, size_t len) {
         return -1;
     }
 
+#ifdef SOFTETHER_PROFILE_TLS_LOCKS
+    const uint64_t write_lock_wait_start = ssl_profile_now_ns();
+#endif
     pthread_rwlock_wrlock(&g_tls_use_lock);
     // Same provider-registry serialization as the read path: SSL_write's TLS
     // record MAC computation fetches a provider-side EVP_MAC (global namemap),
     // so it must be made mutually exclusive with every other OpenSSL
     // provider-touching op (handshake, digests, RAND, reads) under
     // g_openssl_lock. Held only around the SSL_write call itself.
+#ifdef SOFTETHER_PROFILE_TLS_LOCKS
+    const uint64_t write_tls_lock_acquired = ssl_profile_now_ns();
+#endif
     pthread_mutex_lock(&g_openssl_lock);
+#ifdef SOFTETHER_PROFILE_TLS_LOCKS
+    const uint64_t write_openssl_lock_acquired = ssl_profile_now_ns();
+#endif
     int result = SSL_write(ctx->ssl, data, (int)len);
+#ifdef SOFTETHER_PROFILE_TLS_LOCKS
+    const uint64_t write_openssl_lock_released = ssl_profile_now_ns();
+    SSL_PROFILE_ADD(g_ssl_write_calls, 1);
+    SSL_PROFILE_ADD(g_ssl_write_lock_wait_ns, write_openssl_lock_acquired - write_tls_lock_acquired);
+    SSL_PROFILE_ADD(g_ssl_write_lock_hold_ns, write_openssl_lock_released - write_openssl_lock_acquired);
+#endif
     pthread_mutex_unlock(&g_openssl_lock);
     if (result < 0) {
         int ssl_error = SSL_get_error(ctx->ssl, result);
