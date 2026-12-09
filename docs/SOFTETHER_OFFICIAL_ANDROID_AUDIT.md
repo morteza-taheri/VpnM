@@ -918,8 +918,17 @@ The API 24 and API 29 artifacts are standalone upstream sample APKs containing t
 | Official sample APK packaging and min-SDK checks | Passed |
 | Full-source inventory of every socket creation path | Still required |
 | Physical-network DNS protection/resolution | Not implemented |
-| VpnM Kotlin wrapper and service lifecycle integration | Not implemented |
+| VpnM Kotlin wrapper source | Added; not yet wired into the app lifecycle |
 | Native worker stop/join integration with JNI clear | Not implemented |
 | Runtime socket routing, TUN integration and physical-device testing | Not tested |
 
 Next gate: complete the full pinned-source socket/DNS inventory, add the Kotlin wrapper as isolated VpnM-owned source, and design a session owner that can prove native workers are stopped and joined before unregistering the callback. Do not switch the production backend or modify main until the complete acceptance plan passes.
+
+
+## 36. Isolated Kotlin contract wrapper added
+
+Added SoftEtherEngine/android/kotlin/OfficialSoftEtherSocketProtector.kt. It exposes the native install/clear methods with the same package and class names exported by the JNI adapter, and documents the required service method and teardown ordering. The wrapper deliberately lives outside the production Android source sets: it is a contract/source artifact for the dedicated engine module, not an active production integration.
+
+The wrapper makes the lifecycle precondition explicit: native session shutdown and joining all socket-producing Cedar/Mayaqua workers must complete before clearAfterNativeWorkersStopped() is called. The callback gate then waits for callbacks already executing in Java before the JNI adapter deletes the service global reference.
+
+Remaining work is to introduce a dedicated build target/module that owns this wrapper and the official native library, connect it to a session owner without changing the current backend, and add lifecycle tests for stop/join/clear ordering and failure paths. The current successful API 24/API 29 workflows compile the JNI adapter and native hooks, but do not compile this Kotlin contract file or prove the service lifecycle integration.
