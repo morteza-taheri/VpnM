@@ -765,3 +765,16 @@ This is useful design precedent, but it is **not** evidence that the official Ce
 For the official engine, implement a separate VpnM-owned adapter and an Android-only Mayaqua hook. Do not transplant the legacy C struct or assume the old callback covers Cedar's primary TCP, IPv6, UDP/R-UDP, DNS, or auxiliary transports. Reuse only the proven lifecycle principles: owned global reference, JVM thread attachment discipline, no Java call while holding core locks, fail-closed behavior, and release only after native workers have stopped.
 
 The Kotlin endpoint should be implemented on the existing `SoftEtherVpnService` and use the selected physical `Network`. For a native descriptor, protection and network binding must apply to the same fd and complete before its first network operation. A separate resolver path is still required for hostname lookups that happen before socket creation.
+
+
+## 28. API 29 comparison probe — first failure was an ABI-selection mismatch
+
+The first API 29 comparison run, [run 48278248659](https://github.com/morteza-taheri/VpnM/actions/runs/48278248659), failed during CMake configuration, not during compilation of the official native sources. The failure was:
+
+`Required EVP_PKEY_get_raw_public_key() not found in OpenSSL library!`
+
+Inspection of the complete Gradle log identified the actual trigger: the pinned upstream `app/build.gradle.kts` maps the built-in `arm64-android` triplet to `arm64-v8a`, but sends unknown triplet names through a fallback that enables both `arm64-v8a` and `x86_64`. The custom `arm64-android-api29` triplet therefore caused AGP to configure an additional `x86_64` native build while vcpkg was still using the arm64 Android triplet. The CMake/OpenSSL symbol probe then ran in this mismatched ABI configuration and failed.
+
+This is a test-harness configuration defect, not evidence of an API 29 OpenSSL or SoftEther incompatibility. The API 24 run with the built-in `arm64-android` triplet configured only `arm64-v8a` and passed.
+
+The API 29 workflow was corrected in commit `f7bd329cd5dcc8234f570cbee8b543e6f89c8482`: its disposable upstream Gradle file now explicitly maps `arm64-android-api29` to `arm64-v8a`. No upstream source, app production file, or main branch was changed. The rerun must still pass native build, APK packaging and `aapt` min-SDK verification before API 29 is marked successful.
