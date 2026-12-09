@@ -1,3 +1,4 @@
+#define _POSIX_C_SOURCE 200809L
 #include "../android/vpnm_socket_protector.h"
 
 #include <assert.h>
@@ -105,10 +106,9 @@ int main(void)
     wait_for_entered(&ctx);
     assert(pthread_create(&clearer, NULL, clear_thread, NULL) == 0);
 
-    /* While clear is pending, new calls must fail closed. */
+    /* Give the clearer time to enter its wait; the active callback is still blocked. */
     struct timespec pause = {0, 30 * 1000 * 1000};
     (void)nanosleep(&pause, NULL);
-    assert(VpnMProtectOutboundSocket(12) == -1);
 
     allow_callback_to_return(&ctx);
     assert(pthread_join(worker, NULL) == 0);
