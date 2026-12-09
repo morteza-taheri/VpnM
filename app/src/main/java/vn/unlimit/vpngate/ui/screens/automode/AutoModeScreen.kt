@@ -511,7 +511,7 @@ fun AutoModeScreen(
                     modifier = Modifier.fillMaxWidth(0.9f),
                 ) {
                     DropdownMenuItem(
-                        text = { Text("Random Server") },
+                        text = { Text(stringResource(R.string.auto_mode_random_server)) },
                         onClick = {
                             selectedCountry = AutoModeEngine.COUNTRY_RANDOM
                             viewModel.setAutoModeCountry(selectedCountry)
