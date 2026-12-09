@@ -59,12 +59,11 @@ class Migration17to18Test {
     fun `primary database still owns essential application entities`() {
         val annotation = AppDatabase::class.java.getAnnotation(androidx.room.Database::class.java)
         val entityNames = annotation.entities.map { it.simpleName }.toSet()
-        assertTrue(entityNames.contains("VPNGateItem"))
-        assertTrue(entityNames.contains("ExcludedApp"))
-        assertTrue(entityNames.contains("ManualServerEntity"))
-        assertTrue(entityNames.contains("EmergencySourceConfigEntity"))
-        assertFalse(entityNames.any { it.startsWith("ServerHistory") })
-        assertFalse(entityNames.contains("ServerPerformanceSummary"))
+        assertEquals(
+            setOf("VPNGateItem", "ExcludedApp", "EmergencySourceConfigEntity", "ManualServerEntity"),
+            entityNames,
+        )
+        assertFalse(entityNames.any { it.contains("History") || it.contains("Performance") })
     }
 
     @Test
