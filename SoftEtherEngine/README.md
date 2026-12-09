@@ -19,7 +19,9 @@ The current `SoftEtherClient` submodule remains intact as a reference and fallba
 
 ## Candidate upstream snapshot
 
-The initial Android integration candidate is the official Developer Edition repository `SoftEtherVPN/SoftEtherVPN`, pinned at commit `5be682bda753b65a24b9ee87edf336a105a9a87a` (version 5.02 at audit time). This is **not** the separate Stable 4.44 repository. The pin is documented for audit and reproducibility only; source import and production adoption are not yet approved.
+The initial Android integration candidate is the official Developer Edition repository `SoftEtherVPN/SoftEtherVPN`, pinned at commit `5be682bda753b65a24b9ee87edf336a105a9a87a` (version 5.02 at audit time). This is **not** the separate Stable 4.44 repository.
+
+See [UPSTREAM.lock](UPSTREAM.lock) for the exact source/toolchain/dependency snapshot and [the official Android audit](../docs/SOFTETHER_OFFICIAL_ANDROID_AUDIT.md) for the reasons and open risks. The pin is documented for audit and reproducibility only; source import and production adoption are not yet approved.
 
 ## Rules
 
