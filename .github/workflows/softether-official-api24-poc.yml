@@ -6,6 +6,7 @@ on:
       - feature/softether-native-engine
     paths:
       - ".github/workflows/softether-official-api24-poc.yml"
+      - "SoftEtherEngine/patches/**"
   workflow_dispatch:
 
 permissions:
@@ -28,9 +29,12 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - name: Apply temporary API 24 and OpenSSL symbol-check probe patch
+      - name: Apply VpnM API 24 compatibility patch and temporary probe settings
         working-directory: official-softether
         run: |
+          patch --dry-run -p1 < ../SoftEtherEngine/patches/0001-android-api24-utf8-without-iconv.patch
+          patch -p1 < ../SoftEtherEngine/patches/0001-android-api24-utf8-without-iconv.patch
+
           python3 - <<'PY'
           from pathlib import Path
 
@@ -49,7 +53,7 @@ jobs:
           source = source.replace(old, "set(HAVE_EVP_PKEY_GET_RAW_PUBLIC_KEY TRUE) # Probe bypass only; compilation/linking still validates the symbol")
           cmake.write_text(source)
 
-          print("Temporary probe patches: sample minSdk 29 -> 24; CMake symbol check links both OpenSSL targets.")
+          print("Applied local API 24 UTF-8 patch; temporary sample minSdk and OpenSSL configure-probe changes are limited to this CI checkout.")
           PY
 
       - name: Set up JDK 25
