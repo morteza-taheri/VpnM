@@ -7,6 +7,8 @@ on:
     paths:
       - ".github/workflows/softether-official-api24-poc.yml"
       - "SoftEtherEngine/patches/**"
+      - "SoftEtherEngine/android/**"
+      - "SoftEtherEngine/tests/**"
       - "SoftEtherEngine/vcpkg-triplets/**"
   workflow_dispatch:
 
@@ -83,6 +85,10 @@ jobs:
 
           print("Applied API 24 compatibility patcher, minSdk probe, and API 24 launcher icon fallback.")
           PY
+
+      - name: Apply VpnM outbound socket protection hooks to Mayaqua
+        working-directory: official-softether
+        run: python3 ../vpnm/SoftEtherEngine/patches/apply_android_socket_protector.py --upstream . --vpnm-root ../vpnm
 
       - name: Set up JDK 25
         uses: actions/setup-java@v5
