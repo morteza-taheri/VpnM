@@ -149,6 +149,24 @@ class ServerHistoryRecorderTest {
         }
 
         /** BLOCK v1.0.75 (D-8): mirrors the real single-UPDATE aging. */
+        override fun insertMissingSummaries(rows: List<ServerHistorySummary>) {
+            rows.forEach { row -> summaries.putIfAbsent(row.hostName, row) }
+        }
+
+        override fun updateSeenSummaries(hostNames: List<String>, marker: Long): Int {
+            var changed = 0
+            hostNames.forEach { host ->
+                val current = summaries[host] ?: return@forEach
+                summaries[host] = current.copy(
+                    lastRefreshSeenAt = marker,
+                    firstListedAt = current.firstListedAt ?: marker,
+                    missedRefreshCount = 0,
+                )
+                changed++
+            }
+            return changed
+        }
+
         override fun incrementMissedRefresh(marker: Long) {
             for ((host, row) in summaries.entries.toList()) {
                 val seen = row.lastRefreshSeenAt
@@ -575,6 +593,9 @@ class ServerHistoryRecorderTest {
             override fun upsertSummary(row: ServerHistorySummary) = inner.upsertSummary(row)
             override fun upsertProtocol(row: ServerProtocolSummary) = inner.upsertProtocol(row)
             override fun upsertPerformance(row: ServerPerformanceSummary) = inner.upsertPerformance(row)
+            override fun insertMissingSummaries(rows: List<ServerHistorySummary>) = inner.insertMissingSummaries(rows)
+            override fun updateSeenSummaries(hostNames: List<String>, marker: Long): Int =
+                inner.updateSeenSummaries(hostNames, marker)
             override fun incrementMissedRefresh(marker: Long) = inner.incrementMissedRefresh(marker)
         }
         val spiedSink = RoomServerHistorySink(dao = spied, log = { })
@@ -617,6 +638,8 @@ class ServerHistoryRecorderTest {
         override fun upsertSummary(row: ServerHistorySummary) = throw IllegalStateException("locked")
         override fun upsertProtocol(row: ServerProtocolSummary) = throw IllegalStateException("locked")
         override fun upsertPerformance(row: ServerPerformanceSummary) = throw IllegalStateException("locked")
+        override fun insertMissingSummaries(rows: List<ServerHistorySummary>) = throw IllegalStateException("locked")
+        override fun updateSeenSummaries(hostNames: List<String>, marker: Long): Int = throw IllegalStateException("locked")
         override fun incrementMissedRefresh(marker: Long) = throw IllegalStateException("locked")
         override fun insertEvent(row: ServerHistoryEvent) = throw IllegalStateException("locked")
     }
@@ -650,6 +673,8 @@ class ServerHistoryRecorderTest {
         override fun upsertSummary(row: ServerHistorySummary) = Unit
         override fun upsertProtocol(row: ServerProtocolSummary) = Unit
         override fun upsertPerformance(row: ServerPerformanceSummary) = Unit
+        override fun insertMissingSummaries(rows: List<ServerHistorySummary>) = Unit
+        override fun updateSeenSummaries(hostNames: List<String>, marker: Long): Int = 0
         override fun incrementMissedRefresh(marker: Long) = Unit
         override fun insertEvent(row: ServerHistoryEvent) = throw CancellationException("cancelled")
     }
