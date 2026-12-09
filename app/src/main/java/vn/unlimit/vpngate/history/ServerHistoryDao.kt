@@ -62,19 +62,30 @@ interface ServerHistoryDao {
     )
     fun historyViews(): List<ServerHistoryView>
 
-    /** Exact-SSID evidence from sustained real-traffic sessions. */
+    /** SSID ranking reads the compact aggregate, never the diagnostic event log. */
     @Query(
-        "SELECT hostName AS hostName, " +
-            "MAX(CASE WHEN eventType = 'THROUGHPUT_SAMPLE' AND trafficSessionQualified = 1 " +
-            "AND wifiSsid = :ssid THEN createdAt ELSE NULL END) AS lastQualifiedSuccessAt, " +
-            "MAX(CASE WHEN eventType = 'SERVER_ABANDONED' " +
-            "AND outcome = 'FAILURE' AND wifiSsid = :ssid THEN createdAt ELSE NULL END) AS lastServerFailureAt, " +
-            "MAX(CASE WHEN eventType = 'THROUGHPUT_SAMPLE' AND trafficSessionQualified = 1 " +
-            "AND wifiSsid IS NOT NULL AND wifiSsid != :ssid THEN createdAt ELSE NULL END) AS lastOtherWifiSuccessAt " +
-            "FROM server_history_event WHERE networkType = 'WIFI' AND wifiSsid IS NOT NULL " +
-            "GROUP BY hostName",
+        "SELECT current.hostName AS hostName, " +
+            "current.lastQualifiedSuccessAt AS lastQualifiedSuccessAt, " +
+            "current.lastServerFailureAt AS lastServerFailureAt, " +
+            "(SELECT MAX(other.lastQualifiedSuccessAt) FROM server_history_wifi_ssid AS other " +
+            "WHERE other.hostName = current.hostName AND other.wifiSsid != :ssid) AS lastOtherWifiSuccessAt " +
+            "FROM server_history_wifi_ssid AS current WHERE current.wifiSsid = :ssid",
     )
     fun wifiSsidHistoryViews(ssid: String): List<ServerWifiSsidHistoryView>
+
+    @Query("SELECT * FROM server_history_wifi_ssid WHERE hostName = :hostName AND wifiSsid = :ssid")
+    fun wifiSsidSummary(hostName: String, ssid: String): ServerHistoryWifiSsidSummary?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun upsertWifiSsidSummary(row: ServerHistoryWifiSsidSummary)
+
+    /** Keep at most ten recently observed SSIDs per server. */
+    @Query(
+        "DELETE FROM server_history_wifi_ssid WHERE hostName = :hostName " +
+            "AND wifiSsid NOT IN (SELECT wifiSsid FROM server_history_wifi_ssid " +
+            "WHERE hostName = :hostName ORDER BY lastObservedAt DESC, wifiSsid ASC LIMIT 10)",
+    )
+    fun pruneWifiSsidSummaries(hostName: String)
 
     /** Latest throughput windows for one physical network; bounded to recent observations. */
     @Query(
@@ -121,17 +132,31 @@ interface ServerHistoryDao {
     )
     fun eventsFor(hostName: String, limit: Int): List<ServerHistoryEvent>
 
-    /** Most recently observed distinct Wi-Fi names for one server, bounded by the requested limit. */
+    /** Most recently observed distinct Wi-Fi names from the bounded aggregate. */
     @Query(
-        "SELECT wifiSsid FROM server_history_event WHERE hostName = :hostName " +
-            "AND networkType = 'WIFI' AND wifiSsid IS NOT NULL " +
-            "GROUP BY wifiSsid ORDER BY MAX(createdAt) DESC LIMIT :limit",
+        "SELECT wifiSsid FROM server_history_wifi_ssid WHERE hostName = :hostName " +
+            "ORDER BY lastObservedAt DESC LIMIT :limit",
     )
     fun wifiNamesFor(hostName: String, limit: Int): List<String>
 
-    /** Remove identifying Wi-Fi names while preserving every diagnostic event. */
     @Query("UPDATE server_history_event SET wifiSsid = NULL WHERE wifiSsid IS NOT NULL")
-    fun clearWifiSsidValues(): Int
+    fun clearEventWifiSsidValues(): Int
+
+    @Query("DELETE FROM server_history_wifi_ssid")
+    fun clearWifiSsidSummaries(): Int
+
+    /** Remove all SSID identifiers from both the diagnostic and aggregate stores. */
+    @Transaction
+    fun clearWifiSsidValues(): Int =
+        clearEventWifiSsidValues() + clearWifiSsidSummaries()
+
+    @Query(
+        "DELETE FROM server_history_event WHERE hostName = :hostName " +
+            "AND eventType != 'THROUGHPUT_SAMPLE' AND id NOT IN (" +
+            "SELECT id FROM server_history_event WHERE hostName = :hostName " +
+            "AND eventType != 'THROUGHPUT_SAMPLE' ORDER BY createdAt DESC, id DESC LIMIT 30)",
+    )
+    fun pruneDiagnosticEvents(hostName: String)
 
     @Query("SELECT COUNT(*) FROM server_history_event")
     fun eventCount(): Long
@@ -148,16 +173,15 @@ interface ServerHistoryDao {
     )
     fun countQualifiedTrafficSession(token: String): Int
 
-    /** Keep only the latest five throughput windows for one server/protocol/network tuple. */
+    /** Keep only the latest five throughput windows per server/protocol/network, across SSIDs. */
     @Query(
         "DELETE FROM server_history_event WHERE eventType = 'THROUGHPUT_SAMPLE' " +
             "AND hostName = :hostName AND protocol = :protocol AND networkType = :networkType " +
-            "AND wifiSsid IS :wifiSsid " +
             "AND id NOT IN (SELECT id FROM server_history_event WHERE eventType = 'THROUGHPUT_SAMPLE' " +
             "AND hostName = :hostName AND protocol = :protocol AND networkType = :networkType " +
-            "AND wifiSsid IS :wifiSsid ORDER BY createdAt DESC, id DESC LIMIT 5)",
+            "ORDER BY createdAt DESC, id DESC LIMIT 5)",
     )
-    fun pruneThroughputSamples(hostName: String, protocol: String, networkType: String, wifiSsid: String?)
+    fun pruneThroughputSamples(hostName: String, protocol: String, networkType: String)
 
     // Keep qualified sessions as the durable per-SSID success evidence; only
     // unqualified diagnostic windows age out after the short retention window.
@@ -236,8 +260,9 @@ interface ServerHistoryDao {
                     at = record.at,
                 ),
             )
-            pruneThroughputSamples(record.hostName, protocol, record.networkType.name, record.wifiSsid)
+            pruneThroughputSamples(record.hostName, protocol, record.networkType.name)
             pruneOldThroughputSamples(record.at - 7L * 24L * 60L * 60L * 1000L)
+            pruneDiagnosticEvents(record.hostName)
             return
         }
 
@@ -246,7 +271,33 @@ interface ServerHistoryDao {
         val existingProtocol = record.protocol?.let { protocolSummary(record.hostName, it) }
         HistoryCounters.nextProtocol(existingProtocol, record)?.let { upsertProtocol(it) }
 
+        updateWifiSsidEvidence(record)
         insertEvent(ServerHistoryEvent.fromRecord(record))
+        pruneDiagnosticEvents(record.hostName)
+    }
+
+    /**
+     * Persist the small amount of SSID evidence needed for ranking before the
+     * corresponding diagnostic event is eligible for pruning.
+     */
+    private fun updateWifiSsidEvidence(record: HistoryRecord) {
+        val ssid = record.wifiSsid?.takeIf { record.networkType == NetworkType.WIFI } ?: return
+        val qualifies = record.eventType == HistoryEventType.THROUGHPUT_SAMPLE &&
+            record.trafficSessionQualified
+        val isFailure = record.eventType == HistoryEventType.SERVER_ABANDONED &&
+            record.outcome == HistoryOutcome.FAILURE
+        if (!qualifies && !isFailure) return
+        val current = wifiSsidSummary(record.hostName, ssid)
+        upsertWifiSsidSummary(
+            ServerHistoryWifiSsidSummary(
+                hostName = record.hostName,
+                wifiSsid = ssid,
+                lastQualifiedSuccessAt = if (qualifies) maxOf(current?.lastQualifiedSuccessAt ?: 0L, record.at) else current?.lastQualifiedSuccessAt,
+                lastServerFailureAt = if (isFailure) maxOf(current?.lastServerFailureAt ?: 0L, record.at) else current?.lastServerFailureAt,
+                lastObservedAt = maxOf(current?.lastObservedAt ?: 0L, record.at),
+            ),
+        )
+        pruneWifiSsidSummaries(record.hostName)
     }
 
     /**
