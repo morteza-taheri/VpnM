@@ -301,3 +301,20 @@ The new engine is not considered complete merely because it compiles or connects
 ---
 
 **Decision summary:** VpnM will develop its own Android SoftEther engine around the official Cedar/Mayaqua core. Official protocol code stays upstream-oriented; Android/VpnM integration is owned by VpnM. The existing implementation remains a reference and fallback until the new engine has passed security, reliability, compatibility, and measured-performance gates.
+
+
+## 14. Official Android source audit update (2026-12-09)
+
+The initial source audit is recorded in [SOFTETHER_OFFICIAL_ANDROID_AUDIT.md](SOFTETHER_OFFICIAL_ANDROID_AUDIT.md). It establishes an important upstream distinction:
+
+- The official Developer Edition repository `SoftEtherVPN/SoftEtherVPN`, pinned for investigation at `5be682bda753b65a24b9ee87edf336a105a9a87a` (version 5.02), contains `SoftEtherVPN-Android/` and the official `src/Cedar/VLanAndroid.c/.h` adapter.
+- The separate Stable repository at v4.44-9807-rtm does not contain the Android adapter in its inspected source tree. The Android sample therefore must not be described as a Stable 4.44 client.
+- The official Android sample uses its own `VpnEngine : VpnService`; VpnM must reuse its existing `SoftEtherVpnService` and TUN ownership instead.
+- The official `VLanAndroid` adapter is the preferred candidate for native TUN packet pumping and the Cedar packet-adapter bridge.
+- The official sample seeds Android CA anchors, but its default CFG sets `CheckServerCert=false`. VpnM must define and enforce a real certificate-trust policy.
+- The official sample does not show a `VpnService.protect()` callback for native-created outbound sockets. The new backend must add a fail-closed Android hook in the Mayaqua socket layer before outbound bind/connect/send operations.
+- VpnM already has `SoftEtherVpnService.protectAndBindSocket(fd)`, physical-network selection, TUN ownership, and process-wide native lifetime coordination. These are integration assets to reuse.
+- Official Android build inputs include NDK 30.0.16248370, CMake 4.1.2 and vcpkg (OpenSSL, libsodium, zlib); its sample minSdk is 29, while VpnM's baseline minSdk is 24. API 24 compatibility must be proven.
+- Apache-2.0 applies to the official SoftEther core, but the complete transitive dependency/submodule license and NOTICE inventory remains an exit criterion.
+
+**Current decision:** use the pinned official Developer Edition Android implementation as the technical integration candidate, not as an unconditional production source selection. Complete socket coverage, certificate-policy, stable-line compatibility, API-level and license audits before importing the core or switching a connection path.
