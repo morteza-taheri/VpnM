@@ -12,9 +12,14 @@ The current `SoftEtherClient` submodule remains intact as a reference and fallba
 
 **Documentation and architecture decision only.** No official-core source has been copied or vendored here yet. The upstream revision, dependency/license inventory, and Android integration design must be reviewed before source import.
 
-## Architecture and roadmap
+## Architecture, audit and roadmap
 
-See [SoftEther Native Engine — Architecture Decision & Development Roadmap](../docs/SOFTETHER_NATIVE_ENGINE_ARCHITECTURE.md).
+- [Architecture Decision & Development Roadmap](../docs/SOFTETHER_NATIVE_ENGINE_ARCHITECTURE.md)
+- [Official SoftEther Android Client — Technical Audit](../docs/SOFTETHER_OFFICIAL_ANDROID_AUDIT.md)
+
+## Candidate upstream snapshot
+
+The initial Android integration candidate is the official Developer Edition repository `SoftEtherVPN/SoftEtherVPN`, pinned at commit `5be682bda753b65a24b9ee87edf336a105a9a87a` (version 5.02 at audit time). This is **not** the separate Stable 4.44 repository. The pin is documented for audit and reproducibility only; source import and production adoption are not yet approved.
 
 ## Rules
 
