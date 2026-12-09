@@ -34,7 +34,7 @@ int VpnMInstallSocketProtectCallback(VpnMSocketProtectCallback callback,
  * Safe to call when no callback is installed. Must not be called by the
  * callback thread itself.
  */
-void VpnMClearSocketProtectCallback(void);
+int VpnMClearSocketProtectCallback(void); /* 0 = cleared; -1 = retain context */
 
 /*
  * Returns 0 only when a registered callback successfully protects/binds fd.
