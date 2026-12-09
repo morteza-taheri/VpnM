@@ -41,6 +41,7 @@ class ServerHistoryRecorderTest {
         var eventWrites = 0
         var transactionDepth = 0
         var maxTransactionDepth = 0
+        private var nextEventId = 1L
 
         override fun historyViews(): List<ServerHistoryView> =
             summaries.values.map { it.toView() }
@@ -79,7 +80,17 @@ class ServerHistoryRecorderTest {
                 .sortedByDescending { it.createdAt }.take(30).map { it.id }.toSet()
             events.removeAll { it.hostName == hostName && it.eventType != HistoryEventType.THROUGHPUT_SAMPLE.name && it.id !in keep }
         }
-        override fun pruneThroughputSamples(hostName: String, protocol: String, networkType: String) = Unit
+        override fun pruneThroughputSamples(hostName: String, protocol: String, networkType: String) {
+            val keep = events.filter {
+                it.hostName == hostName && it.protocol == protocol &&
+                    it.networkType == networkType && it.eventType == HistoryEventType.THROUGHPUT_SAMPLE.name
+            }.sortedByDescending { it.createdAt }.take(5).map { it.id }.toSet()
+            events.removeAll {
+                it.hostName == hostName && it.protocol == protocol &&
+                    it.networkType == networkType && it.eventType == HistoryEventType.THROUGHPUT_SAMPLE.name &&
+                    it.id !in keep
+            }
+        }
         override fun pruneOldThroughputSamples(before: Long) = Unit
 
         override fun summary(hostName: String): ServerHistorySummary? = summaries[hostName]
@@ -134,7 +145,7 @@ class ServerHistoryRecorderTest {
 
         override fun insertEvent(row: ServerHistoryEvent) {
             eventWrites++
-            events += row
+            events += row.copy(id = nextEventId++)
         }
 
         /** BLOCK v1.0.75 (D-8): mirrors the real single-UPDATE aging. */
@@ -261,9 +272,66 @@ class ServerHistoryRecorderTest {
         dao.apply(record().copy(wifiSsid = "Office Wi-Fi"))
         dao.apply(record(at = 2_000L).copy(wifiSsid = "Office Wi-Fi"))
 
-        assertEquals(2, dao.clearWifiSsidValues())
+        assertEquals(3, dao.clearWifiSsidValues())
         assertEquals(2, dao.eventCount())
         assertTrue(dao.events.all { it.wifiSsid == null })
+        assertEquals(1, dao.summaryCount())
+    }
+
+    @Test
+    fun `qualified traffic and attributable failure update compact SSID evidence`() {
+        val dao = FakeHistoryDao()
+        val success = record(
+            eventType = HistoryEventType.THROUGHPUT_SAMPLE,
+            outcome = HistoryOutcome.NEUTRAL,
+            at = 10_000L,
+            token = "ssid-session",
+        ).copy(
+            wifiSsid = "Office Wi-Fi",
+            trafficSessionQualified = true,
+            inboundBytes = 10_000L,
+            outboundBytes = 2_000L,
+        )
+        dao.apply(success)
+        dao.apply(
+            record(
+                eventType = HistoryEventType.SERVER_ABANDONED,
+                outcome = HistoryOutcome.FAILURE,
+                at = 20_000L,
+            ).copy(wifiSsid = "Office Wi-Fi"),
+        )
+
+        val aggregate = dao.wifiSsidSummary("vpn.example.com", "Office Wi-Fi")
+        assertEquals(10_000L, aggregate?.lastQualifiedSuccessAt)
+        assertEquals(20_000L, aggregate?.lastServerFailureAt)
+    }
+
+    @Test
+    fun `SSID cleanup clears compact identifiers as well as diagnostic snapshots`() {
+        val dao = FakeHistoryDao()
+        dao.apply(record(eventType = HistoryEventType.THROUGHPUT_SAMPLE).copy(
+            wifiSsid = "Office Wi-Fi",
+            trafficSessionQualified = true,
+        ))
+
+        dao.clearWifiSsidValues()
+
+        assertTrue(dao.ssidSummaries.isEmpty())
+        assertTrue(dao.events.all { it.wifiSsid == null })
+    }
+
+    @Test
+    fun `diagnostic events are bounded independently from ranking aggregates`() {
+        val dao = FakeHistoryDao()
+        repeat(45) { index ->
+            dao.apply(record(
+                eventType = HistoryEventType.PROTOCOL_ATTEMPT,
+                at = 1_000L + index,
+                token = "attempt-$index",
+            ))
+        }
+
+        assertEquals(30, dao.events.count { it.eventType == HistoryEventType.PROTOCOL_ATTEMPT.name })
         assertEquals(1, dao.summaryCount())
     }
 
