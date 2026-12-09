@@ -2294,6 +2294,8 @@ static void* transport_thread_natt(void* arg) {
     cfg.server_port = nr.result_port;
     cfg.udp_fd = nr.same_lan ? -1 : nr.udp_fd;
     cfg.connect_timeout_ms = budget;
+    cfg.protect_fn = ctx->ctrl->protect_socket_fn;
+    cfg.protect_ctx = ctx->ctrl->protect_socket_ctx;
 
     if (rudp_transport_connect(tr, &cfg, &ctx->ctrl->cancel_flag) != 0) {
         LOGD("[%s] R-UDP transport connect failed", transport_name(TRANSPORT_NATT));
@@ -2406,6 +2408,8 @@ static void* transport_thread_dns(void* arg) {
     cfg.server_port = 53;  // DNS standard port
     cfg.udp_fd = -1;
     cfg.connect_timeout_ms = budget;
+    cfg.protect_fn = ctx->ctrl->protect_socket_fn;
+    cfg.protect_ctx = ctx->ctrl->protect_socket_ctx;
     cfg.transport_mode = RUDP_T_MODE_DNS;
 
     if (rudp_transport_connect(tr, &cfg, &ctx->ctrl->cancel_flag) != 0) {
@@ -2519,6 +2523,8 @@ static void* transport_thread_icmp(void* arg) {
     cfg.server_port = 0;  // ICMP has no port
     cfg.udp_fd = -1;
     cfg.connect_timeout_ms = budget;
+    cfg.protect_fn = ctx->ctrl->protect_socket_fn;
+    cfg.protect_ctx = ctx->ctrl->protect_socket_ctx;
     cfg.transport_mode = RUDP_T_MODE_ICMP;
 
     if (rudp_transport_connect(tr, &cfg, &ctx->ctrl->cancel_flag) != 0) {
