@@ -81,4 +81,32 @@ Choose explicit, tested retention limits after auditing every DAO consumer. Inde
 
 ## Implementation tracking
 
-This work is authorized on the target branch above. Update this document as implementation decisions are finalized, and record commit IDs, test evidence, and any remaining device-validation work here. Do not merge the pull request without explicit user approval.
+### Phase 1 — database isolation and bounded evidence (in progress)
+
+Implemented on `feature/wifi-ssid-aware-server-ranking`:
+
+- The primary Room database is version 18 and no longer declares history entities or a history DAO.
+- Migration 17 → 18 drops only the four legacy history tables. The server-list, manual-server, excluded-app and emergency-source tables are not dropped or recreated.
+- A dedicated `ServerHistoryDatabase` is created as `vpn_server_history.db`, schema version 1. Legacy history rows are intentionally not copied.
+- Destructive migration fallback is configured only on the dedicated history database.
+- Auto Mode and the server-list retention code receive the history DAO from the dedicated database.
+- Server-list writes remain authoritative in the primary database. History refresh markers are written afterward in their own transaction; a history failure is contained and cannot turn a successful server-list update into a reported storage failure.
+- Wi-Fi SSID ranking evidence is stored in a compact `server_history_wifi_ssid` aggregate, not derived from the diagnostic event log.
+- SSID retention is capped at ten recently observed SSIDs per server. Diagnostic non-throughput events are capped at thirty per server. Throughput windows are capped at five per server/protocol/network combination. The aggregate performance and SSID evidence remains available after event pruning.
+- SSID opt-out clears both event snapshots and compact SSID aggregates. The write path still rechecks consent before persistence.
+
+Regression coverage added/updated:
+
+- Primary database 17 → 18 migration DDL and entity ownership.
+- Dedicated history database version/entity definition.
+- SSID aggregate success/failure updates and opt-out cleanup.
+- Bounded diagnostic event retention.
+
+**Verification:** GitHub Actions is triggered by the current branch commits. Record the final run URL, result and any follow-up fixes here after the run completes. Physical-device upgrade and network-transition validation remain outstanding.
+
+### Remaining work
+
+- Review CI/KSP Room schema validation and fix any generated-query or migration mismatch.
+- Add/verify an integration-level migration test with representative primary rows if the current test infrastructure supports it.
+- Inspect all history consumers after the split and validate ranking/retention behaviour on a physical device.
+- Do not merge the pull request without explicit user approval.
