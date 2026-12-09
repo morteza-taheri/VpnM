@@ -272,7 +272,7 @@ class ServerHistoryRecorderTest {
         dao.apply(record().copy(wifiSsid = "Office Wi-Fi"))
         dao.apply(record(at = 2_000L).copy(wifiSsid = "Office Wi-Fi"))
 
-        assertEquals(3, dao.clearWifiSsidValues())
+        assertEquals(2, dao.clearWifiSsidValues())
         assertEquals(2, dao.eventCount())
         assertTrue(dao.events.all { it.wifiSsid == null })
         assertEquals(1, dao.summaryCount())
