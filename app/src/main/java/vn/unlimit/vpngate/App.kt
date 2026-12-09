@@ -99,8 +99,11 @@ class App : Application() {
     fun disableWifiSsidRecording() {
         vn.unlimit.vpngate.history.WifiSsidAccess.setEnabled(this, false)
         appScope.launch {
-            runCatching { serverHistoryDao.clearWifiSsidValues() }
-                .onFailure { logW("Could not clear stored Wi-Fi SSIDs after opt-out", it) }
+            runCatching {
+                vn.unlimit.vpngate.history.WifiSsidAccess.withPersistenceLock {
+                    serverHistoryDao.clearWifiSsidValues()
+                }
+            }.onFailure { logW("Could not clear stored Wi-Fi SSIDs after opt-out", it) }
         }
     }
 
