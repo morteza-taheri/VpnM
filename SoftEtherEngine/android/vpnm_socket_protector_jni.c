@@ -58,12 +58,12 @@ static int vpnm_jni_protect_callback(void *context, int socket_fd)
     }
 
     get_result = (*protector->vm)->GetEnv(
-        protector->vm, (void **)&env, JNI_VERSION_1_6);
+        protector->vm, &env, JNI_VERSION_1_6);
 
     if (get_result == JNI_EDETACHED)
     {
         if ((*protector->vm)->AttachCurrentThread(
-                protector->vm, (void **)&env, NULL) != JNI_OK)
+                protector->vm, &env, NULL) != JNI_OK)
         {
             return -1;
         }
@@ -216,7 +216,13 @@ Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeClear(
     old = g_registration;
     if (old != NULL)
     {
-        VpnMClearSocketProtectCallback();
+        if (VpnMClearSocketProtectCallback() != 0)
+        {
+            /* Keep both the registration and global ref if the gate cannot
+             * prove that every callback has left the context. */
+            (void)pthread_mutex_unlock(&g_registration_lock);
+            return;
+        }
         g_registration = NULL;
     }
 
