@@ -51,26 +51,7 @@ jobs:
               raise SystemExit(f"Expected exactly one '{old}' declaration")
           gradle.write_text(source.replace(old, "minSdk = 24"))
 
-          cmake = Path("src/Mayaqua/CMakeLists.txt")
-          source = cmake.read_text()
-          old = (
-              "set(CMAKE_REQUIRED_LIBRARIES OpenSSL::Crypto)\\n"
-              "set(CMAKE_REQUIRED_LIBRARIES OpenSSL::SSL)\\n"
-              "\\n"
-              "check_symbol_exists(EVP_PKEY_get_raw_public_key \\"openssl/evp.h\\" HAVE_EVP_PKEY_GET_RAW_PUBLIC_KEY)\\n"
-              "check_symbol_exists(SSL_CTX_set_num_tickets \\"openssl/ssl.h\\" HAVE_SSL_CTX_SET_NUM_TICKETS)"
-          )
-          new = (
-              "set(CMAKE_REQUIRED_LIBRARIES OpenSSL::Crypto)\\n"
-              "check_symbol_exists(EVP_PKEY_get_raw_public_key \\"openssl/evp.h\\" HAVE_EVP_PKEY_GET_RAW_PUBLIC_KEY)\\n"
-              "set(CMAKE_REQUIRED_LIBRARIES OpenSSL::SSL)\\n"
-              "check_symbol_exists(SSL_CTX_set_num_tickets \\"openssl/ssl.h\\" HAVE_SSL_CTX_SET_NUM_TICKETS)"
-          )
-          if source.count(old) != 1:
-              raise SystemExit("Expected the upstream OpenSSL symbol-check block")
-          cmake.write_text(source.replace(old, new))
-
-          print("Applied API 24 UTF-8 compatibility patch, sample minSdk probe, and local OpenSSL check-order correction.")
+          print("Applied API 24 compatibility patcher and temporary sample minSdk probe.")
           PY
 
       - name: Set up JDK 25
