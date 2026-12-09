@@ -1,0 +1,190 @@
+#!/usr/bin/env python3
+"""Apply VpnM's isolated Android API 24 UTF-8 compatibility patch to a pinned SoftEther checkout.
+
+This script intentionally edits only src/Mayaqua/Internat.c and Internat.h.
+It must be run from the official SoftEther repository root.
+"""
+from pathlib import Path
+
+ROOT = Path.cwd()
+
+
+def replace_once(path: Path, old: str, new: str, label: str) -> None:
+    source = path.read_text(encoding="utf-8")
+    count = source.count(old)
+    if count != 1:
+        raise SystemExit(f"{path}: expected one {label} marker, found {count}")
+    path.write_text(source.replace(old, new), encoding="utf-8", newline="\n")
+
+
+c = ROOT / "src/Mayaqua/Internat.c"
+h = ROOT / "src/Mayaqua/Internat.h"
+
+replace_once(
+    c,
+    "#ifdef OS_UNIX\n#include <iconv.h>\n#endif",
+    "#if defined(OS_UNIX) && !defined(__ANDROID__)\n#include <iconv.h>\n#endif",
+    "iconv include guard",
+)
+
+replace_once(
+    c,
+    "extern LOCK *token_lock;\nstatic char charset[MAX_SIZE] = \"EUCJP\";\n"
+    "static LOCK *iconv_lock = NULL;\nvoid *iconv_cache_wide_to_str = 0;\n"
+    "void *iconv_cache_str_to_wide = 0;",
+    "extern LOCK *token_lock;\n#ifndef __ANDROID__\n"
+    "static char charset[MAX_SIZE] = \"EUCJP\";\n"
+    "static LOCK *iconv_lock = NULL;\nvoid *iconv_cache_wide_to_str = 0;\n"
+    "void *iconv_cache_str_to_wide = 0;\n#endif",
+    "iconv globals guard",
+)
+
+replace_once(
+    c,
+    "void InitInternational()\n{\n#ifdef\tOS_UNIX\n\tvoid *d;",
+    "void InitInternational()\n{\n#ifdef\tOS_UNIX\n#ifndef __ANDROID__\n\tvoid *d;",
+    "Android iconv initialization guard start",
+)
+replace_once(
+    c,
+    "\ticonv_cache_str_to_wide = IconvStrToWideInternal();\n#endif\t// OS_UNIX",
+    "\ticonv_cache_str_to_wide = IconvStrToWideInternal();\n"
+    "#endif\t// !__ANDROID__\n#endif\t// OS_UNIX",
+    "Android iconv initialization guard end",
+)
+
+android_decoder_end = "\treturn o;\n}\n#endif\t// __ANDROID__"
+android_encoder = r"""
+// Convert Android's UTF-32 wchar_t values to UTF-8 without Bionic iconv().
+// Bionic only exposes iconv() from API 28, while VpnM supports API 24.
+// Invalid Unicode scalar values become U+FFFD; truncation never emits a
+// partial UTF-8 sequence. The destination is NUL-terminated when size > 0.
+static UINT AndroidWideToUtf8(char *dst, UINT size, wchar_t *src)
+{
+	UINT i = 0, o = 0;
+
+	if (dst == NULL || size == 0 || src == NULL)
+	{
+		return 0;
+	}
+
+	while (src[i] != 0)
+	{
+		UINT cp = (UINT)src[i];
+		UINT n;
+
+		if (cp > 0x10FFFF || (cp >= 0xD800 && cp <= 0xDFFF))
+		{
+			cp = 0xFFFD;
+		}
+
+		if (cp <= 0x7F)
+		{
+			n = 1;
+		}
+		else if (cp <= 0x7FF)
+		{
+			n = 2;
+		}
+		else if (cp <= 0xFFFF)
+		{
+			n = 3;
+		}
+		else
+		{
+			n = 4;
+		}
+
+		// Reserve one byte for the terminating NUL.
+		if (n >= size - o)
+		{
+			break;
+		}
+
+		if (n == 1)
+		{
+			dst[o++] = (char)cp;
+		}
+		else if (n == 2)
+		{
+			dst[o++] = (char)(0xC0 | (cp >> 6));
+			dst[o++] = (char)(0x80 | (cp & 0x3F));
+		}
+		else if (n == 3)
+		{
+			dst[o++] = (char)(0xE0 | (cp >> 12));
+			dst[o++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+			dst[o++] = (char)(0x80 | (cp & 0x3F));
+		}
+		else
+		{
+			dst[o++] = (char)(0xF0 | (cp >> 18));
+			dst[o++] = (char)(0x80 | ((cp >> 12) & 0x3F));
+			dst[o++] = (char)(0x80 | ((cp >> 6) & 0x3F));
+			dst[o++] = (char)(0x80 | (cp & 0x3F));
+		}
+
+		i++;
+	}
+
+	dst[o] = 0;
+	return o;
+}
+"""
+replace_once(
+    c,
+    android_decoder_end,
+    "\treturn o;\n}\n" + android_encoder + "\n#endif\t// __ANDROID__",
+    "Android UTF-8 encoder insertion point",
+)
+
+replace_once(
+    c,
+    "#ifdef\t__ANDROID__\n\treturn AndroidUtf8ToWide(s, size, str);\n"
+    "#endif\t// __ANDROID__",
+    "#ifdef\t__ANDROID__\n\treturn AndroidUtf8ToWide(s, size, str);\n#else",
+    "Android UTF-8 decoder branch",
+)
+replace_once(
+    c,
+    "\treturn UniStrLen(s);\n}\n\n// Calculate the size when the Unicode converted to string",
+    "\treturn UniStrLen(s);\n#endif\t// __ANDROID__\n}\n\n"
+    "// Calculate the size when the Unicode converted to string",
+    "Android UTF-8 decoder branch end",
+)
+
+replace_once(
+    c,
+    "\t// Convert a wchar_t string to sequence of 2-bytes first\n\ttmp = WideToUtf16(s);",
+    "#ifdef\t__ANDROID__\n\treturn AndroidWideToUtf8(str, size, s);\n#else\n"
+    "\t// Convert a wchar_t string to sequence of 2-bytes first\n\ttmp = WideToUtf16(s);",
+    "Android UTF-8 encoder branch",
+)
+replace_once(
+    c,
+    "\treturn StrLen(str);\n}\n\n// Converted the whcar_t to char",
+    "\treturn StrLen(str);\n#endif\t// __ANDROID__\n}\n\n"
+    "#ifndef __ANDROID__\n// Converted the whcar_t to char",
+    "Android UTF-8 encoder branch end",
+)
+replace_once(
+    c,
+    "\treturn 0;\n}\n\n// Get the character set that is currently used from the environment variable",
+    "\treturn 0;\n}\n#endif\t// !__ANDROID__\n\n"
+    "// Get the character set that is currently used from the environment variable",
+    "iconv helper guard end",
+)
+
+replace_once(
+    h,
+    "void *IconvWideToStr();\nvoid *IconvStrToWide();\nint IconvFree(void *d);\n"
+    "void *IconvWideToStrInternal();\nvoid *IconvStrToWideInternal();\n"
+    "int IconvFreeInternal(void *d);",
+    "#ifndef __ANDROID__\n"
+    "void *IconvWideToStr();\nvoid *IconvStrToWide();\nint IconvFree(void *d);\n"
+    "void *IconvWideToStrInternal();\nvoid *IconvStrToWideInternal();\n"
+    "int IconvFreeInternal(void *d);\n#endif\t// !__ANDROID__",
+    "iconv declarations guard",
+)
+
+print("Applied Android API 24 UTF-8 compatibility patch to Mayaqua Internat.c/.h")
