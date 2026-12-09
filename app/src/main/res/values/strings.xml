@@ -550,4 +550,5 @@
     <string name="openvpn_profile_batch_summary">Profiles updated: %1$d · failed: %2$d · unavailable: %3$d</string>
     <string name="openvpn_profile_batch_current">Current server: %1$s</string>
 
+    <string name="openvpn_profile_batch_cancelled">Profile update cancelled. Successfully downloaded profiles were kept.</string>
 </resources>
