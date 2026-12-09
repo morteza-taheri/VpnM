@@ -52,13 +52,20 @@ jobs:
 
           cmake = Path("src/Mayaqua/CMakeLists.txt")
           source = cmake.read_text()
-          old = 'check_symbol_exists(EVP_PKEY_get_raw_public_key "openssl/evp.h" HAVE_EVP_PKEY_GET_RAW_PUBLIC_KEY)'
-          if source.count(old) != 1:
-              raise SystemExit("Expected one OpenSSL raw-public-key symbol probe")
-          source = source.replace(old, "set(HAVE_EVP_PKEY_GET_RAW_PUBLIC_KEY TRUE) # Probe bypass only; compilation/linking still validates the symbol")
-          cmake.write_text(source)
+          old = """set(CMAKE_REQUIRED_LIBRARIES OpenSSL::Crypto)
+set(CMAKE_REQUIRED_LIBRARIES OpenSSL::SSL)
 
-          print("Applied local API 24 UTF-8 patch; temporary sample minSdk and OpenSSL configure-probe changes are limited to this CI checkout.")
+check_symbol_exists(EVP_PKEY_get_raw_public_key "openssl/evp.h" HAVE_EVP_PKEY_GET_RAW_PUBLIC_KEY)
+check_symbol_exists(SSL_CTX_set_num_tickets "openssl/ssl.h" HAVE_SSL_CTX_SET_NUM_TICKETS)"""
+          new = """set(CMAKE_REQUIRED_LIBRARIES OpenSSL::Crypto)
+check_symbol_exists(EVP_PKEY_get_raw_public_key "openssl/evp.h" HAVE_EVP_PKEY_GET_RAW_PUBLIC_KEY)
+set(CMAKE_REQUIRED_LIBRARIES OpenSSL::SSL)
+check_symbol_exists(SSL_CTX_set_num_tickets "openssl/ssl.h" HAVE_SSL_CTX_SET_NUM_TICKETS)"""
+          if source.count(old) != 1:
+              raise SystemExit("Expected the upstream OpenSSL symbol-check block")
+          cmake.write_text(source.replace(old, new))
+
+          print("Applied API 24 UTF-8 compatibility patch, sample minSdk probe, and local OpenSSL check-order correction.")
           PY
 
       - name: Set up JDK 25
@@ -102,6 +109,8 @@ jobs:
 
       - name: Build official Android sample for API 24 (arm64-v8a)
         working-directory: official-softether/SoftEtherVPN-Android
+        env:
+          VCPKG_OVERLAY_TRIPLETS: ${{ github.workspace }}/vpnm/SoftEtherEngine/vcpkg-triplets
         run: |
           chmod +x ./gradlew
           ./gradlew --no-daemon assembleDebug --stacktrace \
