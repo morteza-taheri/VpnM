@@ -602,3 +602,19 @@ The first API 24 compatibility run is recorded at [GitHub Actions run 4823161953
 The inspected upstream CMake check sets `CMAKE_REQUIRED_LIBRARIES` to `OpenSSL::Crypto` and immediately overwrites it with `OpenSSL::SSL`. The API 24 probe workflow now applies a temporary checkout-only correction to pass both targets to the symbol check. This does not modify the pinned upstream source in VpnM and does not change the production build.
 
 A second run is required before drawing any conclusion about API 24 compatibility. Even a successful build proves only packaging/compile compatibility; physical runtime testing on API 24 remains necessary.
+
+
+## 21. Multi-channel and duplex configuration parity
+
+The official `CLIENT_OPTION` supports both `MaxConnection` and `HalfConnection`, so VpnM's existing channel-count and duplex controls can be mapped without inventing a new protocol feature.
+
+- `MaxConnection` controls the maximum concurrent TCP channels.
+- `HalfConnection=true` assigns channel directions in half-connection mode (for example, with four channels, a subset is dedicated to upload and the rest to download).
+- `HalfConnection=false` leaves the channels available for bidirectional use.
+- The official Android sample's `nativeCfgDefault()` sets `MaxConnection=1` and `HalfConnection=true`. These sample defaults must not override VpnM settings.
+
+The new adapter should map:
+- VpnM `maxConnections` -> official `CLIENT_OPTION.MaxConnection`;
+- VpnM's resolved duplex choice from `DuplexModeSelector` -> `CLIENT_OPTION.HalfConnection`.
+
+Test the matrix of 1/2/4/8 channels where supported, half/full mode, TCP with negotiated UDP acceleration, and direct R-UDP. Do not assume direct R-UDP benefits from the same multi-TCP channel settings. The actual negotiated channel count must be logged and included in benchmark reports.
