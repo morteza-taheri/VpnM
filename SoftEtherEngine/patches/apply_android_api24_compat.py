@@ -187,4 +187,20 @@ replace_once(
     "iconv declarations guard",
 )
 
-print("Applied Android API 24 UTF-8 compatibility patch to Mayaqua Internat.c/.h")
+
+cmake = ROOT / "src/Mayaqua/CMakeLists.txt"
+replace_once(
+    cmake,
+    "set(CMAKE_REQUIRED_LIBRARIES OpenSSL::Crypto)\\n"
+    "set(CMAKE_REQUIRED_LIBRARIES OpenSSL::SSL)\\n"
+    "\\n"
+    "check_symbol_exists(EVP_PKEY_get_raw_public_key \\"openssl/evp.h\\" HAVE_EVP_PKEY_GET_RAW_PUBLIC_KEY)\\n"
+    "check_symbol_exists(SSL_CTX_set_num_tickets \\"openssl/ssl.h\\" HAVE_SSL_CTX_SET_NUM_TICKETS)",
+    "set(CMAKE_REQUIRED_LIBRARIES OpenSSL::Crypto)\\n"
+    "check_symbol_exists(EVP_PKEY_get_raw_public_key \\"openssl/evp.h\\" HAVE_EVP_PKEY_GET_RAW_PUBLIC_KEY)\\n"
+    "set(CMAKE_REQUIRED_LIBRARIES OpenSSL::SSL)\\n"
+    "check_symbol_exists(SSL_CTX_set_num_tickets \\"openssl/ssl.h\\" HAVE_SSL_CTX_SET_NUM_TICKETS)",
+    "OpenSSL symbol-check library ordering",
+)
+
+print("Applied Android API 24 UTF-8 and OpenSSL CMake probe compatibility patches")
