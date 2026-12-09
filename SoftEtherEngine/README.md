@@ -10,7 +10,7 @@ The current `SoftEtherClient` submodule remains intact as a reference and fallba
 
 ## Current state
 
-**Isolated native-build POC; no production integration.** The official Developer Edition source is tracked as a shallow Git submodule at `upstream/`, pinned to the commit in [UPSTREAM.lock](UPSTREAM.lock). CI applies VpnM compatibility changes only to a disposable checkout; the tracked submodule and production connection path remain untouched. The API 24 arm64 sample has compiled, packaged, and passed APK min-SDK verification. An API 29 comparison build is being rerun after correcting the probe's custom-triplet ABI mapping. Runtime validation, complete socket/DNS protection, and the VpnM-owned JNI/TUN integration are still outstanding.
+**Isolated native-build POC; no production integration.** The official Developer Edition source is tracked as a shallow Git submodule at `upstream/`, pinned to the commit in [UPSTREAM.lock](UPSTREAM.lock). CI applies VpnM compatibility changes only to a disposable checkout; the tracked submodule and production connection path remain untouched. The API 24 and API 29 arm64 official samples have both compiled, packaged, and passed packaged min-SDK verification. The VpnM Android CI regression workflow also passed, including unit tests, SoftEther/Split Routing tests, instrumentation APK compilation and app APK builds. Runtime validation, complete socket/DNS protection, and the VpnM-owned JNI/TUN integration are still outstanding.
 
 ## Architecture, audit and roadmap
 
