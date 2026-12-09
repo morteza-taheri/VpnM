@@ -25,6 +25,8 @@ extern "C" {
 #define NAT_T_ERR_TWO_OR_MORE     5   // Two or more hosts behind the destination IP
 #define NAT_T_ERR_NOT_FOUND       6   // Host does not exist at the destination IP
 
+typedef int (*softether_nat_t_protect_fn)(void* ctx, int fd);
+
 typedef struct {
     uint32_t result_ip;     // Public UDP address of the target (network byte order)
     uint16_t result_port;   // Public UDP port of the target (host byte order)
@@ -65,6 +67,14 @@ int nat_t_connect_ex(uint32_t server_ip_net, const char* svc_name,
                      const char* hint, const char* target_hostname,
                      uint32_t timeout_ms, softether_nat_t_result_t* result,
                      const volatile int* cancel_flag);
+
+// Protected variant used by the Android VPN backend. The newly-created
+// rendezvous UDP socket is passed to protect_fn before bind() or sendto().
+int nat_t_connect_ex_protected(uint32_t server_ip_net, const char* svc_name,
+                               const char* hint, const char* target_hostname,
+                               uint32_t timeout_ms, softether_nat_t_result_t* result,
+                               const volatile int* cancel_flag,
+                               softether_nat_t_protect_fn protect_fn, void* protect_ctx);
 
 #ifdef __cplusplus
 }
