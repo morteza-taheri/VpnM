@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Apply VpnM's isolated Android API 24 UTF-8 compatibility patch to a pinned SoftEther checkout.
 
-This script intentionally edits only src/Mayaqua/Internat.c and Internat.h.
+This script edits the Android UTF-8 path in Internat.c/Internat.h and corrects the
+OpenSSL symbol-check library order in src/Mayaqua/CMakeLists.txt.
 It must be run from the official SoftEther repository root.
 """
 from pathlib import Path
