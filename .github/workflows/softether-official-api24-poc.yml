@@ -6,8 +6,6 @@ on:
       - feature/softether-native-engine
     paths:
       - ".github/workflows/softether-official-api24-poc.yml"
-      - "SoftEtherEngine/UPSTREAM.lock"
-      - "docs/SOFTETHER_OFFICIAL_ANDROID_AUDIT.md"
   workflow_dispatch:
 
 permissions:
