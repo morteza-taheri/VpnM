@@ -55,6 +55,29 @@ def main() -> int:
     shutil.copy2(vpnm_root / "SoftEtherEngine/android/vpnm_socket_protector.c",
                  mayaqua / "vpnm_socket_protector.c")
 
+    # The JNI adapter is VpnM-owned and is copied into the disposable Android
+    # sample project only. It is not added to the tracked upstream submodule.
+    android_cpp = (args.upstream.resolve() / "SoftEtherVPN-Android" /
+                   "app" / "src" / "main" / "cpp")
+    android_cmake = args.upstream.resolve() / "SoftEtherVPN-Android" / "CMakeLists.txt"
+    if not android_cpp.is_dir() or not android_cmake.is_file():
+        raise RuntimeError("official Android JNI/CMake entry point not found")
+
+    shutil.copy2(vpnm_root / "SoftEtherEngine/android/vpnm_socket_protector_jni.c",
+                 android_cpp / "vpnm_socket_protector_jni.c")
+
+    cmake_source = android_cmake.read_text(encoding="utf-8")
+    cmake_anchor = '''add_library(softether SHARED
+  "${CMAKE_CURRENT_SOURCE_DIR}/app/src/main/cpp/se_jni.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/app/src/main/cpp/se_cfg.c")'''
+    cmake_patch = '''add_library(softether SHARED
+  "${CMAKE_CURRENT_SOURCE_DIR}/app/src/main/cpp/se_jni.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/app/src/main/cpp/se_cfg.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/app/src/main/cpp/vpnm_socket_protector_jni.c")'''
+    cmake_source = replace_exactly_once(
+        cmake_source, cmake_anchor, cmake_patch, "official JNI CMake source list")
+    android_cmake.write_text(cmake_source, encoding="utf-8", newline="")
+
     network_c = mayaqua / "Network.c"
     source = network_c.read_text(encoding="utf-8")
     include_anchor = '#include "Network.h"'
