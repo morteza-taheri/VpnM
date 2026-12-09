@@ -295,4 +295,15 @@ interface ServerHistoryDao {
             "WHERE lastRefreshSeenAt IS NULL OR lastRefreshSeenAt < :marker",
     )
     fun incrementMissedRefresh(marker: Long)
+
+    /**
+     * One atomic history-database transaction for accepted fresh server-list
+     * observations. This is deliberately independent of the primary server
+     * list transaction now that history has its own database.
+     */
+    @Transaction
+    fun markDatasetSeen(hostNames: List<String>, marker: Long) {
+        markSeen(hostNames, marker)
+        incrementMissedRefresh(marker)
+    }
 }
