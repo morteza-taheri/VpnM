@@ -58,6 +58,9 @@ class AutoModeDatasetSourceTest {
             items.count { !it.openVpnConfigData.isNullOrBlank() }
 
 
+        override suspend fun getByHostName(hostName: String): VPNGateItem? =
+            items.firstOrNull { it.hostName == hostName }
+
         override suspend fun updateOpenVpnConfig(hostName: String, profile: String): Int {
             var updated = 0
             this.items = this.items.map { item ->
