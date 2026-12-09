@@ -10,15 +10,10 @@ import vn.unlimit.vpngate.data.remote.EmergencySourceConfigDao
 import vn.unlimit.vpngate.data.remote.EmergencySourceConfigEntity
 import vn.unlimit.vpngate.data.remote.ManualServerDao
 import vn.unlimit.vpngate.data.remote.ManualServerEntity
-import vn.unlimit.vpngate.history.ServerHistoryDao
-import vn.unlimit.vpngate.history.ServerHistoryEvent
-import vn.unlimit.vpngate.history.ServerHistorySummary
-import vn.unlimit.vpngate.history.ServerPerformanceSummary
-import vn.unlimit.vpngate.history.ServerProtocolSummary
 import vn.unlimit.vpngate.models.ExcludedApp
 import vn.unlimit.vpngate.models.VPNGateItem
 
-internal const val APP_DATABASE_VERSION = 17
+internal const val APP_DATABASE_VERSION = 18
 
 @Database(
     entities = [
@@ -26,10 +21,6 @@ internal const val APP_DATABASE_VERSION = 17
         ExcludedApp::class,
         EmergencySourceConfigEntity::class,
         ManualServerEntity::class,
-        ServerHistorySummary::class,
-        ServerProtocolSummary::class,
-        ServerHistoryEvent::class,
-        ServerPerformanceSummary::class,
     ],
     version = APP_DATABASE_VERSION,
 )
@@ -457,6 +448,19 @@ abstract class AppDatabase: RoomDatabase() {
                     "CREATE INDEX IF NOT EXISTS `index_server_history_event_networkType_wifiSsid_hostName_createdAt` " +
                         "ON `server_history_event` (`networkType`, `wifiSsid`, `hostName`, `createdAt`)"
                 )
+            }
+        }
+
+        /**
+         * Room 17 -> 18: history has its own database now. Drop only legacy
+         * history tables; all primary application tables and their rows remain.
+         */
+        val MIGRATION_17_18 = object : Migration(17, 18) {
+            override fun migrate(database: SupportSQLiteDatabase) {
+                database.execSQL("DROP TABLE IF EXISTS `server_history_event`")
+                database.execSQL("DROP TABLE IF EXISTS `server_performance_summary`")
+                database.execSQL("DROP TABLE IF EXISTS `server_history_protocol`")
+                database.execSQL("DROP TABLE IF EXISTS `server_history_summary`")
             }
         }
     }
