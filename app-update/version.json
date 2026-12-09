@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
-  "versionCode": 163,
-  "versionName": "2.4.29",
+  "versionCode": 166,
+  "versionName": "2.4.32",
   "releasePageUrl": "https://github.com/morteza-taheri/VpnM/releases",
-  "notes": "Separates server ranking history into its own bounded Room database while preserving essential app data in the primary database. Improves Auto Mode ranking with network-aware Wi-Fi SSID history and qualified traffic evidence. SSID recording remains opt-in and is fully cleared when disabled. Includes database retention limits and migration coverage. Existing VPN routing and connection behavior remain independent of SSID recording."
+  "notes": "Fixes Wi-Fi SSID-aware Auto Mode ranking so servers with successful history on other Wi-Fi networks are included correctly instead of being treated as unexplored. Adds a Room query regression test. Existing VPN connection and routing behavior is unchanged."
 }
