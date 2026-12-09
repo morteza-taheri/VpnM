@@ -34,8 +34,8 @@ class Migration16to17Test {
     }
 
     @Test
-    fun `database schema version is 17`() {
-        assertEquals(17, APP_DATABASE_VERSION)
+    fun `database schema version is 18`() {
+        assertEquals(18, APP_DATABASE_VERSION)
     }
 
     @Test
