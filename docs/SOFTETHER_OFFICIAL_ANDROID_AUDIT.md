@@ -668,3 +668,27 @@ Keep VpnM's API 24 minimum by making the Android internationalization path UTF-8
 
 This avoids a new libiconv dependency and should remove the API 28 native symbol requirement. It is a localized platform compatibility patch, not a protocol-core rewrite. The patch must be applied only to the pinned upstream checkout and validated by both API 24 and API 29 builds plus runtime conversion tests.
 
+
+
+## 23. API 24 compatibility patch candidate — CI validation pending
+
+The first full API 24 probe after bypassing the CMake OpenSSL symbol-check issue compiled most of Mayaqua but failed in `src/Mayaqua/Internat.c`. Bionic marks `iconv_open()`, `iconv()`, and `iconv_close()` as API 28+; with an API 24 target, their declarations are unavailable. The failing compiler diagnostics are recorded in [run 48235065461](https://github.com/morteza-taheri/VpnM/actions/runs/48235065461).
+
+A narrowly scoped Android-only patch candidate has now been added outside the upstream submodule:
+
+- `SoftEtherEngine/patches/0001-android-api24-utf8-without-iconv.patch`
+- It keeps the existing iconv implementation for non-Android Unix builds.
+- Android continues to use the existing UTF-8-to-`wchar_t` conversion path and adds a bounded UTF-32-`wchar_t`-to-UTF-8 encoder.
+- The Android build no longer includes or references Bionic iconv APIs.
+- The encoder replaces invalid Unicode scalar values with U+FFFD and never emits a partial UTF-8 sequence when the destination buffer is too small.
+- The patch is applied only to the temporary upstream checkout in the API 24 CI probe. The pinned upstream submodule and production source remain unchanged.
+
+The API 24 workflow has been updated to dry-run and apply this patch before the build. The new run is [48249155090](https://github.com/morteza-taheri/VpnM/actions/runs/48249155090).
+
+**Status: awaiting CI.** A successful compile is necessary but not sufficient. Before adopting the patch in the actual engine build, verify:
+1. the patch applies cleanly against the exact pinned upstream commit;
+2. API 24 and API 29 native builds both pass;
+3. UTF-8 conversion round-trip tests cover ASCII, 2/3/4-byte sequences, supplementary-plane characters, invalid scalar values and bounded output;
+4. physical-device runtime works on the minimum supported Android version.
+
+The OpenSSL CMake symbol-check workaround in this probe remains a separate temporary configure-only adjustment. It is not a production source change and should be resolved or upstreamed independently after its cause is understood.
