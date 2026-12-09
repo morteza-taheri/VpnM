@@ -34,8 +34,8 @@ See [UPSTREAM.lock](UPSTREAM.lock) for the exact source/toolchain/dependency sna
 ## Native build probe status
 
 - API 24: successful arm64 APK build and packaged `sdkVersion:24` verification in [CI run 48278243347](https://github.com/morteza-taheri/VpnM/actions/runs/48278243347).
-- API 29: the first comparison failure was traced to the upstream Gradle ABI fallback selecting `x86_64` for the custom arm64 triplet. The disposable probe now maps `arm64-android-api29` to `arm64-v8a`; see [CI rerun 48291529346](https://github.com/morteza-taheri/VpnM/actions/runs/48291529346).
-- These are compile/package checks only, not runtime certification or permission to replace the current engine.
+- API 29: successful arm64 native build, APK packaging and packaged min-SDK verification after correcting the disposable probe's custom-triplet ABI mapping; see [CI run 48291529346](https://github.com/morteza-taheri/VpnM/actions/runs/48291529346).
+- Existing VpnM Android CI also passed on this branch, including unit tests, SoftEther/Split Routing tests and APK builds ([run 48291529357](https://github.com/morteza-taheri/VpnM/actions/runs/48291529357)). These are compile/package/regression checks only, not runtime certification or permission to replace the current engine.
 
 ## API 24 compatibility investigation
 
