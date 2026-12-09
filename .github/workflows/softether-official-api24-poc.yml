@@ -51,7 +51,37 @@ jobs:
               raise SystemExit(f"Expected exactly one '{old}' declaration")
           gradle.write_text(source.replace(old, "minSdk = 24"))
 
-          print("Applied API 24 compatibility patcher and temporary sample minSdk probe.")
+          # Adaptive launcher icons are API 26+ resources. Keep them available
+          # on API 26+, but provide the existing vector foreground as the
+          # temporary API 24 probe's legacy application icon.
+          res = Path("SoftEtherVPN-Android/app/src/main/res")
+          adaptive_dir = res / "mipmap-anydpi"
+          api26_dir = res / "mipmap-anydpi-v26"
+          api26_dir.mkdir(parents=True, exist_ok=True)
+          for name in ("ic_launcher.xml", "ic_launcher_round.xml"):
+              source = adaptive_dir / name
+              if not source.is_file():
+                  raise SystemExit(f"Expected adaptive icon resource: {source}")
+              source.replace(api26_dir / name)
+
+          manifest = Path("SoftEtherVPN-Android/app/src/main/AndroidManifest.xml")
+          manifest_text = manifest.read_text(encoding="utf-8")
+          expected = (
+              'android:icon="@mipmap/ic_launcher"\\n'
+              '        android:roundIcon="@mipmap/ic_launcher_round"'
+          )
+          if manifest_text.count(expected) != 1:
+              raise SystemExit("Expected exactly one launcher icon declaration in AndroidManifest.xml")
+          manifest.write_text(
+              manifest_text.replace(
+                  expected,
+                  'android:icon="@drawable/ic_launcher_fg_padded"\\n'
+                  '        android:roundIcon="@drawable/ic_launcher_fg_padded"',
+              ),
+              encoding="utf-8",
+          )
+
+          print("Applied API 24 compatibility patcher, minSdk probe, and API 24 launcher icon fallback.")
           PY
 
       - name: Set up JDK 25
