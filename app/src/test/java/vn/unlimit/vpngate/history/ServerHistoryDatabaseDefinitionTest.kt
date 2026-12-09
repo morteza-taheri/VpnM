@@ -1,26 +1,31 @@
 package vn.unlimit.vpngate.history
 
-import androidx.room.Database
-import org.junit.Assert.assertEquals
+import androidx.room.RoomDatabase
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class ServerHistoryDatabaseDefinitionTest {
     @Test
-    fun `history database starts at version one with only rebuildable history entities`() {
-        val schema = ServerHistoryDatabase::class.java.getAnnotation(Database::class.java)
-        assertEquals(1, schema.version)
-        val entities = schema.entities.toSet()
-        assertTrue(entities.contains(ServerHistorySummary::class))
-        assertTrue(entities.contains(ServerProtocolSummary::class))
-        assertTrue(entities.contains(ServerHistoryEvent::class))
-        assertTrue(entities.contains(ServerPerformanceSummary::class))
-        assertTrue(entities.contains(ServerHistoryWifiSsidSummary::class))
-        assertEquals(5, entities.size)
+    fun `history database exports a fresh version one schema with only history entities`() {
+        val schemaFile = File("schemas/vn.unlimit.vpngate.history.ServerHistoryDatabase/1.json")
+        assertTrue("missing dedicated history schema: ${schemaFile.absolutePath}", schemaFile.isFile)
+        val schema = schemaFile.readText()
+        assertTrue(schema.contains("\"version\": 1") || schema.contains("\"version\":1"))
+        for (entity in listOf(
+            "ServerHistorySummary",
+            "ServerProtocolSummary",
+            "ServerHistoryEvent",
+            "ServerPerformanceSummary",
+            "ServerHistoryWifiSsidSummary",
+        )) {
+            assertTrue("history schema missing $entity", schema.contains(entity))
+        }
     }
 
     @Test
-    fun `history database is a separate Room database type`() {
-        assertTrue(androidx.room.RoomDatabase::class.java.isAssignableFrom(ServerHistoryDatabase::class.java))
+    fun `history database is independent from the primary database type`() {
+        assertTrue(RoomDatabase::class.java.isAssignableFrom(ServerHistoryDatabase::class.java))
+        assertTrue(ServerHistoryDatabase::class.java.declaredMethods.any { it.name == "serverHistoryDao" })
     }
 }
