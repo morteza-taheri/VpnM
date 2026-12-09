@@ -1,6 +1,8 @@
 package vn.unlimit.vpngate.repository
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import vn.unlimit.vpngate.data.model.CollectorLog
 import vn.unlimit.vpngate.data.model.VpnServerRecord
 import vn.unlimit.vpngate.data.remote.EmergencySourceFetcher
@@ -101,6 +103,7 @@ object ServerListUpdates {
         val capability = LastFetchCapability()
         val origin = LastFetchOrigin()
         val manual = LastManualRows()
+        val historyCounts = LastHistoryCounts()
         return ServerListUpdater(
             fetch = {
                 // v1.0.63 §3: clear any emergency-origin flag left by a previous
@@ -118,6 +121,22 @@ object ServerListUpdates {
                 // throw: the manual merge is not a rung, so it must not
                 // depend on the network having answered.
                 manual.refresh()
+                // Read the compact ranking projection on IO before the
+                // synchronous Store boundary is entered. This keeps Room's
+                // history database off the UI thread and lets the bounded
+                // server-list merge reuse one snapshot.
+                historyCounts.value = withContext(Dispatchers.IO) {
+                    try {
+                        historyDao?.historyViews()
+                            ?.associate { it.hostName.trim() to it.successCount }
+                            .orEmpty()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        CollectorLog.d("History ranking snapshot unavailable: ${e.message}")
+                        emptyMap()
+                    }
+                }
                 val result = try {
                     repository.refresh()
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -153,7 +172,7 @@ object ServerListUpdates {
             },
             fetchCapability = { capability.value },
             fetchedFromCache = { origin.value },
-            store = daoStore(repository, dao, manual, capability, historyDao) { origin.value },
+            store = daoStore(repository, dao, manual, capability, historyCounts) { origin.value },
             emergencyFetch = {
                 // Re-read at this rung too: the emergency fetch can take
                 // seconds, and the rows written at the end of this run must be
@@ -328,7 +347,7 @@ object ServerListUpdates {
         dao: VPNGateItemDao?,
         manual: LastManualRows,
         capability: LastFetchCapability,
-        historyDao: ServerHistoryDao? = null,
+        historyCounts: LastHistoryCounts,
         fetchedFromCache: () -> Boolean = { false },
     ): ServerListUpdater.Store = object : ServerListUpdater.Store {
         override fun currentCount(): Int = dao?.count() ?: 0
@@ -393,9 +412,7 @@ object ServerListUpdates {
             // enforced upstream and never reaches this method.
             // REQ-RET-001: one history query supplies the success-count rank
             // used by the 500 cap. Absent history is 0 ("no history").
-            val successCounts = runCatching {
-                historyDao?.historyViews()?.associate { it.hostName.trim() to it.successCount }
-            }.getOrNull().orEmpty()
+            val successCounts = historyCounts.value
             val excludeRussia = runCatching {
                 vn.unlimit.vpngate.App.instance?.dataUtil
                     ?.getBooleanSetting(vn.unlimit.vpngate.utils.DataUtil.SETTING_EXCLUDE_RUSSIA, true)
@@ -432,13 +449,10 @@ object ServerListUpdates {
             // ranking metadata and must never make a successful refresh appear
             // to fail or roll back the user's server list.
             replaceAll(items)
-            historyDao?.let { hd ->
-                runCatching {
-                    hd.markDatasetSeen(items.map { it.hostName }, marker)
-                }.onFailure {
-                    CollectorLog.d("History refresh markers could not be updated: ${it.message}")
-                }
-            }
+            vn.unlimit.vpngate.App.instance?.recordServerListHistoryRefresh(
+                items.map { it.hostName },
+                marker,
+            )
         }
 
         // Written only after the accepted dataset is already in the table, so
@@ -468,6 +482,11 @@ private class LastFetchOrigin {
  * function, and making it one would mean changing a class this phase is not
  * authorized to touch.
  */
+private class LastHistoryCounts {
+    @Volatile
+    var value: Map<String, Int> = emptyMap()
+}
+
 private class LastManualRows {
     @Volatile
     var rows: List<VPNGateItem> = emptyList()
