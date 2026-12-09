@@ -69,7 +69,6 @@ object ServerListUpdates {
         dao = app.vpnGateItemDao,
         acceptCacheFallback = false,
         historyDao = app.serverHistoryDao,
-        database = app.appDatabase,
     )
 
     /**
@@ -99,7 +98,6 @@ object ServerListUpdates {
         dao: VPNGateItemDao?,
         acceptCacheFallback: Boolean,
         historyDao: ServerHistoryDao? = null,
-        database: androidx.room.RoomDatabase? = null,
     ): ServerListUpdater {
         val capability = LastFetchCapability()
         val origin = LastFetchOrigin()
@@ -156,7 +154,7 @@ object ServerListUpdates {
             },
             fetchCapability = { capability.value },
             fetchedFromCache = { origin.value },
-            store = daoStore(repository, dao, manual, capability, historyDao, database) { origin.value },
+            store = daoStore(repository, dao, manual, capability, historyDao) { origin.value },
             emergencyFetch = {
                 // Re-read at this rung too: the emergency fetch can take
                 // seconds, and the rows written at the end of this run must be
@@ -430,21 +428,18 @@ object ServerListUpdates {
         // history markers. `replaceAll`'s inner @Transaction joins this outer one,
         // so a failure rolls both back together.
         override fun replaceAllAndMarkSeen(items: List<VPNGateItem>, marker: Long) {
-            val db = database
-            val hd = historyDao
-            if (db == null || hd == null) {
-                replaceAll(items)
-                return
-            }
-            db.runInTransaction {
-                replaceAll(items)
-                hd.markSeen(items.map { it.hostName }, marker)
-                // BLOCK v1.0.75 (D-8): one UPDATE that ages every summary row
-                // this ACCEPTED FRESH refresh did not list. markSeen just moved
-                // the listed rows to `marker`, so only the absent ones are hit.
-                // Emergency/cache datasets never reach this method (the caller
-                // routes them to plain replaceAll), so they can never age rows.
-                hd.incrementMissedRefresh(marker)
+            // The primary server-list write and history bookkeeping now
+            // live in separate databases and cannot share one SQLite
+            // transaction. Commit the server list first; history is secondary
+            // ranking metadata and must never make a successful refresh appear
+            // to fail or roll back the user's server list.
+            replaceAll(items)
+            historyDao?.let { hd ->
+                runCatching {
+                    hd.markDatasetSeen(items.map { it.hostName }, marker)
+                }.onFailure {
+                    CollectorLog.d("History refresh markers could not be updated: ${it.message}")
+                }
             }
         }
 
