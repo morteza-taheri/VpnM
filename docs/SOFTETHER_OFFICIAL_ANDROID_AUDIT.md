@@ -286,3 +286,42 @@ All source references below are pinned to the audited official commit where poss
 ---
 
 **Audit conclusion:** The official Android implementation provides a credible foundation for VpnM, especially Cedar/Mayaqua and `VLanAndroid`. The safe integration is not to copy the official sample app. It is to pin the official core, reuse VpnM's existing SoftEtherVpnService/TUN ownership and physical-network protection, and add a complete Android socket-protection bridge plus an explicit certificate-trust policy before any production connection is attempted.
+
+
+## 12. Mayaqua socket-creation inventory (first pass)
+
+A source scan of `src/Mayaqua/Network.c` at the pinned candidate commit found the following direct `socket()` creation sites. This is a focused inventory of that file, not yet proof that no other file creates sockets directly.
+
+| Source location | Socket purpose | Android treatment |
+|---|---|---|
+| `IsIPv6Supported()` around line 9918 | Creates an IPv6 TCP socket only to test support, then immediately closes it; it does not bind or connect | No physical-network protect hook required |
+| `NewUDP4()` around lines 11150–11154 | IPv4 UDP and special raw sockets, then binds | Protect/bind to physical network immediately after creation and before bind |
+| `NewUDP6()` around lines 11251–11255 | IPv6 UDP and special raw sockets, then binds | Protect/bind immediately after creation and before bind |
+| `ListenEx63()` around line 13178 | IPv6 TCP listener | Server/listener path; do not apply the outbound-client hook blindly. Confirm whether it is reachable in the Android client configuration |
+| `ListenEx2()` around line 13282 | IPv4 TCP listener | Server/listener path; do not apply the outbound-client hook blindly. Confirm whether it is reachable in the Android client configuration |
+| `BindConnectTimeoutIPv4()` around line 14003 | Outbound IPv4 TCP connection; optional local bind followed by connect | Protect/bind immediately after creation and before optional bind/connect |
+| `BindConnectThreadForIPv6()` around line 14741 | Outbound IPv6 TCP connection; optional local bind followed by connect | Protect/bind immediately after creation and before optional bind/connect |
+
+The accepted-socket paths in `Accept()` are inbound sockets returned by the kernel, not newly created outbound client sockets. They must not be confused with the client socket hook.
+
+### 12.1 Proposed hook placement
+
+The first implementation candidate is an Android-only Mayaqua socket-protector callback:
+- register it from the JNI/Android adapter before any client session can create sockets;
+- call it synchronously in the outbound UDP and TCP creation paths listed above;
+- close the fd and return an error immediately when protection or physical-network binding fails;
+- keep listener and capability-probe paths explicitly classified rather than globally protecting every `socket()` call;
+- audit every other direct socket syscall in the pinned repository before declaring coverage complete.
+
+A global callback with a raw unowned JNI context is unsafe. The callback state needs retained ownership/ref-counting or an equivalent lifecycle guarantee, and must be released only after all core threads that could invoke it have stopped.
+
+### 12.2 VpnM callback reuse
+
+The existing VpnM `SoftEtherVpnService.protectAndBindSocket(fd)` already performs:
+1. `VpnService.protect(fd)`;
+2. lookup of the selected validated physical network;
+3. `Network.bindSocket()` on a duplicated descriptor;
+4. false return on any failure.
+
+This is the right host-side primitive for the new engine. The native layer should invoke it for all outbound core sockets before their first routing operation. The current old backend's additional-TCP callback is a useful implementation reference, but its scope is not broad enough to satisfy the new backend's requirements.
+
