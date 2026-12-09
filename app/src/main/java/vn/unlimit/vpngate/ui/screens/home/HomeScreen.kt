@@ -81,6 +81,8 @@ import vn.unlimit.vpngate.models.VPNGateConnectionList
 import vn.unlimit.vpngate.network.ServerReachabilityTester
 import vn.unlimit.vpngate.provider.BaseProvider
 import vn.unlimit.vpngate.repository.ServerListScreenPolicy
+import vn.unlimit.vpngate.repository.OpenVpnProfileManager
+import vn.unlimit.vpngate.repository.OpenVpnProfileStatus
 import vn.unlimit.vpngate.state.GlobalVpnState
 import vn.unlimit.vpngate.state.GlobalVpnTracker
 import vn.unlimit.vpngate.state.VpnConnectionStatus
@@ -286,6 +288,8 @@ fun HomeScreen(
     // CopyDebugSheets); no new snackbar host is introduced.
     val refreshNotice by connectionListViewModel.refreshNotice.observeAsState()
     val discoveryStage by connectionListViewModel.sourceDiscoveryStage.observeAsState("")
+    val profileRows by connectionListViewModel.openVpnProfileRows.collectAsState()
+    val profileBatch by connectionListViewModel.openVpnProfileBatch.collectAsState()
     LaunchedEffect(refreshNotice) {
         val message = refreshNotice ?: return@LaunchedEffect
         Toast.makeText(context, message, Toast.LENGTH_LONG).show()
@@ -618,6 +622,69 @@ fun HomeScreen(
                                         }
                                     }
                                 }
+                                if (profileBatch.running || profileBatch.completed > 0) {
+                                    item(key = "openvpn_profile_batch_progress") {
+                                        Card(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 2.dp, vertical = 4.dp),
+                                            colors = CardDefaults.cardColors(
+                                                containerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            ),
+                                        ) {
+                                            Column(
+                                                modifier = Modifier.padding(12.dp),
+                                                verticalArrangement = Arrangement.spacedBy(8.dp),
+                                            ) {
+                                                Text(
+                                                    if (profileBatch.running) {
+                                                        stringResource(
+                                                            R.string.openvpn_profile_batch_progress,
+                                                            profileBatch.completed,
+                                                            profileBatch.total,
+                                                        )
+                                                    } else {
+                                                        stringResource(
+                                                            R.string.openvpn_profile_batch_summary,
+                                                            profileBatch.downloaded,
+                                                            profileBatch.failed,
+                                                            profileBatch.unavailable,
+                                                        )
+                                                    },
+                                                    style = MaterialTheme.typography.labelLarge,
+                                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                )
+                                                LinearProgressIndicator(
+                                                    progress = profileBatch.percent,
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                )
+                                                if (profileBatch.running && !profileBatch.currentServer.isNullOrBlank()) {
+                                                    Text(
+                                                        stringResource(
+                                                            R.string.openvpn_profile_batch_current,
+                                                            profileBatch.currentServer!!,
+                                                        ),
+                                                        style = MaterialTheme.typography.bodySmall,
+                                                        color = MaterialTheme.colorScheme.onSecondaryContainer,
+                                                        maxLines = 1,
+                                                    )
+                                                }
+                                                Row(
+                                                    modifier = Modifier.fillMaxWidth(),
+                                                    horizontalArrangement = Arrangement.End,
+                                                ) {
+                                                    if (profileBatch.running) {
+                                                        TextButton(
+                                                            onClick = { connectionListViewModel.cancelOpenVpnProfileBatch() },
+                                                        ) {
+                                                            Text(stringResource(R.string.openvpn_profile_batch_cancel))
+                                                        }
+                                                    }
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
                                 item(key = "server_list_header") {
                                     Column(
                                         modifier = Modifier
@@ -649,6 +716,36 @@ fun HomeScreen(
                                                     ),
                                                     style = MaterialTheme.typography.labelSmall,
                                                     color = MaterialTheme.colorScheme.primary,
+                                                )
+                                            }
+                                        }
+                                        Row(
+                                            modifier = Modifier.fillMaxWidth(),
+                                            horizontalArrangement = Arrangement.End,
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            TextButton(
+                                                onClick = {
+                                                    if (profileBatch.running) {
+                                                        connectionListViewModel.cancelOpenVpnProfileBatch()
+                                                    } else {
+                                                        val stored = connectionListViewModel.vpnGateConnectionList.value
+                                                        val allConnections = stored?.let { list ->
+                                                            (0 until list.size()).mapNotNull { index -> list.get(index) }
+                                                        }.orEmpty()
+                                                        connectionListViewModel.updateAllOpenVpnProfiles(allConnections)
+                                                    }
+                                                },
+                                                enabled = profileBatch.running || !isLoading,
+                                            ) {
+                                                Text(
+                                                    stringResource(
+                                                        if (profileBatch.running) {
+                                                            R.string.openvpn_profile_batch_cancel
+                                                        } else {
+                                                            R.string.openvpn_profile_batch_start
+                                                        },
+                                                    ),
                                                 )
                                             }
                                         }
@@ -692,6 +789,16 @@ fun HomeScreen(
                                             }
                                         },
                                         onLongClick = { copyTarget = conn },
+                                        onDownloadOpenVpn = if (OpenVpnProfileManager.canDownloadOnDemand(conn)) {
+                                            { connectionListViewModel.downloadOpenVpnProfile(conn) }
+                                        } else {
+                                            null
+                                        },
+                                        profileDownloadStatus = conn.hostName
+                                            ?.trim()
+                                            ?.lowercase()
+                                            ?.let { profileRows[it]?.status }
+                                            ?: OpenVpnProfileStatus.IDLE,
                                     )
                                 }
                             }
