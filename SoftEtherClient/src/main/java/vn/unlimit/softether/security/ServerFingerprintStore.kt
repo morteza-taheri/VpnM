@@ -12,11 +12,11 @@ package vn.unlimit.softether.security
  * > connect, recompute and compare: a **mismatch blocks the connection**. A brand-new
  * > endpoint is TOFU-accepted and recorded.
  *
- * The native tunnel keeps `SSL_VERIFY_NONE` (VPN Gate relays use self-signed certificates
- * and the client connects by IP literal), so this store is the *only* place the certificate
- * is checked. The fingerprint is extracted natively after the handshake
- * (`ssl_get_peer_cert_fingerprint`, exposed as `SoftEtherClient.getPeerFingerprint`) and the
- * decision is made here.
+ * The TLS layer still permits self-signed VPN Gate certificates, so normal CA-chain validation
+ * is not the trust policy for these endpoints. Kotlin persists the per-endpoint SHA-256 pin;
+ * the current native backend now compares an existing pin immediately after TLS and before
+ * sending SoftEther login/authentication PACKs. Kotlin's post-connect check records a first-use
+ * fingerprint and acts as a final consistency check.
  *
  * ## Why this file has no Android imports
  *
@@ -29,7 +29,7 @@ package vn.unlimit.softether.security
  *
  * The **opt-in strict mode** ("a pin must exist before connect is allowed") is a *default-off*
  * sub-option in §2.4. It is not part of this phase, and the default TOFU behaviour below is
- * exactly what §2.3/§2.4 specify: first use auto-accepts, only a later mismatch blocks.
+ * first use auto-accepts a presented certificate; a missing certificate is rejected.
  */
 enum class VerifyResult {
     /** A pin already exists and matches the presented fingerprint — proceed. */
@@ -41,10 +41,7 @@ enum class VerifyResult {
     /** A pin exists and the presented fingerprint differs — block (possible MITM). */
     MISMATCH,
 
-    /**
-     * No pin existed **and** no fingerprint was presented (e.g. the native extraction
-     * returned null). Nothing to compare and nothing to store — treated as first use.
-     */
+    /** No pin existed but the peer certificate fingerprint was unavailable — fail closed. */
     MISSING,
 }
 
@@ -60,13 +57,12 @@ enum class TofuDecision {
 /**
  * Map a [VerifyResult] to the connect-path decision.
  *
- * MATCH, FIRST_USE and MISSING all proceed (the design auto-accepts a brand-new endpoint);
- * only MISMATCH blocks. This is the single "policy hook" the controller consults, so the
- * decision table is stated once and is directly unit-testable.
+ * MATCH and FIRST_USE proceed; MISMATCH and MISSING block. A missing certificate is not
+ * a valid first-use event. This policy is directly unit-testable.
  */
 fun VerifyResult.toDecision(): TofuDecision = when (this) {
-    VerifyResult.MATCH, VerifyResult.FIRST_USE, VerifyResult.MISSING -> TofuDecision.PROCEED
-    VerifyResult.MISMATCH -> TofuDecision.BLOCK
+    VerifyResult.MATCH, VerifyResult.FIRST_USE -> TofuDecision.PROCEED
+    VerifyResult.MISMATCH, VerifyResult.MISSING -> TofuDecision.BLOCK
 }
 
 /**
@@ -110,7 +106,7 @@ interface ServerFingerprintStore {
      * TOFU decision for a freshly presented [fingerprintHex].
      *
      * - no pin + a fingerprint  -> store it and return [VerifyResult.FIRST_USE]
-     * - no pin + no fingerprint -> [VerifyResult.MISSING] (nothing to pin)
+     * - no pin + no fingerprint -> [VerifyResult.MISSING] (reject; peer identity unavailable)
      * - pin == fingerprint      -> [VerifyResult.MATCH]
      * - pin != fingerprint      -> [VerifyResult.MISMATCH] (fail closed)
      * - pin exists + no fingerprint presented -> [VerifyResult.MISMATCH] (cannot re-verify a
@@ -125,9 +121,9 @@ interface ServerFingerprintStore {
 /**
  * Pure in-memory reference implementation of [ServerFingerprintStore].
  *
- * This is the normative TOFU semantics: [verify] is the only place the decision is made, and
- * it auto-stores on first use (the design's "TOFU-accepted and recorded"). The Android-backed
- * store delegates to the same logic against a persistent map.
+ * This is the Kotlin persistence/reference semantics for TOFU first use. Existing stored pins
+ * are also enforced by the native TLS path before authentication; this store records a new pin
+ * after the first successful connection and supplies the expected pin to subsequent native dials.
  */
 class InMemoryServerFingerprintStore : ServerFingerprintStore {
 
@@ -156,7 +152,7 @@ class InMemoryServerFingerprintStore : ServerFingerprintStore {
  * [presentedRaw] is the fingerprint freshly extracted from the peer certificate.
  *
  * - no pin + a fingerprint  -> [VerifyResult.FIRST_USE] (the caller must store it)
- * - no pin + no fingerprint -> [VerifyResult.MISSING] (nothing to pin; treat as first use)
+ * - no pin + no fingerprint -> [VerifyResult.MISSING] (no peer identity; reject)
  * - pin == fingerprint      -> [VerifyResult.MATCH]
  * - pin != fingerprint      -> [VerifyResult.MISMATCH]
  * - pin exists + no fingerprint presented -> [VerifyResult.MISMATCH]: a previously pinned

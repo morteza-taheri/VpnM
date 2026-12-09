@@ -55,12 +55,16 @@ extern "C" {
 
 typedef struct rudp_transport rudp_transport_t;
 
+typedef int (*rudp_transport_protect_fn)(void* ctx, int fd);
+
 typedef struct {
     uint32_t server_ip;          // network byte order
     uint16_t server_port;        // host byte order
     int udp_fd;                  // bound UDP socket to reuse (from nat_t), or -1
     uint32_t connect_timeout_ms; // 0 => RUDP_T_TIMEOUT_MS
     int transport_mode;          // RUDP_T_MODE_* (default: UDP)
+    rudp_transport_protect_fn protect_fn; // invoked before first use of a new UDP socket
+    void* protect_ctx;
 } rudp_transport_config_t;
 
 // Create an empty transport object.

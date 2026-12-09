@@ -590,11 +590,10 @@ class ConnectionController(
      * fresh `nativeConnectWithHub`, i.e. a brand-new TLS handshake). Both must run this check; checking only
      * the initial connect would leave a relay substituted after first use undetected on reconnect.
      *
-     * The handshake has completed when this runs, so the peer certificate is available. The SHA-256
-     * fingerprint is compared against the per-endpoint pin and the outcome is logged once. Returns the policy
-     * decision: `PROCEED` for MATCH / FIRST_USE / MISSING, `BLOCK` for MISMATCH (a pin that no longer matches,
-     * or a pinned endpoint that can no longer be re-verified). The caller owns the abort, because each call
-     * site has its own teardown path.
+     * Native already checks an existing pin immediately after TLS and before sending login PACKs.
+     * This post-connect check stores the first-use fingerprint and acts as a final consistency check.
+     * Returns PROCEED for MATCH/FIRST_USE and BLOCK for MISMATCH/MISSING. The caller owns the abort,
+     * because each call site has its own teardown path.
      */
     private fun verifyTofuAfterHandshake(handle: Long): TofuDecision {
         val presentedFingerprint = client.getPeerFingerprint(handle)
@@ -610,7 +609,7 @@ class ConnectionController(
             VerifyResult.FIRST_USE ->
                 Log.i(TAG, "[TOFU] first-use stored key=${serverKey.canonical} fp=$presentedFingerprint")
             VerifyResult.MISSING ->
-                Log.i(TAG, "[TOFU] missing key=${serverKey.canonical} (no fingerprint available; proceeding)")
+                Log.e(TAG, "[TOFU] missing key=${serverKey.canonical} (no peer certificate fingerprint; blocking)")
             VerifyResult.MISMATCH ->
                 Log.e(TAG, "[TOFU] mismatch key=${serverKey.canonical} presented=${presentedFingerprint ?: "<none>"}")
         }
@@ -697,6 +696,12 @@ class ConnectionController(
         // call never returning, which leaves the process-wide slot held in TEARDOWN. An
         // "entry without exit" pair in logcat is the on-device signature. The `finally`
         // guarantees the exit line fires on BOTH the normal-return and exception paths.
+        val serverFingerprintKey = ServerKey(
+            hostname = config.serverHost,
+            ip = config.serverHost,
+            port = config.serverPort,
+        )
+        val expectedPeerFingerprint = fingerprintStore.lookup(serverFingerprintKey).orEmpty()
         val diagAttemptId = nativeLease?.attemptId ?: -1L
         val diagEntryMs = System.currentTimeMillis()
         var diagOutcome: String? = null
@@ -721,7 +726,8 @@ class ConnectionController(
                 clientInfo.clientPort,
                 clientInfo.serverHostName,
                 clientInfo.serverIpAddress,
-                clientInfo.serverPort
+                clientInfo.serverPort,
+                expectedPeerFingerprint
             ).also { diagOutcome = "result=$it" }
         } finally {
             stopNativeStateMonitor()
@@ -742,16 +748,20 @@ class ConnectionController(
 
         if (result != 0) {
             currentState = ConnectionState.ERROR
+            if (result == SoftEtherError.ERR_CERTIFICATE_MISMATCH) {
+                // A peer-identity failure is deterministic and must not enter the
+                // ordinary reconnect retry budget. No credentials were sent.
+                isCancelled.set(true)
+                onError("Server TLS identity could not be verified")
+            }
             throw Exception("Connection failed: ${SoftEtherError.getErrorString(result)} ($result)")
         }
 
-        // SEC-01 — TOFU certificate-fingerprint pinning (Design B, audit §2). The TLS
-        // handshake completed inside nativeConnectWithHub, so the peer certificate is
-        // available; [verifyTofuAfterHandshake] pins its SHA-256 per endpoint and
-        // reports the decision. MISMATCH blocks. The native verify policy
-        // (SSL_VERIFY_NONE) is deliberately unchanged — this is a Kotlin-side rejection
-        // after the handshake, which is what the audit specifies (VPN Gate relays are
-        // self-signed and IP-addressed).
+        // SEC-01 — Final TOFU consistency check. Existing pins were already enforced in
+        // Native immediately after TLS and before any SoftEther login/authentication PACK.
+        // This post-connect step stores the first-use fingerprint and rejects a missing or
+        // inconsistent result. VPN Gate endpoints may use self-signed certificates, so the
+        // endpoint pin—not public CA-chain validation—is the current trust mechanism.
         if (verifyTofuAfterHandshake(nativeHandle) == TofuDecision.BLOCK) {
             currentState = ConnectionState.ERROR
             // Route through the existing error channel and stop connect()'s retry loop:
@@ -780,37 +790,36 @@ class ConnectionController(
             throw CancellationException("Connection cancelled by user")
         }
 
-        // Protect VPN socket from routing through TUN (prevents routing loop)
+        // Protect every transport socket before the TUN interface is installed.
+        // A failed protect() is fatal: continuing would let the VPN's own
+        // transport be captured by the TUN it is about to create (routing loop).
         val socketFd = client.nativeGetSocketFd(nativeHandle)
-        if (socketFd >= 0) {
-            if (!service.protect(socketFd)) {
-                Log.e(TAG, "Failed to protect VPN socket fd=$socketFd")
-            } else {
-                Log.d(TAG, "VPN socket fd=$socketFd protected from TUN routing")
-            }
-        } else {
-            Log.e(TAG, "Invalid socket fd, cannot protect")
-        }
-
-        // Also protect RUDP UDP socket from routing through TUN (prevents RUDP routing loop)
         val rudpFd = client.nativeGetRudpSocketFd(nativeHandle)
-        if (rudpFd >= 0) {
-            if (!service.protect(rudpFd)) {
-                Log.e(TAG, "Failed to protect RUDP socket fd=$rudpFd")
-            } else {
-                Log.d(TAG, "RUDP socket fd=$rudpFd protected from TUN routing")
-            }
+        val natTUdpFd = client.nativeGetNatTUdpSocketFd(nativeHandle)
+
+        // Some servers fall back to the TCP-backed transport even when the
+        // user requested UDP. Require an actual primary transport descriptor,
+        // not a specific UDP descriptor based only on the requested mode.
+        val requiredTransportFd = listOf(socketFd, rudpFd, natTUdpFd)
+            .firstOrNull { it >= 0 } ?: -1
+        if (requiredTransportFd < 0) {
+            throw IllegalStateException(
+                "Required SoftEther transport socket is unavailable"
+            )
         }
 
-        // Protect NAT-T RUDP transport UDP socket (used when the primary
-        // connection runs over the NAT-T fallback; -1 otherwise)
-        val natTUdpFd = client.nativeGetNatTUdpSocketFd(nativeHandle)
-        if (natTUdpFd >= 0) {
-            if (!service.protect(natTUdpFd)) {
-                Log.e(TAG, "Failed to protect NAT-T UDP socket fd=$natTUdpFd")
-            } else {
-                Log.d(TAG, "NAT-T UDP socket fd=$natTUdpFd protected from TUN routing")
+        val transportSockets = listOf(
+            "TCP/control" to socketFd,
+            "RUDP" to rudpFd,
+            "NAT-T" to natTUdpFd,
+        ).filter { it.second >= 0 }.distinctBy { it.second }
+
+        for ((label, fd) in transportSockets) {
+            if (!service.protect(fd)) {
+                Log.e(TAG, "Failed to protect $label transport socket fd=$fd; aborting before TUN setup")
+                throw IllegalStateException("Failed to protect SoftEther $label transport socket")
             }
+            Log.d(TAG, "$label transport socket fd=$fd protected from TUN routing")
         }
 
         // Perform DHCP over the SoftEther tunnel to get IP configuration
@@ -1471,6 +1480,13 @@ class ConnectionController(
             val reconnectClientInfo = buildClientInfo(0)
             // [DIAG] T5-SLOT diagnosis — LOG-ONLY (no behavior change). See the matching
             // entry/exit pair in performConnectInner().
+            val reconnectServerKey = ServerKey(
+                hostname = config.serverHost,
+                ip = config.serverHost,
+                port = config.serverPort,
+            )
+            val reconnectExpectedPeerFingerprint =
+                fingerprintStore.lookup(reconnectServerKey).orEmpty()
             val diagAttemptId = nativeLease?.attemptId ?: -1L
             val diagEntryMs = System.currentTimeMillis()
             var diagOutcome: String? = null
@@ -1487,7 +1503,8 @@ class ConnectionController(
                     reconnectClientInfo.productName, reconnectClientInfo.productVersion, reconnectClientInfo.productBuild,
                     reconnectClientInfo.osName, reconnectClientInfo.osVersion, reconnectClientInfo.osProductId,
                     reconnectClientInfo.hostName, reconnectClientInfo.clientIpAddress, reconnectClientInfo.clientPort,
-                    reconnectClientInfo.serverHostName, reconnectClientInfo.serverIpAddress, reconnectClientInfo.serverPort
+                    reconnectClientInfo.serverHostName, reconnectClientInfo.serverIpAddress, reconnectClientInfo.serverPort,
+                    reconnectExpectedPeerFingerprint
                 ).also { diagOutcome = "result=$it" }
             } finally {
                 stopNativeStateMonitor()
@@ -1501,6 +1518,13 @@ class ConnectionController(
             }
 
             if (result != 0) {
+                if (result == SoftEtherError.ERR_CERTIFICATE_MISMATCH) {
+                    currentState = ConnectionState.ERROR
+                    isCancelled.set(true)
+                    claimAndDestroyNativeHandle()
+                    onError("Server TLS identity could not be verified")
+                    return
+                }
                 throw Exception("Reconnection failed with error code: $result")
             }
 
@@ -1534,34 +1558,25 @@ class ConnectionController(
                 return
             }
 
-            // Protect VPN socket from routing through TUN
+            // Verify that every active primary transport descriptor is protected.
+            // The native socket-protector callback is also armed before connects;
+            // this post-connect pass is a final fail-closed assertion.
             val socketFd = client.nativeGetSocketFd(nativeHandle)
-            if (socketFd >= 0) {
-                if (!service.protect(socketFd)) {
-                    Log.e(TAG, "Failed to protect VPN socket fd=$socketFd during reconnect")
-                } else {
-                    Log.d(TAG, "VPN socket fd=$socketFd protected during reconnect")
-                }
-            }
-
-            // Protect RUDP UDP socket
             val rudpFd = client.nativeGetRudpSocketFd(nativeHandle)
-            if (rudpFd >= 0) {
-                if (!service.protect(rudpFd)) {
-                    Log.e(TAG, "Failed to protect RUDP socket fd=$rudpFd during reconnect")
-                } else {
-                    Log.d(TAG, "RUDP socket fd=$rudpFd protected during reconnect")
-                }
-            }
-
-            // Protect NAT-T RUDP transport UDP socket during reconnect
             val natTUdpFd = client.nativeGetNatTUdpSocketFd(nativeHandle)
-            if (natTUdpFd >= 0) {
-                if (!service.protect(natTUdpFd)) {
-                    Log.e(TAG, "Failed to protect NAT-T UDP socket fd=$natTUdpFd during reconnect")
-                } else {
-                    Log.d(TAG, "NAT-T UDP socket fd=$natTUdpFd protected during reconnect")
+            val transportSockets = listOf(
+                "TCP/control" to socketFd,
+                "RUDP" to rudpFd,
+                "NAT-T" to natTUdpFd,
+            ).filter { it.second >= 0 }.distinctBy { it.second }
+            if (transportSockets.isEmpty()) {
+                throw IllegalStateException("No SoftEther transport socket is available after reconnect")
+            }
+            for ((label, fd) in transportSockets) {
+                if (!service.protect(fd)) {
+                    throw IllegalStateException("Failed to protect SoftEther $label socket during reconnect")
                 }
+                Log.d(TAG, "$label socket fd=$fd protected during reconnect")
             }
 
             client.externalHandle = nativeHandle

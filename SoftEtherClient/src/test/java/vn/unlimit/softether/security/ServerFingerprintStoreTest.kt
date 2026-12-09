@@ -76,20 +76,17 @@ class ServerFingerprintStoreTest {
 
     // ------------------------------------------------------------------ E1.4
 
-    /**
-     * E1.4: MISSING (no pin AND no presented fingerprint) is treated as first use — the policy
-     * proceeds, exactly like FIRST_USE, and nothing is stored (there is nothing to pin).
-     */
+    /** E1.4: MISSING means the peer identity could not be verified and must be blocked. */
     @Test
-    fun missingIsTreatedAsFirstUse() {
+    fun missingFingerprintFailsClosed() {
         val store = InMemoryServerFingerprintStore()
 
         val result = store.verify(key, "")
 
         assertEquals(VerifyResult.MISSING, result)
         assertEquals(
-            "MISSING must follow the same proceed-policy as FIRST_USE",
-            VerifyResult.FIRST_USE.toDecision(),
+            "MISSING must fail closed when no peer certificate fingerprint is available",
+            TofuDecision.BLOCK,
             result.toDecision(),
         )
         assertNull("nothing may be pinned when no fingerprint was presented", store.lookup(key))
