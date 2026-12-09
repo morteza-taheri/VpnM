@@ -94,6 +94,9 @@ data class AutoModeCandidate(
     val successfulTrafficSessions: Int = 0,
     /** Cumulative inbound + outbound bytes observed on this network. */
     val totalTrafficBytes: Long = 0L,
+    /** ISO-3166 country code and display name from the server dataset. */
+    val countryShort: String? = null,
+    val countryLong: String? = null,
 ) {
     /** No VPN Gate-advertised speed fallback: unknown behaviour stays unknown. */
     val rankingTrafficBps: Long

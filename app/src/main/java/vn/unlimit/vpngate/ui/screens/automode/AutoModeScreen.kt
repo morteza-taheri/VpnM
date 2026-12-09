@@ -69,7 +69,7 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -78,6 +78,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -135,6 +137,7 @@ import vn.unlimit.vpngate.viewmodels.tryNextEnabled
 import vn.unlimit.vpngate.viewmodels.AutoModeViewModel
 import vn.unlimit.vpngate.viewmodels.combineAutoModeState
 import vn.unlimit.vpngate.ui.screens.settings.SettingSwitchRow
+import vn.unlimit.vpngate.ui.components.FlagImage
 
 /**
  * Modern Auto Mode screen with a state-aware animated hero connection button,
@@ -176,6 +179,19 @@ fun AutoModeScreen(
         mutableStateOf(viewModel.dataUtil.getDeveloperMode())
     }
     var logText by remember { mutableStateOf(formatLog(state, context)) }
+    var selectedCountry by remember { mutableStateOf(viewModel.autoModeCountry()) }
+    var countryMenuExpanded by remember { mutableStateOf(false) }
+    var availableCountries by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+
+    LaunchedEffect(Unit) {
+        availableCountries = withContext(Dispatchers.IO) { AutoModeEngine.availableCountries() }
+        if (selectedCountry != AutoModeEngine.COUNTRY_RANDOM &&
+            availableCountries.none { it.first.equals(selectedCountry, ignoreCase = true) }
+        ) {
+            selectedCountry = AutoModeEngine.COUNTRY_RANDOM
+            viewModel.setAutoModeCountry(selectedCountry)
+        }
+    }
 
     LaunchedEffect(Unit) {
         AutoModeLogStore.lines.collect {
@@ -460,6 +476,99 @@ fun AutoModeScreen(
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                 )
+            }
+
+            // Country filter — the selected ISO country code is applied by the
+            // engine before the existing quality/history ordering is evaluated.
+            val selectedCountryName = if (selectedCountry == AutoModeEngine.COUNTRY_RANDOM) {
+                stringResource(R.string.auto_mode_random_server)
+            } else {
+                availableCountries.firstOrNull { it.first.equals(selectedCountry, ignoreCase = true) }?.second
+                    ?: stringResource(R.string.auto_mode_random_server)
+            }
+            Box(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { countryMenuExpanded = true },
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            FlagImage(
+                                countryCode = selectedCountry.takeUnless { it == AutoModeEngine.COUNTRY_RANDOM },
+                                modifier = Modifier.size(28.dp),
+                                corner = 6.dp,
+                            )
+                            Text(
+                                selectedCountryName,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                        }
+                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Select server country")
+                    }
+                }
+                DropdownMenu(
+                    expanded = countryMenuExpanded,
+                    onDismissRequest = { countryMenuExpanded = false },
+                    modifier = Modifier.fillMaxWidth(0.9f),
+                ) {
+                    DropdownMenuItem(
+                        text = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                FlagImage(
+                                    modifier = Modifier.size(28.dp),
+                                    corner = 6.dp,
+                                )
+                                Text(stringResource(R.string.auto_mode_random_server))
+                            }
+                        },
+                        onClick = {
+                            selectedCountry = AutoModeEngine.COUNTRY_RANDOM
+                            viewModel.setAutoModeCountry(selectedCountry)
+                            countryMenuExpanded = false
+                        },
+                    )
+                    availableCountries.forEach { (code, name) ->
+                        DropdownMenuItem(
+                            text = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    FlagImage(
+                                        countryCode = code,
+                                        modifier = Modifier.size(28.dp),
+                                        corner = 6.dp,
+                                    )
+                                    Text(name)
+                                }
+                            },
+                            onClick = {
+                                selectedCountry = code
+                                viewModel.setAutoModeCountry(code)
+                                countryMenuExpanded = false
+                            },
+                        )
+                    }
+                }
             }
 
             // Error display card

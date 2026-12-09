@@ -76,12 +76,17 @@ object AutoModeEngine {
                 // protocol" setting anymore.
                 protocolPriorityProvider = { du.getAutoModeProtocolPriority(NetworkTypeClassifier.current(app.applicationContext)) },
                 serverProvider = {
-                    serversProvider?.invoke() ?: defaultServers(
+                    val candidates = serversProvider?.invoke() ?: defaultServers(
                         openVpnEnabled = du.getAutoModeProtocolPriority(
                             NetworkTypeClassifier.current(app.applicationContext),
                         ).any {
                             it == AutoModeProtocol.OPENVPN_TCP || it == AutoModeProtocol.OPENVPN_UDP
                         },
+                    )
+                    filterCandidatesByCountry(
+                        candidates,
+                        du.getStringSetting(DataUtil.SETTING_AUTO_MODE_COUNTRY, COUNTRY_RANDOM)
+                            ?: COUNTRY_RANDOM,
                     )
                 },
                 onSuccess = { candidate, protocol ->
@@ -437,6 +442,26 @@ object AutoModeEngine {
         return dedupeByIp(candidates, openVpnEnabled)
     }
 
+    /** Distinct countries represented in the current server dataset. */
+    suspend fun availableCountries(): List<Pair<String, String>> =
+        defaultServers().mapNotNull { candidate ->
+            val code = candidate.countryShort?.trim()?.uppercase().orEmpty()
+            val name = candidate.countryLong?.trim().orEmpty()
+            if (code.isBlank() || name.isBlank()) null else code to name
+        }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
+
+    const val COUNTRY_RANDOM = "RANDOM"
+
+    /** Pure country gate; input order is preserved for the existing ranking policy. */
+    internal fun filterCandidatesByCountry(
+        candidates: List<AutoModeCandidate>,
+        selectedCountry: String?,
+    ): List<AutoModeCandidate> {
+        val selected = selectedCountry?.trim().orEmpty()
+        if (selected.isBlank() || selected.equals(COUNTRY_RANDOM, ignoreCase = true)) return candidates
+        return candidates.filter { it.countryShort?.equals(selected, ignoreCase = true) == true }
+    }
+
     /**
      * v1.0.61 (§1.6.59) PART D: **one candidate per IPv4**.
      *
@@ -506,6 +531,8 @@ object AutoModeEngine {
     fun VPNGateConnection.toCandidate(): AutoModeCandidate = AutoModeCandidate(
         hostname = hostName,
         ip = ip,
+        countryShort = countryShort,
+        countryLong = countryLong,
         speed = speed.toLong(),
         ping = ping,
         sessions = numVpnSession,

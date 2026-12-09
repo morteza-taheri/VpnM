@@ -819,6 +819,7 @@ class DataUtil(context: Context?) {
         const val SETTING_AUTO_PROTOCOL_PRIORITY_WIFI: String = "SETTING_AUTO_PROTOCOL_PRIORITY_WIFI"
         const val SETTING_AUTO_PROTOCOL_PRIORITY_CELLULAR: String = "SETTING_AUTO_PROTOCOL_PRIORITY_CELLULAR"
         const val SETTING_AUTO_MODE_TIMEOUT_SECONDS: String = "SETTING_AUTO_MODE_TIMEOUT_SECONDS"
+        const val SETTING_AUTO_MODE_COUNTRY: String = "SETTING_AUTO_MODE_COUNTRY"
 
         /**
          * Auto Mode per-protocol reconnect-attempt limit. See
