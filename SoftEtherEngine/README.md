@@ -30,3 +30,7 @@ See [UPSTREAM.lock](UPSTREAM.lock) for the exact source/toolchain/dependency sna
 - Pin upstream and dependency revisions.
 - Do not weaken certificate verification or socket protection for performance.
 - Do not replace the existing backend until the acceptance gates in the roadmap pass.
+
+## API 24 compatibility investigation
+
+The official Android sample declares API 29 as its minimum, while VpnM supports API 24. A CI-only patch candidate is maintained at `patches/apply_android_api24_compat.py`; it replaces Android's API-28+ Bionic iconv calls with UTF-8 conversion code while leaving non-Android Unix iconv behavior intact. The patch is not applied to the tracked upstream submodule or production app. It must pass the pinned-source API 24 native build and conversion/runtime tests before adoption.
