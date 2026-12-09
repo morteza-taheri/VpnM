@@ -584,3 +584,10 @@ The resolver callback must:
 A possible implementation is an Android-only Mayaqua resolver hook backed by a JNI callback to `SoftEtherVpnService`. Another option is a runtime resolved-IP field on the native client option while keeping the original hostname in the TLS server-name field. Choose the smallest upstream-compatible change after tracing the exact `CONNECTION.ServerName` initialization path.
 
 Required regression: connect by DNS hostname, keep TUN active, force a reconnect, and verify DNS resolution uses the selected physical network rather than the VPN tunnel. Test both Wi-Fi and mobile-data network changes.
+
+
+### 17.7 Preflight must not disclose client credentials
+
+The certificate-only preflight must create a transport and complete TLS negotiation without passing the account's client certificate/private key, username, password, secure-device token, or any SoftEther authentication/session PACK. Use no client-auth certificate/key in the preflight TLS call, inspect the peer certificate, then close the transport. The actual client-auth material is supplied only on the subsequent connection after the peer identity is trusted.
+
+For direct R-UDP, the preflight may exchange only the transport's R-UDP establishment packets and TLS handshake; it must not proceed into SoftEther protocol authentication.
