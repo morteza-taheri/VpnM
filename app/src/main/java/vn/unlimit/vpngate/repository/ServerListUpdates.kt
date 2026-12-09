@@ -90,7 +90,6 @@ object ServerListUpdates {
         dao = app.vpnGateItemDao,
         acceptCacheFallback = true,
         historyDao = app.serverHistoryDao,
-        database = app.appDatabase,
     )
 
     private fun build(
@@ -330,7 +329,6 @@ object ServerListUpdates {
         manual: LastManualRows,
         capability: LastFetchCapability,
         historyDao: ServerHistoryDao? = null,
-        database: androidx.room.RoomDatabase? = null,
         fetchedFromCache: () -> Boolean = { false },
     ): ServerListUpdater.Store = object : ServerListUpdater.Store {
         override fun currentCount(): Int = dao?.count() ?: 0
