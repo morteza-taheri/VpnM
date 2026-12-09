@@ -1167,6 +1167,12 @@ int rudp_transport_connect(rudp_transport_t* t, const rudp_transport_config_t* c
             t->error_code = RUDP_T_ERR_UNKNOWN;
             return -1;
         }
+        if (cfg->protect_fn != NULL && cfg->protect_fn(cfg->protect_ctx, udp_fd) != 0) {
+            LOGE("rt: VpnService.protect failed before ICMP transport; refusing socket");
+            close(udp_fd);
+            t->error_code = RUDP_T_ERR_UNKNOWN;
+            return -1;
+        }
         // Generate random ICMP ID and sequence number
         uint16_t my_icmp_id = (uint16_t)(rt_rand_u32() % 65535 + 1);
         uint16_t my_icmp_seq = (uint16_t)(rt_rand_u32() % 65535 + 1);
