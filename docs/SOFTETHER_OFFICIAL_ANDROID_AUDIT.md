@@ -15,7 +15,7 @@ The Android sample is **not a drop-in module for VpnM**:
 - It owns its own `VpnService`, foreground notification, reconnect loop, TUN builder, profile/UI layer, and native singleton.
 - Its native `VLanAndroid` adapter is useful and is compiled into the official Cedar core for Android.
 - The sample's default account configuration disables server-certificate verification.
-- The inspected sample does not call `VpnService.protect()` for native-created outbound TCP/UDP sockets. The Mayaqua socket layer creates sockets directly, so a VpnM integration must add a fail-closed Android socket-protection/binding hook before bind/connect/send.
+- The sample defines a Kotlin `protectAndBindSocket(fd)` helper that calls `VpnService.protect()` and binds to the selected Android network, but the reviewed JNI bridge has no registration/invocation path connecting Mayaqua-created sockets to that helper. The Mayaqua socket layer creates sockets directly, so VpnM must add a real fail-closed hook before bind/connect/send.
 - Its Android sample currently targets API 29 minimum, while VpnM's declared minimum is API 24. Compatibility must be established rather than assumed.
 
 **Recommendation:** Use the pinned official Developer Edition core and its `VLanAndroid` adapter as the first integration candidate. Reuse VpnM's existing SoftEther service and TUN ownership; do not import the sample's `VpnEngine` service or its UI/reconnect manager. Before treating this candidate as production-ready, compare it against the Stable 4.44 code line and validate VPNGate/server compatibility, API 24 support, certificate policy, and every outbound socket path.
@@ -113,7 +113,7 @@ The exact first-use user experience and unattended Auto Mode policy remain an op
 
 ### 4.2 Native socket protection is a required integration task
 
-The inspected official sample's Kotlin `VpnEngine.kt` does not call `protect()`, and its JNI bridge does not register a socket-protection callback.
+The official sample's Kotlin `VpnEngine.kt` defines `protectAndBindSocket(fd)`, which calls `protect(fd)` and binds the descriptor to the selected physical `Network`. However, the reviewed `se_jni.c` has no JNI method lookup/callback invocation that reaches this helper, and repository code search found no call site. The helper therefore appears disconnected from Mayaqua's native socket creation path in the pinned snapshot.
 
 The official core creates outbound sockets in Mayaqua, including:
 - IPv4 and IPv6 UDP sockets in `NewUDP4()` / `NewUDP6()` in `src/Mayaqua/Network.c`.
