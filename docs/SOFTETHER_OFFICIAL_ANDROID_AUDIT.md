@@ -633,3 +633,14 @@ For the current VpnM use case (direct VPNGate/SoftEther server connections), the
 The pinned core currently copies `CLIENT_OPTION.Hostname` into `CONNECTION.ServerName` in `Connection.c`. A small, Android-compatible extension can add a runtime-only `CLIENT_OPTION.ServerName` override at the end of the struct; `Hostname` remains the numeric connect address, while `ServerName` is the original TLS peer name. The existing CFG format need not change because the JNI adapter sets this field after account parsing.
 
 This should be preferred over a process-wide network bind or a DNS callback that can outlive a cancelled native resolver thread. A general Android resolver hook remains an option if later features require the core itself to resolve proxy, redirect, or auxiliary hostnames.
+
+
+### 17.8 Verification mode split between probe and real connection
+
+The probe may set `SSL_VERIFY_OPTION.PromptOnVerifyFail=true` only to allow the TLS handshake to finish long enough to inspect the peer certificate and verification result. It must terminate immediately after certificate inspection.
+
+The real VPN connection must use `PromptOnVerifyFail=false`, `CheckServerCert=true`, and either:
+- normal Android CA/hostname validation with no pin; or
+- the exact previously approved `ServerCert` pin.
+
+Never carry the probe's permissive verification option into the actual session.
