@@ -50,7 +50,7 @@ static void *clear_thread(void *unused)
 {
     (void)unused;
     atomic_store(&clear_started, 1);
-    VpnMClearSocketProtectCallback();
+    assert(VpnMClearSocketProtectCallback() == 0);
     atomic_store(&clear_finished, 1);
     return NULL;
 }
