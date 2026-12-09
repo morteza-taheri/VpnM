@@ -10,7 +10,7 @@ The current `SoftEtherClient` submodule remains intact as a reference and fallba
 
 ## Current state
 
-**Pinned source POC.** The official Developer Edition source is now tracked as a shallow Git submodule at `upstream/`, pinned to the commit in [UPSTREAM.lock](UPSTREAM.lock). No VpnM-specific patches have been applied to Cedar/Mayaqua, and no production connection path uses this module yet. Dependency/license inventory, socket/DNS hooks, certificate trust and Android integration remain under audit.
+**Isolated native-build POC; no production integration.** The official Developer Edition source is tracked as a shallow Git submodule at `upstream/`, pinned to the commit in [UPSTREAM.lock](UPSTREAM.lock). CI applies VpnM compatibility changes only to a disposable checkout; the tracked submodule and production connection path remain untouched. The API 24 arm64 sample has compiled, packaged, and passed APK min-SDK verification. An API 29 comparison build is being rerun after correcting the probe's custom-triplet ABI mapping. Runtime validation, complete socket/DNS protection, and the VpnM-owned JNI/TUN integration are still outstanding.
 
 ## Architecture, audit and roadmap
 
@@ -30,6 +30,12 @@ See [UPSTREAM.lock](UPSTREAM.lock) for the exact source/toolchain/dependency sna
 - Pin upstream and dependency revisions.
 - Do not weaken certificate verification or socket protection for performance.
 - Do not replace the existing backend until the acceptance gates in the roadmap pass.
+
+## Native build probe status
+
+- API 24: successful arm64 APK build and packaged `sdkVersion:24` verification in [CI run 48278243347](https://github.com/morteza-taheri/VpnM/actions/runs/48278243347).
+- API 29: the first comparison failure was traced to the upstream Gradle ABI fallback selecting `x86_64` for the custom arm64 triplet. The disposable probe now maps `arm64-android-api29` to `arm64-v8a`; see [CI rerun 48291529346](https://github.com/morteza-taheri/VpnM/actions/runs/48291529346).
+- These are compile/package checks only, not runtime certification or permission to replace the current engine.
 
 ## API 24 compatibility investigation
 
