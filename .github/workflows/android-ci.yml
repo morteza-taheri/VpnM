@@ -36,6 +36,9 @@ jobs:
         with:
           submodules: 'recursive'
 
+      - name: Run isolated socket-protector lifecycle tests
+        run: python3 SoftEtherEngine/tests/run_socket_protector_tests.py
+
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
