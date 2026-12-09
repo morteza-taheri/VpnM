@@ -644,3 +644,27 @@ The real VPN connection must use `PromptOnVerifyFail=false`, `CheckServerCert=tr
 - the exact previously approved `ServerCert` pin.
 
 Never carry the probe's permissive verification option into the actual session.
+
+
+## 22. API 24 blocker: Android Bionic `iconv` is API 28+
+
+The API 24 native build progressed past CMake and began compiling Cedar/Mayaqua after the configure-time OpenSSL symbol check was bypassed for the probe. It then failed in `src/Mayaqua/Internat.c` because `iconv()`, `iconv_open()`, and `iconv_close()` are not declared for the API 24 target.
+
+This is a real minimum-API issue, not an OpenSSL failure:
+- Android Bionic's `iconv_open`, `iconv`, and `iconv_close` declarations are annotated `__INTRODUCED_IN(28)`.
+- The official source includes `iconv.h` for `OS_UNIX` and still uses iconv for wide-character-to-string conversion.
+- Its existing Android-specific `AndroidUtf8ToWide()` already bypasses Bionic iconv for UTF-8-to-wide conversion, but `UnixUniToStr()` and `InitInternational()` still initialize/use iconv.
+- The Android sample declares minSdk 29, which is consistent with avoiding this API 28 boundary, although other sample requirements may also contribute.
+
+### Recommended compatibility patch
+
+Keep VpnM's API 24 minimum by making the Android internationalization path UTF-8-only without Bionic iconv:
+1. Add a bounded `AndroidWideToUtf8()` encoder for Android's 32-bit `wchar_t` code points.
+2. Use it in `UnixUniToStr()` and let `UnixCalcUniToStr()` use the resulting UTF-8 byte count.
+3. Keep the existing `AndroidUtf8ToWide()` decoder for the reverse direction.
+4. Set Android's internal charset to UTF-8 during `InitInternational()` and skip iconv initialization on Android.
+5. Exclude `iconv.h` and the iconv-backed helper implementations from Android builds, while retaining the existing iconv implementation for other Unix targets.
+6. Add native round-trip tests for ASCII, 2/3/4-byte UTF-8, supplementary code points, invalid scalar values, empty strings and bounded/truncated output.
+
+This avoids a new libiconv dependency and should remove the API 28 native symbol requirement. It is a localized platform compatibility patch, not a protocol-core rewrite. The patch must be applied only to the pinned upstream checkout and validated by both API 24 and API 29 builds plus runtime conversion tests.
+
