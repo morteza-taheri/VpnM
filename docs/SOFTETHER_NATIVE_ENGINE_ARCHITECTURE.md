@@ -318,3 +318,17 @@ The initial source audit is recorded in [SOFTETHER_OFFICIAL_ANDROID_AUDIT.md](SO
 - Apache-2.0 applies to the official SoftEther core, but the complete transitive dependency/submodule license and NOTICE inventory remains an exit criterion.
 
 **Current decision:** use the pinned official Developer Edition Android implementation as the technical integration candidate, not as an unconditional production source selection. Complete socket coverage, certificate-policy, stable-line compatibility, API-level and license audits before importing the core or switching a connection path.
+
+
+## 15. Connection retry ownership
+
+The official Android JNI adapter deliberately sets `CLIENT_OPTION.NumRetry = 0` and documents that its Kotlin worker owns retries. This avoids two independent retry loops inside the same connection attempt.
+
+VpnM should preserve that principle:
+- Cedar performs one bounded native session attempt and reports its phase/result.
+- The VpnM SoftEther engine/controller owns retry and reconnect policy, cancellation, backoff and error classification.
+- Auto Mode owns server selection and rotation; it must not be duplicated inside the native core.
+- A reconnect creates a new native session using the existing service/TUN ownership rules. Reuse the TUN only when its address/routes/app-filter fingerprint remains valid.
+- The native core must not silently retry a failed server in the background while Auto Mode believes the attempt has completed or is ready to move to another candidate.
+
+The exact per-session timeout and backoff values will be derived from existing VpnM settings and measured behavior; they must not be hardcoded from the official sample.
