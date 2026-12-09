@@ -46,7 +46,7 @@ jobs:
           cmake = Path("src/Mayaqua/CMakeLists.txt")
           source = cmake.read_text()
           import re
-          pattern = r"set\\(CMAKE_REQUIRED_LIBRARIES OpenSSL::Crypto\\)\\s+set\\(CMAKE_REQUIRED_LIBRARIES OpenSSL::SSL\\)"
+          pattern = r"set\(CMAKE_REQUIRED_LIBRARIES OpenSSL::Crypto\)\s+set\(CMAKE_REQUIRED_LIBRARIES OpenSSL::SSL\)"
           source, count = re.subn(pattern, "set(CMAKE_REQUIRED_LIBRARIES OpenSSL::Crypto OpenSSL::SSL)", source)
           if count != 1:
               raise SystemExit(f"Expected one upstream OpenSSL library overwrite, found {count}")
