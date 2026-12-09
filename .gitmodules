@@ -9,3 +9,8 @@
 [submodule "SoftEtherClient"]
 	path = SoftEtherClient
 	url = git@github.com:hoang-rio/SoftEther-Android-Module.git
+
+[submodule "SoftEtherEngine/upstream"]
+	path = SoftEtherEngine/upstream
+	url = https://github.com/SoftEtherVPN/SoftEtherVPN.git
+	shallow = true
