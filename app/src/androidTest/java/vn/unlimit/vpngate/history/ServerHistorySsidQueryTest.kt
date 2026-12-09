@@ -56,6 +56,14 @@ class ServerHistorySsidQueryTest {
                 lastObservedAt = 800L,
             ),
         )
+        dao.upsertWifiSsidSummary(
+            ServerHistoryWifiSsidSummary(
+                hostName = "failed-here.example",
+                wifiSsid = "Home Wi-Fi",
+                lastServerFailureAt = 1_000L,
+                lastObservedAt = 1_000L,
+            ),
+        )
 
         val result = dao.wifiSsidHistoryViews("Home Wi-Fi").associateBy { it.hostName }
 
@@ -69,5 +77,10 @@ class ServerHistorySsidQueryTest {
         assertNotNull(exact)
         assertEquals(900L, exact?.lastQualifiedSuccessAt)
         assertEquals(800L, exact?.lastOtherWifiSuccessAt)
+
+        val failedHere = result["failed-here.example"]
+        assertNotNull(failedHere)
+        assertNull(failedHere?.lastQualifiedSuccessAt)
+        assertEquals(1_000L, failedHere?.lastServerFailureAt)
     }
 }
