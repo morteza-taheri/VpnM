@@ -20,6 +20,12 @@ jobs:
   build-api24:
     runs-on: ubuntu-latest
     steps:
+      - name: Checkout VpnM patch sources
+        uses: actions/checkout@v7
+        with:
+          path: vpnm
+          persist-credentials: false
+
       - name: Checkout official SoftEther source
         uses: actions/checkout@v7
         with:
@@ -32,7 +38,7 @@ jobs:
       - name: Apply VpnM API 24 compatibility patch and temporary probe settings
         working-directory: official-softether
         run: |
-          patch --dry-run -p1 < ../SoftEtherEngine/patches/0001-android-api24-utf8-without-iconv.patch
+          patch --dry-run -p1 < ../vpnm/SoftEtherEngine/patches/0001-android-api24-utf8-without-iconv.patch
           patch -p1 < ../SoftEtherEngine/patches/0001-android-api24-utf8-without-iconv.patch
 
           python3 - <<'PY'
