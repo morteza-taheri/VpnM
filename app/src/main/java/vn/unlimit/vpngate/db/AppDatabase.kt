@@ -32,11 +32,6 @@ abstract class AppDatabase: RoomDatabase() {
     // Z1-IMPL-D (Roadmap §12.5.2 item D): manually entered servers.
     abstract fun manualServerDao(): ManualServerDao
 
-    // F.29: durable server history. Deliberately not reachable through
-    // VPNGateItemDao — a history read must never be able to run inside the
-    // same transaction as `replaceAll`'s deleteAll() and observe a deleted
-    // server list (see ServerHistoryEntities.kt's header).
-    abstract fun serverHistoryDao(): ServerHistoryDao
     
     companion object {
         // Migration from version 2 to 3 - adding seTcpPort and seUdpPort fields
