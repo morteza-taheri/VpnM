@@ -637,14 +637,16 @@ fun HomeScreen(
                                                 verticalArrangement = Arrangement.spacedBy(8.dp),
                                             ) {
                                                 Text(
-                                                    if (profileBatch.running) {
-                                                        stringResource(
+                                                    when {
+                                                        profileBatch.running -> stringResource(
                                                             R.string.openvpn_profile_batch_progress,
                                                             profileBatch.completed,
                                                             profileBatch.total,
                                                         )
-                                                    } else {
-                                                        stringResource(
+                                                        profileBatch.cancelled -> stringResource(
+                                                            R.string.openvpn_profile_batch_cancelled,
+                                                        )
+                                                        else -> stringResource(
                                                             R.string.openvpn_profile_batch_summary,
                                                             profileBatch.downloaded,
                                                             profileBatch.failed,
