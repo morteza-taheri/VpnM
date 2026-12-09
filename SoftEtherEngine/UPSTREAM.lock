@@ -1,0 +1,49 @@
+# SoftEther Engine upstream lock (investigation candidate)
+
+status: candidate-only
+production_adoption: not_approved
+source_imported: false
+
+[upstream]
+repository: https://github.com/SoftEtherVPN/SoftEtherVPN
+ref: master
+commit: 5be682bda753b65a24b9ee87edf336a105a9a87a
+project_version: "5.02"
+edition: "Developer Edition"
+license: "Apache-2.0"
+android_adapter:
+  - SoftEtherVPN-Android/
+  - src/Cedar/VLanAndroid.c
+  - src/Cedar/VLanAndroid.h
+
+[stable_comparison]
+repository: https://github.com/SoftEtherVPN/SoftEtherVPN_Stable
+commit: ed17437af9719ac66acab30faa29e375d613c35f
+version: "v4.44-9807-rtm"
+android_adapter_present: false
+
+[android_build]
+ndk: "30.0.16248370"
+cmake: "4.1.2"
+jdk: "25"
+android_sample_min_sdk: 29
+vpnm_min_sdk: 24
+primary_abi: "arm64-v8a"
+
+[vcpkg]
+repository: https://github.com/microsoft/vcpkg
+commit: c424a39c3297a88fd83c6c797fcc3be932afed2a
+packages:
+  openssl: "3.5.10 (Apache-2.0)"
+  libsodium: "1.0.22 (ISC)"
+  zlib: "1.4 (Zlib)"
+
+[notes]
+- This lock records the exact source snapshot used for the initial technical audit and standalone Android POC.
+- Do not replace the commit with a moving master reference in a build.
+- The Developer Edition source is not the same release line as Stable v4.44.
+- Compare VPNGate protocol compatibility and security behavior before production adoption.
+- The complete compiled dependency/license/SBOM review is still pending.
+- The official Android sample defaults CheckServerCert to false; VpnM must not inherit that default.
+- The official Android sample has no VpnService.protect callback for outbound native sockets; VpnM must add full fail-closed socket protection/binding.
+- This file does not add the upstream repository as a git submodule and does not vendor source.
