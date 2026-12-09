@@ -277,7 +277,8 @@ JNIEXPORT jint JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeCo
     jstring clientProductName, jstring clientVersion, jint clientBuild,
     jstring clientOsName, jstring clientOsVersion, jstring clientOsProductId,
     jstring clientHostName, jstring clientIpAddress, jint clientPort,
-    jstring serverHostName, jstring serverIpAddress, jint serverPort) {
+    jstring serverHostName, jstring serverIpAddress, jint serverPort,
+    jstring expectedPeerFingerprint) {
     LOGD("nativeConnectWithHub called (useTcp=%d)", (int)useTcp);    
     if (handle == 0) {
         LOGE("Invalid handle");
@@ -297,11 +298,13 @@ JNIEXPORT jint JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeCo
     const char* client_ip_address_str = (*env)->GetStringUTFChars(env, clientIpAddress, NULL);
     const char* server_host_name_str = (*env)->GetStringUTFChars(env, serverHostName, NULL);
     const char* server_ip_address_str = (*env)->GetStringUTFChars(env, serverIpAddress, NULL);
+    const char* expected_peer_fingerprint_str = (*env)->GetStringUTFChars(env, expectedPeerFingerprint, NULL);
     
     if (host_str == NULL || username_str == NULL || password_str == NULL || hub_name_str == NULL ||
         client_product_name_str == NULL || client_version_str == NULL || client_os_name_str == NULL ||
         client_os_version_str == NULL || client_os_product_id_str == NULL || client_host_name_str == NULL ||
-        client_ip_address_str == NULL || server_host_name_str == NULL || server_ip_address_str == NULL) {
+        client_ip_address_str == NULL || server_host_name_str == NULL || server_ip_address_str == NULL ||
+        expected_peer_fingerprint_str == NULL) {
         LOGE("Failed to get string parameters");
         if (host_str) (*env)->ReleaseStringUTFChars(env, host, host_str);
         if (username_str) (*env)->ReleaseStringUTFChars(env, username, username_str);
@@ -316,11 +319,11 @@ JNIEXPORT jint JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeCo
         if (client_ip_address_str) (*env)->ReleaseStringUTFChars(env, clientIpAddress, client_ip_address_str);
         if (server_host_name_str) (*env)->ReleaseStringUTFChars(env, serverHostName, server_host_name_str);
         if (server_ip_address_str) (*env)->ReleaseStringUTFChars(env, serverIpAddress, server_ip_address_str);
+        if (expected_peer_fingerprint_str) (*env)->ReleaseStringUTFChars(env, expectedPeerFingerprint, expected_peer_fingerprint_str);
         return ERR_UNKNOWN;
     }
     
     softether_connection_t* conn = (softether_connection_t*)handle;
-
     // N-16: connect_mutex is now held by softether_connect_with_hub itself;
     // see softether_protocol.c. The lock used to live here, which left
     // nativeConnect() and softether_reconnect() — the other two paths into
@@ -329,7 +332,8 @@ JNIEXPORT jint JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeCo
         client_product_name_str, client_version_str, (int)clientBuild,
         client_os_name_str, client_os_version_str, client_os_product_id_str,
         client_host_name_str, client_ip_address_str, (int)clientPort,
-        server_host_name_str, server_ip_address_str, (int)serverPort);
+        server_host_name_str, server_ip_address_str, (int)serverPort,
+        expected_peer_fingerprint_str);
     
     (*env)->ReleaseStringUTFChars(env, host, host_str);
     (*env)->ReleaseStringUTFChars(env, username, username_str);
@@ -344,6 +348,7 @@ JNIEXPORT jint JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeCo
     (*env)->ReleaseStringUTFChars(env, clientIpAddress, client_ip_address_str);
     (*env)->ReleaseStringUTFChars(env, serverHostName, server_host_name_str);
     (*env)->ReleaseStringUTFChars(env, serverIpAddress, server_ip_address_str);
+    (*env)->ReleaseStringUTFChars(env, expectedPeerFingerprint, expected_peer_fingerprint_str);
     
     return result;
 }

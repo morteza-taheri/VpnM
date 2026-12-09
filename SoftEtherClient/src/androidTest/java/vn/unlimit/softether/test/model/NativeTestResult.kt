@@ -72,6 +72,7 @@ data class NativeTestResult(
         const val ERROR_SESSION = 5
         const val ERROR_DATA_TRANSMISSION = 6
         const val ERROR_TIMEOUT = 7
+        const val ERROR_CERTIFICATE_MISMATCH = 8
         const val ERROR_UNKNOWN = 99
 
         @JvmField
@@ -96,6 +97,7 @@ data class NativeTestResult(
             ERROR_SESSION -> "Session establishment failed"
             ERROR_DATA_TRANSMISSION -> "Data transmission failed"
             ERROR_TIMEOUT -> "Operation timed out"
+            ERROR_CERTIFICATE_MISMATCH -> "Server certificate fingerprint mismatch"
             ERROR_UNKNOWN -> "Unknown error"
             else -> "Unknown error code: $errorCode"
         }

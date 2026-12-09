@@ -22,6 +22,70 @@
 #define LOGW(...) __android_log_print(ANDROID_LOG_WARN, TAG, __VA_ARGS__)
 #define LOGE(...) __android_log_print(ANDROID_LOG_ERROR, TAG, __VA_ARGS__)
 
+// Monotonic, privacy-safe connection phase timing. Never include credentials,
+// endpoint addresses or packet contents in performance diagnostics.
+static unsigned long long softether_perf_now_ms(void) {
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0ULL;
+    return (unsigned long long)ts.tv_sec * 1000ULL +
+           (unsigned long long)ts.tv_nsec / 1000000ULL;
+}
+
+static unsigned long long softether_perf_elapsed_ms(unsigned long long start_ms) {
+    unsigned long long now = softether_perf_now_ms();
+    return (now >= start_ms && start_ms != 0ULL) ? now - start_ms : 0ULL;
+}
+
+static int softether_hex_nibble(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+int softether_compare_peer_fingerprint_hex(const uint8_t actual[32], const char* expected_hex) {
+    if (actual == NULL || expected_hex == NULL || strlen(expected_hex) != 64) return -1;
+    uint8_t expected_bytes[32];
+    for (size_t i = 0; i < 32; ++i) {
+        int hi = softether_hex_nibble(expected_hex[i * 2]);
+        int lo = softether_hex_nibble(expected_hex[i * 2 + 1]);
+        if (hi < 0 || lo < 0) return -1;
+        expected_bytes[i] = (uint8_t)((hi << 4) | lo);
+    }
+    uint8_t difference = 0;
+    for (size_t i = 0; i < 32; ++i) difference |= (uint8_t)(actual[i] ^ expected_bytes[i]);
+    return difference == 0 ? 0 : -1;
+}
+
+// Check the stored endpoint pin after TLS and before sending any login PACK.
+// First-use remains TOFU, but the peer certificate must always be present.
+static int softether_verify_expected_peer_fingerprint(softether_connection_t* conn) {
+    if (conn == NULL || conn->ssl_ctx == NULL) return ERR_CERTIFICATE_MISMATCH;
+    uint8_t actual[32];
+    if (ssl_get_peer_cert_fingerprint((ssl_context_t*)conn->ssl_ctx, actual, sizeof(actual)) != 0) {
+        LOGE("TLS peer certificate fingerprint unavailable; refusing SoftEther login");
+        return ERR_CERTIFICATE_MISMATCH;
+    }
+    // Preserve the primary TLS identity so every later additional TLS channel
+    // must authenticate as the same endpoint, including on first-use TOFU.
+    for (size_t i = 0; i < sizeof(actual); ++i) {
+        snprintf(conn->observed_peer_fingerprint + i * 2, 3, "%02x", actual[i]);
+    }
+    conn->observed_peer_fingerprint[64] = '\0';
+
+    const char* expected = conn->expected_peer_fingerprint;
+    if (expected[0] == '\0') {
+        LOGD("[TOFU] first-use TLS peer certificate present; no stored pin to compare");
+        return ERR_NONE;
+    }
+    if (softether_compare_peer_fingerprint_hex(actual, expected) != 0) {
+        LOGE("TLS peer certificate does not match a valid stored endpoint pin; refusing login");
+        return ERR_CERTIFICATE_MISMATCH;
+    }
+    LOGD("[TOFU] stored TLS peer certificate pin matched before SoftEther login");
+    return ERR_NONE;
+}
+
 // NATIVE-FIX-HANDSHAKE-TIMEOUT (P1): apply SO_RCVTIMEO / SO_SNDTIMEO to a raw
 // socket fd. Defined in tcp_socket.c.
 //
@@ -1011,6 +1075,7 @@ softether_connection_t* softether_create(void) {
     }
 
     conn->socket_fd = -1;
+    ssl_log_tls_lock_stats();
     conn->state = STATE_DISCONNECTED;
     conn->session_id = 0;
     conn->sequence_num = 0;
@@ -1222,6 +1287,7 @@ const char* softether_error_string(int error_code) {
         case ERR_SESSION: return "Session setup failed";
         case ERR_DATA_TRANSMISSION: return "Data transmission failed";
         case ERR_TIMEOUT: return "Operation timed out";
+        case ERR_CERTIFICATE_MISMATCH: return "Server certificate fingerprint mismatch";
         case ERR_UNKNOWN: return "Unknown error";
         default: return "Undefined error";
     }
@@ -1232,6 +1298,7 @@ static int perform_tls_handshake(softether_connection_t* conn, const char* hostn
     if (conn == NULL || conn->socket_fd < 0) {
         return ERR_TLS_HANDSHAKE;
     }
+    const unsigned long long tls_start_ms = softether_perf_now_ms();
 
     LOGD("Starting TLS handshake with %s", hostname);
     conn->state = STATE_TLS_HANDSHAKE;
@@ -1255,6 +1322,8 @@ static int perform_tls_handshake(softether_connection_t* conn, const char* hostn
     ssl_context_t* ssl_ctx = ssl_create_client();
     if (ssl_ctx == NULL) {
         LOGE("Failed to create SSL context");
+        LOGD("[SOFTETHER_PERF] phase=tls_handshake elapsed_ms=%llu result=context_error",
+             softether_perf_elapsed_ms(tls_start_ms));
         return ERR_TLS_HANDSHAKE;
     }
 
@@ -1270,6 +1339,8 @@ static int perform_tls_handshake(softether_connection_t* conn, const char* hostn
         int stalled = (hs_errno == EAGAIN || hs_errno == EWOULDBLOCK) ? 1 : 0;
         LOGE("SSL handshake failed (errno=%d%s)", hs_errno,
              stalled ? " - socket timeout, server did not answer" : "");
+        LOGD("[SOFTETHER_PERF] phase=tls_handshake elapsed_ms=%llu result=failed",
+             softether_perf_elapsed_ms(tls_start_ms));
         ssl_destroy(ssl_ctx);
         conn->ssl_ctx = NULL;
         return stalled ? ERR_TIMEOUT : ERR_TLS_HANDSHAKE;
@@ -1282,6 +1353,8 @@ static int perform_tls_handshake(softether_connection_t* conn, const char* hostn
     setsockopt(conn->socket_fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
     
     LOGD("TLS handshake successful");
+    LOGD("[SOFTETHER_PERF] phase=tls_handshake elapsed_ms=%llu result=success",
+         softether_perf_elapsed_ms(tls_start_ms));
     return ERR_NONE;
 }
 
@@ -1700,7 +1773,7 @@ int softether_connect(softether_connection_t* conn, const char* host, int port,
     return softether_connect_with_hub(conn, host, port, username, password, "vpngate", 1,
         "", "", 0, "", "", "",
         "", "", 0,
-        "", "", 0);
+        "", "", 0, NULL);
 }
 
 // Establish the primary connection over NAT-T + RUDP transport. Runs the
@@ -1725,8 +1798,9 @@ static int softether_try_nat_t_connect(softether_connection_t* conn,
     memset(&nr, 0, sizeof(nr));
     // Forward the original hostname as target_hostname so the relay can route
     // hostname-with-hint servers (Network.c:5475-5482).
-    if (nat_t_connect_ex(ip4.s_addr, NAT_T_SVC_NAME, NULL, host,
-                         (uint32_t)conn->timeout_ms, &nr, NULL) != 0) {
+    if (nat_t_connect_ex_protected(ip4.s_addr, NAT_T_SVC_NAME, NULL, host,
+                                  (uint32_t)conn->timeout_ms, &nr, NULL,
+                                  conn->protect_socket_fn, conn->protect_socket_ctx) != 0) {
         LOGE("NAT-T rendezvous failed: error=%d", nr.error_code);
         return ERR_TCP_CONNECT;
     }
@@ -1752,6 +1826,8 @@ static int softether_try_nat_t_connect(softether_connection_t* conn,
     cfg.server_port = nr.result_port;        // host byte order
     cfg.udp_fd = nr.same_lan ? -1 : nr.udp_fd;
     cfg.connect_timeout_ms = (uint32_t)conn->timeout_ms;
+    cfg.protect_fn = conn->protect_socket_fn;
+    cfg.protect_ctx = conn->protect_socket_ctx;
 
     if (rudp_transport_connect(tr, &cfg, NULL) != 0) {
         LOGE("RUDP transport connect failed: %d", rudp_transport_get_error(tr));
@@ -1849,6 +1925,8 @@ struct race_control_s {
     pthread_t* thread_ids;          // heap, one per attempted transport
     race_trampoline_t* trampolines; // heap, one per attempted transport
     int* created;                  // heap, 0 = pthread_create failed (N-03)
+    int (*protect_socket_fn)(void* ctx, int fd);
+    void* protect_socket_ctx;
 };
 
 // AC-03 / STEP 6: remaining time budget (ms) for this race. Every worker uses
@@ -2077,6 +2155,8 @@ static void* transport_thread_rudp_direct(void* arg) {
     cfg.server_port = (uint16_t)ctx->udp_port;
     cfg.udp_fd = -1;
     cfg.connect_timeout_ms = budget;
+    cfg.protect_fn = ctx->ctrl->protect_socket_fn;
+    cfg.protect_ctx = ctx->ctrl->protect_socket_ctx;
 
     if (rudp_transport_connect(tr, &cfg, &ctx->ctrl->cancel_flag) != 0) {
         LOGD("[%s] R-UDP connect failed", transport_name(TRANSPORT_RUDP_DIRECT));
@@ -2183,9 +2263,11 @@ static void* transport_thread_natt(void* arg) {
     // relay can route hostname-with-hint servers (Network.c:5475-5482).
     softether_nat_t_result_t nr;
     memset(&nr, 0, sizeof(nr));
-    if (nat_t_connect_ex(ip4.s_addr, NAT_T_SVC_NAME, NULL, ctx->host,
-                         (int)budget, &nr,
-                         &ctx->ctrl->cancel_flag) != 0) {
+    if (nat_t_connect_ex_protected(ip4.s_addr, NAT_T_SVC_NAME, NULL, ctx->host,
+                                  (int)budget, &nr,
+                                  &ctx->ctrl->cancel_flag,
+                                  ctx->ctrl->protect_socket_fn,
+                                  ctx->ctrl->protect_socket_ctx) != 0) {
         LOGD("[%s] rendezvous failed: error=%d", transport_name(TRANSPORT_NATT),
              nr.error_code);
         r->error = ERR_TCP_CONNECT;
@@ -2212,6 +2294,8 @@ static void* transport_thread_natt(void* arg) {
     cfg.server_port = nr.result_port;
     cfg.udp_fd = nr.same_lan ? -1 : nr.udp_fd;
     cfg.connect_timeout_ms = budget;
+    cfg.protect_fn = ctx->ctrl->protect_socket_fn;
+    cfg.protect_ctx = ctx->ctrl->protect_socket_ctx;
 
     if (rudp_transport_connect(tr, &cfg, &ctx->ctrl->cancel_flag) != 0) {
         LOGD("[%s] R-UDP transport connect failed", transport_name(TRANSPORT_NATT));
@@ -2324,6 +2408,8 @@ static void* transport_thread_dns(void* arg) {
     cfg.server_port = 53;  // DNS standard port
     cfg.udp_fd = -1;
     cfg.connect_timeout_ms = budget;
+    cfg.protect_fn = ctx->ctrl->protect_socket_fn;
+    cfg.protect_ctx = ctx->ctrl->protect_socket_ctx;
     cfg.transport_mode = RUDP_T_MODE_DNS;
 
     if (rudp_transport_connect(tr, &cfg, &ctx->ctrl->cancel_flag) != 0) {
@@ -2437,6 +2523,8 @@ static void* transport_thread_icmp(void* arg) {
     cfg.server_port = 0;  // ICMP has no port
     cfg.udp_fd = -1;
     cfg.connect_timeout_ms = budget;
+    cfg.protect_fn = ctx->ctrl->protect_socket_fn;
+    cfg.protect_ctx = ctx->ctrl->protect_socket_ctx;
     cfg.transport_mode = RUDP_T_MODE_ICMP;
 
     if (rudp_transport_connect(tr, &cfg, &ctx->ctrl->cancel_flag) != 0) {
@@ -2541,6 +2629,8 @@ static int softether_connect_parallel_race(softether_connection_t* conn,
     }
     ctrl->winner_index = -1;
     ctrl->race_timeout_ms = conn->timeout_ms;   // STEP 6: no 5s floor
+    ctrl->protect_socket_fn = conn->protect_socket_fn;
+    ctrl->protect_socket_ctx = conn->protect_socket_ctx;
     ctrl->race_deadline_ms = softether_tick_ms() + (uint64_t)ctrl->race_timeout_ms;
 
     // Heap bookkeeping for the worker threads (N-03 / STEP 4): thread ids,
@@ -2806,6 +2896,9 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
     if (conn == NULL || host == NULL || username == NULL || password == NULL) {
         return ERR_UNKNOWN;
     }
+    ssl_reset_tls_lock_stats();
+    const unsigned long long perf_start_ms = softether_perf_now_ms();
+    unsigned long long perf_phase_ms = perf_start_ms;
 
     // Fresh connect: clear any abort left over from a previous cancel.
     conn->abort_connect = 0;
@@ -2879,8 +2972,13 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
     if (resolve_hostname(host, resolved_ip, sizeof(resolved_ip)) != 0) {
         LOGE("Failed to resolve hostname: %s", host);
         conn->state = STATE_DISCONNECTED;
+        LOGD("[SOFTETHER_PERF] phase=dns result=failed elapsed_ms=%llu",
+             softether_perf_elapsed_ms(perf_phase_ms));
         return ERR_TCP_CONNECT;
     }
+    LOGD("[SOFTETHER_PERF] phase=dns elapsed_ms=%llu",
+         softether_perf_elapsed_ms(perf_phase_ms));
+    perf_phase_ms = softether_perf_now_ms();
     const char* connect_host = host;
     int preferred_ipv6 = (strchr(resolved_ip, ':') != NULL);
 
@@ -2897,13 +2995,30 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
         // concurrently. Matching the official client's ConnectEx4 where the
         // non-TCP transports run in parallel for unreachable-TCP servers.
         LOGD("UDP-only server (seTcpPort=0) - parallel race: R-UDP direct + NAT-T");
+        const unsigned long long race_start_ms = softether_perf_now_ms();
         result = softether_connect_parallel_race(conn, host, resolved_ip, port, connect_host);
+        LOGD("[SOFTETHER_PERF] phase=udp_transport_race elapsed_ms=%llu result=%d",
+             softether_perf_elapsed_ms(race_start_ms), result);
     } else {
         // ---- TCP-available servers: sequential TCP-first (original flow) ----
         // TCP is the fastest, most reliable path. Only fall back to R-UDP / NAT-T
         // when TCP+TLS or login fails.
+        const unsigned long long tcp_connect_start_ms = softether_perf_now_ms();
         softether_socket_t* sock = force_nat_t ? NULL : socket_create(SOCKET_TYPE_TCP);
         int tcp_ok = 0;
+        int tcp_protect_failed = 0;
+        if (sock != NULL && conn->protect_socket_fn != NULL) {
+            // On reconnect the TUN is already active. Protect the primary
+            // transport fd before connect(), not after TLS/session setup.
+            if (conn->protect_socket_fn(conn->protect_socket_ctx, sock->fd) != 0) {
+                LOGE("Primary TCP socket protect failed (fd=%d); refusing unprotected connect", sock->fd);
+                tcp_protect_failed = 1;
+                socket_destroy(sock);
+                sock = NULL;
+            } else {
+                LOGD("Primary TCP socket fd=%d protected before connect", sock->fd);
+            }
+        }
         if (sock != NULL) {
             if (socket_connect_timeout_cancel(sock, connect_host, port, conn->timeout_ms,
                                               &conn->abort_connect) != 0) {
@@ -2954,6 +3069,13 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
             if (!force_nat_t) {
                 LOGE("Failed to create socket");
             }
+        }
+        LOGD("[SOFTETHER_PERF] phase=tcp_connect elapsed_ms=%llu result=%s",
+             softether_perf_elapsed_ms(tcp_connect_start_ms),
+             force_nat_t ? "skipped" : (tcp_ok ? "success" : "failed"));
+        if (tcp_protect_failed) {
+            conn->state = STATE_DISCONNECTED;
+            return ERR_TCP_CONNECT;
         }
 
         if (tcp_ok) {
@@ -3020,7 +3142,10 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
         if (result != ERR_NONE) {
             LOGD("TCP+TLS failed (%d); falling back to parallel UDP race", result);
             softether_disconnect(conn);
+            const unsigned long long fallback_race_start_ms = softether_perf_now_ms();
             result = softether_connect_parallel_race(conn, host, resolved_ip, port, connect_host);
+            LOGD("[SOFTETHER_PERF] phase=udp_fallback_race elapsed_ms=%llu result=%d",
+                 softether_perf_elapsed_ms(fallback_race_start_ms), result);
             if (result == ERR_NONE && (conn->socket_fd < 0 || conn->ssl == NULL)) {
                 LOGE("Parallel race returned success but fd=%d ssl=%p is invalid",
                      conn->socket_fd, conn->ssl);
@@ -3029,6 +3154,10 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
             }
         }
     }
+
+    LOGD("[SOFTETHER_PERF] phase=transport_connect_and_tls elapsed_ms=%llu transport=%s",
+         softether_perf_elapsed_ms(perf_phase_ms), use_tcp ? "tcp" : "udp");
+    perf_phase_ms = softether_perf_now_ms();
 
     // A cancel that arrived while the transport race was running must not
     // proceed to login (and another timeout budget).
@@ -3048,6 +3177,13 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
     } else {
         conn->server_ip_v6[0] = '\0';
         LOGD("IPv4 server detected: %s", resolved_ip);
+    }
+
+    // Verify the selected transport TLS peer before sending VPNCONNECT or any authentication PACK.
+    result = softether_verify_expected_peer_fingerprint(conn);
+    if (result != ERR_NONE) {
+        softether_disconnect(conn);
+        return result;
     }
 
     // ---- SoftEther Protocol: Steps 1+2 (VPNCONNECT watermark + PACK login) ----
@@ -3114,9 +3250,19 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
                 return result;
             }
             LOGD("Connected via NAT-T + RUDP transport");
-            result = softether_protocol_login(conn, host, username, password, use_tcp);
+            // Re-check the new TLS session before sending credentials over fallback.
+            result = softether_verify_expected_peer_fingerprint(conn);
+            if (result == ERR_NONE) {
+                result = softether_protocol_login(conn, host, username, password, use_tcp);
+            } else {
+                softether_disconnect(conn);
+            }
         }
     }
+
+    LOGD("[SOFTETHER_PERF] phase=protocol_login elapsed_ms=%llu result=%d",
+         softether_perf_elapsed_ms(perf_phase_ms), result);
+    perf_phase_ms = softether_perf_now_ms();
 
     if (result != ERR_NONE) {
         LOGE("Authentication failed: %d (%s)", result, softether_error_string(result));
@@ -3241,6 +3387,10 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
         // The caller (DHCP, receive loop) will handle missing S2C gracefully.
     }
 
+    LOGD("[SOFTETHER_PERF] phase=session_setup elapsed_ms=%llu",
+         softether_perf_elapsed_ms(perf_phase_ms));
+    LOGD("[SOFTETHER_PERF] phase=connect_total elapsed_ms=%llu result=success",
+         softether_perf_elapsed_ms(perf_start_ms));
     return ERR_NONE;
 }
 
@@ -3292,14 +3442,28 @@ int softether_connect_with_hub(softether_connection_t* conn, const char* host, i
                                const char* client_product_name, const char* client_product_version, int client_product_build,
                                const char* client_os_name, const char* client_os_version, const char* client_os_product_id,
                                const char* client_host_name, const char* client_ip_address, int client_port,
-                               const char* server_host_name, const char* server_ip_address, int server_port) {
+                               const char* server_host_name, const char* server_ip_address, int server_port,
+                               const char* expected_peer_fingerprint) {
     // Preserve the original null guard at the public boundary so a NULL conn
     // does not dereference conn->connect_mutex below.
     if (conn == NULL) {
         return ERR_UNKNOWN;
     }
+    // Never silently truncate a persisted pin into a different 64-hex value.
+    if (expected_peer_fingerprint != NULL &&
+        strlen(expected_peer_fingerprint) >= sizeof(conn->expected_peer_fingerprint)) {
+        LOGE("Stored TLS peer fingerprint exceeds the SHA-256 hex length; refusing connect");
+        return ERR_CERTIFICATE_MISMATCH;
+    }
 
     pthread_mutex_lock(&conn->connect_mutex);
+    // Update the endpoint pin under the same serialization lock as the connect
+    // flow. NULL preserves a previously stored pin for legacy/reconnect callers;
+    // an empty string explicitly selects first-use TOFU.
+    if (expected_peer_fingerprint != NULL) {
+        snprintf(conn->expected_peer_fingerprint, sizeof(conn->expected_peer_fingerprint),
+                 "%s", expected_peer_fingerprint);
+    }
     int result = softether_connect_with_hub_nolock(conn, host, port, username, password, hub_name, use_tcp,
         client_product_name, client_product_version, client_product_build,
         client_os_name, client_os_version, client_os_product_id,
@@ -4287,6 +4451,23 @@ int softether_additional_connect(softether_connection_t* conn) {
         return -1;
     }
 
+    // Each additional TCP channel carries session-authenticated user traffic.
+    // Bind it to the same peer identity as the already verified primary TLS
+    // channel before sending the watermark or session_key.
+    uint8_t additional_peer_fingerprint[32];
+    if (conn->observed_peer_fingerprint[0] == '\0' ||
+        ssl_get_peer_cert_fingerprint(ssl_ctx, additional_peer_fingerprint,
+                                      sizeof(additional_peer_fingerprint)) != 0 ||
+        softether_compare_peer_fingerprint_hex(additional_peer_fingerprint,
+                                               conn->observed_peer_fingerprint) != 0) {
+        LOGE("additional_connect: peer certificate does not match the primary TLS identity; refusing channel");
+        ssl_shutdown(ssl_ctx);
+        ssl_destroy(ssl_ctx);
+        close(fd);
+        conn->additional_failed_count++;
+        return -1;
+    }
+
     // Set TCP_NODELAY
     int nodelay = 1;
     setsockopt(fd, IPPROTO_TCP, TCP_NODELAY, &nodelay, sizeof(nodelay));
@@ -4713,5 +4894,5 @@ int softether_reconnect(softether_connection_t* conn) {
                                       conn->username, conn->password, conn->hub_name, 1,
         "", "", 0, "", "", "",
         "", "", 0,
-        "", "", 0);
+        "", "", 0, NULL);
 }

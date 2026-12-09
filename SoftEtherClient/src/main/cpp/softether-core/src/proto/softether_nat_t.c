@@ -105,10 +105,18 @@ static int nat_t_resolve_relay(const char* hostname, uint32_t* out_ip) {
     return 0;
 }
 
-static int nat_t_create_udp_socket(int* out_fd) {
+static int nat_t_create_udp_socket(int* out_fd, softether_nat_t_protect_fn protect_fn, void* protect_ctx) {
     int fd = socket(AF_INET, SOCK_DGRAM, 0);
     if (fd < 0) {
         LOGE("nat_t: socket failed: %s", strerror(errno));
+        return -1;
+    }
+
+    // If this runs while a VPN TUN is already active, bind the rendezvous
+    // socket to the physical underlay before it can emit any datagram.
+    if (protect_fn != NULL && protect_fn(protect_ctx, fd) != 0) {
+        LOGE("nat_t: VpnService.protect failed before rendezvous; refusing socket");
+        close(fd);
         return -1;
     }
 
@@ -195,7 +203,8 @@ static int nat_t_connect_internal(uint32_t server_ip_net, const char* svc_name,
                                   const char* hint, const char* target_hostname,
                                   uint32_t timeout_ms,
                                   softether_nat_t_result_t* result,
-                                  const volatile int* cancel_flag, int use_alt) {
+                                  const volatile int* cancel_flag, int use_alt,
+                                  softether_nat_t_protect_fn protect_fn, void* protect_ctx) {
     if (result == NULL) {
         return -1;
     }
@@ -243,7 +252,7 @@ static int nat_t_connect_internal(uint32_t server_ip_net, const char* svc_name,
     }
 
     int fd = -1;
-    if (nat_t_create_udp_socket(&fd) != 0) {
+    if (nat_t_create_udp_socket(&fd, protect_fn, protect_ctx) != 0) {
         return -1;
     }
 
@@ -405,14 +414,14 @@ int nat_t_connect(uint32_t server_ip_net, const char* svc_name,
                   uint32_t timeout_ms, softether_nat_t_result_t* result,
                   const volatile int* cancel_flag) {
     return nat_t_connect_internal(server_ip_net, svc_name, NULL, NULL,
-                                  timeout_ms, result, cancel_flag, 0);
+                                  timeout_ms, result, cancel_flag, 0, NULL, NULL);
 }
 
 int nat_t_connect_alt(uint32_t server_ip_net, const char* svc_name,
                       uint32_t timeout_ms, softether_nat_t_result_t* result,
                       const volatile int* cancel_flag) {
     return nat_t_connect_internal(server_ip_net, svc_name, NULL, NULL,
-                                  timeout_ms, result, cancel_flag, 1);
+                                  timeout_ms, result, cancel_flag, 1, NULL, NULL);
 }
 
 int nat_t_connect_ex(uint32_t server_ip_net, const char* svc_name,
@@ -420,5 +429,15 @@ int nat_t_connect_ex(uint32_t server_ip_net, const char* svc_name,
                      uint32_t timeout_ms, softether_nat_t_result_t* result,
                      const volatile int* cancel_flag) {
     return nat_t_connect_internal(server_ip_net, svc_name, hint, target_hostname,
-                                  timeout_ms, result, cancel_flag, 0);
+                                  timeout_ms, result, cancel_flag, 0, NULL, NULL);
+}
+
+int nat_t_connect_ex_protected(uint32_t server_ip_net, const char* svc_name,
+                               const char* hint, const char* target_hostname,
+                               uint32_t timeout_ms, softether_nat_t_result_t* result,
+                               const volatile int* cancel_flag,
+                               softether_nat_t_protect_fn protect_fn, void* protect_ctx) {
+    return nat_t_connect_internal(server_ip_net, svc_name, hint, target_hostname,
+                                  timeout_ms, result, cancel_flag, 0,
+                                  protect_fn, protect_ctx);
 }

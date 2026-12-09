@@ -280,7 +280,8 @@ class SoftEtherClient {
         clientPort: Int,
         serverHostName: String,
         serverIpAddress: String,
-        serverPort: Int
+        serverPort: Int,
+        expectedPeerFingerprint: String
     ): Int
     external fun nativeDisconnect(handle: Long)
     external fun nativeGetState(handle: Long): Int
