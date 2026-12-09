@@ -304,12 +304,12 @@ interface ServerHistoryDao {
 
     /**
      * BLOCK v1.0.69 PART 1B — idempotent refresh-marker update for the accepted
-     * dataset, called inside the shared server-list transaction. Creates a
-     * zero-attempt summary row for a newly listed host (OD-6: zero attempts is
+     * dataset, called by markDatasetSeen inside the history-database
+     * transaction. Creates a zero-attempt summary row for a newly listed host
+     * (OD-6: zero attempts is
      * "no history", never "bad") and stamps `firstListedAt` only when absent;
      * always advances `lastRefreshSeenAt`. Never touches any counter.
      */
-    @Transaction
     fun markSeen(hostNames: List<String>, marker: Long) {
         for (raw in hostNames) {
             val host = raw.trim()
