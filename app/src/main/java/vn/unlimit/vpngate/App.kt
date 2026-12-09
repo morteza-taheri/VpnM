@@ -105,6 +105,17 @@ class App : Application() {
     }
 
     /**
+     * Refresh markers are secondary ranking metadata. Persist them asynchronously
+     * after the primary server-list transaction has committed.
+     */
+    fun recordServerListHistoryRefresh(hostNames: List<String>, marker: Long) {
+        appScope.launch {
+            runCatching { serverHistoryDao.markDatasetSeen(hostNames, marker) }
+                .onFailure { logW("Could not update server-history refresh markers", it) }
+        }
+    }
+
+    /**
      * Ensures the default emergency source has been seeded before a collector
      * decides whether the EMERGENCY rung is available.
      *
@@ -188,11 +199,6 @@ class App : Application() {
             "vpn_server_history.db",
         )
             .fallbackToDestructiveMigration()
-            // ServerListUpdater's synchronous Store boundary also reads and
-            // stamps bounded history metadata. Keep compatibility with that
-            // caller; Auto Mode reads and the recorder's writes still dispatch
-            // to Dispatchers.IO.
-            .allowMainThreadQueries()
             .build()
         serverHistoryDao = serverHistoryDatabase.serverHistoryDao()
         // The sink is constructed after the DAO exists but before any Auto Mode
