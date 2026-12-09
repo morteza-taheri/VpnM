@@ -332,3 +332,12 @@ VpnM should preserve that principle:
 - The native core must not silently retry a failed server in the background while Auto Mode believes the attempt has completed or is ready to move to another candidate.
 
 The exact per-session timeout and backoff values will be derived from existing VpnM settings and measured behavior; they must not be hardcoded from the official sample.
+
+
+## 16. Official-core TLS performance finding (2026-12-09)
+
+The official source-level audit found that Cedar/Mayaqua protects each SSL socket with its own `ssl_lock` around `SSL_read()` and `SSL_write()`. The global OpenSSL lock is used for setup/certificate operations and is released before blocking TLS data I/O.
+
+This differs from the current independent VpnM implementation, where the audit identified global locking around blocking SSL reads/writes and a global TLS lifetime writer lock. The official architecture is therefore a promising candidate to remove cross-channel TLS contention, especially when multiple TCP channels are active.
+
+This is only a source-level architectural observation. It does not establish higher throughput, lower latency, or better connection times. Matched release-build Android/desktop measurements remain mandatory.
