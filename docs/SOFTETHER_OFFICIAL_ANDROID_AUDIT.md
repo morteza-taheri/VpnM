@@ -713,3 +713,46 @@ Do not patch OpenSSL or weaken fortify checks. Build every vcpkg dependency for 
 This is the correct test of API 24 compatibility: all native objects and static dependencies must target API 24, not merely the final shared library/APK.
 
 **Status:** overlay triplet and workflow changes committed; next CI run must confirm vcpkg selected the overlay and that OpenSSL is rebuilt for API 24. If the build passes, verify the APK minimum SDK and then repeat the build at API 29 to ensure the Android-only UTF-8 patch has not broken the normal sample target. Physical API 24 runtime testing is still required.
+
+
+## 25. API 24 probe — native build passed, Android resources blocked APK packaging
+
+The API 24 run [48251770206](https://github.com/morteza-taheri/VpnM/actions/runs/48251770206) applied the UTF-8 patch and the API-24 vcpkg overlay successfully. The native build progressed through native library merging and debug-symbol stripping; the job then failed at `:app:processDebugResources`, not in Mayaqua, OpenSSL, or the linker.
+
+The exact AAPT diagnostics were:
+
+```
+mipmap-anydpi/ic_launcher.xml: <adaptive-icon> elements require a sdk version of at least 26.
+mipmap-anydpi/ic_launcher_round.xml: <adaptive-icon> elements require a sdk version of at least 26.
+```
+
+This is an Android sample resource-qualification issue. It does not justify raising VpnM's minimum SDK and is independent of the native API compatibility work.
+
+### Probe-only correction
+
+The API 24 workflow now performs these temporary changes in its disposable upstream checkout:
+
+- Moves the two adaptive-icon XML resources from `mipmap-anydpi` to `mipmap-anydpi-v26`, preserving them for Android 26+.
+- Changes the probe manifest's launcher icon references to the already-existing `@drawable/ic_launcher_fg_padded` vector/inset drawable, which is valid for API 24.
+- Leaves the pinned upstream source and all production VpnM files unchanged.
+
+The first attempt at this workflow-only correction exposed a Python newline-matching error before the build started. That was fixed in commit `329eb4224397df4efa989c939a445ff20dc2241d`. Run [48272458935](https://github.com/morteza-taheri/VpnM/actions/runs/48272458935) is the next API 24 attempt; its patch-application and toolchain-installation steps passed, and the native/Gradle build is running.
+
+**Current conclusion:** the previous attempt provides strong evidence that the API-24 native objects and shared libraries now compile and link with the overlay triplet. It is not yet a successful APK build, and the packaged `minSdkVersion` has not yet been verified. Do not mark API 24 supported until the current run completes the APK build and SDK check, followed by the API 29 comparison and runtime tests.
+
+
+## 26. Outbound socket protection — Mayaqua call-site map
+
+The pinned `src/Mayaqua/Network.c` does not centralize all socket creation in one factory. The inspected outbound call sites that must be covered by an Android socket-protection hook are:
+
+- `BindConnectTimeoutIPv4()`: creates IPv4 TCP sockets and may bind a local address/port before connecting.
+- The IPv6 connection worker used by the connection-parameter path: creates IPv6 TCP sockets and may bind before connecting.
+- `NewUDP4()` and `NewUDP6()`: create UDP (and optional raw) sockets used by outbound UDP/R-UDP paths; these bind locally before later send operations.
+
+Do not indiscriminately protect every `socket()` call: `IsIPv6Supported()` creates a probe socket, and the IPv4/IPv6 TCP listener constructors create inbound listening sockets. Those are not outbound VPN transport sockets.
+
+The Android hook must run immediately after descriptor creation and before any local bind, connect, or datagram send. A failed protect/bind must close the descriptor and fail that connection attempt; silently continuing would allow traffic to escape through the VPN TUN and potentially recurse. Non-Android builds must retain their current behavior.
+
+The JNI bridge must own a safe reference to the active `VpnService` (or a narrowly scoped socket-protector object), attach native worker threads to the JVM as needed, and serialize callback lifetime against service teardown. The Kotlin side must call `VpnService.protect(fd)` and bind the same descriptor to the selected physical `Network`; a process-wide `bindProcessToNetwork()` is not acceptable. The callback must be installed before `nativeConnect()` starts any worker threads and removed only after native teardown has joined them.
+
+This remains a design/trace result, not an implementation. Before coding, inspect every direct socket-creation call in the pinned source and add tests for TCP IPv4, TCP IPv6, UDP/R-UDP, callback failure, missing callback, cancellation, and teardown races. Physical-network DNS resolution remains a separate required path because `protect(fd)` cannot protect a libc DNS lookup that happens before an outbound socket exists.
