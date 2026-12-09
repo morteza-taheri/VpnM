@@ -37,11 +37,11 @@ int VpnMInstallSocketProtectCallback(VpnMSocketProtectCallback callback,
     return 0;
 }
 
-void VpnMClearSocketProtectCallback(void)
+int VpnMClearSocketProtectCallback(void)
 {
     if (pthread_mutex_lock(&g_gate_lock) != 0)
     {
-        return;
+        return -1;
     }
 
     if (g_callback == NULL && g_in_flight == 0)
@@ -49,7 +49,7 @@ void VpnMClearSocketProtectCallback(void)
         g_context = NULL;
         g_closing = 0;
         (void)pthread_mutex_unlock(&g_gate_lock);
-        return;
+        return 0;
     }
 
     /* Close admission first; callbacks already admitted retain a stable copy. */
@@ -65,7 +65,7 @@ void VpnMClearSocketProtectCallback(void)
              * Leave the gate closed and retain the registration.
              */
             (void)pthread_mutex_unlock(&g_gate_lock);
-            return;
+            return -1;
         }
     }
 
@@ -74,6 +74,7 @@ void VpnMClearSocketProtectCallback(void)
     g_closing = 0;
 
     (void)pthread_mutex_unlock(&g_gate_lock);
+    return 0;
 }
 
 int VpnMProtectOutboundSocket(int socket_fd)
