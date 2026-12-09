@@ -188,6 +188,11 @@ class App : Application() {
             "vpn_server_history.db",
         )
             .fallbackToDestructiveMigration()
+            // ServerListUpdater's synchronous Store boundary also reads and
+            // stamps bounded history metadata. Keep compatibility with that
+            // caller; Auto Mode reads and the recorder's writes still dispatch
+            // to Dispatchers.IO.
+            .allowMainThreadQueries()
             .build()
         serverHistoryDao = serverHistoryDatabase.serverHistoryDao()
         // The sink is constructed after the DAO exists but before any Auto Mode
