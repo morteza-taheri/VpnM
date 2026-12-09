@@ -10,7 +10,7 @@ The current `SoftEtherClient` submodule remains intact as a reference and fallba
 
 ## Current state
 
-**Documentation and architecture decision only.** No official-core source has been copied or vendored here yet. The upstream revision, dependency/license inventory, and Android integration design must be reviewed before source import.
+**Pinned source POC.** The official Developer Edition source is now tracked as a shallow Git submodule at `upstream/`, pinned to the commit in [UPSTREAM.lock](UPSTREAM.lock). No VpnM-specific patches have been applied to Cedar/Mayaqua, and no production connection path uses this module yet. Dependency/license inventory, socket/DNS hooks, certificate trust and Android integration remain under audit.
 
 ## Architecture, audit and roadmap
 
@@ -21,7 +21,7 @@ The current `SoftEtherClient` submodule remains intact as a reference and fallba
 
 The initial Android integration candidate is the official Developer Edition repository `SoftEtherVPN/SoftEtherVPN`, pinned at commit `5be682bda753b65a24b9ee87edf336a105a9a87a` (version 5.02 at audit time). This is **not** the separate Stable 4.44 repository.
 
-See [UPSTREAM.lock](UPSTREAM.lock) for the exact source/toolchain/dependency snapshot and [the official Android audit](../docs/SOFTETHER_OFFICIAL_ANDROID_AUDIT.md) for the reasons and open risks. The pin is documented for audit and reproducibility only; source import and production adoption are not yet approved.
+See [UPSTREAM.lock](UPSTREAM.lock) for the exact source/toolchain/dependency snapshot and [the official Android audit](../docs/SOFTETHER_OFFICIAL_ANDROID_AUDIT.md) for the reasons and open risks. The pin is imported for isolated development and reproducibility only; production adoption is not approved.
 
 ## Rules
 
