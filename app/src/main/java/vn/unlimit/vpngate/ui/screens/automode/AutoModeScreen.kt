@@ -69,7 +69,7 @@ import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.SkipNext
 import androidx.compose.material.icons.rounded.Speed
 import androidx.compose.material.icons.rounded.Sync
-import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -480,10 +480,10 @@ fun AutoModeScreen(
             // Country filter — the selected ISO country code is applied by the
             // engine before the existing quality/history ordering is evaluated.
             val selectedCountryName = if (selectedCountry == AutoModeEngine.COUNTRY_RANDOM) {
-                "Random Server"
+                stringResource(R.string.auto_mode_random_server)
             } else {
                 availableCountries.firstOrNull { it.first.equals(selectedCountry, ignoreCase = true) }?.second
-                    ?: "Random Server"
+                    ?: stringResource(R.string.auto_mode_random_server)
             }
             Box(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
                 Surface(
@@ -502,7 +502,7 @@ fun AutoModeScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(selectedCountryName, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
-                        Icon(Icons.Rounded.Tune, contentDescription = "Select server country")
+                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Select server country")
                     }
                 }
                 DropdownMenu(
