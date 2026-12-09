@@ -30,18 +30,28 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - name: Lower sample minSdk for compatibility probe
-        working-directory: official-softether/SoftEtherVPN-Android/app
+      - name: Apply temporary API 24 and OpenSSL link-check probe patches
+        working-directory: official-softether
         run: |
           python3 - <<'PY'
           from pathlib import Path
-          path = Path("build.gradle.kts")
-          source = path.read_text()
+
+          gradle = Path("SoftEtherVPN-Android/app/build.gradle.kts")
+          source = gradle.read_text()
           old = "minSdk = 29"
           if source.count(old) != 1:
               raise SystemExit(f"Expected exactly one '{old}' declaration")
-          path.write_text(source.replace(old, "minSdk = 24"))
-          print("Temporary probe only: official sample minSdk changed from 29 to 24.")
+          gradle.write_text(source.replace(old, "minSdk = 24"))
+
+          cmake = Path("src/Mayaqua/CMakeLists.txt")
+          source = cmake.read_text()
+          old = "set(CMAKE_REQUIRED_LIBRARIES OpenSSL::Crypto)\\nset(CMAKE_REQUIRED_LIBRARIES OpenSSL::SSL)"
+          new = "set(CMAKE_REQUIRED_LIBRARIES OpenSSL::Crypto OpenSSL::SSL)"
+          if source.count(old) != 1:
+              raise SystemExit("Expected the upstream OpenSSL check's two consecutive library assignments")
+          cmake.write_text(source.replace(old, new))
+
+          print("Temporary probe patches: sample minSdk 29 -> 24; CMake symbol check links both OpenSSL targets.")
           PY
 
       - name: Set up JDK 25
