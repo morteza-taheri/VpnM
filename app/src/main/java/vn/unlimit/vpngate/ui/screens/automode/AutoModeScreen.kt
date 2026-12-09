@@ -497,13 +497,11 @@ fun AutoModeScreen(
                     contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
                     shape = RoundedCornerShape(16.dp),
                 ) {
-                    Row(
+                    Box(
                         modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
+                        contentAlignment = Alignment.Center,
                     ) {
                         Row(
-                            modifier = Modifier.weight(1f),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
@@ -517,9 +515,14 @@ fun AutoModeScreen(
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
+                                textAlign = TextAlign.Center,
                             )
                         }
-                        Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Select server country")
+                        Icon(
+                            Icons.Rounded.KeyboardArrowDown,
+                            contentDescription = "Select server country",
+                            modifier = Modifier.align(Alignment.CenterEnd),
+                        )
                     }
                 }
                 DropdownMenu(
@@ -529,15 +532,23 @@ fun AutoModeScreen(
                 ) {
                     DropdownMenuItem(
                         text = {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            Box(
+                                modifier = Modifier.fillMaxWidth(),
+                                contentAlignment = Alignment.Center,
                             ) {
-                                FlagImage(
-                                    modifier = Modifier.size(28.dp),
-                                    corner = 6.dp,
-                                )
-                                Text(stringResource(R.string.auto_mode_random_server))
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    FlagImage(
+                                        modifier = Modifier.size(28.dp),
+                                        corner = 6.dp,
+                                    )
+                                    Text(
+                                        stringResource(R.string.auto_mode_random_server),
+                                        textAlign = TextAlign.Center,
+                                    )
+                                }
                             }
                         },
                         onClick = {
@@ -549,16 +560,21 @@ fun AutoModeScreen(
                     availableCountries.forEach { (code, name) ->
                         DropdownMenuItem(
                             text = {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                Box(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    FlagImage(
-                                        countryCode = code,
-                                        modifier = Modifier.size(28.dp),
-                                        corner = 6.dp,
-                                    )
-                                    Text(name)
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                    ) {
+                                        FlagImage(
+                                            countryCode = code,
+                                            modifier = Modifier.size(28.dp),
+                                            corner = 6.dp,
+                                        )
+                                        Text(name, textAlign = TextAlign.Center)
+                                    }
                                 }
                             },
                             onClick = {
