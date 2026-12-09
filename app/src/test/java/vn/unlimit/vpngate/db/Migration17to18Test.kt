@@ -62,13 +62,14 @@ class Migration17to18Test {
         assertTrue("missing primary v18 schema: ${schemaFile.absolutePath}", schemaFile.isFile)
         val schema = schemaFile.readText()
         assertTrue(schema.contains("\"version\": 18") || schema.contains("\"version\":18"))
-        for (entity in listOf("VPNGateItem", "ExcludedApp", "EmergencySourceConfigEntity", "ManualServerEntity")) {
-            assertTrue("primary schema missing $entity", schema.contains(entity))
+        for (table in listOf("VPNGateItem", "excluded_apps", "emergency_source_config", "manual_server")) {
+            assertTrue("primary schema missing $table", schema.contains(table))
         }
-        assertFalse(schema.contains("ServerHistorySummary"))
-        assertFalse(schema.contains("ServerProtocolSummary"))
-        assertFalse(schema.contains("ServerHistoryEvent"))
-        assertFalse(schema.contains("ServerPerformanceSummary"))
+        assertFalse(schema.contains("server_history_summary"))
+        assertFalse(schema.contains("server_history_protocol"))
+        assertFalse(schema.contains("server_history_event"))
+        assertFalse(schema.contains("server_performance_summary"))
+        assertFalse(schema.contains("server_history_wifi_ssid"))
     }
 
     @Test
