@@ -412,3 +412,32 @@ It should not indiscriminately protect:
 - in-process tube/socket abstractions that have no kernel network fd.
 
 This distinction avoids both missed VPN-recursion paths and accidental corruption of local/server networking behavior.
+
+
+## 16. VPNGate transport and VpnM configuration compatibility
+
+The official core exposes two distinct UDP concepts that must not be conflated:
+
+1. **Direct R-UDP connection:** `CLIENT_OPTION.PortUDP` is documented in `Connection.h` as the UDP port number (zero means TCP-only). In `ClientConnectGetSocket()`, a non-zero `PortUDP` selects `NewRUDPClientDirect(..., PortUDP, ...)` for the primary connection instead of the TCP connect path. This is the relevant field for a VPNGate server that publishes a dedicated UDP port and is being used in UDP-only/direct-RUDP mode.
+2. **UDP acceleration over a TCP session:** when `PortUDP=0`, the core establishes TCP. If `CLIENT_OPTION.NoUdpAcceleration=false`, the core can negotiate and initialize UDP acceleration after the session handshake. Setting `NoUdpAcceleration=true` disables that acceleration path.
+
+These are not interchangeable:
+- `PortUDP != 0` is not simply a flag to turn on UDP acceleration; it selects a direct R-UDP connection path.
+- `NoUdpAcceleration` controls the acceleration feature on a TCP session.
+- The VpnM fields `useTcp`, `useUdp`, `udpPort` and `udpOnly` need an explicit mapping and fallback policy.
+
+Initial mapping proposal for testing:
+- TCP-only: `PortUDP=0`, `NoUdpAcceleration=true`.
+- TCP with negotiated UDP acceleration: `PortUDP=0`, `NoUdpAcceleration=false`.
+- Direct UDP/R-UDP mode: `PortUDP=udpPort`; the native core uses the direct R-UDP path. VpnM should own a separate TCP fallback attempt if the selected policy permits fallback.
+- UDP-only with no usable `udpPort`: reject the configuration as unsupported rather than silently starting TCP.
+
+The official sample's CFG parser retains the full native `CLIENT_OPTION` and `CLIENT_AUTH` structures, but its UI mapper does not currently expose every field (for example, `PortUDP` and `NoUdpAcceleration`). VpnM's adapter must compose these fields explicitly.
+
+Other relevant mappings:
+- `MaxConnection`: map from VpnM's `maxConnections`, respecting the core's supported ceiling and server negotiation.
+- `UseEncrypt` / `UseCompress`: preserve the intended account settings.
+- `NumRetry`: set to zero for a single native attempt when VpnM owns retries.
+- `AuthType`, username/password and optional client certificate: map through the official account CFG reader; do not reimplement password hashing in the Android adapter.
+
+**Compatibility gate:** the direct-RUDP path, TCP plus negotiated UDP acceleration, NAT-T fallback, multi-channel behavior, and fallback between transports must each be tested against real VPNGate servers. Do not assume the old module's simultaneous TCP/RUDP race semantics are reproduced automatically by the official client.
