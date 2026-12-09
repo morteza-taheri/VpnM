@@ -154,9 +154,11 @@ class ServerListUpdater(
         fun replaceAll(items: List<VPNGateItem>)
 
         /**
-         * BLOCK v1.0.69 PART 1B — atomically replace the stored dataset AND stamp
-         * the history refresh markers for the same hosts in **one** real Room
-         * transaction. The default has no history store, so it just replaces.
+         * BLOCK v1.0.69 PART 1B — replace the stored dataset and then update
+         * history refresh markers. The production implementation uses a
+         * separate database for history, so the two writes cannot share one
+         * SQLite transaction. History is secondary metadata and must not make
+         * a successful primary-list write appear to fail.
          */
         fun replaceAllAndMarkSeen(items: List<VPNGateItem>, marker: Long) {
             replaceAll(items)
