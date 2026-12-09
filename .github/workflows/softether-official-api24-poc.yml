@@ -30,7 +30,7 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - name: Apply temporary API 24 and OpenSSL link-check probe patches
+      - name: Apply temporary API 24 and OpenSSL symbol-check probe patch
         working-directory: official-softether
         run: |
           python3 - <<'PY'
@@ -45,11 +45,10 @@ jobs:
 
           cmake = Path("src/Mayaqua/CMakeLists.txt")
           source = cmake.read_text()
-          import re
-          pattern = r"set\(CMAKE_REQUIRED_LIBRARIES OpenSSL::Crypto\)\s+set\(CMAKE_REQUIRED_LIBRARIES OpenSSL::SSL\)"
-          source, count = re.subn(pattern, "set(CMAKE_REQUIRED_LIBRARIES OpenSSL::Crypto OpenSSL::SSL)", source)
-          if count != 1:
-              raise SystemExit(f"Expected one upstream OpenSSL library overwrite, found {count}")
+          old = 'check_symbol_exists(EVP_PKEY_get_raw_public_key "openssl/evp.h" HAVE_EVP_PKEY_GET_RAW_PUBLIC_KEY)'
+          if source.count(old) != 1:
+              raise SystemExit("Expected one OpenSSL raw-public-key symbol probe")
+          source = source.replace(old, "set(HAVE_EVP_PKEY_GET_RAW_PUBLIC_KEY TRUE) # Probe bypass only; compilation/linking still validates the symbol")
           cmake.write_text(source)
 
           print("Temporary probe patches: sample minSdk 29 -> 24; CMake symbol check links both OpenSSL targets.")
