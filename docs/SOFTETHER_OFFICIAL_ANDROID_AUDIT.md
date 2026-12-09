@@ -618,3 +618,18 @@ The new adapter should map:
 - VpnM's resolved duplex choice from `DuplexModeSelector` -> `CLIENT_OPTION.HalfConnection`.
 
 Test the matrix of 1/2/4/8 channels where supported, half/full mode, TCP with negotiated UDP acceleration, and direct R-UDP. Do not assume direct R-UDP benefits from the same multi-TCP channel settings. The actual negotiated channel count must be logged and included in benchmark reports.
+
+
+### 19.1 Preferred DNS implementation for VpnM's direct client
+
+For the current VpnM use case (direct VPNGate/SoftEther server connections), the preferred first implementation is **Kotlin-side physical-network resolution**, rather than a general JNI DNS callback:
+
+1. Before starting a native session, resolve the configured hostname using the currently selected `Network.getAllByName(host)`.
+2. Pass a numeric resolved IP to the native connect option so Mayaqua does not invoke libc DNS while the TUN is active.
+3. Preserve the original DNS name separately for TLS SNI and certificate hostname verification.
+4. If the resolver returns multiple addresses, attempt them within one overall connection deadline; do not grant every address a fresh unbounded timeout.
+5. Re-resolve after physical-network changes and before reconnecting.
+
+The pinned core currently copies `CLIENT_OPTION.Hostname` into `CONNECTION.ServerName` in `Connection.c`. A small, Android-compatible extension can add a runtime-only `CLIENT_OPTION.ServerName` override at the end of the struct; `Hostname` remains the numeric connect address, while `ServerName` is the original TLS peer name. The existing CFG format need not change because the JNI adapter sets this field after account parsing.
+
+This should be preferred over a process-wide network bind or a DNS callback that can outlive a cancelled native resolver thread. A general Android resolver hook remains an option if later features require the core itself to resolve proxy, redirect, or auxiliary hostnames.
