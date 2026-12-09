@@ -38,19 +38,7 @@ jobs:
       - name: Apply VpnM API 24 compatibility patch and temporary probe settings
         working-directory: official-softether
         run: |
-          python3 - <<'PY'
-          from pathlib import Path
-
-          # The upstream C sources are CRLF; normalize only the two files touched
-          # by this local patch so GNU patch can apply exact context.
-          for name in ("src/Mayaqua/Internat.c", "src/Mayaqua/Internat.h"):
-              path = Path(name)
-              data = path.read_bytes()
-              path.write_bytes(data.replace(bytes((13, 10)), bytes((10,))))
-
-          PY
-          patch --dry-run -p1 < ../vpnm/SoftEtherEngine/patches/0001-android-api24-utf8-without-iconv.patch
-          patch -p1 < ../vpnm/SoftEtherEngine/patches/0001-android-api24-utf8-without-iconv.patch
+          python3 ../vpnm/SoftEtherEngine/patches/apply_android_api24_compat.py
 
           python3 - <<'PY'
           from pathlib import Path
