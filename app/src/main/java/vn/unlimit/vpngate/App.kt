@@ -39,6 +39,7 @@ class App : Application() {
     var dataUtil: DataUtil? = null
         private set
     internal lateinit var appDatabase: AppDatabase
+    internal lateinit var serverHistoryDatabase: vn.unlimit.vpngate.history.ServerHistoryDatabase
     lateinit var vpnGateItemDao: VPNGateItemDao
     lateinit var excludedAppDao: ExcludedAppDao
     lateinit var emergencySourceConfigDao: EmergencySourceConfigDao
@@ -171,13 +172,24 @@ class App : Application() {
             .addMigrations(AppDatabase.MIGRATION_14_15)
             .addMigrations(AppDatabase.MIGRATION_15_16)
             .addMigrations(AppDatabase.MIGRATION_16_17)
+            .addMigrations(AppDatabase.MIGRATION_17_18)
             .allowMainThreadQueries() // Allow main thread queries for VPN profile configuration
             .build()
         vpnGateItemDao = appDatabase.vpnGateItemDao()
         excludedAppDao = appDatabase.excludedAppDao()
         emergencySourceConfigDao = appDatabase.emergencySourceConfigDao()
         manualServerDao = appDatabase.manualServerDao()
-        serverHistoryDao = appDatabase.serverHistoryDao()
+        // Performance history is intentionally isolated from the primary
+        // database. Its schema can be recreated without touching user servers,
+        // exclusions, source configuration or other essential app data.
+        serverHistoryDatabase = Room.databaseBuilder(
+            applicationContext,
+            vn.unlimit.vpngate.history.ServerHistoryDatabase::class.java,
+            "vpn_server_history.db",
+        )
+            .fallbackToDestructiveMigration()
+            .build()
+        serverHistoryDao = serverHistoryDatabase.serverHistoryDao()
         // The sink is constructed after the DAO exists but before any Auto Mode
         // run can start, so a run can never observe a half-built sink.
         serverHistorySink = RoomServerHistorySink(
