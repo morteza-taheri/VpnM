@@ -46,7 +46,7 @@ jobs:
           for name in ("src/Mayaqua/Internat.c", "src/Mayaqua/Internat.h"):
               path = Path(name)
               data = path.read_bytes()
-              path.write_bytes(data.replace(b"\\r\\n", b"\\n"))
+              path.write_bytes(data.replace(bytes((13, 10)), bytes((10,))))
 
           PY
           patch --dry-run -p1 < ../vpnm/SoftEtherEngine/patches/0001-android-api24-utf8-without-iconv.patch
@@ -133,3 +133,4 @@ jobs:
           path: official-softether/SoftEtherVPN-Android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
           retention-days: 14
+
