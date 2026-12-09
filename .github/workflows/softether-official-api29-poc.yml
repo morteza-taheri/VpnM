@@ -7,6 +7,8 @@ on:
     paths:
       - ".github/workflows/softether-official-api29-poc.yml"
       - "SoftEtherEngine/patches/**"
+      - "SoftEtherEngine/android/**"
+      - "SoftEtherEngine/tests/**"
       - "SoftEtherEngine/vcpkg-triplets/**"
   workflow_dispatch:
 
@@ -58,6 +60,10 @@ jobs:
           gradle.write_text(source.replace(old, new), encoding="utf-8")
           print("Mapped custom API-29 triplet to arm64-v8a only.")
           PY
+
+      - name: Apply VpnM outbound socket protection hooks to Mayaqua
+        working-directory: official-softether
+        run: python3 ../vpnm/SoftEtherEngine/patches/apply_android_socket_protector.py --upstream . --vpnm-root ../vpnm
 
       - name: Set up JDK 25
         uses: actions/setup-java@v5
