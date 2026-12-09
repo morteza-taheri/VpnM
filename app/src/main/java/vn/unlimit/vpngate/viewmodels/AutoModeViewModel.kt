@@ -218,6 +218,14 @@ class AutoModeViewModel(application: Application) : AndroidViewModel(application
         }
     }
 
+    fun autoModeCountry(): String =
+        dataUtil.getStringSetting(DataUtil.SETTING_AUTO_MODE_COUNTRY, AutoModeEngine.COUNTRY_RANDOM)
+            ?: AutoModeEngine.COUNTRY_RANDOM
+
+    fun setAutoModeCountry(countryCode: String) {
+        dataUtil.setStringSetting(DataUtil.SETTING_AUTO_MODE_COUNTRY, countryCode)
+    }
+
     fun onButtonPressed() = AutoModeEngine.onButtonPressed()
 
     /** Try next server button: skip the in-flight attempt. */
