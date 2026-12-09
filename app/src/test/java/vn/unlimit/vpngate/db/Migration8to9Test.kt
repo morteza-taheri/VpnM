@@ -147,9 +147,13 @@ class Migration8to9Test {
     // ---------------------------------------------------------------------
 
     @Test
-    fun `the database exposes the server history dao accessor`() {
-        val methods = AppDatabase::class.java.declaredMethods.map { it.name }
-        assertTrue(methods.contains("serverHistoryDao"))
+    fun `history dao is owned by the dedicated history database`() {
+        val primaryMethods = AppDatabase::class.java.declaredMethods.map { it.name }
+        val historyMethods = vn.unlimit.vpngate.history.ServerHistoryDatabase::class.java
+            .declaredMethods.map { it.name }
+
+        assertFalse("primary database must not expose history DAO", primaryMethods.contains("serverHistoryDao"))
+        assertTrue("dedicated history database must expose history DAO", historyMethods.contains("serverHistoryDao"))
     }
 
     // ---------------------------------------------------------------------
