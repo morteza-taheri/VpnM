@@ -123,6 +123,11 @@ Emergency sources are **not a local bundled server list**. They are user-configu
 
 ### Local database and retention
 
+The durable application data and Auto Mode performance history use separate Room databases. The primary `vpn_gate_connector` database owns the server list, manual servers, excluded applications and emergency-source configuration. The rebuildable `vpn_server_history.db` database owns connection outcomes, protocol/network performance aggregates, bounded diagnostics and opt-in Wi-Fi SSID evidence. Recreating the history database must never reset the primary application data. Historical performance rows are intentionally not migrated when the history store is introduced; ranking starts collecting fresh evidence after the upgrade.
+
+History storage is bounded: up to 30 recent non-throughput diagnostic events per server, five recent throughput windows per server/protocol/network combination, and ten recently observed SSID aggregates per server. Compact success/failure aggregates remain available to ranking after older diagnostic rows are pruned. SSID aggregates and event snapshots are both cleared when the user opts out or the required permission is revoked.
+
+
 A short API response or a refresh that omits previously known servers should not automatically erase the local server list. Fresh accepted observations are merged with retained records.
 
 The server-list capacity can be configured in Settings:
