@@ -13,11 +13,11 @@ class ServerHistoryDatabaseDefinitionTest {
         val schema = schemaFile.readText()
         assertTrue(schema.contains("\"version\": 1") || schema.contains("\"version\":1"))
         for (entity in listOf(
-            "ServerHistorySummary",
-            "ServerProtocolSummary",
-            "ServerHistoryEvent",
-            "ServerPerformanceSummary",
-            "ServerHistoryWifiSsidSummary",
+            "server_history_summary",
+            "server_history_protocol",
+            "server_history_event",
+            "server_performance_summary",
+            "server_history_wifi_ssid",
         )) {
             assertTrue("history schema missing $entity", schema.contains(entity))
         }
