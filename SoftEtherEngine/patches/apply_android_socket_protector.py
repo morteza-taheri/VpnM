@@ -23,6 +23,22 @@ def replace_exactly_once(text: str, old: str, new: str, label: str) -> str:
     return text.replace(old, new, 1)
 
 
+def replace_once_in_region(text: str, start: str, end: str,
+                            old: str, new: str, label: str) -> str:
+    start_at = text.find(start)
+    if start_at < 0:
+        raise RuntimeError(f"{label}: function start not found")
+    end_at = text.find(end, start_at + len(start))
+    if end_at < 0:
+        raise RuntimeError(f"{label}: function end not found")
+    region = text[start_at:end_at]
+    count = region.count(old)
+    if count != 1:
+        raise RuntimeError(f"{label}: expected one anchor in target function, found {count}")
+    region = region.replace(old, new, 1)
+    return text[:start_at] + region + text[end_at:]
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--upstream", required=True, type=pathlib.Path)
@@ -72,7 +88,7 @@ def main() -> int:
 #endif
 
 	Zero(&addr, sizeof(addr));'''
-    source = replace_exactly_once(source, udp_anchor, udp_patch, "NewUDP4 hook")
+    source = replace_once_in_region(source, "SOCK *NewUDP4(UINT port, IP *ip)", "SOCK *NewUDP6(", udp_anchor, udp_patch, "NewUDP4 hook")
 
     udp6_anchor = '''if (s == INVALID_SOCKET)
 	{
@@ -97,7 +113,7 @@ def main() -> int:
 
 	Zero(&addr, sizeof(addr));
 	addr.sin6_family = AF_INET6;'''
-    source = replace_exactly_once(source, udp6_anchor, udp6_patch, "NewUDP6 hook")
+    source = replace_once_in_region(source, "SOCK *NewUDP6(UINT port, IP *ip)", "// Select function", udp6_anchor, udp6_patch, "NewUDP6 hook")
 
     # Outbound IPv4 TCP. Hook is before optional local bind and connect.
     tcp4_anchor = '''s = socket(AF_INET, SOCK_STREAM, 0);
