@@ -715,31 +715,24 @@ This is the correct test of API 24 compatibility: all native objects and static 
 **Status:** overlay triplet and workflow changes committed; next CI run must confirm vcpkg selected the overlay and that OpenSSL is rebuilt for API 24. If the build passes, verify the APK minimum SDK and then repeat the build at API 29 to ensure the Android-only UTF-8 patch has not broken the normal sample target. Physical API 24 runtime testing is still required.
 
 
-## 25. API 24 probe — native build passed, Android resources blocked APK packaging
+## 25. API 24 probe — APK build and packaged SDK verification passed
 
-The API 24 run [48251770206](https://github.com/morteza-taheri/VpnM/actions/runs/48251770206) applied the UTF-8 patch and the API-24 vcpkg overlay successfully. The native build progressed through native library merging and debug-symbol stripping; the job then failed at `:app:processDebugResources`, not in Mayaqua, OpenSSL, or the linker.
+The corrected API 24 workflow completed successfully in [run 48272458935](https://github.com/morteza-taheri/VpnM/actions/runs/48272458935), on branch `feature/softether-native-engine`, commit `329eb4224397df4efa989c939a445ff20dc2241d`.
 
-The exact AAPT diagnostics were:
+Verified steps:
+- The API 24 compatibility patcher and temporary probe settings applied successfully.
+- The pinned Android toolchain and API-24 vcpkg overlay were installed.
+- The official Android sample built successfully for `arm64-v8a`.
+- The APK was packaged successfully.
+- `aapt dump badging` verified `sdkVersion:'24'` in the resulting APK.
+- The APK was uploaded as artifact `softether-official-android-api24-probe-arm64` (artifact ID `16267043923`).
 
-```
-mipmap-anydpi/ic_launcher.xml: <adaptive-icon> elements require a sdk version of at least 26.
-mipmap-anydpi/ic_launcher_round.xml: <adaptive-icon> elements require a sdk version of at least 26.
-```
+The downloaded artifact ZIP was independently checked: it contains one `app-debug.apk` (23,878,345 bytes), and its SHA-256 matches the GitHub artifact digest:
+`2fc173ba846710490f4ec7b758d640c6851cef99e0f8d69db9faed057ddfab28`.
 
-This is an Android sample resource-qualification issue. It does not justify raising VpnM's minimum SDK and is independent of the native API compatibility work.
+The earlier adaptive-icon resource failure was resolved only in the disposable upstream checkout: the adaptive icon XML files are moved to `mipmap-anydpi-v26`, and the API-24 probe manifest uses the existing legacy-compatible vector/inset drawable. The pinned upstream submodule and production VpnM app were not changed.
 
-### Probe-only correction
-
-The API 24 workflow now performs these temporary changes in its disposable upstream checkout:
-
-- Moves the two adaptive-icon XML resources from `mipmap-anydpi` to `mipmap-anydpi-v26`, preserving them for Android 26+.
-- Changes the probe manifest's launcher icon references to the already-existing `@drawable/ic_launcher_fg_padded` vector/inset drawable, which is valid for API 24.
-- Leaves the pinned upstream source and all production VpnM files unchanged.
-
-The first attempt at this workflow-only correction exposed a Python newline-matching error before the build started. That was fixed in commit `329eb4224397df4efa989c939a445ff20dc2241d`. Run [48272458935](https://github.com/morteza-taheri/VpnM/actions/runs/48272458935) is the next API 24 attempt; its patch-application and toolchain-installation steps passed, and the native/Gradle build is running.
-
-**Current conclusion:** the previous attempt provides strong evidence that the API-24 native objects and shared libraries now compile and link with the overlay triplet. It is not yet a successful APK build, and the packaged `minSdkVersion` has not yet been verified. Do not mark API 24 supported until the current run completes the APK build and SDK check, followed by the API 29 comparison and runtime tests.
-
+**Conclusion:** API 24 APK compilation, linking, packaging and manifest min-SDK verification are now confirmed for this pinned official sample and the current patch set. This is not yet proof of runtime compatibility on an API 24 device. API 29 comparison, UTF-8 conversion runtime tests, and physical-device validation remain required. The uploaded artifact is a standalone official sample probe, not a VpnM release APK; it is retained by GitHub until 2026-12-23.
 
 ## 26. Outbound socket protection — Mayaqua call-site map
 
@@ -756,3 +749,19 @@ The Android hook must run immediately after descriptor creation and before any l
 The JNI bridge must own a safe reference to the active `VpnService` (or a narrowly scoped socket-protector object), attach native worker threads to the JVM as needed, and serialize callback lifetime against service teardown. The Kotlin side must call `VpnService.protect(fd)` and bind the same descriptor to the selected physical `Network`; a process-wide `bindProcessToNetwork()` is not acceptable. The callback must be installed before `nativeConnect()` starts any worker threads and removed only after native teardown has joined them.
 
 This remains a design/trace result, not an implementation. Before coding, inspect every direct socket-creation call in the pinned source and add tests for TCP IPv4, TCP IPv6, UDP/R-UDP, callback failure, missing callback, cancellation, and teardown races. Physical-network DNS resolution remains a separate required path because `protect(fd)` cannot protect a libc DNS lookup that happens before an outbound socket exists.
+
+
+## 27. Existing VpnM JNI protection is a pattern, not the official-core implementation
+
+A follow-up inspection of the existing `SoftEtherClient` module confirms that VpnM already has a native-to-Kotlin protection pattern for its legacy native engine:
+
+- `softether_jni.c` stores a global reference to the hosting service in a per-connection protector.
+- Native worker threads attach to the JVM only when necessary.
+- The callback invokes a Kotlin method by JNI and treats a missing method, Java exception, or false return as failure.
+- The protector is released after the legacy engine's destroy path has joined its additional-connect worker.
+
+This is useful design precedent, but it is **not** evidence that the official Cedar/Mayaqua core is already protected. The legacy callback currently serves the old module's additional TCP connection path and depends on that module's own `softether_set_socket_protector()` API. The official upstream core has a different socket lifecycle and currently has no equivalent callback registration in its reviewed JNI bridge.
+
+For the official engine, implement a separate VpnM-owned adapter and an Android-only Mayaqua hook. Do not transplant the legacy C struct or assume the old callback covers Cedar's primary TCP, IPv6, UDP/R-UDP, DNS, or auxiliary transports. Reuse only the proven lifecycle principles: owned global reference, JVM thread attachment discipline, no Java call while holding core locks, fail-closed behavior, and release only after native workers have stopped.
+
+The Kotlin endpoint should be implemented on the existing `SoftEtherVpnService` and use the selected physical `Network`. For a native descriptor, protection and network binding must apply to the same fd and complete before its first network operation. A separate resolver path is still required for hostname lookups that happen before socket creation.
