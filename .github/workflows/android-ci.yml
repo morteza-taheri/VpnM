@@ -37,7 +37,18 @@ jobs:
           submodules: 'recursive'
 
       - name: Run isolated socket-protector lifecycle tests
-        run: python3 SoftEtherEngine/tests/run_socket_protector_tests.py
+        # The Android SDK container intentionally has no Python runtime.
+        # Compile directly with the host C compiler so this gate stays
+        # dependency-free and runs before any Gradle build.
+        run: |
+          set -eu
+          binary="$(mktemp)"
+          trap 'rm -f "$binary"' EXIT
+          cc -std=c11 -Wall -Wextra -Werror -pthread \
+            SoftEtherEngine/android/vpnm_socket_protector.c \
+            SoftEtherEngine/tests/socket_protector_lifecycle_test.c \
+            -o "$binary"
+          "$binary"
 
       - name: Make gradlew executable
         run: chmod +x ./gradlew
