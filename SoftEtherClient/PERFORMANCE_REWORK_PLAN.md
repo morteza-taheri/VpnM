@@ -21,7 +21,7 @@ This is an investigation and replacement track. The current implementation remai
 1. Never merge experimental backend work into `main` until compatibility, security, performance and device acceptance tests pass.
 2. Preserve current manual server configuration, VPN Gate server records, authentication options and TCP/RUDP selection semantics.
 3. Never silently route VPN transport sockets through the TUN being created. Socket protection/binding failures must abort before TUN establishment.
-4. Verify the peer identity after TLS certificate presentation and **before any SoftEther authentication PACK or credential-bearing protocol message is sent**.
+4. Apply automatic Trust On First Use (TOFU): on first contact, accept the presented certificate fingerprint and persist it; on every later connection, verify the stored fingerprint after TLS and **before any SoftEther authentication PACK or credential-bearing protocol message is sent**. A first-use MITM remains an accepted residual risk under this user-approved unattended-connection policy.
 5. Do not assume VPN Gate's `SEUdpPort` proves that a direct RUDP listener exists.
 6. Do not optimize only for a successful handshake. Measure useful throughput, latency, packet loss, CPU, battery and stability after the tunnel is up.
 7. Keep secrets, credentials, private endpoint identifiers and raw user logs out of commits and CI artifacts.
@@ -72,7 +72,7 @@ Every optimization must be backed by a before/after benchmark and a regression t
 ### C. Security and reliability gates
 
 - Move peer-certificate fingerprint verification into the native TLS-handshake boundary so it runs before SoftEther login/authentication messages. The current Kotlin post-connect check is too late to protect credentials.
-- Replace permissive missing-fingerprint behaviour with an explicit policy. First-use trust must not silently trust an unverified network peer; provide a safe bootstrap/confirmation model suitable for public VPN Gate endpoints.
+- First-use policy decision (user-approved 2026-12-09): automatic TOFU, with no interactive confirmation, to preserve unattended Auto Mode and VPN Gate usability. The first presented certificate is accepted and pinned; subsequent handshakes must match before authentication. This does **not** authenticate the first connection and leaves first-use MITM risk. Because the current Kotlin store persists the first pin after `nativeConnectWithHub()` completes, first-use credentials may be exposed to an active MITM; this is a consciously accepted security trade-off, not a guarantee of first-connection identity.
 - Fail closed if the primary TCP/RUDP/NAT-T transport socket cannot be protected and bound to the intended physical underlay.
 - Check every OpenSSL/CSPRNG return value before using generated keys, IVs, cookies or nonces; propagate a bounded, actionable failure.
 - Bound all waits and retry loops; no infinite retry on entropy or transport failure.
@@ -118,14 +118,14 @@ The official Android path may be experimental or have a different release cadenc
 - [x] Add native pin-comparison tests covering match, mismatch, malformed/short fingerprints and overlong stored pins; expose them as an Android instrumentation test (latest CI compile is pending; physical-device execution remains required).
 - [x] Move existing endpoint-pin comparison into Native immediately after the selected TLS handshake and before the first SoftEther login PACK; repeat the check after NAT-T fallback creates a new TLS session.
 - [x] Reject missing peer certificates and malformed/mismatched stored pins before login; add a distinct native/Kotlin error code.
-- [ ] Design an explicit first-use trust confirmation/bootstrap policy. Current first-use TOFU still accepts and stores the first presented certificate, so first-connection MITM risk remains.
+- [x] Select first-use policy: automatic TOFU (user-approved 2026-12-09) to support unattended Auto Mode. The first certificate is trusted automatically and pinned for later sessions; first-use MITM and potential credential exposure remain accepted residual risks. Any later pin mismatch is rejected before authentication.
 - [x] Move peer-certificate verification to the native TLS boundary before login/authentication.
 - [ ] Run Android CI and physical-device tests for TCP, direct RUDP and NAT-T. The benchmark instrumentation now supplies the required empty first-use pin and uses normal JUnit teardown (no process-level exit); CI compilation is pending.
 - [x] Build the standalone official SoftEther Android POC for arm64-v8a (toolchain/core build gate passed); integration and performance benchmarking remain open.
 
 ## Current confirmed issues to investigate first
 
-- TLS peer fingerprint is currently retrieved and evaluated in Kotlin only after `nativeConnectWithHub()` returns. That native call performs the SoftEther protocol login, so the current check does not protect credentials against a substituted certificate.
+- The native layer enforces an existing stored fingerprint immediately after TLS and before authentication. For a first-use endpoint with no stored pin, the selected automatic TOFU policy permits the first certificate; Kotlin persists that fingerprint only after `nativeConnectWithHub()` returns. Thus the first connection is not authenticated and may expose credentials to an active MITM. This is the accepted consequence of the selected unattended TOFU policy.
 - TLS context currently disables OpenSSL certificate-chain verification and allows TLS 1.0 as the minimum, with TLS 1.2 as the maximum. Self-signed VPN Gate certificates require a deliberate pinning/trust policy, not simply disabling all verification.
 - The original Kotlin path logged failed `VpnService.protect()` calls and continued. The working branch now aborts before TUN installation when no transport descriptor is available or protection of any discovered transport socket fails; this change still requires CI and physical-device validation.
 - The native engine is an independent protocol implementation, so parity with desktop behaviour and performance must be demonstrated rather than assumed.
