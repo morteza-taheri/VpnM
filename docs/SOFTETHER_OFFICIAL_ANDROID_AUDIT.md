@@ -544,3 +544,17 @@ The official `ClientConnectGetSocket()` path does not pass the primary `SSL_VERI
 
 This must remain a release gate: verify the comparison occurs before any additional-channel protocol/authentication data is sent, and add regression tests for a substituted certificate on an additional channel.
 
+
+
+### 17.6 Numeric IP hostname-verification concern
+
+The inspected client TLS setup uses `X509_VERIFY_PARAM_set1_host()` for `sni_hostname` and also sends that value as TLS SNI when non-empty. The inspected code does not branch to `X509_VERIFY_PARAM_set1_ip_asc()` for numeric IPv4/IPv6 endpoints.
+
+OpenSSL distinguishes DNS hostname verification from IP-address SAN verification. Since VPNGate commonly supplies numeric IP endpoints, this needs explicit treatment:
+- detect whether the configured peer identity is a numeric IP;
+- use IP-address verification against the certificate's iPAddress SAN (not DNS-name matching);
+- do not send an IP literal as DNS SNI;
+- if the endpoint is an IP but the user has a separate verified DNS identity, connect to the IP while using that DNS identity for SNI/hostname verification;
+- keep exact endpoint-specific pin matching as the trust mechanism for self-signed VPNGate certificates.
+
+This should be implemented as a small Android/core compatibility patch only if a regression test confirms the current behavior is incorrect for the required endpoint formats. Do not disable hostname verification as a workaround.
