@@ -1,5 +1,4 @@
 diff --git a/src/Mayaqua/Internat.c b/src/Mayaqua/Internat.c
-index 0000000..0000000 100644
 --- a/src/Mayaqua/Internat.c
 +++ b/src/Mayaqua/Internat.c
 @@ -18,13 +18,15 @@
@@ -156,7 +155,6 @@ index 0000000..0000000 100644
  // Get the character set that is currently used from the environment variable
  void GetCurrentCharSet(char *name, UINT size)
 diff --git a/src/Mayaqua/Internat.h b/src/Mayaqua/Internat.h
-index 0000000..0000000 100644
 --- a/src/Mayaqua/Internat.h
 +++ b/src/Mayaqua/Internat.h
 @@ -116,11 +116,13 @@ UINT UnixStrToUni(wchar_t *s, UINT size, char *str);
