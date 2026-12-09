@@ -591,3 +591,14 @@ Required regression: connect by DNS hostname, keep TUN active, force a reconnect
 The certificate-only preflight must create a transport and complete TLS negotiation without passing the account's client certificate/private key, username, password, secure-device token, or any SoftEther authentication/session PACK. Use no client-auth certificate/key in the preflight TLS call, inspect the peer certificate, then close the transport. The actual client-auth material is supplied only on the subsequent connection after the peer identity is trusted.
 
 For direct R-UDP, the preflight may exchange only the transport's R-UDP establishment packets and TLS handshake; it must not proceed into SoftEther protocol authentication.
+
+
+## 20. Android API 24 build probe — first attempt
+
+The first API 24 compatibility run is recorded at [GitHub Actions run 48231619533](https://github.com/morteza-taheri/VpnM/actions/runs/48231619533). It reached the native CMake configure step but failed at `src/Mayaqua/CMakeLists.txt:94` with:
+
+`Required EVP_PKEY_get_raw_public_key() not found in OpenSSL library!`
+
+The inspected upstream CMake check sets `CMAKE_REQUIRED_LIBRARIES` to `OpenSSL::Crypto` and immediately overwrites it with `OpenSSL::SSL`. The API 24 probe workflow now applies a temporary checkout-only correction to pass both targets to the symbol check. This does not modify the pinned upstream source in VpnM and does not change the production build.
+
+A second run is required before drawing any conclusion about API 24 compatibility. Even a successful build proves only packaging/compile compatibility; physical runtime testing on API 24 remains necessary.
