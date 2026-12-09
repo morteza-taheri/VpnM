@@ -389,3 +389,26 @@ This is a useful first-pass license inventory, not a completed SBOM. It still ne
 - review of `src/THIRD_PARTY.TXT` against what the Android target actually compiles;
 - confirmation that the exact vcpkg baseline and ports remain pinned in the new engine build.
 
+
+
+## 15. Android compile definitions and non-client socket paths
+
+The official Android CMake entry point defines both `UNIX_LINUX` and `UNIX_ANDROID`, and the Cedar CMake target globs all Cedar `.c` files. Consequently, Linux-compatible platform files such as `VLanUnix.c` and `BridgeUnix.c` can be compiled into the Android native build even though the Android client passes `VLanAndroidGetPacketAdapter()` to `NewClientSessionEx()`.
+
+Those files contain direct socket calls for Linux TAP/interface configuration and raw Ethernet bridge capture. They are not equivalent to the VPN client's outbound TCP/UDP transport sockets and must not be blindly routed through `VpnService.protect()`. The Android client call graph should use the explicit `VLanAndroid` adapter; nevertheless, the final audit must prove that Linux TAP/bridge initialization paths are not reached during `nativeInit`, client connect, reconnect or teardown.
+
+The Mayaqua socket hook should be scoped to client-originated outbound sockets, with an explicit audit of:
+- primary and additional TCP connection attempts (IPv4 and IPv6);
+- UDP acceleration sockets (IPv4 and IPv6);
+- NAT-T discovery and data sockets;
+- DNS sockets opened by Mayaqua;
+- any proxy or auxiliary client transport path.
+
+It should not indiscriminately protect:
+- IPv6 capability-probe sockets that are immediately closed without network I/O;
+- TCP listening sockets used only by server mode;
+- accepted inbound sockets;
+- local TAP/interface-control or raw Ethernet bridge sockets used by server/bridge functionality;
+- in-process tube/socket abstractions that have no kernel network fd.
+
+This distinction avoids both missed VPN-recursion paths and accidental corruption of local/server networking behavior.
