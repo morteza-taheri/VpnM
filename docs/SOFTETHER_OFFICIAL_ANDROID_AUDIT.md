@@ -865,3 +865,21 @@ The service teardown path is especially important. `onDestroy()` snapshots the c
 **Integration consequence:** the new official adapter should call this service endpoint through its own registration API, but it must own a distinct JNI global reference and callback registration state. Registration must precede creation of any Cedar/Mayaqua worker; unregister must be part of the confirmed native-destroy sequence, after all worker threads are joined. The service endpoint itself should remain shared and must not be duplicated or moved into a second service.
 
 This source inspection does not establish that the official core currently calls the endpoint. No official-core callback has been added yet.
+
+
+## 34. Platform-neutral outbound socket-protector gate added (isolated)
+
+Added a VpnM-owned callback gate under `SoftEtherEngine/android/`:
+
+- `vpnm_socket_protector.h` defines the C ABI used by the future Android JNI adapter and the Mayaqua patch.
+- `vpnm_socket_protector.c` owns a single callback/context registration, rejects missing/duplicate registration, admits callbacks only while open, and counts callbacks in flight.
+- `VpnMProtectOutboundSocket(fd)` returns success only when the registered callback returns zero. Missing registration, invalid descriptors and callback failures are fail-closed.
+- The callback is invoked without holding the gate mutex, so no gate lock is held while Java/Kotlin runs.
+- `VpnMClearSocketProtectCallback()` closes admission and waits on a condition variable until all admitted callbacks have returned. The caller may release its callback context only after this function returns.
+- Clearing from inside the callback is explicitly forbidden because it would wait on its own in-flight lease.
+
+A host-native lifecycle test was added at `SoftEtherEngine/tests/socket_protector_lifecycle_test.c`, with runner `SoftEtherEngine/tests/run_socket_protector_tests.py`. It covers missing callback, invalid fd, null/duplicate registration, callback failure, successful callback, and verifies that clear does not finish while a callback remains active. Android CI now invokes this test runner before Gradle builds.
+
+**Scope boundary:** this gate is intentionally platform-neutral and is not yet compiled into the legacy `SoftEtherClient` library or the official Cedar/Mayaqua sample. It does not yet call `VpnService.protect()` itself. The upcoming JNI adapter must register its callback/context here, and the upstream Network.c hook must call `VpnMProtectOutboundSocket()` only for outbound TCP and eligible ephemeral UDP sockets. The JNI adapter must call clear after stopping new core work and before deleting its Java global reference; it must also ensure the core cannot start new socket creation once teardown begins.
+
+This is a foundational lifecycle primitive, not yet an end-to-end network protection implementation. CI must pass the new native lifecycle test before this gate is considered validated.
