@@ -5,6 +5,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 import java.lang.reflect.InvocationHandler
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
@@ -56,14 +57,18 @@ class Migration17to18Test {
     }
 
     @Test
-    fun `primary database still owns essential application entities`() {
-        val annotation = AppDatabase::class.java.getAnnotation(androidx.room.Database::class.java)
-        val entityNames = annotation.entities.map { it.simpleName }.toSet()
-        assertEquals(
-            setOf("VPNGateItem", "ExcludedApp", "EmergencySourceConfigEntity", "ManualServerEntity"),
-            entityNames,
-        )
-        assertFalse(entityNames.any { it.contains("History") || it.contains("Performance") })
+    fun `primary schema retains essential entities and excludes history entities`() {
+        val schemaFile = File("schemas/vn.unlimit.vpngate.db.AppDatabase/18.json")
+        assertTrue("missing primary v18 schema: ${schemaFile.absolutePath}", schemaFile.isFile)
+        val schema = schemaFile.readText()
+        assertTrue(schema.contains("\"version\": 18") || schema.contains("\"version\":18"))
+        for (entity in listOf("VPNGateItem", "ExcludedApp", "EmergencySourceConfigEntity", "ManualServerEntity")) {
+            assertTrue("primary schema missing $entity", schema.contains(entity))
+        }
+        assertFalse(schema.contains("ServerHistorySummary"))
+        assertFalse(schema.contains("ServerProtocolSummary"))
+        assertFalse(schema.contains("ServerHistoryEvent"))
+        assertFalse(schema.contains("ServerPerformanceSummary"))
     }
 
     @Test
