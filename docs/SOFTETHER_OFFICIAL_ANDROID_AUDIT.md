@@ -883,3 +883,43 @@ A host-native lifecycle test was added at `SoftEtherEngine/tests/socket_protecto
 **Scope boundary:** this gate is intentionally platform-neutral and is not yet compiled into the legacy `SoftEtherClient` library or the official Cedar/Mayaqua sample. It does not yet call `VpnService.protect()` itself. The upcoming JNI adapter must register its callback/context here, and the upstream Network.c hook must call `VpnMProtectOutboundSocket()` only for outbound TCP and eligible ephemeral UDP sockets. The JNI adapter must call clear after stopping new core work and before deleting its Java global reference; it must also ensure the core cannot start new socket creation once teardown begins.
 
 This is a foundational lifecycle primitive, not yet an end-to-end network protection implementation. CI must pass the new native lifecycle test before this gate is considered validated.
+
+
+## 35. Mayaqua outbound socket hooks and VpnM JNI adapter — compile validation passed
+
+The isolated implementation now contains three VpnM-owned layers:
+
+1. The platform-neutral callback gate (SoftEtherEngine/android/vpnm_socket_protector.h and .c), with fail-closed admission and an in-flight callback lifetime barrier.
+2. A JNI adapter (SoftEtherEngine/android/vpnm_socket_protector_jni.c) that retains a Java global reference to the supplied service, resolves the exact protectAndBindSocket(I)Z method, attaches native-created threads only when detached, treats Java exceptions as protection failures, and releases the global reference only after the gate confirms quiescence.
+3. A disposable-upstream patcher (SoftEtherEngine/patches/apply_android_socket_protector.py) that copies the gate and JNI adapter into the temporary official checkout, adds the JNI source to the sample CMake target, and inserts fail-closed hooks into outbound IPv4/IPv6 TCP and ephemeral IPv4/IPv6 UDP socket creation. Listener sockets, raw sockets and the IPv6 capability probe are deliberately not hooked.
+
+The JNI adapter clear method is a lifetime barrier, not a substitute for stopping the native session. The caller must stop and join all Cedar/Mayaqua workers that may create sockets before calling native clear. The adapter retains its Java global reference and context if the gate reports a synchronization failure. No Java callback is made while the callback gate mutex is held.
+
+### Successful CI validation on 2026-12-09
+
+- API 24 workflow [run 48329159124](https://github.com/morteza-taheri/VpnM/actions/runs/48329159124), branch feature/softether-native-engine, commit 03c950d10f7eb2335a1aaf812ee626a312bd12e8: patcher applied; official arm64 Android sample built; APK packaged; packaged min-SDK verification passed; artifact uploaded.
+  - Artifact: softether-official-android-api24-probe-arm64, ID 16296824561, 15,652,460 bytes.
+  - SHA-256: 6e62050529a6baf8e9d104d1cf226fbbf5acfd11cc16e254ba80ba81a537b437.
+- API 29 workflow [run 48329158461](https://github.com/morteza-taheri/VpnM/actions/runs/48329158461), same branch and commit: patcher applied; official arm64 Android sample built; APK packaged; packaged min-SDK verification passed; artifact uploaded.
+  - Artifact: softether-official-android-api29-probe-arm64, ID 16296724415, 14,793,403 bytes.
+  - SHA-256: 08ae5a4d7a1d9dcf6ffc3c147b1aa1754b0639f07d70d09d1d14ad3245cc431d.
+- VpnM Android CI [run 48329158796](https://github.com/morteza-taheri/VpnM/actions/runs/48329158796): isolated socket-protector lifecycle test, existing unit tests, Split Routing/SoftEther tests, instrumentation APK compilation, and app APK builds all passed.
+
+The API 24 and API 29 artifacts are standalone upstream sample APKs containing the temporary VpnM native socket gate, JNI adapter and Mayaqua hooks. They are not VpnM release APKs. Artifacts are retained until 2026-12-23.
+
+### Current evidence boundary
+
+| Item | Status |
+|---|---|
+| C callback gate lifecycle test | Passed |
+| Mayaqua hook patch application | Passed |
+| JNI adapter compilation in official sample, API 24 | Passed |
+| JNI adapter compilation in official sample, API 29 | Passed |
+| Official sample APK packaging and min-SDK checks | Passed |
+| Full-source inventory of every socket creation path | Still required |
+| Physical-network DNS protection/resolution | Not implemented |
+| VpnM Kotlin wrapper and service lifecycle integration | Not implemented |
+| Native worker stop/join integration with JNI clear | Not implemented |
+| Runtime socket routing, TUN integration and physical-device testing | Not tested |
+
+Next gate: complete the full pinned-source socket/DNS inventory, add the Kotlin wrapper as isolated VpnM-owned source, and design a session owner that can prove native workers are stopped and joined before unregistering the callback. Do not switch the production backend or modify main until the complete acceptance plan passes.
