@@ -521,3 +521,26 @@ This means the built-in account `ServerCert` / `CheckServerCert` policy can prot
 
 In both cases the probe must stop after TLS certificate inspection and close the transport without sending SoftEther authentication, session, or tunnel PACKs. This is preferable to a TCP-only trust bootstrap that would leave UDP-only VPNGate servers without a secure first-use path.
 
+
+
+## 18. TLS data-path locking and performance implications
+
+The official core's TLS data path differs materially from the current VpnM reimplementation:
+
+- `SecureRecv()` calls `SSL_read()` while holding the individual socket's `sock->ssl_lock`.
+- `SecureSend()` calls `SSL_write()` while holding the same individual socket's `sock->ssl_lock`.
+- The global `openssl_lock` is used around OpenSSL context/certificate setup and selected global operations; it is not held around the blocking `SSL_read()` / `SSL_write()` data-path calls.
+- TLS handshake operations also use per-socket lifetime synchronization, while the global OpenSSL lock is released before the blocking `SSL_connect()` call.
+
+This is a promising architectural difference from the current module's audited global OpenSSL mutex around blocking read/write and global TLS-lifetime writer lock. In the official core, a slow read/write on one TCP channel should not directly block SSL data I/O on every other channel.
+
+The official core still serializes read/write operations on the same SSL socket using its per-socket lock. That is expected to protect one OpenSSL SSL object; it is not evidence of a full-duplex performance guarantee. Multi-channel scheduling, `MaxConnection`, queueing and packet aggregation still need measurement.
+
+**Performance hypothesis, not a result:** the official core's per-socket TLS locking and mature Cedar session/data-path implementation may remove a major source of cross-channel contention. No Android throughput improvement is claimed until a matched release-build benchmark confirms it.
+
+### 18.1 Secondary-channel peer identity
+
+The official `ClientConnectGetSocket()` path does not pass the primary `SSL_VERIFY_OPTION` to additional TCP connections. The source comments that this is intentional because the certificate is compared against the saved primary certificate. The additional-channel connection path compares the new channel's `RemoteX` with the session's primary `ServerX` and disconnects on mismatch.
+
+This must remain a release gate: verify the comparison occurs before any additional-channel protocol/authentication data is sent, and add regression tests for a substituted certificate on an additional channel.
+
