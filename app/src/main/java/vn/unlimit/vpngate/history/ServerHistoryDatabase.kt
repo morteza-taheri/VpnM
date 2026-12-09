@@ -18,6 +18,7 @@ import androidx.room.RoomDatabase
         ServerProtocolSummary::class,
         ServerHistoryEvent::class,
         ServerPerformanceSummary::class,
+        ServerHistoryWifiSsidSummary::class,
     ],
     version = 1,
     exportSchema = true,
