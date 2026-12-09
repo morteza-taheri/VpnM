@@ -778,3 +778,24 @@ Inspection of the complete Gradle log identified the actual trigger: the pinned 
 This is a test-harness configuration defect, not evidence of an API 29 OpenSSL or SoftEther incompatibility. The API 24 run with the built-in `arm64-android` triplet configured only `arm64-v8a` and passed.
 
 The API 29 workflow was corrected in commit `f7bd329cd5dcc8234f570cbee8b543e6f89c8482`: its disposable upstream Gradle file now explicitly maps `arm64-android-api29` to `arm64-v8a`. No upstream source, app production file, or main branch was changed. The rerun must still pass native build, APK packaging and `aapt` min-SDK verification before API 29 is marked successful.
+
+
+## 29. Complete direct-socket inventory in pinned Mayaqua Network.c
+
+A full scan of every direct `socket()` call in the pinned `src/Mayaqua/Network.c` found nine call sites:
+
+| Source line at pinned commit | Purpose | Android VPN hook |
+|---:|---|---|
+| 9918 | IPv6 capability probe (`IsIPv6Supported`) | No — probe only; close immediately |
+| 11150, 11154 | IPv4 UDP / raw UDP in `NewUDP4` | Yes only for client-created ephemeral sockets (`port == 0`); listener sockets must remain unprotected |
+| 11251, 11255 | IPv6 UDP / raw UDP in `NewUDP6` | Yes only for client-created ephemeral sockets (`port == 0`); listener sockets must remain unprotected |
+| 13178 | IPv6 TCP listener | No — inbound listener |
+| 13282 | IPv4 TCP listener | No — inbound listener |
+| 14003 | IPv4 TCP outbound connect (`BindConnectTimeoutIPv4`) | Yes, immediately after creation and before optional bind/connect |
+| 14741 | IPv6 TCP outbound connect worker | Yes, immediately after creation and before optional bind/connect |
+
+This inventory corrects the earlier broad phrase “IPv6 connection worker”: the precise call site is the outbound worker at line 14741. It also makes the UDP distinction explicit: `NewUDP4/6` are shared constructors for client sockets and listeners, so hook placement must be conditional on the ephemeral client case, not unconditional at constructor entry.
+
+For the initial Android implementation, the callback must be mandatory for the outbound client cases listed above. The hook must not run for the IPv6 capability probe or inbound TCP/UDP listeners. The implementation must fail closed by closing the just-created descriptor if no callback is registered or the Java callback returns false. A test-only counter/trace seam should verify each intended outbound path and prove that listener/probe paths do not invoke the callback.
+
+The direct-call inventory is limited to `Network.c`; the implementation review must still search the full pinned source and its bundled platform adapters for sockets created outside Mayaqua's common network layer before claiming complete transport coverage.
