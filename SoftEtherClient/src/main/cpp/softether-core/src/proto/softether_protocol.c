@@ -1798,8 +1798,9 @@ static int softether_try_nat_t_connect(softether_connection_t* conn,
     memset(&nr, 0, sizeof(nr));
     // Forward the original hostname as target_hostname so the relay can route
     // hostname-with-hint servers (Network.c:5475-5482).
-    if (nat_t_connect_ex(ip4.s_addr, NAT_T_SVC_NAME, NULL, host,
-                         (uint32_t)conn->timeout_ms, &nr, NULL) != 0) {
+    if (nat_t_connect_ex_protected(ip4.s_addr, NAT_T_SVC_NAME, NULL, host,
+                                  (uint32_t)conn->timeout_ms, &nr, NULL,
+                                  conn->protect_socket_fn, conn->protect_socket_ctx) != 0) {
         LOGE("NAT-T rendezvous failed: error=%d", nr.error_code);
         return ERR_TCP_CONNECT;
     }
@@ -1825,6 +1826,8 @@ static int softether_try_nat_t_connect(softether_connection_t* conn,
     cfg.server_port = nr.result_port;        // host byte order
     cfg.udp_fd = nr.same_lan ? -1 : nr.udp_fd;
     cfg.connect_timeout_ms = (uint32_t)conn->timeout_ms;
+    cfg.protect_fn = conn->protect_socket_fn;
+    cfg.protect_ctx = conn->protect_socket_ctx;
 
     if (rudp_transport_connect(tr, &cfg, NULL) != 0) {
         LOGE("RUDP transport connect failed: %d", rudp_transport_get_error(tr));
@@ -1922,6 +1925,8 @@ struct race_control_s {
     pthread_t* thread_ids;          // heap, one per attempted transport
     race_trampoline_t* trampolines; // heap, one per attempted transport
     int* created;                  // heap, 0 = pthread_create failed (N-03)
+    int (*protect_socket_fn)(void* ctx, int fd);
+    void* protect_socket_ctx;
 };
 
 // AC-03 / STEP 6: remaining time budget (ms) for this race. Every worker uses
@@ -2150,6 +2155,8 @@ static void* transport_thread_rudp_direct(void* arg) {
     cfg.server_port = (uint16_t)ctx->udp_port;
     cfg.udp_fd = -1;
     cfg.connect_timeout_ms = budget;
+    cfg.protect_fn = ctx->ctrl->protect_socket_fn;
+    cfg.protect_ctx = ctx->ctrl->protect_socket_ctx;
 
     if (rudp_transport_connect(tr, &cfg, &ctx->ctrl->cancel_flag) != 0) {
         LOGD("[%s] R-UDP connect failed", transport_name(TRANSPORT_RUDP_DIRECT));
@@ -2256,9 +2263,11 @@ static void* transport_thread_natt(void* arg) {
     // relay can route hostname-with-hint servers (Network.c:5475-5482).
     softether_nat_t_result_t nr;
     memset(&nr, 0, sizeof(nr));
-    if (nat_t_connect_ex(ip4.s_addr, NAT_T_SVC_NAME, NULL, ctx->host,
-                         (int)budget, &nr,
-                         &ctx->ctrl->cancel_flag) != 0) {
+    if (nat_t_connect_ex_protected(ip4.s_addr, NAT_T_SVC_NAME, NULL, ctx->host,
+                                  (int)budget, &nr,
+                                  &ctx->ctrl->cancel_flag,
+                                  ctx->ctrl->protect_socket_fn,
+                                  ctx->ctrl->protect_socket_ctx) != 0) {
         LOGD("[%s] rendezvous failed: error=%d", transport_name(TRANSPORT_NATT),
              nr.error_code);
         r->error = ERR_TCP_CONNECT;
@@ -2614,6 +2623,8 @@ static int softether_connect_parallel_race(softether_connection_t* conn,
     }
     ctrl->winner_index = -1;
     ctrl->race_timeout_ms = conn->timeout_ms;   // STEP 6: no 5s floor
+    ctrl->protect_socket_fn = conn->protect_socket_fn;
+    ctrl->protect_socket_ctx = conn->protect_socket_ctx;
     ctrl->race_deadline_ms = softether_tick_ms() + (uint64_t)ctrl->race_timeout_ms;
 
     // Heap bookkeeping for the worker threads (N-03 / STEP 4): thread ids,
