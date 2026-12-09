@@ -137,11 +137,11 @@ android {
             // the real one, network callback registered off the FGS deadline).
             // v2.4.25 (159) — robust RFC-4180 CSV import/export, exact preservation
             // of quoted multiline Operator/Message fields, and emergency CSV audit.
-            // v2.4.28 (162) — opt-in local Wi-Fi SSID history with explicit
-            // consent, runtime permission gating, automatic disable on revocation,
-            // and additive Room 15 -> 16 migration.
-            versionCode 162
-            versionName "2.4.28"
+            // v2.4.29 (163) — dedicated bounded server-history database,
+            // consent-safe Wi-Fi SSID aggregates, and exact network-aware
+            // history snapshots for Auto Mode server ranking.
+            versionCode 163
+            versionName "2.4.29"
         }
     }
 
