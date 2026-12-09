@@ -847,3 +847,21 @@ This is a regression check that the isolated SoftEther investigation has not bro
 | Physical-device runtime / VPNGate interoperability | Not tested |
 
 The next engineering gate is **not another APK build probe**. It is to inspect the exact VpnM service implementation and establish the official-core JNI adapter lifecycle contract, then implement the fail-closed socket callback and deterministic native teardown tests in isolation. The existing production SoftEther backend and `main` remain untouched.
+
+
+## 33. Verified VpnM service socket-protection endpoint and teardown ordering
+
+A direct source inspection of `SoftEtherClient/src/main/java/vn/unlimit/softether/SoftEtherVpnService.kt` on this branch (blob `4b681c13896ba1e9bbd26d09341d0b0c1d3c4f66`) confirms the following implementation details:
+
+- The service exposes `@Keep fun protectAndBindSocket(fd: Int): Boolean`, so the existing legacy JNI callback endpoint is a concrete reusable service operation, not merely a design suggestion.
+- It first rejects a negative descriptor or a failed `VpnService.protect(fd)`.
+- It then requires `selectedPhysicalNetwork`; absence of a validated physical network is a hard failure.
+- It duplicates the descriptor using `ParcelFileDescriptor.fromFd(fd)` and calls `Network.bindSocket()` on that duplicate's file descriptor. The duplicate is closed after binding; the native caller retains ownership of the original descriptor.
+- The selected network is restricted to validated, non-VPN Wi-Fi, Ethernet or cellular networks. The service preserves a still-eligible current selection to avoid transport flapping.
+- Physical network selection can notify the active legacy `ConnectionController` of underlying-network changes. The official adapter must integrate with the same selection policy without creating a second network callback or a second VpnService.
+
+The service teardown path is especially important. `onDestroy()` snapshots the current controller, clears service references and releases TUN ownership, then schedules `destroyResources()` on an IO dispatcher under `NonCancellable`. The regular `stopVpn()` path similarly snapshots the controller and performs native destruction asynchronously; it waits for the native lifetime outcome before releasing the process-wide native lease. Therefore, the official JNI socket-protector registration cannot be removed merely when Kotlin clears `controller` or releases the TUN. It must remain valid until the official native session's workers have actually stopped and joined.
+
+**Integration consequence:** the new official adapter should call this service endpoint through its own registration API, but it must own a distinct JNI global reference and callback registration state. Registration must precede creation of any Cedar/Mayaqua worker; unregister must be part of the confirmed native-destroy sequence, after all worker threads are joined. The service endpoint itself should remain shared and must not be duplicated or moved into a second service.
+
+This source inspection does not establish that the official core currently calls the endpoint. No official-core callback has been added yet.
