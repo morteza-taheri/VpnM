@@ -2,7 +2,9 @@
 
 status: candidate-only
 production_adoption: not_approved
-source_imported: false
+source_imported: true
+source_mechanism: git-submodule
+source_path: SoftEtherEngine/upstream
 
 [upstream]
 repository: https://github.com/SoftEtherVPN/SoftEtherVPN
@@ -40,6 +42,7 @@ packages:
 
 [notes]
 - This lock records the exact source snapshot used for the initial technical audit and standalone Android POC.
+- The repository now tracks this exact commit as a shallow Git submodule at `SoftEtherEngine/upstream`; it is isolated from the production app.
 - Do not replace the commit with a moving master reference in a build.
 - The Developer Edition source is not the same release line as Stable v4.44.
 - Compare VPNGate protocol compatibility and security behavior before production adoption.
