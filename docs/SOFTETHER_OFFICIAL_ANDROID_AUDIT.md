@@ -558,3 +558,29 @@ OpenSSL distinguishes DNS hostname verification from IP-address SAN verification
 - keep exact endpoint-specific pin matching as the trust mechanism for self-signed VPNGate certificates.
 
 This should be implemented as a small Android/core compatibility patch only if a regression test confirms the current behavior is incorrect for the required endpoint formats. Do not disable hostname verification as a workaround.
+
+
+## 19. Physical-network DNS resolution and reconnect recursion
+
+The official client resolves hostnames through the Mayaqua/OS resolver path:
+- TCP connection setup uses the core's TCP connect helpers, which resolve the configured hostname before creating/connecting the socket.
+- Direct R-UDP mode calls `GetIPEx()` when the configured hostname is not already a numeric IP.
+- The official Android sample does not expose a resolver bound to the selected Android `Network`.
+
+This creates a distinct issue from socket protection. `VpnService.protect(fd)` cannot protect an internal DNS query performed by libc before the core has an outbound socket fd. If the TUN is already active during reconnect, an OS resolver query may follow the VPN's default route and recurse into the tunnel.
+
+VpnGate's common numeric-IP endpoints avoid DNS resolution, but the new engine should not rely on that limitation.
+
+**Required design:** add a network-aware resolver to the Android adapter. Resolve hostnames through the selected physical `Network.getAllByName(host)` (or an equivalently scoped Android resolver), and return the resolved IPv4/IPv6 addresses to the native connection attempt while preserving the original hostname for TLS SNI/identity verification.
+
+The resolver callback must:
+- fail closed if no validated physical network is selected;
+- support IPv4 and IPv6 answers and respect the configured transport/family policy;
+- use the same physical network chosen by `protectAndBindSocket(fd)`;
+- preserve the original peer name for TLS identity checks;
+- avoid process-wide `bindProcessToNetwork()`, which could change unrelated app traffic;
+- be cancellation-aware and bounded by the connection deadline.
+
+A possible implementation is an Android-only Mayaqua resolver hook backed by a JNI callback to `SoftEtherVpnService`. Another option is a runtime resolved-IP field on the native client option while keeping the original hostname in the TLS server-name field. Choose the smallest upstream-compatible change after tracing the exact `CONNECTION.ServerName` initialization path.
+
+Required regression: connect by DNS hostname, keep TUN active, force a reconnect, and verify DNS resolution uses the selected physical network rather than the VPN tunnel. Test both Wi-Fi and mobile-data network changes.
