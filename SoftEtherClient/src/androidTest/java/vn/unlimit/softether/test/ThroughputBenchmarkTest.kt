@@ -127,7 +127,7 @@ class ThroughputBenchmarkTest {
             "vpngate-bench", "1.0", 0,
             "Android", android.os.Build.VERSION.RELEASE, android.os.Build.FINGERPRINT,
             "bench", "0.0.0.0", 0,
-            host, serverIp, port
+            host, serverIp, port, ""
         )
         check(rc == 0) { "connect failed rc=$rc" }
 
@@ -241,7 +241,7 @@ class ThroughputBenchmarkTest {
                 "vpngate-bench", "1.0", 0,
                 "Android", android.os.Build.VERSION.RELEASE, android.os.Build.FINGERPRINT,
                 "bench", "0.0.0.0", 0,
-                host, host, port
+                host, host, port, ""
             )
             check(rc == 0) { "connect failed rc=$rc" }
             return c to h
@@ -345,10 +345,16 @@ class ThroughputBenchmarkTest {
             txBytes.get() * 8.0 / 1e6 / (durationMs / 1000.0),
             rxBytes.get() * 8.0 / 1e6 / (durationMs / 1000.0), rxPkts.get()))
 
-        // Results are logged; skip native teardown entirely. Concurrent TLS
-        // I/O on two connections sharing the cached SSL_CTX can corrupt the
-        // TLS layer during shutdown, and the process exits right after anyway.
-        kotlin.system.exitProcess(0)
+        // Always tear down both native sessions through the normal test
+        // lifecycle. The benchmark must not terminate the instrumentation
+        // process with exitProcess(), which bypasses JUnit cleanup and hides
+        // teardown failures.
+        try { txClient.nativeDisconnect(txHandle) } catch (_: Exception) {}
+        try { rxClient.nativeDisconnect(rxHandle) } catch (_: Exception) {}
+        try { txClient.nativeDestroy(txHandle) } catch (_: Exception) {}
+        try { rxClient.nativeDestroy(rxHandle) } catch (_: Exception) {}
+
+        return Triple(txBytes.get(), rxBytes.get(), rxPkts.get())
     }
 
     @Test
