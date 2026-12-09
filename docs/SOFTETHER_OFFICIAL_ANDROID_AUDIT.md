@@ -325,3 +325,35 @@ The existing VpnM `SoftEtherVpnService.protectAndBindSocket(fd)` already perform
 
 This is the right host-side primitive for the new engine. The native layer should invoke it for all outbound core sockets before their first routing operation. The current old backend's additional-TCP callback is a useful implementation reference, but its scope is not broad enough to satisfy the new backend's requirements.
 
+
+
+## 13. Native connection and TUN handoff sequence
+
+The official JNI source confirms a clean integration boundary:
+
+1. `nativeConnect(cfg, reuseIface)` parses a standard SoftEther account CFG with the official account reader.
+2. It builds `CLIENT_OPTION` and `CLIENT_AUTH` from the parsed account, creates `VLAN_ANDROID`, configures IPv4/IPv6 mode and optional static addresses, and can seed the previous DHCP/IPv6 answer for a reconnect using the same inner MAC.
+3. It calls `NewClientSessionEx(cedar, &option, &auth, VLanAndroidGetPacketAdapter(v), acc)`.
+4. It assigns the session to the adapter and calls `VLanAndroidStart(v)`. The native setup/pump thread waits for the session to connect and then performs DHCPv4 and/or IPv6 Router Solicitation/RA configuration.
+5. Kotlin polls native status/configuration. The official JNI getters expose:
+   - IPv4: client address, mask, gateway, DNS1, DNS2 and classless routes.
+   - IPv6: client address, prefix length, router, routed prefix and DNS.
+6. Kotlin establishes the Android TUN using the configuration and route policy, then calls `nativeSetTunFd(handle, fd)`.
+7. `VLanAndroidSetTunFd()` sets the descriptor non-blocking, drains a bounded number of stale queued packets during reconnect, and assigns it to the native pump.
+8. Disconnect stops/releases the Cedar session and then frees the adapter, whose free path joins its native pump thread.
+
+### 13.1 TUN descriptor ownership
+
+In the inspected `VLanAndroidFree()` implementation, the adapter joins its pump thread and frees its own IPC/socket/tube resources; it does not close the TUN fd. The official Kotlin sample retains the `ParcelFileDescriptor` and closes it after the native session/pump has stopped.
+
+This supports a clear VpnM ownership contract:
+- Android `SoftEtherVpnService` / its TUN ownership coordinator owns the `ParcelFileDescriptor`.
+- The official native adapter borrows the integer fd and owns only its pump thread.
+- The native adapter must be fully stopped/joined before VpnM closes or replaces the descriptor.
+- Because `VLanAndroidSetTunFd()` sets `O_NONBLOCK`, VpnM must not also run `TunTerminal` or another reader/writer on that same fd.
+- Reconnect reuse must preserve the descriptor while native session ownership changes, then call the native handoff in the documented order.
+
+### 13.2 Configuration mapping
+
+The official native getters provide the minimum network information needed to construct the existing VpnM TUN configuration. The IPv4 classless route table must be parsed rather than discarded. The Android route policy remains VpnM-owned: split routing, excluded applications, bypass prefixes, DNS behavior, and route caps must continue to be applied by VpnM's existing route builder/planner.
+
