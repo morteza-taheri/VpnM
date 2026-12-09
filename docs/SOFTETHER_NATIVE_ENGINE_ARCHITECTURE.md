@@ -1,0 +1,303 @@
+# SoftEther Native Engine — Architecture Decision & Development Roadmap
+
+**Status:** Approved direction; implementation not yet started  
+**Target branch:** `feature/softether-native-engine`  
+**Baseline:** `main` at branch creation (2026-12-09)  
+**Scope:** A new Android-native SoftEther engine designed for VpnM, based on the official SoftEtherVPN codebase.
+
+## 1. Executive decision
+
+Build a new, VpnM-owned Android integration layer around the **official SoftEtherVPN core** (Cedar and Mayaqua), rather than continuing to evolve the current independent protocol reimplementation as the long-term backend.
+
+The official core should remain as close to upstream as practical. VpnM-specific behavior belongs in a separately maintained Android adapter and engine layer. The current `SoftEtherClient` implementation remains available as a reference implementation, compatibility fallback during development, and a source of test cases and operational findings.
+
+This is a staged replacement project, not an immediate backend switch. The existing SoftEther implementation must remain usable until the new engine passes security, compatibility, reliability, and matched-performance acceptance tests.
+
+## 2. Why this decision was made
+
+The primary trigger is the observed performance gap: SoftEther connections on Android are substantially slower than the desktop client on the same server. The current implementation has also required increasingly complex protocol, TLS, transport, threading, and lifecycle work.
+
+The project therefore needs a maintainable route to:
+- use the protocol implementation maintained by the SoftEther project;
+- reduce divergence from upstream protocol behavior;
+- isolate Android/VpnM integration concerns from protocol internals;
+- measure and optimize transport, packet processing, and lifecycle behavior independently;
+- preserve VpnM's existing VPN service, split-routing rules, server selection, and user experience.
+
+A full rewrite of the SoftEther protocol from scratch is **not** the selected strategy. We should reuse the official protocol core and write the Android/VpnM-specific integration ourselves.
+
+## 3. Non-negotiable architectural principles
+
+1. **Upstream-first core:** Do not fork or rewrite Cedar/Mayaqua without a demonstrated blocker. Keep local patches small, documented, and suitable for upstreaming where possible.
+2. **One VPN service owner:** Reuse VpnM's existing Android `VpnService` and TUN lifecycle. Do not start a second competing `VpnService` or create a second TUN interface.
+3. **Stable engine boundary:** Keep protocol internals behind a Kotlin/JNI-facing engine interface so the backend can be tested and replaced without rewriting UI, Auto Mode, or server ranking.
+4. **Fail-closed security:** Certificate validation, peer identity, socket protection, and tunnel lifecycle failures must stop connection establishment rather than silently downgrade security.
+5. **No unprotected sockets:** Every network socket must be protected from VPN recursion at the correct point in its lifecycle. Failure to protect must abort that transport path.
+6. **No performance-by-security-disablement:** Never disable certificate verification, weaken cryptography, or bypass routing protections to improve speed.
+7. **Concurrency with explicit ownership:** Every native thread, callback, socket, buffer, and JNI reference must have a documented owner and shutdown rule. Avoid global locks around blocking network I/O.
+8. **Evidence-based optimization:** Do not accept performance claims from synthetic microbenchmarks alone. Use matched Android/desktop server and network tests.
+9. **Backward-compatible rollout:** Keep the current backend available behind the same engine contract until the new backend is proven.
+10. **Reproducible upstream integration:** Pin the official upstream revision and all native dependency revisions; record build tools and ABI configuration.
+
+## 4. Target architecture
+
+The intended dependency direction is:
+
+```text
+VpnM UI / Auto Mode / Server Ranking
+                 |
+          SoftEther Engine API
+                 |
+       VpnM SoftEther Engine
+       - connection lifecycle
+       - session and reconnect policy
+       - diagnostics and metrics
+       - error mapping
+                 |
+       Android / JNI Adapter
+       - JNI ownership and callbacks
+       - socket protection
+       - Android network binding
+       - VpnService integration
+                 |
+       Official SoftEther Core
+       - Cedar
+       - Mayaqua
+       - protocol and crypto primitives
+                 |
+       Existing VpnM VpnService / TUN
+       - routes and split tunneling
+       - DNS and app exclusions
+       - packet forwarding
+```
+
+The diagram is a logical responsibility map, not a requirement that packets pass through each box as an extra copy. The implementation must avoid unnecessary packet copies and context switches.
+
+### 4.1 Proposed source layout
+
+The exact layout will be adjusted after inspecting upstream's Android client and build system. The initial VpnM-owned layout should separate upstream source from local code:
+
+```text
+SoftEtherEngine/
+├── upstream/                 # pinned official SoftEther source/submodule
+├── android/
+│   ├── jni/                  # JNI bridge and native lifecycle
+│   ├── transport/            # Android socket and network adaptation
+│   └── service/              # VpnService integration contracts
+├── engine/
+│   ├── api/                  # stable Kotlin-facing interface
+│   ├── connection/           # connect/disconnect/reconnect
+│   ├── session/              # session state and lifecycle
+│   └── diagnostics/          # timings, counters, structured errors
+├── security/
+│   ├── certificates/         # trust and certificate verification
+│   └── identity/             # optional pinned peer identity policy
+├── tests/
+│   ├── native/
+│   ├── android/
+│   └── integration/
+├── cmake/
+└── README.md
+```
+
+Do not copy the upstream source into a VpnM-owned directory and then silently diverge. Prefer a pinned submodule or another reproducible upstream import mechanism, with local adapter code kept outside the upstream tree.
+
+## 5. Responsibilities and reuse decisions
+
+| Area | Decision |
+|---|---|
+| Cedar / Mayaqua protocol core | Use official upstream implementation |
+| Android JNI boundary | Implement and own in VpnM |
+| Android `VpnService` and TUN | Reuse existing VpnM service |
+| Split routing / per-app routing | Preserve existing VpnM behavior; do not reimplement in SoftEther core |
+| Connection lifecycle | New VpnM engine layer, reusing proven app contracts where appropriate |
+| Current `SoftEtherClient` native protocol code | Reference and comparison backend; not the default source for new protocol internals |
+| Current Kotlin controller and models | Audit and selectively reuse behind a stable engine API |
+| Current fingerprint store | Reuse only after its policy is reconciled with official TLS certificate verification |
+| Current RUDP / NAT-T implementation | Use as a behavioral reference and benchmark baseline; do not port blindly |
+| Existing diagnostics and regression tests | Preserve, adapt, and expand |
+
+## 6. Security requirements
+
+Security is a release gate, not a later optimization task.
+
+### 6.1 TLS and peer identity
+- Enable real certificate-chain and hostname/identity validation according to the official core's supported verification model.
+- Never ship with a permissive setting such as `CheckServerCert=false` as the effective production policy.
+- Define trust behavior for VPNGate servers that may use self-signed or otherwise non-publicly trusted certificates. The policy must be explicit, visible, testable, and resistant to silent first-use interception.
+- If pinning is used, compare the expected identity immediately after the TLS peer certificate is available and **before sending authentication/session credentials**.
+- Define pin rotation, server identity changes, missing certificates, malformed fingerprints, and recovery behavior.
+- Ensure secondary/additional channels are authenticated as the same intended peer as the primary channel.
+
+### 6.2 Socket protection and routing
+- Protect every TCP, UDP, NAT-T, rendezvous, and auxiliary socket from VPN recursion.
+- Protect sockets before the first network operation that could route them through the VPN, wherever Android's socket lifecycle permits.
+- A protection failure must fail the relevant connection attempt; never continue on an unprotected socket.
+- Callback/context lifetime must be safe for detached or asynchronous native workers. No JNI callback may outlive its owning service or native handle.
+- Verify behavior across Wi-Fi/mobile handover, reconnect while TUN is active, and service shutdown.
+
+### 6.3 Native safety
+- Audit JNI local/global references, thread attachment/detachment, callbacks, exception propagation, and native handle ownership.
+- Use bounded queues and explicit backpressure for packet I/O.
+- Validate all lengths and allocation arithmetic at JNI and native boundaries.
+- Test cancellation and teardown during DNS, connect, TLS handshake, authentication, session setup, and active data transfer.
+
+## 7. Performance and correctness strategy
+
+The reported Android-vs-desktop speed gap must be measured before and after each meaningful change. A successful build or connection is not evidence of a throughput improvement.
+
+### 7.1 Baseline measurements
+Capture the current backend on Android and the official desktop client using:
+- the same server and hub;
+- the same account/authentication mode;
+- the same physical network and test window;
+- the same test endpoint and payload size;
+- repeated runs, reporting median and spread rather than a single best result.
+
+Record:
+- DNS duration;
+- TCP connect and transport negotiation;
+- TLS handshake;
+- protocol authentication and session setup;
+- VPN/TUN establishment and DHCP/configuration;
+- time to first useful packet;
+- sustained download and upload throughput;
+- latency under idle and load;
+- packet loss/retransmissions where measurable;
+- CPU, memory, battery impact, and thermal behavior.
+
+### 7.2 Instrumentation
+Use structured, low-overhead release-safe metrics. Debug lock profiling may be used to diagnose contention, but debug-build throughput must not be presented as release performance.
+
+### 7.3 Acceptance targets
+Numeric targets will be set after a reliable baseline is captured. At minimum:
+- no regression in successful server compatibility for the agreed test set;
+- no security downgrade relative to the approved trust policy;
+- no VPN traffic leak during connect, reconnect, handover, or teardown;
+- no native crashes, hangs, or unbounded resource growth in stress tests;
+- Android throughput and connection time must be materially closer to the desktop baseline, with exact thresholds agreed from measured baseline data.
+
+## 8. Development phases and exit criteria
+
+### Phase 0 — Repository, upstream, and license audit
+- [ ] Inspect current VpnM service, SoftEther integration points, and module boundaries.
+- [ ] Pin an official SoftEtherVPN revision and inspect its Android client implementation.
+- [ ] Inventory all upstream and transitive dependency licenses, notices, and attribution requirements.
+- [ ] Confirm how the official core and its dependencies can be distributed within the GPL-3.0 VpnM application.
+- [ ] Document any required source-offer, notice, or packaging changes before shipping binaries.
+
+**Exit:** A reproducible source/dependency plan and a reviewed license/notice matrix.
+
+### Phase 1 — Minimal official-core Android build
+- [ ] Build the official core for the required Android ABI(s), starting with arm64-v8a.
+- [ ] Keep the build independent from production app integration.
+- [ ] Pin NDK, CMake, JDK, vcpkg/dependency revisions, and upstream commit.
+- [ ] Produce CI artifacts and capture binary size and build reproducibility.
+
+**Exit:** CI builds the official native core reproducibly. This phase does not imply VPN compatibility or production readiness.
+
+### Phase 2 — VpnM engine contract and adapter
+- [ ] Define a stable Kotlin engine interface and lifecycle state machine.
+- [ ] Implement JNI ownership, callbacks, cancellation, error translation, and diagnostics.
+- [ ] Reuse the existing VpnM `VpnService` and TUN.
+- [ ] Integrate Android network selection and socket protection.
+- [ ] Keep UI, Auto Mode, and server ranking independent from the native backend.
+
+**Exit:** The new engine can establish and tear down a controlled test session without creating a second VPN service.
+
+### Phase 3 — Secure connection and data path
+- [ ] Integrate certificate verification and explicit trust policy.
+- [ ] Map VpnM connection configuration to official SoftEther configuration.
+- [ ] Establish protocol session and pass packets through the existing TUN.
+- [ ] Validate DNS, IPv4/IPv6 behavior, MTU, routing, and split tunneling.
+- [ ] Exercise TCP and official-core-supported UDP/NAT-T paths.
+
+**Exit:** End-to-end traffic works with security checks enabled and no routing leaks in the test matrix.
+
+### Phase 4 — Reliability and protocol compatibility
+- [ ] Test anonymous, password, and other supported authentication modes.
+- [ ] Test server/hub variations and supported transport combinations.
+- [ ] Test network changes, reconnect, cancellation, and concurrent lifecycle calls.
+- [ ] Run native sanitizers or equivalent diagnostics where Android toolchains permit.
+- [ ] Add deterministic native and instrumentation regression tests.
+
+**Exit:** Agreed compatibility and stress suites pass on physical Android devices.
+
+### Phase 5 — Performance optimization and comparison
+- [ ] Run matched Android/current-backend/official-desktop benchmarks.
+- [ ] Identify bottlenecks with profiling before changing code.
+- [ ] Optimize packet copies, scheduling, locks, buffers, and transport only when evidence supports it.
+- [ ] Re-run security, stability, and throughput suites after each optimization.
+
+**Exit:** Measured improvement against the baseline without security or compatibility regression.
+
+### Phase 6 — Controlled rollout
+- [ ] Place old and new backends behind the same engine abstraction.
+- [ ] Add a developer/test-only backend selector initially.
+- [ ] Run a limited internal test period and collect diagnostics.
+- [ ] Make the new backend default only after explicit acceptance.
+- [ ] Keep a rollback path until production behavior is established.
+
+**Exit:** The new engine is accepted as VpnM's SoftEther backend; removal of the old backend is a separate decision.
+
+## 9. Benchmark protocol
+
+Every comparison report should include:
+- device model, Android version, ABI, app build type, and engine revision;
+- desktop OS and client revision;
+- server address/port, hub, protocol/transport, and authentication mode (secrets must never be logged);
+- Wi-Fi/mobile network type and signal/quality context;
+- test endpoint, duration, payload, and number of repetitions;
+- median, minimum, maximum, and variability;
+- logs with credentials, private keys, tokens, and sensitive user data removed.
+
+Do not compare an Android Debug build with a desktop Release build and call the result a product performance comparison. Use comparable release configurations for final claims.
+
+## 10. Repository and branch policy
+
+- This work is isolated on `feature/softether-native-engine`, created from the current `main` baseline.
+- Do not modify `main` directly.
+- Keep the existing `audit/softether-performance-rework` branch and its PR independent. Do not merge it as part of this work.
+- Do not replace or delete the current `SoftEtherClient` submodule during early phases.
+- New official-core source must be pinned to an exact upstream commit; never track a moving branch in release builds.
+- Keep documentation, CI, native source, and Kotlin integration changes in reviewable commits.
+- No backend switch or PR merge is implied by this architecture approval.
+
+## 11. Known risks and open decisions
+
+| Topic | Required resolution |
+|---|---|
+| License compatibility | Audit every upstream and transitive dependency and required notices before distribution |
+| First-use trust for VPNGate | Agree a secure, understandable trust/onboarding policy |
+| Official Android sample assumptions | Treat sample code as reference only; audit certificate defaults and service ownership |
+| UDP/RUDP/NAT-T parity | Confirm exact features in the pinned official core; do not infer support from protocol names |
+| TUN integration | Reuse VpnM service without duplicate ownership or packet loops |
+| ABI coverage | Start with arm64-v8a; add other ABIs only with CI and device coverage |
+| Upstream updates | Define a periodic update and regression process |
+| Performance target | Establish baseline before setting numeric acceptance thresholds |
+
+## 12. Definition of done
+
+The new engine is not considered complete merely because it compiles or connects to one server. Completion requires:
+1. reproducible CI builds from pinned sources;
+2. reviewed license and attribution compliance;
+3. verified TLS trust and peer identity behavior;
+4. protected sockets and demonstrated absence of VPN recursion/leaks;
+5. correct integration with VpnM TUN, DNS, and split routing;
+6. compatibility and lifecycle tests on physical devices;
+7. matched Android/desktop performance reports;
+8. a controlled rollout and documented rollback path.
+
+## 13. Initial execution checklist
+
+- [ ] Confirm the branch baseline and keep the current audit branch untouched.
+- [ ] Inspect current VpnM service and module integration points.
+- [ ] Inspect the official SoftEther Android client and identify reusable code versus sample-only code.
+- [ ] Complete upstream and transitive license audit.
+- [ ] Record exact upstream revision and native toolchain.
+- [ ] Create a minimal isolated arm64 build workflow.
+- [ ] Only then begin the VpnM adapter implementation.
+
+---
+
+**Decision summary:** VpnM will develop its own Android SoftEther engine around the official Cedar/Mayaqua core. Official protocol code stays upstream-oriented; Android/VpnM integration is owned by VpnM. The existing implementation remains a reference and fallback until the new engine has passed security, reliability, compatibility, and measured-performance gates.
