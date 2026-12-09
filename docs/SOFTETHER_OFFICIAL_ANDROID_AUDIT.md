@@ -691,4 +691,25 @@ The API 24 workflow now applies this change through a deterministic Python patch
 3. UTF-8 conversion round-trip tests cover ASCII, 2/3/4-byte sequences, supplementary-plane characters, invalid scalar values and bounded output;
 4. physical-device runtime works on the minimum supported Android version.
 
-The OpenSSL CMake symbol-check workaround in this probe remains a separate temporary configure-only adjustment. It is not a production source change and should be resolved or upstreamed independently after its cause is understood.
+The probe also corrects an upstream CMake check-order defect locally: `CMAKE_REQUIRED_LIBRARIES` was set to OpenSSL::Crypto and immediately overwritten with OpenSSL::SSL before either symbol check. The probe now checks the EVP symbol against Crypto and the SSL symbol against SSL. This is a temporary checkout-only correction; it should be considered for an upstream contribution after validation.
+
+
+## 24. API 24 OpenSSL link failure — vcpkg triplet API mismatch
+
+The UTF-8 patcher applied successfully and the API 24 build compiled Mayaqua, including `Internat.c`. The next failure occurred while linking `libmayaqua.so`:
+
+`ld.lld: error: undefined symbol: __sendto_chk`
+
+This was traced to the pinned vcpkg built-in `triplets/arm64-android.cmake`, which sets `VCPKG_CMAKE_SYSTEM_VERSION 28`. Therefore, vcpkg builds OpenSSL for Android API 28 while the app/native core is being linked for API 24. Bionic declares `__sendto_chk` as introduced in API 26, so the API-28-built OpenSSL archive can reference a symbol unavailable to the API-24 link target. See the failing [API 24 run 48250204188](https://github.com/morteza-taheri/VpnM/actions/runs/48250204188), the pinned [vcpkg arm64-android triplet](https://github.com/microsoft/vcpkg/blob/c424a39c3297a88fd83c6c797fcc3be932afed2a/triplets/arm64-android.cmake), and the Bionic declaration history showing `__sendto_chk` introduced in API 26.
+
+### Corrective approach
+
+Do not patch OpenSSL or weaken fortify checks. Build every vcpkg dependency for the same minimum Android API as the app:
+- Added `SoftEtherEngine/vcpkg-triplets/arm64-android.cmake`, based on the pinned built-in triplet but with `VCPKG_CMAKE_SYSTEM_VERSION 24`.
+- The API 24 workflow supplies this directory through `VCPKG_OVERLAY_TRIPLETS`, allowing vcpkg to resolve the same `arm64-android` triplet name using the project overlay.
+- The workflow keeps the native app target and the dependency target aligned at API 24.
+- The workflow also fixes the temporary OpenSSL CMake symbol-check order rather than forcing the check result to TRUE.
+
+This is the correct test of API 24 compatibility: all native objects and static dependencies must target API 24, not merely the final shared library/APK.
+
+**Status:** overlay triplet and workflow changes committed; next CI run must confirm vcpkg selected the overlay and that OpenSSL is rebuilt for API 24. If the build passes, verify the APK minimum SDK and then repeat the build at API 29 to ensure the Android-only UTF-8 patch has not broken the normal sample target. Physical API 24 runtime testing is still required.
