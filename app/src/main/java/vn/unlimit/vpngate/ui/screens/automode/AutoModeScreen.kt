@@ -78,6 +78,8 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -176,6 +178,19 @@ fun AutoModeScreen(
         mutableStateOf(viewModel.dataUtil.getDeveloperMode())
     }
     var logText by remember { mutableStateOf(formatLog(state, context)) }
+    var selectedCountry by remember { mutableStateOf(viewModel.autoModeCountry()) }
+    var countryMenuExpanded by remember { mutableStateOf(false) }
+    var availableCountries by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
+
+    LaunchedEffect(Unit) {
+        availableCountries = withContext(Dispatchers.IO) { AutoModeEngine.availableCountries() }
+        if (selectedCountry != AutoModeEngine.COUNTRY_RANDOM &&
+            availableCountries.none { it.first.equals(selectedCountry, ignoreCase = true) }
+        ) {
+            selectedCountry = AutoModeEngine.COUNTRY_RANDOM
+            viewModel.setAutoModeCountry(selectedCountry)
+        }
+    }
 
     LaunchedEffect(Unit) {
         AutoModeLogStore.lines.collect {
@@ -460,6 +475,60 @@ fun AutoModeScreen(
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                 )
+            }
+
+            // Country filter — the selected ISO country code is applied by the
+            // engine before the existing quality/history ordering is evaluated.
+            val selectedCountryName = if (selectedCountry == AutoModeEngine.COUNTRY_RANDOM) {
+                "Random Server"
+            } else {
+                availableCountries.firstOrNull { it.first.equals(selectedCountry, ignoreCase = true) }?.second
+                    ?: "Random Server"
+            }
+            Box(modifier = Modifier.fillMaxWidth().padding(top = 8.dp)) {
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(52.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { countryMenuExpanded = true },
+                    color = MaterialTheme.colorScheme.secondaryContainer,
+                    contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+                    shape = RoundedCornerShape(16.dp),
+                ) {
+                    Row(
+                        modifier = Modifier.fillMaxSize().padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(selectedCountryName, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Icon(Icons.Rounded.Tune, contentDescription = "Select server country")
+                    }
+                }
+                DropdownMenu(
+                    expanded = countryMenuExpanded,
+                    onDismissRequest = { countryMenuExpanded = false },
+                    modifier = Modifier.fillMaxWidth(0.9f),
+                ) {
+                    DropdownMenuItem(
+                        text = { Text("Random Server") },
+                        onClick = {
+                            selectedCountry = AutoModeEngine.COUNTRY_RANDOM
+                            viewModel.setAutoModeCountry(selectedCountry)
+                            countryMenuExpanded = false
+                        },
+                    )
+                    availableCountries.forEach { (code, name) ->
+                        DropdownMenuItem(
+                            text = { Text(name) },
+                            onClick = {
+                                selectedCountry = code
+                                viewModel.setAutoModeCountry(code)
+                                countryMenuExpanded = false
+                            },
+                        )
+                    }
+                }
             }
 
             // Error display card
