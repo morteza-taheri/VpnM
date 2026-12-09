@@ -45,11 +45,12 @@ jobs:
 
           cmake = Path("src/Mayaqua/CMakeLists.txt")
           source = cmake.read_text()
-          old = "set(CMAKE_REQUIRED_LIBRARIES OpenSSL::Crypto)\\nset(CMAKE_REQUIRED_LIBRARIES OpenSSL::SSL)"
-          new = "set(CMAKE_REQUIRED_LIBRARIES OpenSSL::Crypto OpenSSL::SSL)"
-          if source.count(old) != 1:
-              raise SystemExit("Expected the upstream OpenSSL check's two consecutive library assignments")
-          cmake.write_text(source.replace(old, new))
+          import re
+          pattern = r"set\\(CMAKE_REQUIRED_LIBRARIES OpenSSL::Crypto\\)\\s+set\\(CMAKE_REQUIRED_LIBRARIES OpenSSL::SSL\\)"
+          source, count = re.subn(pattern, "set(CMAKE_REQUIRED_LIBRARIES OpenSSL::Crypto OpenSSL::SSL)", source)
+          if count != 1:
+              raise SystemExit(f"Expected one upstream OpenSSL library overwrite, found {count}")
+          cmake.write_text(source)
 
           print("Temporary probe patches: sample minSdk 29 -> 24; CMake symbol check links both OpenSSL targets.")
           PY
