@@ -310,31 +310,31 @@ interface ServerHistoryDao {
      * "no history", never "bad") and stamps `firstListedAt` only when absent;
      * always advances `lastRefreshSeenAt`. Never touches any counter.
      */
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertMissingSummaries(rows: List<ServerHistorySummary>)
+
+    @Query(
+        "UPDATE server_history_summary SET lastRefreshSeenAt = :marker, " +
+            "firstListedAt = IFNULL(firstListedAt, :marker), missedRefreshCount = 0 " +
+            "WHERE hostName IN (:hostNames)",
+    )
+    fun updateSeenSummaries(hostNames: List<String>, marker: Long): Int
+
     fun markSeen(hostNames: List<String>, marker: Long) {
-        for (raw in hostNames) {
-            val host = raw.trim()
-            if (host.isEmpty()) continue
-            val current = summary(host)
-            if (current == null) {
-                upsertSummary(
-                    ServerHistorySummary(
-                        hostName = host,
-                        firstListedAt = marker,
-                        lastRefreshSeenAt = marker,
-                    ),
+        val hosts = hostNames.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (hosts.isEmpty()) return
+        // One bulk INSERT + one bulk UPDATE replaces the previous per-host
+        // read/upsert loop. Refreshing a large server list stays bounded.
+        insertMissingSummaries(
+            hosts.map { host ->
+                ServerHistorySummary(
+                    hostName = host,
+                    firstListedAt = marker,
+                    lastRefreshSeenAt = marker,
                 )
-            } else if (current.lastRefreshSeenAt != marker) {
-                upsertSummary(
-                    current.copy(
-                        lastRefreshSeenAt = marker,
-                        firstListedAt = current.firstListedAt ?: marker,
-                        // BLOCK v1.0.75 (D-8): being listed by an accepted fresh
-                        // refresh resets the absence counter.
-                        missedRefreshCount = 0,
-                    ),
-                )
-            }
-        }
+            },
+        )
+        updateSeenSummaries(hosts, marker)
     }
 
     /**
