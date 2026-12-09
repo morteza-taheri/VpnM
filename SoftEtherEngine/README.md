@@ -40,3 +40,8 @@ See [UPSTREAM.lock](UPSTREAM.lock) for the exact source/toolchain/dependency sna
 ## API 24 compatibility investigation
 
 The official Android sample declares API 29 as its minimum, while VpnM supports API 24. A CI-only patch candidate is maintained at `patches/apply_android_api24_compat.py`; it replaces Android's API-28+ Bionic iconv calls with UTF-8 conversion code while leaving non-Android Unix iconv behavior intact. The patch is not applied to the tracked upstream submodule or production app. It must pass the pinned-source API 24 native build and conversion/runtime tests before adoption.
+
+
+### Isolated socket-protector lifecycle primitive
+
+A platform-neutral C callback gate now lives in `android/vpnm_socket_protector.{h,c}`. It provides fail-closed outbound socket admission and waits for in-flight callback completion before the JNI owner may release its callback context. A host-native lifecycle test is run by Android CI. This primitive is not yet wired into Cedar/Mayaqua, the Android JNI adapter, or the app's production backend; it must not be interpreted as socket protection being active.
