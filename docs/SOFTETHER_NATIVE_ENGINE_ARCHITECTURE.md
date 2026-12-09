@@ -341,3 +341,19 @@ The official source-level audit found that Cedar/Mayaqua protects each SSL socke
 This differs from the current independent VpnM implementation, where the audit identified global locking around blocking SSL reads/writes and a global TLS lifetime writer lock. The official architecture is therefore a promising candidate to remove cross-channel TLS contention, especially when multiple TCP channels are active.
 
 This is only a source-level architectural observation. It does not establish higher throughput, lower latency, or better connection times. Matched release-build Android/desktop measurements remain mandatory.
+
+
+## 17. Certificate trust integration decision
+
+The preferred first implementation is to reuse the official core's built-in `Account->ServerCert` pin mechanism and avoid a custom TLS verification patch unless tests expose a blocker.
+
+The Android adapter should:
+1. Keep VpnM's existing endpoint-scoped SHA-256 fingerprint as the stable trust identity.
+2. Add storage for the corresponding full X.509 DER certificate, while retaining the SHA-256 value for display and integrity checks.
+3. Run a certificate-only preflight over the same selected transport (TCP or direct R-UDP). It performs TLS handshake only and sends no SoftEther authentication/session data.
+4. If the endpoint already has a VpnM fingerprint, compare the preflight certificate SHA-256 with it. A match permits migration to the official full-certificate pin; a mismatch blocks.
+5. If no pin exists and normal CA/identity validation succeeds, allow the connection under system trust.
+6. If no pin exists and the certificate is self-signed/untrusted, require explicit user approval before persisting the certificate and reconnecting with `CheckServerCert=true`.
+7. Never let Auto Mode silently accept a new self-signed certificate. It may use already trusted endpoints and CA-valid endpoints; first-use confirmation is an interactive action.
+
+The official core's `SavedCert` check requires an exact certificate match and rejects expired certificates. This gives VpnM strong pin enforcement without forking the core's TLS verification path. Numeric IP SAN verification must still be corrected or independently validated; a saved exact certificate pin is not a reason to disable hostname/IP identity checks globally.
