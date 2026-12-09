@@ -243,6 +243,7 @@ interface ServerHistoryDao {
                 val previousProtocol = protocolSummary(record.hostName, protocol)
                 HistoryCounters.nextProtocol(previousProtocol, success)?.let { upsertProtocol(it) }
             }
+            updateWifiSsidEvidence(record)
             insertEvent(ServerHistoryEvent.fromRecord(record))
             val current = performanceSummary(record.hostName, protocol, record.networkType.name)
                 ?: ServerPerformanceSummary(
