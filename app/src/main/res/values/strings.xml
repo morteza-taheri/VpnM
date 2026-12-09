@@ -540,4 +540,15 @@
     <string name="setting_iran_ip_refreshing">Updating…</string>
     <string name="setting_iran_ip_refresh_success">Iranian IPv4 and IPv6 ranges were validated and cached.</string>
     <string name="setting_iran_ip_refresh_failed">Update failed; the previous valid cache was preserved. %1$s</string>
+
+    <string name="openvpn_profile_download">Download OpenVPN profile</string>
+    <string name="openvpn_profile_downloaded">OpenVPN profile downloaded</string>
+    <string name="openvpn_profile_download_failed">Download failed; tap to retry</string>
+    <string name="openvpn_profile_batch_start">Download / update OpenVPN profiles</string>
+    <string name="openvpn_profile_batch_cancel">Cancel profile update</string>
+    <string name="openvpn_profile_batch_progress">OpenVPN profiles: %1$d / %2$d</string>
+    <string name="openvpn_profile_batch_summary">Profiles updated: %1$d · failed: %2$d · unavailable: %3$d</string>
+    <string name="openvpn_profile_batch_current">Current server: %1$s</string>
+
+    <string name="openvpn_profile_batch_cancelled">Profile update cancelled. Successfully downloaded profiles were kept.</string>
 </resources>

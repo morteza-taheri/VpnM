@@ -44,6 +44,9 @@ interface VPNGateItemDao {
     @Query("SELECT COUNT(hostName) FROM vpngateitem WHERE (openVpnConfigData IS NOT NULL AND openVpnConfigData != '') OR (openVpnSid IS NOT NULL AND openVpnSid != '' AND openVpnHid IS NOT NULL AND openVpnHid != '')")
     fun countWithOpenVpnConfig(): Int
 
+    @Query("SELECT * FROM vpngateitem WHERE hostName = :hostName LIMIT 1")
+    suspend fun getByHostName(hostName: String): VPNGateItem?
+
     /** Persist a profile fetched on demand without replacing the server dataset. */
     @Query("UPDATE vpngateitem SET openVpnConfigData = :profile WHERE hostName = :hostName")
     suspend fun updateOpenVpnConfig(hostName: String, profile: String): Int

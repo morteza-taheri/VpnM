@@ -32,6 +32,9 @@ import vn.unlimit.vpngate.repository.withManualRows
 import vn.unlimit.vpngate.repository.ServerListUpdateScheduler
 import vn.unlimit.vpngate.repository.ServerListUpdater
 import vn.unlimit.vpngate.repository.VpnServerRepository
+import vn.unlimit.vpngate.repository.OpenVpnProfileManager
+import vn.unlimit.vpngate.repository.OpenVpnProfileBatchProgress
+import vn.unlimit.vpngate.repository.OpenVpnProfileRowState
 import vn.unlimit.vpngate.utils.DataUtil
 
 class ConnectionListViewModel(application: Application) : BaseViewModel(application) {
@@ -114,6 +117,31 @@ class ConnectionListViewModel(application: Application) : BaseViewModel(applicat
         repository = vpnServerRepository,
         dao = App.instance?.vpnGateItemDao,
     )
+
+    // One shared coordinator owns row-level downloads and the sequential batch
+    // refresh. Both paths persist through the same Room DAO and share per-host
+    // locks, so a row tap cannot race a batch operation for the same server.
+    private val openVpnProfileManager by lazy {
+        OpenVpnProfileManager(viewModelScope, App.instance!!.vpnGateItemDao)
+    }
+
+    val openVpnProfileRows: StateFlow<Map<String, OpenVpnProfileRowState>>
+        get() = openVpnProfileManager.rows
+
+    val openVpnProfileBatch: StateFlow<OpenVpnProfileBatchProgress>
+        get() = openVpnProfileManager.batch
+
+    fun downloadOpenVpnProfile(connection: VPNGateConnection) {
+        openVpnProfileManager.downloadOne(connection)
+    }
+
+    fun updateAllOpenVpnProfiles(connections: List<VPNGateConnection>) {
+        openVpnProfileManager.updateAll(connections)
+    }
+
+    fun cancelOpenVpnProfileBatch() {
+        openVpnProfileManager.cancelBatch()
+    }
 
     // ---------------------------------------------------------------------
     // Z1-IMPL-B: emergency server sources (Roadmap §12.5.2 item B).

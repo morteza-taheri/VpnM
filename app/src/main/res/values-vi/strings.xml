@@ -400,4 +400,15 @@
     <string name="server_export_copied">Đã sao chép CSV máy chủ</string>
     <string name="server_export_saved">Đã lưu tệp CSV máy chủ</string>
     <string name="server_export_failed">Không thể xuất CSV máy chủ</string>
+
+    <string name="openvpn_profile_download">Tải cấu hình OpenVPN</string>
+    <string name="openvpn_profile_downloaded">Đã tải cấu hình OpenVPN</string>
+    <string name="openvpn_profile_download_failed">Tải thất bại; chạm để thử lại</string>
+    <string name="openvpn_profile_batch_start">Tải / cập nhật cấu hình OpenVPN hàng loạt</string>
+    <string name="openvpn_profile_batch_cancel">Hủy cập nhật cấu hình</string>
+    <string name="openvpn_profile_batch_progress">Cấu hình OpenVPN: %1$d / %2$d</string>
+    <string name="openvpn_profile_batch_summary">Đã cập nhật: %1$d · thất bại: %2$d · không khả dụng: %3$d</string>
+    <string name="openvpn_profile_batch_current">Máy chủ hiện tại: %1$s</string>
+
+    <string name="openvpn_profile_batch_cancelled">Đã hủy cập nhật; các cấu hình tải thành công vẫn được giữ lại.</string>
 </resources>

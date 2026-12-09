@@ -470,4 +470,15 @@
     <string name="setting_iran_ip_refreshing">در حال بروزرسانی…</string>
     <string name="setting_iran_ip_refresh_success">محدوده‌های IPv4 و IPv6 ایران اعتبارسنجی و ذخیره شدند.</string>
     <string name="setting_iran_ip_refresh_failed">بروزرسانی ناموفق بود؛ کش معتبر قبلی حفظ شد. %1$s</string>
+
+    <string name="openvpn_profile_download">دریافت کانفیگ OpenVPN</string>
+    <string name="openvpn_profile_downloaded">کانفیگ OpenVPN دریافت شد</string>
+    <string name="openvpn_profile_download_failed">دریافت ناموفق بود؛ برای تلاش مجدد لمس کنید</string>
+    <string name="openvpn_profile_batch_start">تکمیل / به‌روزرسانی گروهی کانفیگ‌های OpenVPN</string>
+    <string name="openvpn_profile_batch_cancel">لغو به‌روزرسانی کانفیگ‌ها</string>
+    <string name="openvpn_profile_batch_progress">پیشرفت کانفیگ‌های OpenVPN: %1$d از %2$d</string>
+    <string name="openvpn_profile_batch_summary">موفق: %1$d · ناموفق: %2$d · در دسترس نیست: %3$d</string>
+    <string name="openvpn_profile_batch_current">سرور جاری: %1$s</string>
+
+    <string name="openvpn_profile_batch_cancelled">به‌روزرسانی لغو شد؛ کانفیگ‌هایی که با موفقیت دریافت شده بودند حفظ شدند.</string>
 </resources>

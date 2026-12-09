@@ -37,6 +37,9 @@ class ServerListRetentionTest {
         override fun countWithOpenVpnConfig(): Int =
             rows.count { !it.openVpnConfigData.isNullOrBlank() }
 
+        override suspend fun getByHostName(hostName: String): VPNGateItem? =
+            rows.firstOrNull { it.hostName == hostName }
+
         override suspend fun updateOpenVpnConfig(hostName: String, profile: String): Int {
             var updated = 0
             this.rows = this.rows.map { item ->

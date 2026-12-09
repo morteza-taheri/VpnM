@@ -140,8 +140,11 @@ android {
             // v2.4.29 (163) — dedicated bounded server-history database,
             // consent-safe Wi-Fi SSID aggregates, and exact network-aware
             // history snapshots for Auto Mode server ranking.
-            versionCode 163
-            versionName "2.4.29"
+            // v2.4.31 (165) — shared single/batch OpenVPN profile management,
+            // per-server download actions, persistent profile caching and
+            // cancellable sequential batch progress.
+            versionCode 165
+            versionName "2.4.31"
         }
     }
 
