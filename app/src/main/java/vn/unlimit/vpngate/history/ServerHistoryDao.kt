@@ -68,7 +68,7 @@ interface ServerHistoryDao {
             "target.lastQualifiedSuccessAt AS lastQualifiedSuccessAt, " +
             "target.lastServerFailureAt AS lastServerFailureAt, " +
             "(SELECT MAX(other.lastQualifiedSuccessAt) FROM server_history_wifi_ssid AS other " +
-            "WHERE other.hostName = current.hostName AND other.wifiSsid != :ssid) AS lastOtherWifiSuccessAt " +
+            "WHERE other.hostName = target.hostName AND other.wifiSsid != :ssid) AS lastOtherWifiSuccessAt " +
             "FROM server_history_wifi_ssid AS target WHERE target.wifiSsid = :ssid",
     )
     fun wifiSsidHistoryViews(ssid: String): List<ServerWifiSsidHistoryView>
