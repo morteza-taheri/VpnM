@@ -777,7 +777,7 @@ Inspection of the complete Gradle log identified the actual trigger: the pinned 
 
 This is a test-harness configuration defect, not evidence of an API 29 OpenSSL or SoftEther incompatibility. The API 24 run with the built-in `arm64-android` triplet configured only `arm64-v8a` and passed.
 
-The API 29 workflow was corrected in commit `f7bd329cd5dcc8234f570cbee8b543e6f89c8482`: its disposable upstream Gradle file now explicitly maps `arm64-android-api29` to `arm64-v8a`. No upstream source, app production file, or main branch was changed. The rerun must still pass native build, APK packaging and `aapt` min-SDK verification before API 29 is marked successful.
+The API 29 workflow was corrected in commit `f7bd329cd5dcc8234f570cbee8b543e6f89c8482`: its disposable upstream Gradle file explicitly maps `arm64-android-api29` to `arm64-v8a`. The corrected rerun [48291529346](https://github.com/morteza-taheri/VpnM/actions/runs/48291529346) then passed native build, APK packaging and `aapt` minimum-SDK verification. No upstream source, app production file, or `main` branch was changed. The final artifact and its digest are recorded in §30.
 
 
 ## 29. Complete direct-socket inventory in pinned Mayaqua Network.c
