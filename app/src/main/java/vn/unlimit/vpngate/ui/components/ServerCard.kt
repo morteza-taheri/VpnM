@@ -23,6 +23,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
+import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -32,6 +33,7 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconToggleButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -57,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import vn.unlimit.vpngate.R
 import vn.unlimit.vpngate.models.VPNGateConnection
 import vn.unlimit.vpngate.network.ReachabilityResult
+import vn.unlimit.vpngate.repository.OpenVpnProfileStatus
 import vn.unlimit.vpngate.utils.DataUtil
 
 /** Highlight of the server the app is currently connecting to / connected to. */
@@ -87,6 +90,8 @@ fun ServerCard(
     /** BLOCK v1.0.81: starred by the user; a starred row is never pruned. */
     favourite: Boolean = false,
     onToggleFavourite: (() -> Unit)? = null,
+    onDownloadOpenVpn: (() -> Unit)? = null,
+    profileDownloadStatus: OpenVpnProfileStatus = OpenVpnProfileStatus.IDLE,
 ) {
     val baseUrl = dataUtil?.baseUrl ?: "https://www.vpngate.net"
     val reachabilityColor = if (reachability?.isReachable == true) {
@@ -194,6 +199,40 @@ fun ServerCard(
                                 },
                                 style = MaterialTheme.typography.labelSmall,
                                 color = reachabilityColor,
+                            )
+                        }
+                    }
+                }
+                // Download the missing OpenVPN profile without opening the detail screen.
+                // The small action is only supplied for servers with a valid download descriptor.
+                if (onDownloadOpenVpn != null) {
+                    IconButton(
+                        onClick = onDownloadOpenVpn,
+                        enabled = profileDownloadStatus != OpenVpnProfileStatus.DOWNLOADING,
+                        modifier = Modifier.size(36.dp),
+                    ) {
+                        when (profileDownloadStatus) {
+                            OpenVpnProfileStatus.DOWNLOADING -> CircularProgressIndicator(
+                                modifier = Modifier.size(18.dp),
+                                strokeWidth = 2.dp,
+                            )
+                            OpenVpnProfileStatus.DOWNLOADED -> Icon(
+                                imageVector = Icons.Filled.CheckCircle,
+                                contentDescription = stringResource(R.string.openvpn_profile_downloaded),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            OpenVpnProfileStatus.FAILED -> Icon(
+                                imageVector = Icons.Filled.Refresh,
+                                contentDescription = stringResource(R.string.openvpn_profile_download_failed),
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(20.dp),
+                            )
+                            else -> Icon(
+                                imageVector = Icons.Filled.CloudDownload,
+                                contentDescription = stringResource(R.string.openvpn_profile_download),
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(20.dp),
                             )
                         }
                     }
