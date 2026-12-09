@@ -137,6 +137,7 @@ import vn.unlimit.vpngate.viewmodels.tryNextEnabled
 import vn.unlimit.vpngate.viewmodels.AutoModeViewModel
 import vn.unlimit.vpngate.viewmodels.combineAutoModeState
 import vn.unlimit.vpngate.ui.screens.settings.SettingSwitchRow
+import vn.unlimit.vpngate.ui.components.FlagImage
 
 /**
  * Modern Auto Mode screen with a state-aware animated hero connection button,
@@ -501,7 +502,23 @@ fun AutoModeScreen(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
-                        Text(selectedCountryName, style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.SemiBold)
+                        Row(
+                            modifier = Modifier.weight(1f),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            FlagImage(
+                                countryCode = selectedCountry.takeUnless { it == AutoModeEngine.COUNTRY_RANDOM },
+                                modifier = Modifier.size(28.dp),
+                                corner = 6.dp,
+                            )
+                            Text(
+                                selectedCountryName,
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                            )
+                        }
                         Icon(Icons.Rounded.KeyboardArrowDown, contentDescription = "Select server country")
                     }
                 }
@@ -511,7 +528,18 @@ fun AutoModeScreen(
                     modifier = Modifier.fillMaxWidth(0.9f),
                 ) {
                     DropdownMenuItem(
-                        text = { Text(stringResource(R.string.auto_mode_random_server)) },
+                        text = {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            ) {
+                                FlagImage(
+                                    modifier = Modifier.size(28.dp),
+                                    corner = 6.dp,
+                                )
+                                Text(stringResource(R.string.auto_mode_random_server))
+                            }
+                        },
                         onClick = {
                             selectedCountry = AutoModeEngine.COUNTRY_RANDOM
                             viewModel.setAutoModeCountry(selectedCountry)
@@ -520,7 +548,19 @@ fun AutoModeScreen(
                     )
                     availableCountries.forEach { (code, name) ->
                         DropdownMenuItem(
-                            text = { Text(name) },
+                            text = {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    FlagImage(
+                                        countryCode = code,
+                                        modifier = Modifier.size(28.dp),
+                                        corner = 6.dp,
+                                    )
+                                    Text(name)
+                                }
+                            },
                             onClick = {
                                 selectedCountry = code
                                 viewModel.setAutoModeCountry(code)
