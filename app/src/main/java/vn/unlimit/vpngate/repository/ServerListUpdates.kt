@@ -1,5 +1,8 @@
 package vn.unlimit.vpngate.repository
 
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import vn.unlimit.vpngate.data.model.CollectorLog
 import vn.unlimit.vpngate.data.model.VpnServerRecord
 import vn.unlimit.vpngate.data.remote.EmergencySourceFetcher
@@ -68,7 +71,6 @@ object ServerListUpdates {
         dao = app.vpnGateItemDao,
         acceptCacheFallback = false,
         historyDao = app.serverHistoryDao,
-        database = app.appDatabase,
     )
 
     /**
@@ -90,7 +92,6 @@ object ServerListUpdates {
         dao = app.vpnGateItemDao,
         acceptCacheFallback = true,
         historyDao = app.serverHistoryDao,
-        database = app.appDatabase,
     )
 
     private fun build(
@@ -98,11 +99,11 @@ object ServerListUpdates {
         dao: VPNGateItemDao?,
         acceptCacheFallback: Boolean,
         historyDao: ServerHistoryDao? = null,
-        database: androidx.room.RoomDatabase? = null,
     ): ServerListUpdater {
         val capability = LastFetchCapability()
         val origin = LastFetchOrigin()
         val manual = LastManualRows()
+        val historyCounts = LastHistoryCounts()
         return ServerListUpdater(
             fetch = {
                 // v1.0.63 §3: clear any emergency-origin flag left by a previous
@@ -137,6 +138,24 @@ object ServerListUpdates {
                     )
                     throw e
                 }
+                // Read after network acquisition so the ranking snapshot
+                // includes the latest completed connection evidence.
+                // Read the compact ranking projection on IO before the
+                // synchronous Store boundary is entered. This keeps Room's
+                // history database off the UI thread and lets the bounded
+                // server-list merge reuse one snapshot.
+                historyCounts.value = withContext(Dispatchers.IO) {
+                    try {
+                        historyDao?.historyViews()
+                            ?.associate { it.hostName.trim() to it.successCount }
+                            .orEmpty()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        CollectorLog.d("History ranking snapshot unavailable: ${e.message}")
+                        emptyMap()
+                    }
+                }
                 when {
                     result == null -> null
                     // A fallback is the existing list, not a download: for an
@@ -155,7 +174,7 @@ object ServerListUpdates {
             },
             fetchCapability = { capability.value },
             fetchedFromCache = { origin.value },
-            store = daoStore(repository, dao, manual, capability, historyDao, database) { origin.value },
+            store = daoStore(repository, dao, manual, capability, historyCounts) { origin.value },
             emergencyFetch = {
                 // Re-read at this rung too: the emergency fetch can take
                 // seconds, and the rows written at the end of this run must be
@@ -188,25 +207,50 @@ object ServerListUpdates {
      * merge -> validate -> score the live collector does. Nothing is written
      * here.
      *
-     * Two callers consume it:
-     *  - [emergencyDataset] maps it to `List<VPNGateItem>` for
-     *    `ServerListUpdater`'s emergency rung (the legacy hook, unchanged).
-     *  - `VpnServerRepository.refreshLocked` folds it into the *same*
-     *    `collected` pipeline as PHYSICAL/TUNNEL, so the ladder itself
-     *    attempts the EMERGENCY rung (not only when the snapshot is empty)
-     *    and the records still pass through `DatasetIntegrity` on write.
+     * Both callers share one strict bootstrap gate: emergency sources are
+     * consulted only while the user's local server list is empty. A first
+     * launch, explicit removal of every server, or cleared app data can
+     * therefore recover a usable list; a routine refresh failure must never
+     * replace or supplement an already-populated local list with emergency
+     * data. The gate checks both VPNGate rows and enabled manual-server rows.
+     * The fetch uses the existing default network routing; it does not create
+     * a physical-network bypass around an active VPN.
      */
     internal suspend fun emergencyRecords(): List<VpnServerRecord>? {
-        val dao = try {
-            vn.unlimit.vpngate.App.instance?.emergencySourceConfigDao
+        val app = try {
+            vn.unlimit.vpngate.App.instance
         } catch (e: Exception) {
             null
         } ?: return null
 
+        // Keep the policy at the shared fetch boundary, not only in the
+        // repository ladder: ServerListUpdater also has a legacy emergency
+        // hook, and it must obey exactly the same bootstrap-only rule.
         val sources = try {
-            dao.listEnabled()
+            app.ensureEmergencyDefaultSeeded()
+            val storedServerCount = app.vpnGateItemDao.count()
+            val enabledManualCount = app.manualServerDao.listEnabled().size
+            // Imported CSV rows are a second user-owned server store; they are
+            // active list entries too and must suppress emergency bootstrap.
+            val importedManualCount = app.manualImportStore?.items()?.size ?: return null
+            if (!EmergencyBootstrapPolicy.shouldFetch(
+                    storedServerCount,
+                    enabledManualCount,
+                    importedManualCount,
+                )
+            ) {
+                CollectorLog.d(
+                    "Emergency bootstrap skipped: local server list is not empty " +
+                        "(stored=$storedServerCount, manual=$enabledManualCount, " +
+                        "imported=$importedManualCount)",
+                )
+                return null
+            }
+            app.emergencySourceConfigDao.listEnabled()
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Exception) {
-            CollectorLog.d("Emergency source list unavailable: ${e.message}")
+            CollectorLog.d("Emergency bootstrap eligibility check failed: ${e.message}")
             return null
         }
         if (sources.isEmpty()) return null
@@ -214,11 +258,11 @@ object ServerListUpdates {
         val fetcher = EmergencySourceFetcher()
         val collected = mutableListOf<VpnServerRecord>()
 
-        // §2.5 path 3 exit condition: the first acceptable dataset wins, and
-        // a source that produces nothing is simply skipped. Sources are read
-        // sequentially, not raced: they are user-configured URLs whose order
-        // the user chose, and a race would make the outcome depend on which
-        // host happened to answer first.
+        // Existing multi-source policy: read every enabled source sequentially
+        // in its configured order and aggregate valid records before the shared
+        // merge/validation pass. A source that produces no usable rows is
+        // skipped. Do not race these user-configured URLs: that would make the
+        // resulting list depend on which host happened to answer first.
         for (config in sources) {
             when (val fetched = fetcher.fetch(config.url)) {
                 is EmergencySourceFetcher.FetchResult.Success -> {
@@ -264,16 +308,15 @@ object ServerListUpdates {
     }
 
     /**
-     * The emergency rung's dataset: the enabled user-configured sources,
-     * fetched and parsed into the same `List<VPNGateItem>` the primary fetch
-     * produces. v1.0.49 (§1.6.42): delegates the validated records to
-     * [emergencyRecords] and maps them to items for `ServerListUpdater`.
+     * The bootstrap dataset: enabled user-configured emergency sources,
+     * fetched and parsed into the same `List<VPNGateItem>` shape as the primary
+     * collector. It may be requested only when VPN Gate, enabled legacy manual,
+     * and imported manual stores are all empty.
      *
-     * It is the **last** rung, exactly as `SERVER_SOURCE_ARCHITECTURE.md`
-     * §2.5 orders them. [fetch][ServerListUpdater] already covers the open
-     * and VPN rungs and the repository's own snapshot / stored / bundled-seed
-     * fallbacks, so by the time this runs every in-app source has answered
-     * "nothing" and only a source the user configured by hand is left.
+     * This is not a routine fallback after the live collector, cache, or VPN
+     * transport fails. The shared [emergencyRecords] gate rechecks eligibility
+     * immediately before reading source URLs, and requests use the existing
+     * default network routing without a physical-network bypass.
      *
      * Returns `null` — never an empty list — whenever there is nothing to
      * say: no enabled source, an unusable URL, a refused or oversized body,
@@ -306,8 +349,7 @@ object ServerListUpdates {
         dao: VPNGateItemDao?,
         manual: LastManualRows,
         capability: LastFetchCapability,
-        historyDao: ServerHistoryDao? = null,
-        database: androidx.room.RoomDatabase? = null,
+        historyCounts: LastHistoryCounts,
         fetchedFromCache: () -> Boolean = { false },
     ): ServerListUpdater.Store = object : ServerListUpdater.Store {
         override fun currentCount(): Int = dao?.count() ?: 0
@@ -372,9 +414,7 @@ object ServerListUpdates {
             // enforced upstream and never reaches this method.
             // REQ-RET-001: one history query supplies the success-count rank
             // used by the 500 cap. Absent history is 0 ("no history").
-            val successCounts = runCatching {
-                historyDao?.historyViews()?.associate { it.hostName.trim() to it.successCount }
-            }.getOrNull().orEmpty()
+            val successCounts = historyCounts.value
             val excludeRussia = runCatching {
                 vn.unlimit.vpngate.App.instance?.dataUtil
                     ?.getBooleanSetting(vn.unlimit.vpngate.utils.DataUtil.SETTING_EXCLUDE_RUSSIA, true)
@@ -401,26 +441,20 @@ object ServerListUpdates {
             }
         }
 
-        // BLOCK v1.0.69 PART 1B — one real transaction for the server rows and the
-        // history markers. `replaceAll`'s inner @Transaction joins this outer one,
-        // so a failure rolls both back together.
+        // BLOCK v1.0.69 PART 1B — persist the accepted dataset, then update the
+        // independent history database. The two databases cannot share one
+        // SQLite transaction; history marker failures are contained below.
         override fun replaceAllAndMarkSeen(items: List<VPNGateItem>, marker: Long) {
-            val db = database
-            val hd = historyDao
-            if (db == null || hd == null) {
-                replaceAll(items)
-                return
-            }
-            db.runInTransaction {
-                replaceAll(items)
-                hd.markSeen(items.map { it.hostName }, marker)
-                // BLOCK v1.0.75 (D-8): one UPDATE that ages every summary row
-                // this ACCEPTED FRESH refresh did not list. markSeen just moved
-                // the listed rows to `marker`, so only the absent ones are hit.
-                // Emergency/cache datasets never reach this method (the caller
-                // routes them to plain replaceAll), so they can never age rows.
-                hd.incrementMissedRefresh(marker)
-            }
+            // The primary server-list write and history bookkeeping now
+            // live in separate databases and cannot share one SQLite
+            // transaction. Commit the server list first; history is secondary
+            // ranking metadata and must never make a successful refresh appear
+            // to fail or roll back the user's server list.
+            replaceAll(items)
+            vn.unlimit.vpngate.App.instance?.recordServerListHistoryRefresh(
+                items.map { it.hostName },
+                marker,
+            )
         }
 
         // Written only after the accepted dataset is already in the table, so
@@ -450,6 +484,11 @@ private class LastFetchOrigin {
  * function, and making it one would mean changing a class this phase is not
  * authorized to touch.
  */
+private class LastHistoryCounts {
+    @Volatile
+    var value: Map<String, Int> = emptyMap()
+}
+
 private class LastManualRows {
     @Volatile
     var rows: List<VPNGateItem> = emptyList()

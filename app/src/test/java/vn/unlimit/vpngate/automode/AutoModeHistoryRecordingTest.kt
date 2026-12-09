@@ -59,6 +59,7 @@ class AutoModeHistoryRecordingTest {
         val connects = mutableListOf<Pair<String?, AutoModeProtocol>>()
         val failing = mutableSetOf<String>()
         val outcomeScripts = mutableMapOf<Pair<String, AutoModeProtocol>, ArrayDeque<AutoModeController.AttemptOutcome>>()
+        var onConnect: (() -> Unit)? = null
 
         /** Per-(host, protocol) scripted outcomes, consumed in order. */
         fun script(host: String, protocol: AutoModeProtocol, vararg outcomes: AutoModeController.AttemptOutcome) {
@@ -68,6 +69,7 @@ class AutoModeHistoryRecordingTest {
         override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol) {
             connects += candidate.hostname to protocol
             logs += "connect:${candidate.hostname}"
+            onConnect?.invoke()
         }
 
         override suspend fun disconnect() {
@@ -121,6 +123,7 @@ class AutoModeHistoryRecordingTest {
         sink: vn.unlimit.vpngate.history.ServerHistorySink? = null,
         history: Map<String, ServerHistoryView> = emptyMap(),
         network: NetworkType = NetworkType.WIFI,
+        wifiSsidProvider: () -> String? = { null },
         priorities: List<AutoModeProtocol> = listOf(AutoModeProtocol.SOFTETHER_TCP, AutoModeProtocol.SOFTETHER_UDP),
     ) = AutoModeController(
         scope = scope,
@@ -133,6 +136,7 @@ class AutoModeHistoryRecordingTest {
         historyProvider = { history },
         historySink = sink,
         networkTypeProvider = { network },
+        wifiSsidProvider = wifiSsidProvider,
     )
 
     private suspend fun AutoModeController.awaitTerminal(timeoutMs: Long = 10_000): AutoModeState {
@@ -294,6 +298,97 @@ class AutoModeHistoryRecordingTest {
         val abandoned = sink.records.filter { it.eventType == HistoryEventType.SERVER_ABANDONED }
         assertEquals(2, abandoned.size)
         assertEquals(setOf("s1", "s2"), abandoned.map { it.hostName }.toSet())
+    }
+
+    @Test
+    fun `attempt and abandonment history retain the SSID captured before connect`() = runBlocking {
+        val adapter = RecordingAdapter()
+        val sink = RecordingSink()
+        var currentSsid: String? = "Factory-WiFi"
+        adapter.onConnect = { currentSsid = "Changed-WiFi" }
+        adapter.script(
+            "s1",
+            AutoModeProtocol.SOFTETHER_TCP,
+            AutoModeController.AttemptOutcome.TIMED_OUT,
+        )
+        val c = controller(
+            newScope(),
+            adapter,
+            listOf(server("s1")),
+            sink = sink,
+            wifiSsidProvider = { currentSsid },
+            priorities = listOf(AutoModeProtocol.SOFTETHER_TCP),
+        )
+
+        c.start()
+        c.awaitTerminal()
+
+        assertEquals(2, sink.records.size)
+        assertTrue(
+            "attempt and abandonment must keep the attempt's original SSID: ${sink.records.map { it.wifiSsid }}",
+            sink.records.all { it.wifiSsid == "Factory-WiFi" },
+        )
+    }
+
+    @Test
+    fun `quality rejection uses the connected tunnel SSID after WiFi changes`() = runBlocking {
+        val adapter = RecordingAdapter()
+        val sink = RecordingSink()
+        var currentSsid: String? = "Factory-WiFi"
+        val c = controller(
+            newScope(),
+            adapter,
+            listOf(server("s1")),
+            sink = sink,
+            wifiSsidProvider = { currentSsid },
+        )
+
+        c.start()
+        val terminal = c.awaitTerminal()
+        assertTrue("expected Connected, got $terminal", terminal is AutoModeState.Connected)
+        assertEquals(
+            TrafficNetworkSnapshot(NetworkType.WIFI, "Factory-WiFi"),
+            c.connectedSessionNetworkSnapshot(),
+        )
+
+        currentSsid = "Changed-WiFi"
+        c.disconnectNow()
+        withTimeoutOrNull(2_000) {
+            while (sink.records.none { it.eventType == HistoryEventType.QUALITY_REJECTED }) delay(10)
+        }
+
+        val rejection = sink.records.single { it.eventType == HistoryEventType.QUALITY_REJECTED }
+        assertEquals("Factory-WiFi", rejection.wifiSsid)
+        assertEquals(NetworkType.WIFI, rejection.networkType)
+    }
+
+    @Test
+    fun `connection loss uses the connected tunnel SSID after WiFi changes`() = runBlocking {
+        val adapter = RecordingAdapter()
+        val sink = RecordingSink()
+        var currentSsid: String? = "Factory-WiFi"
+        val c = controller(
+            newScope(),
+            adapter,
+            listOf(server("s1")),
+            sink = sink,
+            wifiSsidProvider = { currentSsid },
+        )
+
+        c.start()
+        val terminal = c.awaitTerminal()
+        assertTrue("expected Connected, got $terminal", terminal is AutoModeState.Connected)
+
+        currentSsid = "Changed-WiFi"
+        c.onUnexpectedDisconnectForTests()
+        withTimeoutOrNull(2_000) {
+            while (sink.records.none { it.eventType == HistoryEventType.CONNECTION_LOST }) delay(10)
+        }
+        c.stop()
+
+        val loss = sink.records.single { it.eventType == HistoryEventType.CONNECTION_LOST }
+        assertEquals("Factory-WiFi", loss.wifiSsid)
+        assertEquals(NetworkType.WIFI, loss.networkType)
     }
 
     @Test

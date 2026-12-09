@@ -5,8 +5,8 @@
 > **Canonical repository name:** `SoftEthergai` (see §2.6 for local mirrors)
 **Branch:** `main`
 **HEAD:** `744767c` (`release: v2.4.14 (versionCode 147) - deep-audit remediation`), recorded 2026-10-31. The v1.0.64–v1.0.77 work is recorded in §12.8–§12.11; §1.6.x entries keep their original HEAD fields as history.
-**Document version:** 1.0.77
-**Last updated:** 2026-10-31
+**Document version:** 1.0.79
+**Last updated:** 2026-12-08
 
 > **Document status:** This is a living specification created from the read-only audit completed at lifecycle stage F.28AD-B. It captures the verified repository state, the architecture that was audited, the F.28-family defect history, the current native-lifetime and teardown-completion design, and the open requirements (including F.28AA, which is completed). All source files were inspected at HEAD; no code or configuration was modified in producing this document.
 
@@ -7783,3 +7783,299 @@ Verified: `versionCode 155` / `versionName 2.4.21`, no `application-debuggable`
 on any asset, one certificate on all five, `zipalign -c -v 4` clean, ABI gate
 PASSED. Existing installations need one uninstall because the signing identity
 changed; `app-update/version.json` now tracks `155 / 2.4.21`.
+
+
+## 12.18 — SSID-aware Auto Mode ranking: agreed requirements and remaining verification (2026-12-08)
+
+This section records the product decisions and verification obligations for the
+SSID-aware server-ranking work on
+`feature/wifi-ssid-aware-server-ranking` (PR #16). These requirements are
+deliberate and must not be silently changed during later refactoring or branch
+integration.
+
+### 12.18.1 — User-approved ranking policy
+
+1. **Exact current SSID match has first preference within equal quality.** A server with a
+   traffic-qualified successful session recorded on the same exact Wi-Fi SSID
+   as the current connection ranks ahead of servers whose successful history
+   belongs only to other Wi-Fi networks, but only when their behavioural quality
+   is equal. SSID history must never move a lower-quality server ahead of a
+   server with better traffic-qualified measurements.
+2. **Other Wi-Fi history is the second tier.** A server with qualified success
+   on a different known SSID ranks after same-SSID successes.
+3. **New or untested servers follow the known-success tiers.** Missing history
+   is neutral within the general behavioural ranking; it must not be fabricated
+   into a success or failure.
+4. **Keep protocol preference global by network type.** There are only the
+   existing general Wi-Fi and cellular protocol-priority profiles. Do not
+   introduce a separate protocol-priority order for every SSID.
+5. **Behavioural quality remains the primary ranking authority.**
+   The existing evidence-based ranking (traffic-qualified successful sessions,
+   cumulative real traffic, average throughput and peak throughput) remains the
+   quality basis. SSID evidence may only break ties inside an equal-quality
+   window; it must not reorder candidates across quality windows. CSV/HTML publisher metrics and ping must not become ranking
+   substitutes.
+6. **Do not attribute ambiguous network identity.** A missing, hidden,
+   blank, placeholder, or otherwise unknown SSID must never be treated as an
+   exact match to a stored SSID. In that case, fall back safely to general
+   Wi-Fi ranking; do not borrow another network's SSID history.
+7. **Failure attribution must remain conservative.** Only a valid,
+   server-attributed failure on the matching SSID may weaken that server's
+   same-SSID preference. Local errors, timeouts not attributable to the
+   selected server, user cancellation, and device/network-wide failures must
+   not be misclassified as proof that the server is bad.
+
+### 12.18.2 — SSID privacy, consent and Android permission behaviour
+
+- SSID recording is optional and must remain disabled until the user explicitly
+  opts in through Settings.
+- Explain the purpose before requesting Android permission. Do not request
+  location permission merely because the app starts or Auto Mode runs.
+- If permission is denied or later revoked, disable SSID recording and use
+  general Wi-Fi ranking without blocking VPN connection or Auto Mode.
+- Read the current SSID only when Android provides a usable value and the
+  required permission/consent is present. Normalize platform formatting
+  (including surrounding quotes) and reject unknown placeholders such as
+  `<unknown ssid>`; never substitute BSSID, MAC address, or another identifier
+  as if it were the SSID.
+- Store only the SSID value needed for the user's opt-in history feature.
+  Do not expose SSID values in public diagnostics, analytics, or routine logs.
+- Switching Wi-Fi networks must change the exact-SSID history context without
+  mixing records across networks. Cellular and unknown-network histories
+  remain separate from Wi-Fi histories.
+
+- Test that a same-SSID success can reorder candidates only inside an equal-behavioural-quality window and can never override stronger measured traffic quality.
+
+### 12.18.3 — Required implementation and regression checks
+
+Before PR #16 is considered ready for merge, verify all of the following:
+
+- Trace the complete SSID path: Android permission and consent, live SSID
+  acquisition, normalization, network-type classification, Auto Mode provider
+  wiring, history-event recording, Room persistence, and ranking query.
+- Confirm that a network handover during a run cannot attach a result to the
+  wrong SSID; use the network identity applicable to the actual attempt/event.
+- Confirm that null/unknown SSID uses general Wi-Fi history and cannot match
+  any stored exact-SSID bucket.
+- Test same-SSID success ahead of other-SSID success, other-SSID success ahead
+  of new/untested candidates, and behavioural quality ordering within each
+  tier.
+- Test permission denied, permission revoked in Settings, consent disabled,
+  Android returning an unknown SSID, and Wi-Fi-to-cellular handover.
+- Verify failure classification: server-attributed failure may affect that
+  server's matching-SSID preference; local/network-wide/cancelled outcomes do
+  not.
+- Keep the existing two global protocol-priority profiles (Wi-Fi and cellular);
+  add no per-SSID protocol-order settings or migration.
+- Run the complete relevant JVM test suite and Android build/CI. Report exact
+  test totals and failures; do not mark the feature verified from compilation
+  alone. Physical-device validation of SSID visibility and permission behaviour
+  remains a separate evidence requirement.
+
+### 12.18.4 — Branch integration rule
+
+The older branch `feature/ssid-aware-auto-mode-profiles` must not be merged
+wholesale. It is substantially behind the current development line and
+contains a per-SSID protocol-profile concept that the project owner rejected.
+Review it only for isolated, demonstrably compatible fixes or tests. Preserve
+the global Wi-Fi/cellular protocol profiles and the ranking policy above.
+Integrate compatible changes selectively, with tests, onto
+`feature/wifi-ssid-aware-server-ranking`; do not modify `main` or merge PR #16
+without explicit approval.
+
+### 12.18.5 — Earlier verification snapshot (superseded by later CI)
+
+- PR #16 remains a draft and is not merged.
+- An earlier run reported one failure in
+  `AutoModeNextServerIdentityTest.theAttemptTimeoutIsReadFreshPerAttempt`.
+  That failure was subsequently resolved: Android CI run **#733** completed
+  successfully on commit `111dff40f5a74ec4e2ddd95ac8816f898fbca6af`.
+- The Settings flow contains explicit app-level consent and an Android
+  permission request. The initial traffic-sample snapshot was not sufficient
+  for Controller history; §12.18.7 records the subsequent per-attempt and
+  connected-session history attribution fix.
+- No physical-device SSID validation is recorded by this section.
+- Emergency-source semantics have since been clarified and implemented as
+  bootstrap-only in §12.19; they are no longer a routine fallback priority.
+
+### 12.18.6 — Traffic-session network identity snapshot (2026-12-08)
+
+A verified Auto Mode tunnel now captures its physical network identity once when
+the Connected state is published. The snapshot contains the classified network
+type and, only for Wi-Fi, the consent/permission-gated SSID value. Every traffic
+monitor sample for that tunnel uses this immutable snapshot.
+
+A later Wi-Fi-to-cellular transition, roaming event, or SSID change therefore
+cannot relabel samples from the already-running traffic session. If the SSID is
+unavailable at capture time, it remains null for that session; the monitor does
+not retry the read and guess a later network identity. Cellular and UNKNOWN
+sessions never store an SSID.
+
+Implementation:
+- `TrafficNetworkSnapshot` is the immutable capture boundary.
+- `AutoModeController` captures the session snapshot before publishing Connected.
+  `AutoModeEngine` reuses that exact immutable snapshot for every
+  `THROUGHPUT_SAMPLE`; it does not perform a second SSID read that could race a
+  Wi-Fi handover.
+- `TrafficNetworkSnapshotTest` covers network changes after capture,
+  unavailable SSID, cellular isolation, and a failed network-type read.
+
+Verification status: the targeted tests and full Android CI run **#733**
+completed successfully on commit `111dff40f5a74ec4e2ddd95ac8816f898fbca6af`.
+This establishes automated verification for that branch snapshot only;
+physical-device validation of SSID permission/visibility and network
+transitions remains required. The later emergency-bootstrap changes in §12.19
+are outside the scope of CI #733. This change does not alter protocol
+selection, ranking policy, connection timeout behaviour, or `main`.
+
+
+## 12.19 — Emergency server sources are bootstrap-only (2026-12-08)
+
+This section records the owner's explicit product decision. It supersedes any
+older wording in this document or `SERVER_SOURCE_ARCHITECTURE.md` that describes
+emergency CSV sources as a routine fallback whenever a live refresh fails.
+
+### 12.19.1 — Intended purpose and activation conditions
+
+Emergency CSV sources exist only to recover an **empty local server list** so
+the user can obtain an initial usable server and connect to the uncensored
+Internet. Expected cases are:
+
+1. First application launch, before any server has been downloaded.
+2. The user deliberately removes every server from the local list.
+3. Application data is cleared, removing the locally stored server list.
+
+Emergency sources are **not** a general-purpose backup for ordinary refresh
+failures. If the app already has any locally stored VPN Gate server, any enabled legacy
+manual server, or any imported CSV server, a failed, blocked, partial, or
+rejected routine refresh must preserve the existing list and must not request
+emergency CSV URLs. This remains true even when the primary source returns no
+records. A populated local list is not a reason to invoke emergency sources.
+
+The eligibility check must fail closed: if the app cannot reliably determine
+whether local servers exist, it must not assume the list is empty and start an
+emergency request.
+
+### 12.19.2 — Network routing
+
+Emergency bootstrap must not introduce a special physical-network bypass.
+It uses the existing default network routing of the application. In
+particular, do not bind emergency requests to a NOT_VPN/physical network merely
+because an ordinary fetch failed while a VPN is active. The normal collector
+routing policy remains authoritative.
+
+### 12.19.3 — Settings behaviour and user-facing explanation
+
+The Settings section is named **Emergency Bootstrap Sources**. It allows the
+user to enable/disable configured sources, remove them, restore the bundled
+default source, and add another HTTP(S) CSV source. Its description must make
+the empty-list-only rule explicit and must state that routine update failures
+do not trigger emergency requests while saved servers exist.
+
+The default source remains preconfigured and enabled on a fresh installation.
+Removing it is a deliberate user choice; it is not silently recreated by the
+one-shot seed. The explicit **Restore default source** action remains the way
+to add it again.
+
+### 12.19.4 — Implementation and regression requirements
+
+- Enforce the empty-list rule at the shared emergency-fetch boundary so both
+  `VpnServerRepository` and the legacy `ServerListUpdater` emergency hook
+  obey the same policy.
+- Consider both persisted VPN Gate rows and enabled manual-server rows when
+  deciding whether the user already has a usable local list.
+- Do not issue emergency HTTP requests when either category contains a row.
+- An empty local list may need bootstrap even when the primary collector returns
+  a non-empty but unusable/truncated response. If the primary candidate has no
+  usable rows or is rejected by `DatasetIntegrity`, the updater may make one
+  emergency attempt, but only while the local list is empty. A primary network
+  exception or empty response may use the same one-shot recovery path.
+- When primary and emergency rows are both available, combine and deduplicate
+  them before the common acceptance check; do not write the partial primary
+  result first and do not let emergency rows bypass validation.
+- Keep normal dataset validation and the existing safe-write/preservation
+  rules; emergency data must not gain privileged acceptance.
+- Regression coverage must prove that an empty list can use configured
+  emergency sources, while a populated VPN Gate list, enabled legacy manual
+  list, or imported manual list suppresses the request.
+  `EmergencyBootstrapPolicyTest` covers these eligibility cases, and T-NEW-82
+  pins the shared-fetch guard.
+  Eligibility-query failures fail closed, and coroutine cancellation must be
+  propagated rather than swallowed. `ServerListUpdaterTest` also covers
+  recovery from a non-empty-but-too-small primary response, an unusable
+  non-empty response, and suppression when the local list is populated.
+  Settings copy must describe the actual behaviour.
+- Keep this bootstrap feature separate from routine mirror/API discovery and
+  from the normal VPN/physical transport selection.
+- Current multi-source behaviour is to fetch all enabled emergency URLs
+  sequentially and aggregate their valid records before validation. There is
+  no first-success short-circuit. Preserve this as the current behaviour unless
+  a separate product decision changes it; the bootstrap-only eligibility rule
+  does not itself change source aggregation.
+
+Implementation has been updated on
+`feature/wifi-ssid-aware-server-ranking`: the shared
+`ServerListUpdates.emergencyRecords()` boundary checks the Room VPN Gate row
+count and enabled manual-server rows before reading configured source URLs.
+The repository ladder performs the same eligibility check before entering the
+emergency rung. Targeted regression tests and CI verification are tracked by
+the corresponding branch commits; physical-device first-launch and
+all-servers-removed validation remain required before release.
+
+
+### 12.18.7 — Auto Mode history network identity (2026-12-08)
+
+Auto Mode history events now use the network identity captured for the
+operation they describe, rather than re-reading the current SSID when an
+asynchronous database write happens.
+
+- The run's ranking context captures network type and SSID together through
+  the safe snapshot helper; failed/permission-denied SSID reads become null.
+- Every protocol attempt captures its own network type and Wi-Fi SSID
+  immediately before dialing. All attempt outcomes use that immutable pair,
+  including the known-good fast path.
+- `SERVER_ABANDONED` uses the last protocol attempt's network snapshot; it no
+  longer calls `safeNetworkType()` or reads the current SSID at abandonment.
+- A verified Connected tunnel captures a separate session snapshot before
+  publishing the Connected state.
+- `QUALITY_REJECTED` and `CONNECTION_LOST` use that connected-session
+  snapshot, even if Wi-Fi changes before their asynchronous history writes.
+- Cellular and UNKNOWN snapshots never carry an SSID. An unavailable or
+  permission-denied Wi-Fi SSID remains null; no later read guesses it.
+- `recordHistory` now accepts an explicit SSID and never calls
+  `wifiSsidProvider()` itself.
+
+Regression tests in `AutoModeHistoryRecordingTest` change the provided SSID
+after a fast/normal attempt begins and after a tunnel connects, then assert
+that attempt, abandonment, quality-rejection, and connection-loss records
+retain the original SSID.
+Automated CI and physical-device network-transition validation are tracked
+separately; no claim of physical-device verification is made here.
+
+### 12.18.8 — Dedicated server-history database redesign (2026-12-09)
+
+The approved architecture and acceptance criteria for separating Auto Mode
+performance history from essential application data are recorded in
+[`docs/SERVER_HISTORY_DATABASE_REDESIGN.md`](docs/SERVER_HISTORY_DATABASE_REDESIGN.md).
+
+The primary Room database must retain the server list, manual servers,
+excluded applications and emergency-source configuration. Only the legacy
+history tables are to be removed from that database through a targeted
+versioned migration. A new independent history database starts empty at
+version 1; legacy history is intentionally not migrated. Destructive schema
+recreation is permitted only for this dedicated history database.
+
+The new design must retain protocol/network-specific ranking evidence,
+qualified real-traffic successes, attributable failures, and opt-in
+SSID-specific Wi-Fi evidence. SSID opt-out or permission revocation must
+clear all stored SSID values. Diagnostic events and throughput samples must
+have bounded retention without pruning aggregate ranking evidence.
+
+**Status:** Phase 1 implementation is on the development branch: primary
+database version 18 removes only the legacy history tables; a dedicated
+version-1 history database starts empty; SSID ranking evidence is aggregated
+separately; diagnostic and throughput rows have bounded retention. Regression
+tests were added for migration ownership, database definition, SSID cleanup
+and bounded diagnostics. CI/KSP verification and physical-device validation
+remain outstanding. The pull request must remain unmerged until explicitly
+approved by the user.

@@ -2,6 +2,7 @@ package vn.unlimit.vpngate.automode
 
 import vn.unlimit.vpngate.history.NetworkType
 import vn.unlimit.vpngate.history.ServerHistoryView
+import vn.unlimit.vpngate.history.ServerWifiSsidHistoryView
 
 /**
  * F.29 §10 — the history-aware ordering, as a **tie-break inside equal quality**.
@@ -81,6 +82,23 @@ internal fun historyTierOf(view: ServerHistoryView?, network: NetworkType): Hist
 }
 
 /**
+ * Wi-Fi SSID evidence tier used only to break equal-quality ranking ties.
+ * 0 = qualified success on this exact SSID (not superseded by a server failure),
+ * 1 = qualified success on another Wi-Fi SSID,
+ * 2 = new, unexplored, or invalidated on this SSID with no other-Wi-Fi success.
+ */
+internal fun wifiSsidTierOf(
+    candidate: AutoModeCandidate,
+    wifiSsidHistory: Map<String, ServerWifiSsidHistoryView>,
+): Int {
+    val host = candidate.hostname?.trim()?.takeIf { it.isNotEmpty() } ?: return 2
+    val evidence = wifiSsidHistory[host] ?: return 2
+    val success = evidence.lastQualifiedSuccessAt
+    if (success != null && (evidence.lastServerFailureAt == null || evidence.lastServerFailureAt < success)) return 0
+    return if (evidence.lastOtherWifiSuccessAt != null) 1 else 2
+}
+
+/**
  * A **total, transitive** comparator over the history keys.
  *
  * It has to be transitive: `sortedWith` delegates to TimSort, which throws
@@ -93,9 +111,48 @@ internal fun historyTierOf(view: ServerHistoryView?, network: NetworkType): Hist
 internal fun historyComparator(
     history: Map<String, ServerHistoryView>,
     network: NetworkType,
+    wifiSsidHistory: Map<String, ServerWifiSsidHistoryView> = emptyMap(),
 ): Comparator<AutoModeCandidate> = Comparator { left, right ->
-    val a = history.viewOf(left)
-    val b = history.viewOf(right)
+    fun adjustedForWifiFallback(candidate: AutoModeCandidate): ServerHistoryView? {
+        val view = history.viewOf(candidate) ?: return null
+        val host = candidate.hostname?.trim().orEmpty()
+        val exact = wifiSsidHistory[host] ?: return view
+        val success = exact.lastQualifiedSuccessAt
+        val invalidated = success != null && exact.lastServerFailureAt != null &&
+            exact.lastServerFailureAt >= success
+        // Do not let the aggregate Wi-Fi counters resurrect a stale success
+        // from this very SSID after its later attributable failure.
+        return if (network == NetworkType.WIFI && invalidated && exact.lastOtherWifiSuccessAt == null) {
+            view.copy(
+                successCount = (view.successCount - view.wifiSuccessCount).coerceAtLeast(0),
+                wifiSuccessCount = 0,
+            )
+        } else view
+    }
+    val a = if (network == NetworkType.WIFI && wifiSsidHistory.isNotEmpty()) adjustedForWifiFallback(left) else history.viewOf(left)
+    val b = if (network == NetworkType.WIFI && wifiSsidHistory.isNotEmpty()) adjustedForWifiFallback(right) else history.viewOf(right)
+
+    if (network == NetworkType.WIFI && wifiSsidHistory.isNotEmpty()) {
+        val leftTier = wifiSsidTierOf(left, wifiSsidHistory)
+        val rightTier = wifiSsidTierOf(right, wifiSsidHistory)
+        if (leftTier != rightTier) return@Comparator leftTier.compareTo(rightTier)
+
+        // In the three explicit Wi-Fi tiers, compare recency only within the
+        // same proven-success tier. Tier 2 deliberately remains stable quality
+        // order: cellular history or a stale same-SSID success must not displace
+        // an unexplored server ahead of the Wi-Fi evidence tiers.
+        if (leftTier == 0 || leftTier == 1) {
+            fun successAt(candidate: AutoModeCandidate): Long {
+                val host = candidate.hostname?.trim().orEmpty()
+                val evidence = wifiSsidHistory[host] ?: return 0L
+                return if (leftTier == 0) evidence.lastQualifiedSuccessAt ?: 0L
+                else evidence.lastOtherWifiSuccessAt ?: 0L
+            }
+            val recency = successAt(right).compareTo(successAt(left))
+            if (recency != 0) return@Comparator recency
+        }
+        return@Comparator 0
+    }
 
     val byTier = historyTierOf(a, network).ordinal.compareTo(historyTierOf(b, network).ordinal)
     if (byTier != 0) return@Comparator byTier

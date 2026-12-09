@@ -20,6 +20,7 @@ import org.junit.Test
 import vn.unlimit.vpngate.data.model.VpnPortSource
 import vn.unlimit.vpngate.history.NetworkType
 import vn.unlimit.vpngate.history.ServerHistoryView
+import vn.unlimit.vpngate.history.ServerWifiSsidHistoryView
 import java.io.File
 
 /**
@@ -4574,6 +4575,64 @@ val sstp = AutoModeCandidate(
             )
         }
     
+        @Test
+        fun exactSsidHistoryNeverOverridesBetterMeasuredTrafficQuality() {
+            val priorities = listOf(AutoModeProtocol.SOFTETHER_TCP)
+            val exactSsid = candidateWith("exact-ssid", seTcp = 443)
+            val otherWifi = candidateWith("other-wifi", seTcp = 443)
+            val samples = mapOf(
+                "exact-ssid\u001fSOFTETHER_TCP" to ThroughputRankingSample(1, 1_000L, 1_000L, 2_000L),
+                "other-wifi\u001fSOFTETHER_TCP" to ThroughputRankingSample(3, 30_000L, 30_000L, 40_000L),
+            )
+            val c = controller(servers = emptyList(), priorities = priorities)
+            val ranked = with(c) {
+                listOf(exactSsid, otherWifi)
+                    .withMeasuredThroughput(priorities, emptyMap(), samples)
+                    .sortedForAutoConnect(
+                        network = NetworkType.WIFI,
+                        wifiSsidHistory = mapOf(
+                            "exact-ssid" to ServerWifiSsidHistoryView("exact-ssid", 900L, null, null),
+                            "other-wifi" to ServerWifiSsidHistoryView("other-wifi", null, null, 800L),
+                        ),
+                    )
+            }
+            assertEquals(
+                "traffic-qualified quality remains stronger than an exact-SSID preference",
+                listOf("other-wifi", "exact-ssid"),
+                ranked.map { it.hostname },
+            )
+        }
+
+        @Test
+        fun exactSsidPreferenceBreaksOnlyEqualMeasuredQualityTies() {
+            val priorities = listOf(AutoModeProtocol.SOFTETHER_TCP)
+            val exactSsid = candidateWith("exact-ssid", seTcp = 443)
+            val otherWifi = candidateWith("other-wifi", seTcp = 443)
+            val unexplored = candidateWith("unexplored", seTcp = 443)
+            val sameSample = ThroughputRankingSample(2, 20_000L, 10_000L, 15_000L)
+            val samples = mapOf(
+                "exact-ssid\u001fSOFTETHER_TCP" to sameSample,
+                "other-wifi\u001fSOFTETHER_TCP" to sameSample,
+                "unexplored\u001fSOFTETHER_TCP" to sameSample,
+            )
+            val c = controller(servers = emptyList(), priorities = priorities)
+            val ranked = with(c) {
+                listOf(unexplored, otherWifi, exactSsid)
+                    .withMeasuredThroughput(priorities, emptyMap(), samples)
+                    .sortedForAutoConnect(
+                        network = NetworkType.WIFI,
+                        wifiSsidHistory = mapOf(
+                            "exact-ssid" to ServerWifiSsidHistoryView("exact-ssid", 900L, null, null),
+                            "other-wifi" to ServerWifiSsidHistoryView("other-wifi", null, null, 800L),
+                        ),
+                    )
+            }
+            assertEquals(
+                listOf("exact-ssid", "other-wifi", "unexplored"),
+                ranked.map { it.hostname },
+            )
+        }
+
         @Test
         fun eachProtocolKeepsItsOwnMeasuredProfileAndBestEnabledProfileIsUsed() {
             val priorities = listOf(AutoModeProtocol.SOFTETHER_TCP, AutoModeProtocol.OPENVPN_TCP)

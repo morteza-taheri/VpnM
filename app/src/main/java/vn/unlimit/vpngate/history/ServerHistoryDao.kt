@@ -7,7 +7,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 
 /**
- * F.29 — the only writer of the three history tables.
+ * F.29 — the only writer of the server-history tables.
  *
  * The single write path is [record]: it reads the current rows, applies the pure
  * arithmetic in [HistoryCounters], upserts both summaries and appends one event,
@@ -62,6 +62,31 @@ interface ServerHistoryDao {
     )
     fun historyViews(): List<ServerHistoryView>
 
+    /** SSID ranking reads the compact aggregate, never the diagnostic event log. */
+    @Query(
+        "SELECT target.hostName AS hostName, " +
+            "target.lastQualifiedSuccessAt AS lastQualifiedSuccessAt, " +
+            "target.lastServerFailureAt AS lastServerFailureAt, " +
+            "(SELECT MAX(other.lastQualifiedSuccessAt) FROM server_history_wifi_ssid AS other " +
+            "WHERE other.hostName = target.hostName AND other.wifiSsid != :ssid) AS lastOtherWifiSuccessAt " +
+            "FROM server_history_wifi_ssid AS target WHERE target.wifiSsid = :ssid",
+    )
+    fun wifiSsidHistoryViews(ssid: String): List<ServerWifiSsidHistoryView>
+
+    @Query("SELECT * FROM server_history_wifi_ssid WHERE hostName = :hostName AND wifiSsid = :ssid")
+    fun wifiSsidSummary(hostName: String, ssid: String): ServerHistoryWifiSsidSummary?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun upsertWifiSsidSummary(row: ServerHistoryWifiSsidSummary)
+
+    /** Keep at most ten recently observed SSIDs per server. */
+    @Query(
+        "DELETE FROM server_history_wifi_ssid WHERE hostName = :hostName " +
+            "AND wifiSsid NOT IN (SELECT wifiSsid FROM server_history_wifi_ssid " +
+            "WHERE hostName = :hostName ORDER BY lastObservedAt DESC, wifiSsid ASC LIMIT 10)",
+    )
+    fun pruneWifiSsidSummaries(hostName: String)
+
     /** Latest throughput windows for one physical network; bounded to recent observations. */
     @Query(
         "SELECT hostName AS hostName, protocol AS protocol, networkType AS networkType, " +
@@ -107,13 +132,31 @@ interface ServerHistoryDao {
     )
     fun eventsFor(hostName: String, limit: Int): List<ServerHistoryEvent>
 
-    /** Most recently observed distinct Wi-Fi names for one server, bounded by the requested limit. */
+    /** Most recently observed distinct Wi-Fi names from the bounded aggregate. */
     @Query(
-        "SELECT wifiSsid FROM server_history_event WHERE hostName = :hostName " +
-            "AND networkType = 'WIFI' AND wifiSsid IS NOT NULL " +
-            "GROUP BY wifiSsid ORDER BY MAX(createdAt) DESC LIMIT :limit",
+        "SELECT wifiSsid FROM server_history_wifi_ssid WHERE hostName = :hostName " +
+            "ORDER BY lastObservedAt DESC LIMIT :limit",
     )
     fun wifiNamesFor(hostName: String, limit: Int): List<String>
+
+    @Query("UPDATE server_history_event SET wifiSsid = NULL WHERE wifiSsid IS NOT NULL")
+    fun clearEventWifiSsidValues(): Int
+
+    @Query("DELETE FROM server_history_wifi_ssid")
+    fun clearWifiSsidSummaries(): Int
+
+    /** Remove all SSID identifiers from both the diagnostic and aggregate stores. */
+    @Transaction
+    fun clearWifiSsidValues(): Int =
+        clearEventWifiSsidValues() + clearWifiSsidSummaries()
+
+    @Query(
+        "DELETE FROM server_history_event WHERE hostName = :hostName " +
+            "AND eventType != 'THROUGHPUT_SAMPLE' AND id NOT IN (" +
+            "SELECT id FROM server_history_event WHERE hostName = :hostName " +
+            "AND eventType != 'THROUGHPUT_SAMPLE' ORDER BY createdAt DESC, id DESC LIMIT 30)",
+    )
+    fun pruneDiagnosticEvents(hostName: String)
 
     @Query("SELECT COUNT(*) FROM server_history_event")
     fun eventCount(): Long
@@ -130,7 +173,7 @@ interface ServerHistoryDao {
     )
     fun countQualifiedTrafficSession(token: String): Int
 
-    /** Keep only the latest five throughput windows for one server/protocol/network tuple. */
+    /** Keep only the latest five throughput windows per server/protocol/network, across SSIDs. */
     @Query(
         "DELETE FROM server_history_event WHERE eventType = 'THROUGHPUT_SAMPLE' " +
             "AND hostName = :hostName AND protocol = :protocol AND networkType = :networkType " +
@@ -140,7 +183,10 @@ interface ServerHistoryDao {
     )
     fun pruneThroughputSamples(hostName: String, protocol: String, networkType: String)
 
-    @Query("DELETE FROM server_history_event WHERE eventType = 'THROUGHPUT_SAMPLE' AND createdAt < :before")
+    // Qualified SSID evidence is stored in server_history_wifi_ssid. The
+    // event rows are a bounded idempotency/diagnostic window; old unqualified
+    // samples also expire after the short retention window.
+    @Query("DELETE FROM server_history_event WHERE eventType = 'THROUGHPUT_SAMPLE' AND trafficSessionQualified = 0 AND createdAt < :before")
     fun pruneOldThroughputSamples(before: Long)
 
     // ---------------------------------------------------------------------
@@ -198,6 +244,7 @@ interface ServerHistoryDao {
                 val previousProtocol = protocolSummary(record.hostName, protocol)
                 HistoryCounters.nextProtocol(previousProtocol, success)?.let { upsertProtocol(it) }
             }
+            updateWifiSsidEvidence(record)
             insertEvent(ServerHistoryEvent.fromRecord(record))
             val current = performanceSummary(record.hostName, protocol, record.networkType.name)
                 ?: ServerPerformanceSummary(
@@ -217,6 +264,7 @@ interface ServerHistoryDao {
             )
             pruneThroughputSamples(record.hostName, protocol, record.networkType.name)
             pruneOldThroughputSamples(record.at - 7L * 24L * 60L * 60L * 1000L)
+            pruneDiagnosticEvents(record.hostName)
             return
         }
 
@@ -225,42 +273,68 @@ interface ServerHistoryDao {
         val existingProtocol = record.protocol?.let { protocolSummary(record.hostName, it) }
         HistoryCounters.nextProtocol(existingProtocol, record)?.let { upsertProtocol(it) }
 
+        updateWifiSsidEvidence(record)
         insertEvent(ServerHistoryEvent.fromRecord(record))
+        pruneDiagnosticEvents(record.hostName)
+    }
+
+    /**
+     * Persist the small amount of SSID evidence needed for ranking before the
+     * corresponding diagnostic event is eligible for pruning.
+     */
+    private fun updateWifiSsidEvidence(record: HistoryRecord) {
+        val ssid = record.wifiSsid?.takeIf { record.networkType == NetworkType.WIFI } ?: return
+        val qualifies = record.eventType == HistoryEventType.THROUGHPUT_SAMPLE &&
+            record.trafficSessionQualified
+        val isFailure = record.eventType == HistoryEventType.SERVER_ABANDONED &&
+            record.outcome == HistoryOutcome.FAILURE
+        if (!qualifies && !isFailure) return
+        val current = wifiSsidSummary(record.hostName, ssid)
+        upsertWifiSsidSummary(
+            ServerHistoryWifiSsidSummary(
+                hostName = record.hostName,
+                wifiSsid = ssid,
+                lastQualifiedSuccessAt = if (qualifies) maxOf(current?.lastQualifiedSuccessAt ?: 0L, record.at) else current?.lastQualifiedSuccessAt,
+                lastServerFailureAt = if (isFailure) maxOf(current?.lastServerFailureAt ?: 0L, record.at) else current?.lastServerFailureAt,
+                lastObservedAt = maxOf(current?.lastObservedAt ?: 0L, record.at),
+            ),
+        )
+        pruneWifiSsidSummaries(record.hostName)
     }
 
     /**
      * BLOCK v1.0.69 PART 1B — idempotent refresh-marker update for the accepted
-     * dataset, called inside the shared server-list transaction. Creates a
-     * zero-attempt summary row for a newly listed host (OD-6: zero attempts is
+     * dataset, called by markDatasetSeen inside the history-database
+     * transaction. Creates a zero-attempt summary row for a newly listed host
+     * (OD-6: zero attempts is
      * "no history", never "bad") and stamps `firstListedAt` only when absent;
      * always advances `lastRefreshSeenAt`. Never touches any counter.
      */
-    @Transaction
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    fun insertMissingSummaries(rows: List<ServerHistorySummary>)
+
+    @Query(
+        "UPDATE server_history_summary SET lastRefreshSeenAt = :marker, " +
+            "firstListedAt = IFNULL(firstListedAt, :marker), missedRefreshCount = 0 " +
+            "WHERE hostName IN (:hostNames)",
+    )
+    fun updateSeenSummaries(hostNames: List<String>, marker: Long): Int
+
     fun markSeen(hostNames: List<String>, marker: Long) {
-        for (raw in hostNames) {
-            val host = raw.trim()
-            if (host.isEmpty()) continue
-            val current = summary(host)
-            if (current == null) {
-                upsertSummary(
-                    ServerHistorySummary(
-                        hostName = host,
-                        firstListedAt = marker,
-                        lastRefreshSeenAt = marker,
-                    ),
+        val hosts = hostNames.map { it.trim() }.filter { it.isNotEmpty() }.distinct()
+        if (hosts.isEmpty()) return
+        // One bulk INSERT + one bulk UPDATE replaces the previous per-host
+        // read/upsert loop. Refreshing a large server list stays bounded.
+        insertMissingSummaries(
+            hosts.map { host ->
+                ServerHistorySummary(
+                    hostName = host,
+                    firstListedAt = marker,
+                    lastRefreshSeenAt = marker,
                 )
-            } else if (current.lastRefreshSeenAt != marker) {
-                upsertSummary(
-                    current.copy(
-                        lastRefreshSeenAt = marker,
-                        firstListedAt = current.firstListedAt ?: marker,
-                        // BLOCK v1.0.75 (D-8): being listed by an accepted fresh
-                        // refresh resets the absence counter.
-                        missedRefreshCount = 0,
-                    ),
-                )
-            }
-        }
+            },
+        )
+        updateSeenSummaries(hosts, marker)
     }
 
     /**
@@ -274,4 +348,15 @@ interface ServerHistoryDao {
             "WHERE lastRefreshSeenAt IS NULL OR lastRefreshSeenAt < :marker",
     )
     fun incrementMissedRefresh(marker: Long)
+
+    /**
+     * One atomic history-database transaction for accepted fresh server-list
+     * observations. This is deliberately independent of the primary server
+     * list transaction now that history has its own database.
+     */
+    @Transaction
+    fun markDatasetSeen(hostNames: List<String>, marker: Long) {
+        markSeen(hostNames, marker)
+        incrementMissedRefresh(marker)
+    }
 }

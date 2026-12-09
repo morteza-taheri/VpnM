@@ -305,6 +305,98 @@ class ServerListUpdaterTest {
         assertEquals(ServerListUpdater.Outcome.Updated(12), updater.update())
     }
 
+    // ------------------------------------ empty-list emergency bootstrap
+
+    @Test
+    fun `a non-empty but too-small first response is supplemented by emergency bootstrap`() = runBlocking {
+        val store = FakeStore()
+        val primary = servers("partial-primary-row")
+        val emergency = serversN(12, "bootstrap")
+        var emergencyCalls = 0
+        val updater = ServerListUpdater(
+            fetch = { primary },
+            store = store,
+            emergencyFetch = {
+                emergencyCalls++
+                emergency
+            },
+        )
+
+        val outcome = updater.update()
+
+        assertEquals(ServerListUpdater.Outcome.Updated(13), outcome)
+        assertEquals("the emergency source is attempted exactly once", 1, emergencyCalls)
+        assertEquals(
+            "the partial primary response must not prevent bootstrap rows from being used",
+            (listOf("partial-primary-row") + (1..12).map { "bootstrap-$it" }).toSet(),
+            store.items.map { it.hostName }.toSet(),
+        )
+    }
+
+    @Test
+    fun `a primary network exception can be recovered on an empty local list`() = runBlocking {
+        val store = FakeStore()
+        var emergencyCalls = 0
+        val updater = ServerListUpdater(
+            fetch = { throw java.net.SocketTimeoutException("primary timeout") },
+            store = store,
+            emergencyFetch = {
+                emergencyCalls++
+                serversN(12, "bootstrap-after-timeout")
+            },
+        )
+
+        val outcome = updater.update()
+
+        assertEquals(ServerListUpdater.Outcome.Updated(12), outcome)
+        assertEquals(1, emergencyCalls)
+        assertEquals((1..12).map { "bootstrap-after-timeout-$it" }, store.items.map { it.hostName })
+    }
+
+    @Test
+    fun `a populated local list suppresses emergency retry after a rejected response`() = runBlocking {
+        val existing = serversN(12, "existing")
+        val store = FakeStore(existing)
+        var emergencyCalls = 0
+        val updater = ServerListUpdater(
+            fetch = { servers("truncated-primary-row") },
+            store = store,
+            emergencyFetch = {
+                emergencyCalls++
+                serversN(12, "must-not-be-used")
+            },
+        )
+
+        val outcome = updater.update()
+
+        assertEquals(
+            ServerListUpdater.Outcome.Preserved(ServerListUpdater.Reason.DEGRADED_DATASET, 12),
+            outcome,
+        )
+        assertEquals("a populated local list must never trigger bootstrap", 0, emergencyCalls)
+        assertEquals(existing.map { it.hostName }, store.items.map { it.hostName })
+    }
+
+    @Test
+    fun `an unusable non-empty first response can be recovered by emergency bootstrap`() = runBlocking {
+        val store = FakeStore()
+        var emergencyCalls = 0
+        val updater = ServerListUpdater(
+            fetch = { listOf(blank()) },
+            store = store,
+            emergencyFetch = {
+                emergencyCalls++
+                serversN(12, "recovered")
+            },
+        )
+
+        val outcome = updater.update()
+
+        assertEquals(ServerListUpdater.Outcome.Updated(12), outcome)
+        assertEquals(1, emergencyCalls)
+        assertEquals((1..12).map { "recovered-$it" }, store.items.map { it.hostName })
+    }
+
     // ------------------------------------------------------- concurrency
 
     @Test

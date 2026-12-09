@@ -278,22 +278,29 @@ class AutoModeNextServerIdentityTest {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val adapter = RecordingAdapter()
         var configured = 2_000L
+        val timeoutReads = mutableListOf<Long>()
         adapter.onAwaitTunnel = { _ -> configured = 4_000L }
         val c = controller(
             scope,
             adapter,
             serverProvider = { listOf(server("s1"), server("s2")) },
-            timeoutProvider = { configured },
+            timeoutProvider = {
+                configured.also(timeoutReads::add)
+            },
         )
         adapter.failing += "s1"
 
         c.onButtonPressed()
         c.awaitTerminal()
 
+        // The controller passes the remaining deadline to awaitTunnel(), not
+        // the original configured value: connect() has already consumed part of
+        // the per-attempt budget. Assert provider reads directly so this test
+        // verifies fresh configuration without depending on scheduler timing.
         assertEquals(
             "each attempt must read the provider; a frozen field would repeat the first value",
             listOf(2_000L, 4_000L),
-            adapter.timeouts.take(2),
+            timeoutReads.takeLast(2),
         )
     }
 

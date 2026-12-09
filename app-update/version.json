@@ -1,7 +1,7 @@
 {
   "schema_version": "1.0",
-  "versionCode": 162,
-  "versionName": "2.4.28",
+  "versionCode": 163,
+  "versionName": "2.4.29",
   "releasePageUrl": "https://github.com/morteza-taheri/VpnM/releases",
-  "notes": "Hardens traffic accounting by rejecting stale SoftEther session callbacks, serializing persisted traffic updates, and protecting rate/counter arithmetic from overflow. Improves server sorting and filtering controls. Adds optional, consent-based local Wi-Fi SSID recording to server history with Android permission checks, automatic disable on permission revocation, and a non-destructive Room database migration. Existing VPN routing and connection behavior remain independent of SSID recording."
+  "notes": "Separates server ranking history into its own bounded Room database while preserving essential app data in the primary database. Improves Auto Mode ranking with network-aware Wi-Fi SSID history and qualified traffic evidence. SSID recording remains opt-in and is fully cleared when disabled. Includes database retention limits and migration coverage. Existing VPN routing and connection behavior remain independent of SSID recording."
 }

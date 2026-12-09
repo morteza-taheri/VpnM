@@ -29,16 +29,16 @@ import vn.unlimit.vpngate.models.VPNGateItem
  *    same server as the table's first row, i.e. the emergency file overlaps
  *    the stored dataset rather than replacing it.
  *
- * So the merge was already correct (`mergeAll`, because the emergency rung
- * leaves the origin flag false) and the loss happened **one refresh later**:
- * the emergency run promoted its own 170-row subset to last-known-good, and
- * the next run that had to fall back to the snapshot (`loadSnapshot`,
- * `fromCache = true`) replaced the table with that subset wholesale.
+ * The production emergency rung marks its origin as supplementary, so the
+ * single write uses `mergeFallback`, not the fresh-observation `mergeAll`
+ * path. That preserves stored quality/retention metadata and never prunes
+ * servers omitted by the emergency excerpt. The separate promotion bug was
+ * that the emergency run then overwrote last-known-good with its 170-row
+ * subset; the next cache fallback replaced the table with that subset.
  *
- * The fix is at the promotion site in [ServerListUpdater.update]: a dataset
- * supplied by the emergency rung is never written to last-known-good. These
- * tests pin both halves — the merge that was already right, and the promotion
- * that was not.
+ * The fix at the promotion site in [ServerListUpdater.update] prevents an
+ * emergency dataset from becoming last-known-good. These tests now exercise
+ * the actual fallback merge semantics as well as the no-promotion invariant.
  */
 class EmergencyMergeRetentionTest {
 
@@ -141,7 +141,7 @@ class EmergencyMergeRetentionTest {
         dao.rows = storedDataset()
         val before = dao.rows.map { it.hostName }.toSet()
 
-        mergeAll(dao, emergencyDataset(), emptyList(), now = 1_000L, cap = 500)
+        mergeFallback(dao, emergencyDataset(), emptyList(), now = 1_000L)
 
         val after = dao.rows.map { it.hostName }.toSet()
         assertEquals(
@@ -160,12 +160,12 @@ class EmergencyMergeRetentionTest {
         dao.rows = (1..261).map { row("stored-$it", lastSeenAt = 500L) }
         val firstSeen = dao.rows.associate { it.hostName to it.firstSeenAt }
 
-        mergeAll(dao, emergencyDataset(), emptyList(), now = 9_000L, cap = 500)
+        mergeFallback(dao, emergencyDataset(), emptyList(), now = 9_000L)
 
         val byHost = dao.rows.associateBy { it.hostName }
-        // Refreshed: an overlapping row takes the new observation timestamp…
-        assertEquals(9_000L, byHost.getValue("stored-1").lastSeenAt)
-        // …but keeps the moment it was first seen.
+        // Emergency data is supplementary, not a fresh observation: both
+        // retention timestamps on an existing row remain unchanged.
+        assertEquals(500L, byHost.getValue("stored-1").lastSeenAt)
         assertEquals(firstSeen.getValue("stored-1"), byHost.getValue("stored-1").firstSeenAt)
         // Added: a server only the emergency file knew about.
         assertTrue(byHost.containsKey("emergency-1"))
@@ -180,7 +180,7 @@ class EmergencyMergeRetentionTest {
         dao.rows = storedDataset()
         val manual = row("my-server.example", ip = "198.51.100.7")
 
-        mergeAll(dao, emergencyDataset(), listOf(manual), now = 1_000L, cap = 500)
+        mergeFallback(dao, emergencyDataset(), listOf(manual), now = 1_000L)
 
         assertTrue(
             "a user-owned row must never be pruned by a supplementary source",
@@ -192,22 +192,51 @@ class EmergencyMergeRetentionTest {
 
     @Test
     fun `an emergency dataset is stored but never promoted to last-known-good`() = runBlocking {
-        val store = FakeStore(storedDataset())
+        // Emergency sources are bootstrap-only: this test must start with an
+        // empty VPN Gate list, just like a first launch / cleared app data.
+        val store = FakeStore()
+        var emergencyCalls = 0
         val updater = ServerListUpdater(
             fetch = { null },
             store = store,
-            emergencyFetch = { emergencyDataset() },
+            emergencyFetch = {
+                emergencyCalls++
+                emergencyDataset()
+            },
         )
 
         val outcome = updater.update()
 
         assertTrue("the emergency dataset is usable and must be stored", outcome is ServerListUpdater.Outcome.Updated)
+        assertEquals(1, emergencyCalls)
         assertEquals(1, store.replaceCount)
         assertEquals(
             "the emergency excerpt must not overwrite the complete snapshot",
             0,
             store.snapshotWrites,
         )
+    }
+
+    @Test
+    fun `a populated list suppresses emergency bootstrap after primary failure`() = runBlocking {
+        val original = storedDataset()
+        val store = FakeStore(original)
+        var emergencyCalls = 0
+
+        val outcome = ServerListUpdater(
+            fetch = { null },
+            store = store,
+            emergencyFetch = {
+                emergencyCalls++
+                emergencyDataset()
+            },
+        ).update()
+
+        assertTrue(outcome is ServerListUpdater.Outcome.Preserved)
+        assertEquals("emergency URLs must not be requested while servers exist", 0, emergencyCalls)
+        assertEquals("the existing list must remain untouched", 0, store.replaceCount)
+        assertEquals(original.map { it.hostName }.toSet(), store.items.map { it.hostName }.toSet())
+        assertEquals(0, store.snapshotWrites)
     }
 
     @Test
@@ -232,19 +261,22 @@ class EmergencyMergeRetentionTest {
      */
     @Test
     fun `an emergency run followed by a snapshot fallback keeps the full dataset`() = runBlocking {
-        val store = FakeStore(storedDataset())
-        // The last complete observation: the 261 stored rows, already promoted.
+        val store = FakeStore()
+        // The last complete observation is retained on disk even when the
+        // active table is empty (for example, after the app's list was cleared).
         store.saveLastKnownGood(storedDataset())
         store.snapshotWrites = 0
         val completeSnapshot = store.lastSnapshot
 
-        ServerListUpdater(
+        val emergencyOutcome = ServerListUpdater(
             fetch = { null },
             store = store,
             emergencyFetch = { emergencyDataset() },
         ).update()
 
+        assertTrue(emergencyOutcome is ServerListUpdater.Outcome.Updated)
         assertEquals("the emergency run must not touch the snapshot", 0, store.snapshotWrites)
+        assertEquals(170, store.items.size)
         assertEquals(261, completeSnapshot.size)
 
         // Now the fallback: the fetch returns the snapshot, flagged as such.
@@ -271,17 +303,23 @@ class EmergencyMergeRetentionTest {
         // bytes (server-list update fix), so accepting it can no longer degrade
         // the dataset — the rule that still MUST hold is the V9 one: an
         // emergency dataset is never promoted to last-known-good.
-        val store = FakeStore(
-            (1..261).map { row("stored-$it", profile = it <= 103) },
-        )
+        // Bootstrap on an empty list: emergency data is accepted, but it is
+        // never promoted to the complete last-known-good snapshot.
+        val store = FakeStore()
+        var emergencyCalls = 0
         val updater = ServerListUpdater(
             fetch = { null },
             store = store,
-            emergencyFetch = { (1..170).map { row("stored-$it") } },
+            emergencyFetch = {
+                emergencyCalls++
+                (1..170).map { row("stored-$it") }
+            },
         )
 
         val outcome = updater.update()
 
+        assertTrue(outcome is ServerListUpdater.Outcome.Updated)
+        assertEquals(1, emergencyCalls)
         assertEquals(1, store.replaceCount)
         assertEquals(
             "the emergency rung must never overwrite the last-known-good snapshot",

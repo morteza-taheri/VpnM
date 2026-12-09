@@ -39,6 +39,7 @@ class App : Application() {
     var dataUtil: DataUtil? = null
         private set
     internal lateinit var appDatabase: AppDatabase
+    internal lateinit var serverHistoryDatabase: vn.unlimit.vpngate.history.ServerHistoryDatabase
     lateinit var vpnGateItemDao: VPNGateItemDao
     lateinit var excludedAppDao: ExcludedAppDao
     lateinit var emergencySourceConfigDao: EmergencySourceConfigDao
@@ -90,6 +91,32 @@ class App : Application() {
      * emergency-default seed, which must never block [onCreate].
      */
     private val appScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    /**
+     * Opting out removes stored SSID identifiers without deleting server events
+     * or the aggregate history used by Auto Mode.
+     */
+    fun disableWifiSsidRecording() {
+        vn.unlimit.vpngate.history.WifiSsidAccess.setEnabled(this, false)
+        appScope.launch {
+            runCatching {
+                vn.unlimit.vpngate.history.WifiSsidAccess.withPersistenceLock {
+                    serverHistoryDao.clearWifiSsidValues()
+                }
+            }.onFailure { logW("Could not clear stored Wi-Fi SSIDs after opt-out", it) }
+        }
+    }
+
+    /**
+     * Refresh markers are secondary ranking metadata. Persist them asynchronously
+     * after the primary server-list transaction has committed.
+     */
+    fun recordServerListHistoryRefresh(hostNames: List<String>, marker: Long) {
+        appScope.launch {
+            runCatching { serverHistoryDao.markDatasetSeen(hostNames, marker) }
+                .onFailure { logW("Could not update server-history refresh markers", it) }
+        }
+    }
 
     /**
      * Ensures the default emergency source has been seeded before a collector
@@ -158,16 +185,31 @@ class App : Application() {
             .addMigrations(AppDatabase.MIGRATION_13_14)
             .addMigrations(AppDatabase.MIGRATION_14_15)
             .addMigrations(AppDatabase.MIGRATION_15_16)
+            .addMigrations(AppDatabase.MIGRATION_16_17)
+            .addMigrations(AppDatabase.MIGRATION_17_18)
             .allowMainThreadQueries() // Allow main thread queries for VPN profile configuration
             .build()
         vpnGateItemDao = appDatabase.vpnGateItemDao()
         excludedAppDao = appDatabase.excludedAppDao()
         emergencySourceConfigDao = appDatabase.emergencySourceConfigDao()
         manualServerDao = appDatabase.manualServerDao()
-        serverHistoryDao = appDatabase.serverHistoryDao()
+        // Performance history is intentionally isolated from the primary
+        // database. Its schema can be recreated without touching user servers,
+        // exclusions, source configuration or other essential app data.
+        serverHistoryDatabase = Room.databaseBuilder(
+            applicationContext,
+            vn.unlimit.vpngate.history.ServerHistoryDatabase::class.java,
+            "vpn_server_history.db",
+        )
+            .fallbackToDestructiveMigration()
+            .build()
+        serverHistoryDao = serverHistoryDatabase.serverHistoryDao()
         // The sink is constructed after the DAO exists but before any Auto Mode
         // run can start, so a run can never observe a half-built sink.
-        serverHistorySink = RoomServerHistorySink(serverHistoryDao)
+        serverHistorySink = RoomServerHistorySink(
+            serverHistoryDao,
+            wifiSsidEnabled = { vn.unlimit.vpngate.history.WifiSsidAccess.isEnabled(this) },
+        )
 
         // Initialize default excluded apps
         initializeDefaultExcludedApps()
@@ -188,7 +230,7 @@ class App : Application() {
                 if (vn.unlimit.vpngate.history.WifiSsidAccess.isEnabled(this@App) &&
                     !vn.unlimit.vpngate.history.WifiSsidAccess.hasPermission(this@App)
                 ) {
-                    vn.unlimit.vpngate.history.WifiSsidAccess.setEnabled(this@App, false)
+                    disableWifiSsidRecording()
                 }
             }
         })

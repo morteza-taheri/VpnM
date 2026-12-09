@@ -1,6 +1,7 @@
 package vn.unlimit.vpngate.repository
 
 import android.util.Log
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.async
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.coroutineScope
@@ -760,25 +761,15 @@ class VpnServerRepository(
         // BLOCK v1.0.76 audit fix: set when the EMERGENCY rung contributes rows.
         var emergencySupplied = false
         if (records.isEmpty()) {
-            // v1.0.49 (§1.6.42): attempt the EMERGENCY rung before falling
-            // back to the last-known-good snapshot. The operator's requirement
-            // is PHYSICAL -> TUNNEL -> EMERGENCY: if the network rungs cannot
-            // deliver a dataset, the bundled/seed servers.csv must be tried.
+            // Emergency sources are bootstrap-only: this branch is reachable
+            // only while every local server store is empty. It is not a routine
+            // fallback for a failed refresh and must never bypass the selected
+            // network/VPN routing policy.
             //
-            // Before this revision `hasEmergencySources()` was a stub returning
-            // `false`, so this branch only ever logged the skip and the rung
-            // was never attempted. The snapshot (returned just below) is
-            // non-null whenever one exists, so ServerListUpdater's
-            // emergencyFetch — the only other place that reaches
-            // emergencyDataset() — was almost never reached either: the
-            // snapshot intercepted the fallthrough.
-            //
-            // The rung calls the existing v1.0.21 fetch path via
-            // `ServerListUpdates.emergencyRecords()` (which reuses
-            // EmergencySourceFetcher + EmergencyCsvParser); no fetch logic is
-            // duplicated, and the records fold into the SAME `collected`
-            // pipeline as PHYSICAL/TUNNEL, so DatasetIntegrity still gates the
-            // eventual write.
+            // The shared fetch gate checks VPN Gate rows, enabled legacy manual
+            // rows and imported CSV rows again before reading any emergency URL.
+            // Returned records join the ordinary candidate pipeline and remain
+            // subject to DatasetIntegrity before the single persistence write.
             if (hasEmergencySources()) {
                 val emergency = ServerListUpdates.emergencyRecords()
                 if (!emergency.isNullOrEmpty()) {
@@ -792,7 +783,7 @@ class VpnServerRepository(
                     fetchLog("[ladder] skip=EMERGENCY (fetch produced no usable records)")
                 }
             } else {
-                fetchLog("[ladder] skip=EMERGENCY (none configured)")
+                fetchLog("[ladder] skip=EMERGENCY (bootstrap not eligible or no source configured)")
             }
         }
 
@@ -872,26 +863,47 @@ class VpnServerRepository(
     private fun bindHttpFetcher(): HttpFetcher? = boundFetcherFactory()
 
     /**
-     * v1.0.49 (§1.6.42): whether any emergency source is configured.
+     * True only when the emergency bootstrap is both configured and needed.
      *
-     * Previously a stub returning `false`, which made the ladder log
-     * `skip=EMERGENCY (none configured)` on every refresh even when the
-     * v1.0.46 startup seed had written an enabled default row into
-     * `emergency_source_config`. Now it consults that DAO directly. The
-     * surrounding [refreshLocked] is a suspend function, so the DAO's
-     * `listEnabled()` is called directly rather than through `runBlocking`.
+     * Emergency URLs are not a backup for a failed ordinary refresh. They
+     * exist to recover an empty local list (first launch, all servers removed,
+     * or cleared app data). Any stored VPN Gate row or enabled manual server
+     * suppresses the emergency network request. Failure to inspect local state
+     * also fails closed: never assume that the list is empty.
      */
     private suspend fun hasEmergencySources(): Boolean {
         val app = vn.unlimit.vpngate.App.instance ?: return false
-        return runCatching {
+        return try {
             // First refresh must not race Application's asynchronous default
             // source seed. Await the same serialized seeding operation before
-            // deciding that no emergency source is configured.
+            // deciding whether bootstrap sources are available.
             app.ensureEmergencyDefaultSeeded()
-            app.emergencySourceConfigDao.listEnabled().isNotEmpty()
-        }.onFailure { error ->
-            CollectorLog.d("Emergency source check failed: ${error.message}")
-        }.getOrDefault(false)
+            val storedServerCount = app.vpnGateItemDao.count()
+            val enabledManualCount = app.manualServerDao.listEnabled().size
+            // Imported CSV rows are active user-owned servers even though they
+            // live in a JSON store rather than the legacy manual_server table.
+            val importedManualCount = app.manualImportStore?.items()?.size ?: return false
+            if (!EmergencyBootstrapPolicy.shouldFetch(
+                    storedServerCount,
+                    enabledManualCount,
+                    importedManualCount,
+                )
+            ) {
+                fetchLog(
+                    "[ladder] skip=EMERGENCY (local server list is not empty; " +
+                        "stored=$storedServerCount manual=$enabledManualCount " +
+                        "imported=$importedManualCount)",
+                )
+                false
+            } else {
+                app.emergencySourceConfigDao.listEnabled().isNotEmpty()
+            }
+        } catch (error: CancellationException) {
+            throw error
+        } catch (error: Exception) {
+            CollectorLog.d("Emergency bootstrap eligibility check failed: ${error.message}")
+            false
+        }
     }
 
     /** v1.0.45: a readable network handle for a rung, for failure diagnostics. */

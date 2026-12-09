@@ -26,6 +26,7 @@ import kotlinx.coroutines.withContext
 class RoomServerHistorySink(
     private val dao: ServerHistoryDao,
     private val log: (String) -> Unit = { Log.w(TAG, it) },
+    private val wifiSsidEnabled: () -> Boolean = { true },
 ) : ServerHistorySink {
 
     override suspend fun record(record: HistoryRecord) {
@@ -34,7 +35,15 @@ class RoomServerHistorySink(
             return
         }
         try {
-            withContext(Dispatchers.IO) { dao.record(record) }
+            withContext(Dispatchers.IO) {
+                // Serialize the consent check and write with opt-out cleanup.
+                // If a write already holds the lock, cleanup runs after it and
+                // clears the row; later writes observe the disabled preference.
+                WifiSsidAccess.withPersistenceLock {
+                    val safeRecord = if (wifiSsidEnabled()) record else record.copy(wifiSsid = null)
+                    dao.record(safeRecord)
+                }
+            }
         } catch (e: CancellationException) {
             // Structured concurrency wins over containment: a cancelled write
             // must stay cancelled, or the caller's own cancellation would be

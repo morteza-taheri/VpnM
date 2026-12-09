@@ -34,12 +34,14 @@ class ServerHistoryRecorderTest {
         val protocols = mutableMapOf<Pair<String, String>, ServerProtocolSummary>()
         val events = mutableListOf<ServerHistoryEvent>()
         val performance = mutableMapOf<Triple<String, String, String>, ServerPerformanceSummary>()
+        val ssidSummaries = mutableMapOf<Pair<String, String>, ServerHistoryWifiSsidSummary>()
 
         var summaryWrites = 0
         var protocolWrites = 0
         var eventWrites = 0
         var transactionDepth = 0
         var maxTransactionDepth = 0
+        private var nextEventId = 1L
 
         override fun historyViews(): List<ServerHistoryView> =
             summaries.values.map { it.toView() }
@@ -62,8 +64,33 @@ class ServerHistoryRecorderTest {
         override fun countQualifiedTrafficSession(token: String): Int = events.count {
             it.attemptToken == token && it.eventType == HistoryEventType.THROUGHPUT_SAMPLE.name && it.trafficSessionQualified
         }
-
-        override fun pruneThroughputSamples(hostName: String, protocol: String, networkType: String) = Unit
+        override fun wifiSsidHistoryViews(ssid: String): List<ServerWifiSsidHistoryView> = emptyList()
+        override fun wifiSsidSummary(hostName: String, ssid: String): ServerHistoryWifiSsidSummary? =
+            ssidSummaries[hostName to ssid]
+        override fun upsertWifiSsidSummary(row: ServerHistoryWifiSsidSummary) {
+            ssidSummaries[row.hostName to row.wifiSsid] = row
+        }
+        override fun pruneWifiSsidSummaries(hostName: String) {
+            val keep = ssidSummaries.values.filter { it.hostName == hostName }
+                .sortedByDescending { it.lastObservedAt }.take(10).map { it.wifiSsid }.toSet()
+            ssidSummaries.keys.removeAll { it.first == hostName && it.second !in keep }
+        }
+        override fun pruneDiagnosticEvents(hostName: String) {
+            val keep = events.filter { it.hostName == hostName && it.eventType != HistoryEventType.THROUGHPUT_SAMPLE.name }
+                .sortedByDescending { it.createdAt }.take(30).map { it.id }.toSet()
+            events.removeAll { it.hostName == hostName && it.eventType != HistoryEventType.THROUGHPUT_SAMPLE.name && it.id !in keep }
+        }
+        override fun pruneThroughputSamples(hostName: String, protocol: String, networkType: String) {
+            val keep = events.filter {
+                it.hostName == hostName && it.protocol == protocol &&
+                    it.networkType == networkType && it.eventType == HistoryEventType.THROUGHPUT_SAMPLE.name
+            }.sortedByDescending { it.createdAt }.take(5).map { it.id }.toSet()
+            events.removeAll {
+                it.hostName == hostName && it.protocol == protocol &&
+                    it.networkType == networkType && it.eventType == HistoryEventType.THROUGHPUT_SAMPLE.name &&
+                    it.id !in keep
+            }
+        }
         override fun pruneOldThroughputSamples(before: Long) = Unit
 
         override fun summary(hostName: String): ServerHistorySummary? = summaries[hostName]
@@ -71,7 +98,9 @@ class ServerHistoryRecorderTest {
         override fun protocols(hostName: String): List<ServerProtocolSummary> =
             protocols.filterKeys { it.first == hostName }.values.toList()
 
-        override fun wifiNamesFor(hostName: String, limit: Int): List<String> = emptyList()
+        override fun wifiNamesFor(hostName: String, limit: Int): List<String> =
+            ssidSummaries.values.filter { it.hostName == hostName }
+                .sortedByDescending { it.lastObservedAt }.take(limit).map { it.wifiSsid }
 
         override fun protocolSummary(hostName: String, protocol: String): ServerProtocolSummary? =
             protocols[hostName to protocol]
@@ -80,6 +109,18 @@ class ServerHistoryRecorderTest {
             events.filter { it.hostName == hostName }
                 .sortedByDescending { it.createdAt }
                 .take(limit)
+
+        override fun clearEventWifiSsidValues(): Int {
+            val changed = events.count { it.wifiSsid != null }
+            events.replaceAll { it.copy(wifiSsid = null) }
+            return changed
+        }
+        override fun clearWifiSsidSummaries(): Int {
+            val count = ssidSummaries.size
+            ssidSummaries.clear()
+            return count
+        }
+        override fun clearWifiSsidValues(): Int = clearEventWifiSsidValues() + clearWifiSsidSummaries()
 
         override fun eventCount(): Long = events.size.toLong()
 
@@ -104,10 +145,28 @@ class ServerHistoryRecorderTest {
 
         override fun insertEvent(row: ServerHistoryEvent) {
             eventWrites++
-            events += row
+            events += row.copy(id = nextEventId++)
         }
 
         /** BLOCK v1.0.75 (D-8): mirrors the real single-UPDATE aging. */
+        override fun insertMissingSummaries(rows: List<ServerHistorySummary>) {
+            rows.forEach { row -> summaries.putIfAbsent(row.hostName, row) }
+        }
+
+        override fun updateSeenSummaries(hostNames: List<String>, marker: Long): Int {
+            var changed = 0
+            hostNames.forEach { host ->
+                val current = summaries[host] ?: return@forEach
+                summaries[host] = current.copy(
+                    lastRefreshSeenAt = marker,
+                    firstListedAt = current.firstListedAt ?: marker,
+                    missedRefreshCount = 0,
+                )
+                changed++
+            }
+            return changed
+        }
+
         override fun incrementMissedRefresh(marker: Long) {
             for ((host, row) in summaries.entries.toList()) {
                 val seen = row.lastRefreshSeenAt
@@ -223,6 +282,86 @@ class ServerHistoryRecorderTest {
         assertEquals(4_242L, event.createdAt)
         // Reserved with no producer (OD-5): always null.
         assertNull(event.qualityResult)
+    }
+
+    @Test
+    fun `opt out clears SSID metadata but preserves diagnostic events`() {
+        val dao = FakeHistoryDao()
+        dao.apply(record().copy(wifiSsid = "Office Wi-Fi"))
+        dao.apply(record(at = 2_000L).copy(wifiSsid = "Office Wi-Fi"))
+
+        assertEquals(2, dao.clearWifiSsidValues())
+        assertEquals(2, dao.eventCount())
+        assertTrue(dao.events.all { it.wifiSsid == null })
+        assertEquals(1, dao.summaryCount())
+    }
+
+    @Test
+    fun `qualified traffic and attributable failure update compact SSID evidence`() {
+        val dao = FakeHistoryDao()
+        val success = record(
+            eventType = HistoryEventType.THROUGHPUT_SAMPLE,
+            outcome = HistoryOutcome.NEUTRAL,
+            at = 10_000L,
+            token = "ssid-session",
+        ).copy(
+            wifiSsid = "Office Wi-Fi",
+            trafficSessionQualified = true,
+            inboundBytes = 10_000L,
+            outboundBytes = 2_000L,
+        )
+        dao.apply(success)
+        dao.apply(
+            record(
+                eventType = HistoryEventType.SERVER_ABANDONED,
+                outcome = HistoryOutcome.FAILURE,
+                at = 20_000L,
+            ).copy(wifiSsid = "Office Wi-Fi"),
+        )
+
+        val aggregate = dao.wifiSsidSummary("vpn.example.com", "Office Wi-Fi")
+        assertEquals(10_000L, aggregate?.lastQualifiedSuccessAt)
+        assertEquals(20_000L, aggregate?.lastServerFailureAt)
+    }
+
+    @Test
+    fun `SSID cleanup clears compact identifiers as well as diagnostic snapshots`() {
+        val dao = FakeHistoryDao()
+        dao.apply(record(eventType = HistoryEventType.THROUGHPUT_SAMPLE).copy(
+            wifiSsid = "Office Wi-Fi",
+            trafficSessionQualified = true,
+        ))
+
+        dao.clearWifiSsidValues()
+
+        assertTrue(dao.ssidSummaries.isEmpty())
+        assertTrue(dao.events.all { it.wifiSsid == null })
+    }
+
+    @Test
+    fun `diagnostic events are bounded independently from ranking aggregates`() {
+        val dao = FakeHistoryDao()
+        repeat(45) { index ->
+            dao.apply(record(
+                eventType = HistoryEventType.PROTOCOL_ATTEMPT,
+                at = 1_000L + index,
+                token = "attempt-$index",
+            ))
+        }
+
+        assertEquals(30, dao.events.count { it.eventType == HistoryEventType.PROTOCOL_ATTEMPT.name })
+        assertEquals(1, dao.summaryCount())
+    }
+
+    @Test
+    fun `sink does not persist a previously captured SSID after opt out`() = runBlocking {
+        val dao = FakeHistoryDao()
+        val sink = RoomServerHistorySink(dao, log = {}, wifiSsidEnabled = { false })
+
+        sink.record(record().copy(wifiSsid = "Office Wi-Fi"))
+
+        assertEquals(1, dao.eventCount())
+        assertNull(dao.events.single().wifiSsid)
     }
 
     // ---------------------------------------------------------------------
@@ -430,6 +569,11 @@ class ServerHistoryRecorderTest {
             override fun performanceSummary(hostName: String, protocol: String, networkType: String): ServerPerformanceSummary? =
                 inner.performanceSummary(hostName, protocol, networkType)
             override fun countQualifiedTrafficSession(token: String): Int = inner.countQualifiedTrafficSession(token)
+            override fun wifiSsidHistoryViews(ssid: String): List<ServerWifiSsidHistoryView> = inner.wifiSsidHistoryViews(ssid)
+            override fun wifiSsidSummary(hostName: String, ssid: String): ServerHistoryWifiSsidSummary? = inner.wifiSsidSummary(hostName, ssid)
+            override fun upsertWifiSsidSummary(row: ServerHistoryWifiSsidSummary) = inner.upsertWifiSsidSummary(row)
+            override fun pruneWifiSsidSummaries(hostName: String) = inner.pruneWifiSsidSummaries(hostName)
+            override fun pruneDiagnosticEvents(hostName: String) = inner.pruneDiagnosticEvents(hostName)
             override fun pruneThroughputSamples(hostName: String, protocol: String, networkType: String) =
                 inner.pruneThroughputSamples(hostName, protocol, networkType)
             override fun pruneOldThroughputSamples(before: Long) = inner.pruneOldThroughputSamples(before)
@@ -440,12 +584,18 @@ class ServerHistoryRecorderTest {
                 inner.protocolSummary(hostName, protocol)
             override fun eventsFor(hostName: String, limit: Int): List<ServerHistoryEvent> =
                 inner.eventsFor(hostName, limit)
+            override fun clearEventWifiSsidValues(): Int = inner.clearEventWifiSsidValues()
+            override fun clearWifiSsidSummaries(): Int = inner.clearWifiSsidSummaries()
+            override fun clearWifiSsidValues(): Int = inner.clearWifiSsidValues()
             override fun eventCount(): Long = inner.eventCount()
             override fun summaryCount(): Int = inner.summaryCount()
             override fun countToken(token: String, eventType: String): Int = inner.countToken(token, eventType)
             override fun upsertSummary(row: ServerHistorySummary) = inner.upsertSummary(row)
             override fun upsertProtocol(row: ServerProtocolSummary) = inner.upsertProtocol(row)
             override fun upsertPerformance(row: ServerPerformanceSummary) = inner.upsertPerformance(row)
+            override fun insertMissingSummaries(rows: List<ServerHistorySummary>) = inner.insertMissingSummaries(rows)
+            override fun updateSeenSummaries(hostNames: List<String>, marker: Long): Int =
+                inner.updateSeenSummaries(hostNames, marker)
             override fun incrementMissedRefresh(marker: Long) = inner.incrementMissedRefresh(marker)
         }
         val spiedSink = RoomServerHistorySink(dao = spied, log = { })
@@ -464,6 +614,11 @@ class ServerHistoryRecorderTest {
         override fun performanceSummary(hostName: String, protocol: String, networkType: String): ServerPerformanceSummary? =
             throw IllegalStateException("locked")
         override fun countQualifiedTrafficSession(token: String): Int = throw IllegalStateException("locked")
+        override fun wifiSsidHistoryViews(ssid: String): List<ServerWifiSsidHistoryView> = throw IllegalStateException("locked")
+        override fun wifiSsidSummary(hostName: String, ssid: String): ServerHistoryWifiSsidSummary? = throw IllegalStateException("locked")
+        override fun upsertWifiSsidSummary(row: ServerHistoryWifiSsidSummary) = throw IllegalStateException("locked")
+        override fun pruneWifiSsidSummaries(hostName: String) = throw IllegalStateException("locked")
+        override fun pruneDiagnosticEvents(hostName: String) = throw IllegalStateException("locked")
         override fun pruneThroughputSamples(hostName: String, protocol: String, networkType: String) =
             throw IllegalStateException("locked")
         override fun pruneOldThroughputSamples(before: Long) = throw IllegalStateException("locked")
@@ -474,12 +629,17 @@ class ServerHistoryRecorderTest {
             throw IllegalStateException("locked")
         override fun eventsFor(hostName: String, limit: Int): List<ServerHistoryEvent> =
             throw IllegalStateException("locked")
+        override fun clearEventWifiSsidValues(): Int = throw IllegalStateException("locked")
+        override fun clearWifiSsidSummaries(): Int = throw IllegalStateException("locked")
+        override fun clearWifiSsidValues(): Int = throw IllegalStateException("locked")
         override fun eventCount(): Long = throw IllegalStateException("locked")
         override fun summaryCount(): Int = throw IllegalStateException("locked")
         override fun countToken(token: String, eventType: String): Int = throw IllegalStateException("locked")
         override fun upsertSummary(row: ServerHistorySummary) = throw IllegalStateException("locked")
         override fun upsertProtocol(row: ServerProtocolSummary) = throw IllegalStateException("locked")
         override fun upsertPerformance(row: ServerPerformanceSummary) = throw IllegalStateException("locked")
+        override fun insertMissingSummaries(rows: List<ServerHistorySummary>) = throw IllegalStateException("locked")
+        override fun updateSeenSummaries(hostNames: List<String>, marker: Long): Int = throw IllegalStateException("locked")
         override fun incrementMissedRefresh(marker: Long) = throw IllegalStateException("locked")
         override fun insertEvent(row: ServerHistoryEvent) = throw IllegalStateException("locked")
     }
@@ -492,6 +652,11 @@ class ServerHistoryRecorderTest {
         override fun performanceViews(networkType: String): List<ServerPerformanceView> = emptyList()
         override fun performanceSummary(hostName: String, protocol: String, networkType: String): ServerPerformanceSummary? = null
         override fun countQualifiedTrafficSession(token: String): Int = 0
+        override fun wifiSsidHistoryViews(ssid: String): List<ServerWifiSsidHistoryView> = emptyList()
+        override fun wifiSsidSummary(hostName: String, ssid: String): ServerHistoryWifiSsidSummary? = null
+        override fun upsertWifiSsidSummary(row: ServerHistoryWifiSsidSummary) = Unit
+        override fun pruneWifiSsidSummaries(hostName: String) = Unit
+        override fun pruneDiagnosticEvents(hostName: String) = Unit
         override fun pruneThroughputSamples(hostName: String, protocol: String, networkType: String) = Unit
         override fun pruneOldThroughputSamples(before: Long) = Unit
         override fun summary(hostName: String): ServerHistorySummary? = null
@@ -499,12 +664,17 @@ class ServerHistoryRecorderTest {
         override fun wifiNamesFor(hostName: String, limit: Int): List<String> = emptyList()
         override fun protocolSummary(hostName: String, protocol: String): ServerProtocolSummary? = null
         override fun eventsFor(hostName: String, limit: Int): List<ServerHistoryEvent> = emptyList()
+        override fun clearEventWifiSsidValues(): Int = 0
+        override fun clearWifiSsidSummaries(): Int = 0
+        override fun clearWifiSsidValues(): Int = 0
         override fun eventCount(): Long = 0L
         override fun summaryCount(): Int = 0
         override fun countToken(token: String, eventType: String): Int = 0
         override fun upsertSummary(row: ServerHistorySummary) = Unit
         override fun upsertProtocol(row: ServerProtocolSummary) = Unit
         override fun upsertPerformance(row: ServerPerformanceSummary) = Unit
+        override fun insertMissingSummaries(rows: List<ServerHistorySummary>) = Unit
+        override fun updateSeenSummaries(hostNames: List<String>, marker: Long): Int = 0
         override fun incrementMissedRefresh(marker: Long) = Unit
         override fun insertEvent(row: ServerHistoryEvent) = throw CancellationException("cancelled")
     }

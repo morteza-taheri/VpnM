@@ -8,6 +8,8 @@ import android.net.wifi.WifiManager
 import android.os.Build
 import androidx.core.content.ContextCompat
 import androidx.preference.PreferenceManager
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import android.content.pm.PackageManager
 
 /**
@@ -20,6 +22,16 @@ import android.content.pm.PackageManager
  * revoked.
  */
 object WifiSsidAccess {
+    private val persistenceMutex = Mutex()
+
+    /**
+     * Serialize a history write with SSID opt-out cleanup. Once opt-out has
+     * been stored, any earlier write finishes before cleanup and every later
+     * write observes the disabled preference while holding the same lock.
+     */
+    suspend fun <T> withPersistenceLock(block: () -> T): T =
+        persistenceMutex.withLock { block() }
+
     const val SETTING_KEY = "record_wifi_ssid"
 
     fun isEnabled(context: Context): Boolean =
@@ -49,7 +61,8 @@ object WifiSsidAccess {
         val ctx = context?.applicationContext ?: return null
         if (!isEnabled(ctx)) return null
         if (!hasPermission(ctx)) {
-            setEnabled(ctx, false)
+            val app = vn.unlimit.vpngate.App.instance
+            if (app != null) app.disableWifiSsidRecording() else setEnabled(ctx, false)
             return null
         }
 
