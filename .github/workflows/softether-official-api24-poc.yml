@@ -67,7 +67,7 @@ jobs:
           manifest = Path("SoftEtherVPN-Android/app/src/main/AndroidManifest.xml")
           manifest_text = manifest.read_text(encoding="utf-8")
           expected = (
-              'android:icon="@mipmap/ic_launcher"\\n'
+              'android:icon="@mipmap/ic_launcher"\n'
               '        android:roundIcon="@mipmap/ic_launcher_round"'
           )
           if manifest_text.count(expected) != 1:
@@ -75,7 +75,7 @@ jobs:
           manifest.write_text(
               manifest_text.replace(
                   expected,
-                  'android:icon="@drawable/ic_launcher_fg_padded"\\n'
+                  'android:icon="@drawable/ic_launcher_fg_padded"\n'
                   '        android:roundIcon="@drawable/ic_launcher_fg_padded"',
               ),
               encoding="utf-8",
