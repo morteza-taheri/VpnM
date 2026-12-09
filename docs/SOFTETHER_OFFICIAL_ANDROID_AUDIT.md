@@ -932,3 +932,31 @@ Added SoftEtherEngine/android/kotlin/OfficialSoftEtherSocketProtector.kt. It exp
 The wrapper makes the lifecycle precondition explicit: native session shutdown and joining all socket-producing Cedar/Mayaqua workers must complete before clearAfterNativeWorkersStopped() is called. The callback gate then waits for callbacks already executing in Java before the JNI adapter deletes the service global reference.
 
 Remaining work is to introduce a dedicated build target/module that owns this wrapper and the official native library, connect it to a session owner without changing the current backend, and add lifecycle tests for stop/join/clear ordering and failure paths. The current successful API 24/API 29 workflows compile the JNI adapter and native hooks, but do not compile this Kotlin contract file or prove the service lifecycle integration.
+
+
+## 37. Expanded Android socket and DNS source inventory
+
+A second source pass was performed against the pinned upstream commit 5be682bda753b65a24b9ee87edf336a105a9a87a.
+
+### Android-relevant socket paths
+
+- Mayaqua Network.c contains the common outbound TCP and UDP socket creation paths already patched by the disposable hook script. The current patch protects outbound IPv4/IPv6 TCP and ephemeral IPv4/IPv6 UDP sockets before bind/connect.
+- The direct socket() calls found in Cedar/VLanUnix.c create Unix TAP/control sockets; this is the Unix adapter, not the Android VLanAndroid packet adapter.
+- The direct socket() calls found in Cedar/BridgeUnix.c are Unix Ethernet/bridge control or raw packet sockets. They are not the Android VLanAndroid path and must not be blindly hooked as ordinary VPN transport sockets.
+- Cedar/VLanAndroid.c uses the Android packet-adapter / tube / IPC path; the inspected code does not show it creating an independent outbound Internet socket. It is not a substitute for Mayaqua's outbound transport socket protection.
+- The current Network.c hook inventory is still bounded to the common Mayaqua network layer. Platform-specific code, optional features and future upstream changes require re-audit before claiming complete socket coverage.
+
+### DNS is a separate unresolved bypass surface
+
+Mayaqua DNS.c performs forward resolution with libc getaddrinfo() and reverse resolution with getnameinfo() on worker threads. These calls do not expose the resolver's internal socket descriptor to VpnMProtectOutboundSocket(), so the TCP/UDP socket hooks do not guarantee that DNS uses the selected physical Android Network or remains outside the VPN tunnel.
+
+The Android adapter therefore needs an explicit DNS design. Preferred direction for this app is a service callback backed by the already-selected validated physical Network, using Android Network.getAllByName() for forward lookups (and a separately specified reverse-lookup policy), then returning normalized IPv4/IPv6 results to native code. The implementation must preserve cancellation/timeouts and avoid silently falling back to process-default DNS. If a native resolver is chosen instead, its UDP/TCP sockets must be explicitly created and protected/bound through the same physical-network policy.
+
+### Required tests before integration
+
+- Instrument every Mayaqua outbound socket hook and assert callback invocation for TCP4/TCP6 and eligible UDP4/UDP6.
+- Assert no callback for TCP/UDP listeners, raw sockets, capability probes, Android TUN/packet-adapter descriptors, or local IPC/tube descriptors.
+- Exercise DNS forward/reverse success, timeout, cancellation, IPv4-only, IPv6-only and dual-stack results against the selected physical network.
+- Verify that a missing DNS callback or failed physical-network resolution fails closed rather than falling back to libc/process-default routing.
+
+This source pass narrows the Android packet-adapter concern but does not yet certify every optional Cedar feature or all socket creation sites in the full repository. The DNS callback remains unimplemented and is a blocking acceptance item.
