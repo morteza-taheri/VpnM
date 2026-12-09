@@ -799,3 +799,51 @@ This inventory corrects the earlier broad phrase “IPv6 connection worker”: t
 For the initial Android implementation, the callback must be mandatory for the outbound client cases listed above. The hook must not run for the IPv6 capability probe or inbound TCP/UDP listeners. The implementation must fail closed by closing the just-created descriptor if no callback is registered or the Java callback returns false. A test-only counter/trace seam should verify each intended outbound path and prove that listener/probe paths do not invoke the callback.
 
 The direct-call inventory is limited to `Network.c`; the implementation review must still search the full pinned source and its bundled platform adapters for sockets created outside Mayaqua's common network layer before claiming complete transport coverage.
+
+
+## 30. API 29 comparison probe — successful build and SDK verification
+
+The corrected API 29 comparison workflow completed successfully in [run 48291529346](https://github.com/morteza-taheri/VpnM/actions/runs/48291529346), on branch `feature/softether-native-engine`, commit `f7bd329cd5dcc8234f570cbee8b543e6f89c8482`.
+
+Verified steps:
+- The disposable upstream Gradle configuration mapped the custom API-29 triplet exclusively to `arm64-v8a`, avoiding the earlier ABI mismatch.
+- The pinned Android toolchain and vcpkg dependencies configured successfully.
+- The official Android sample built successfully for `arm64-v8a`.
+- APK packaging completed successfully.
+- The packaged APK minimum SDK verification passed.
+- GitHub uploaded artifact `softether-official-android-api29-probe-arm64` (artifact ID `16278851881`), ZIP size 14,792,410 bytes, SHA-256 digest `712808f7ab5fe81ccbb3839065d70baa852cb133dc4cd3c388dacd14252d9d49`. It is retained until 2026-12-23.
+
+**Conclusion:** API 24 and API 29 arm64 compile/package/min-SDK probes both pass for the pinned official sample with the current CI-only compatibility patch set. This confirms build-time compatibility at both API levels, not runtime behavior on physical devices. The artifact is a standalone upstream sample, not an installable VpnM app.
+
+## 31. VpnM Android CI regression check — successful
+
+The VpnM Android CI workflow completed successfully in [run 48291529357](https://github.com/morteza-taheri/VpnM/actions/runs/48291529357), on the same development branch.
+
+The successful job included:
+- existing native Hev build verification;
+- OpenSSL header build;
+- unit tests;
+- Split Routing and SoftEther unit tests;
+- compilation and upload of SoftEther instrumentation APKs;
+- installable Pro Debug APK assembly and upload;
+- ARM64-compatible Android 8+ Debug APK build and upload;
+- Pro Release APK assembly, ARM64-compatible release APK build and upload;
+- unit-test report upload.
+
+This is a regression check that the isolated SoftEther investigation has not broken the current VpnM build/test pipeline. It does not mean the new official Cedar/Mayaqua engine is integrated or exercised by the app.
+
+## 32. Updated build-validation status and next gate
+
+| Validation | Result |
+|---|---|
+| Official sample arm64 native build, API 24 | Passed |
+| Official sample APK packaging and min-SDK 24 verification | Passed |
+| Official sample arm64 native build, API 29 | Passed |
+| Official sample APK packaging and min-SDK verification, API 29 | Passed |
+| Existing VpnM Android CI and unit tests | Passed |
+| Official-core JNI socket protection | Not implemented |
+| Physical-network DNS resolution integration | Not implemented |
+| VpnM-owned official-core TUN/JNI adapter | Not implemented |
+| Physical-device runtime / VPNGate interoperability | Not tested |
+
+The next engineering gate is **not another APK build probe**. It is to inspect the exact VpnM service implementation and establish the official-core JNI adapter lifecycle contract, then implement the fail-closed socket callback and deterministic native teardown tests in isolation. The existing production SoftEther backend and `main` remain untouched.
