@@ -509,3 +509,15 @@ For a CA-trusted certificate, normal chain and hostname validation should be suf
 - Additional TCP/RUDP channels match the primary peer identity.
 - Preflight certificate probe sends no SoftEther authentication PACK and stores nothing before explicit approval.
 
+
+
+### 17.5 Certificate verification also covers direct R-UDP
+
+A further call-path check confirms that `ClientConnectToServer()` calls `StartSSLEx3()` after `ClientConnectGetSocket()` returns, without limiting the TLS step to TCP sockets. When `PortUDP` is non-zero, `ClientConnectGetSocket()` obtains a direct R-UDP socket with `NewRUDPClientDirect()`; that socket then follows the same TLS setup and peer-certificate verification path.
+
+This means the built-in account `ServerCert` / `CheckServerCert` policy can protect both TCP and direct R-UDP connection modes, subject to device/server validation. The certificate-only preflight must use the same selected transport:
+- TCP preflight: connect the TCP socket and perform `StartSSLEx3()`.
+- Direct R-UDP preflight: create the R-UDP socket with `NewRUDPClientDirect()` and perform `StartSSLEx3()` over that socket.
+
+In both cases the probe must stop after TLS certificate inspection and close the transport without sending SoftEther authentication, session, or tunnel PACKs. This is preferable to a TCP-only trust bootstrap that would leave UDP-only VPNGate servers without a secure first-use path.
+
