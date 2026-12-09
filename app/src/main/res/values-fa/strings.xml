@@ -480,4 +480,5 @@
     <string name="openvpn_profile_batch_summary">موفق: %1$d · ناموفق: %2$d · در دسترس نیست: %3$d</string>
     <string name="openvpn_profile_batch_current">سرور جاری: %1$s</string>
 
+    <string name="openvpn_profile_batch_cancelled">به‌روزرسانی لغو شد؛ کانفیگ‌هایی که با موفقیت دریافت شده بودند حفظ شدند.</string>
 </resources>
