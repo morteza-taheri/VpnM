@@ -317,7 +317,7 @@ The initial source audit is recorded in [SOFTETHER_OFFICIAL_ANDROID_AUDIT.md](SO
 - Official Android build inputs include NDK 30.0.16248370, CMake 4.1.2 and vcpkg (OpenSSL, libsodium, zlib); its sample minSdk is 29, while VpnM's baseline minSdk is 24. API 24 compatibility must be proven.
 - Apache-2.0 applies to the official SoftEther core, but the complete transitive dependency/submodule license and NOTICE inventory remains an exit criterion.
 
-**Current decision:** use the pinned official Developer Edition Android implementation as the technical integration candidate, not as an unconditional production source selection. Complete socket coverage, certificate-policy, stable-line compatibility, API-level and license audits before importing the core or switching a connection path.
+**Current decision:** the pinned official Developer Edition source is now tracked as an isolated Git submodule at `SoftEtherEngine/upstream` for the integration POC. It is not linked into the production app. Complete socket coverage, physical-network DNS, certificate policy, stable-line compatibility, API-level and license audits before adding VpnM adapter code or switching a connection path.
 
 
 ## 15. Connection retry ownership
