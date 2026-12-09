@@ -8051,3 +8051,26 @@ that attempt, abandonment, quality-rejection, and connection-loss records
 retain the original SSID.
 Automated CI and physical-device network-transition validation are tracked
 separately; no claim of physical-device verification is made here.
+
+### 12.18.8 — Dedicated server-history database redesign (2026-12-09)
+
+The approved architecture and acceptance criteria for separating Auto Mode
+performance history from essential application data are recorded in
+[`docs/SERVER_HISTORY_DATABASE_REDESIGN.md`](docs/SERVER_HISTORY_DATABASE_REDESIGN.md).
+
+The primary Room database must retain the server list, manual servers,
+excluded applications and emergency-source configuration. Only the legacy
+history tables are to be removed from that database through a targeted
+versioned migration. A new independent history database starts empty at
+version 1; legacy history is intentionally not migrated. Destructive schema
+recreation is permitted only for this dedicated history database.
+
+The new design must retain protocol/network-specific ranking evidence,
+qualified real-traffic successes, attributable failures, and opt-in
+SSID-specific Wi-Fi evidence. SSID opt-out or permission revocation must
+clear all stored SSID values. Diagnostic events and throughput samples must
+have bounded retention without pruning aggregate ranking evidence.
+
+**Status:** Approved and documented; implementation and CI verification
+remain in progress. The pull request must remain unmerged until explicitly
+approved by the user.
