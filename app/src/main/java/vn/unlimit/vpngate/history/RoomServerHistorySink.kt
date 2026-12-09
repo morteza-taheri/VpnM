@@ -36,11 +36,13 @@ class RoomServerHistorySink(
         }
         try {
             withContext(Dispatchers.IO) {
-                // An attempt may have captured its SSID before the user opted
-                // out. Re-check at write time so an in-flight tunnel cannot
-                // repopulate identifiers after the privacy cleanup.
-                val safeRecord = if (wifiSsidEnabled()) record else record.copy(wifiSsid = null)
-                dao.record(safeRecord)
+                // Serialize the consent check and write with opt-out cleanup.
+                // If a write already holds the lock, cleanup runs after it and
+                // clears the row; later writes observe the disabled preference.
+                WifiSsidAccess.withPersistenceLock {
+                    val safeRecord = if (wifiSsidEnabled()) record else record.copy(wifiSsid = null)
+                    dao.record(safeRecord)
+                }
             }
         } catch (e: CancellationException) {
             // Structured concurrency wins over containment: a cancelled write
