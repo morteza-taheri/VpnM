@@ -676,14 +676,14 @@ The first full API 24 probe after bypassing the CMake OpenSSL symbol-check issue
 
 A narrowly scoped Android-only patch candidate has now been added outside the upstream submodule:
 
-- `SoftEtherEngine/patches/0001-android-api24-utf8-without-iconv.patch`
+- `SoftEtherEngine/patches/apply_android_api24_compat.py`
 - It keeps the existing iconv implementation for non-Android Unix builds.
 - Android continues to use the existing UTF-8-to-`wchar_t` conversion path and adds a bounded UTF-32-`wchar_t`-to-UTF-8 encoder.
 - The Android build no longer includes or references Bionic iconv APIs.
 - The encoder replaces invalid Unicode scalar values with U+FFFD and never emits a partial UTF-8 sequence when the destination buffer is too small.
 - The patch is applied only to the temporary upstream checkout in the API 24 CI probe. The pinned upstream submodule and production source remain unchanged.
 
-The API 24 workflow has been updated to dry-run and apply this patch before the build. The new run is [48249155090](https://github.com/morteza-taheri/VpnM/actions/runs/48249155090).
+The API 24 workflow now applies this change through a deterministic Python patcher that validates every expected source marker before writing. Earlier attempts exposed two workflow/patch-format issues (checkout path and CRLF handling); those attempts did not compile or modify the pinned submodule. A fresh run is required to validate the patcher and build.
 
 **Status: awaiting CI.** A successful compile is necessary but not sufficient. Before adopting the patch in the actual engine build, verify:
 1. the patch applies cleanly against the exact pinned upstream commit;
