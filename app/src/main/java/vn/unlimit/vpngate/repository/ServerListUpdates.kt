@@ -422,9 +422,9 @@ object ServerListUpdates {
             }
         }
 
-        // BLOCK v1.0.69 PART 1B — one real transaction for the server rows and the
-        // history markers. `replaceAll`'s inner @Transaction joins this outer one,
-        // so a failure rolls both back together.
+        // BLOCK v1.0.69 PART 1B — persist the accepted dataset, then update the
+        // independent history database. The two databases cannot share one
+        // SQLite transaction; history marker failures are contained below.
         override fun replaceAllAndMarkSeen(items: List<VPNGateItem>, marker: Long) {
             // The primary server-list write and history bookkeeping now
             // live in separate databases and cannot share one SQLite
