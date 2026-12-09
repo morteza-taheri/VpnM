@@ -357,3 +357,12 @@ The Android adapter should:
 7. Never let Auto Mode silently accept a new self-signed certificate. It may use already trusted endpoints and CA-valid endpoints; first-use confirmation is an interactive action.
 
 The official core's `SavedCert` check requires an exact certificate match and rejects expired certificates. This gives VpnM strong pin enforcement without forking the core's TLS verification path. Numeric IP SAN verification must still be corrected or independently validated; a saved exact certificate pin is not a reason to disable hostname/IP identity checks globally.
+
+
+## 18. Physical-network DNS requirement
+
+Socket protection alone is not enough. During reconnect, the TUN may remain active while the official core resolves a DNS hostname. A libc resolver query does not expose an fd that VpnM can pass to `VpnService.protect()`, so it can recurse through the VPN.
+
+The Android adapter must resolve peer hostnames on VpnM's selected physical `Network` (for example, via `Network.getAllByName()`) and pass resolved addresses to the core while retaining the original hostname for TLS identity checks. Do not use process-wide `bindProcessToNetwork()`.
+
+This is a release gate for reconnect and Wi-Fi/mobile handover, even though many VPNGate entries are numeric IP addresses.
