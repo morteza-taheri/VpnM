@@ -357,3 +357,35 @@ This supports a clear VpnM ownership contract:
 
 The official native getters provide the minimum network information needed to construct the existing VpnM TUN configuration. The IPv4 classless route table must be parsed rather than discarded. The Android route policy remains VpnM-owned: split routing, excluded applications, bypass prefixes, DNS behavior, and route caps must continue to be applied by VpnM's existing route builder/planner.
 
+
+
+## 14. Dependency/license snapshot from the pinned build inputs
+
+The previous official-core POC workflow pins vcpkg to `c424a39c3297a88fd83c6c797fcc3be932afed2a`. At that exact vcpkg snapshot, the Android manifest ports resolve to:
+
+| Dependency | Pinned vcpkg port version | Declared license |
+|---|---:|---|
+| OpenSSL | 3.5.10 | Apache-2.0 |
+| libsodium | 1.0.22 (port-version 1) | ISC |
+| zlib | 1.4 | Zlib |
+
+The official upstream submodule gitlinks at commit `5be682b...` resolve to:
+
+| Submodule | Exact gitlink commit | License indication from its repository/license file |
+|---|---|---|
+| `google/cpu_features` | `ba4bffa86cbb5456bdb34426ad22b9551278e2c0` | Apache-2.0 |
+| `cxong/tinydir` | `ec6bff2043eaac3ad25423705e63a781762a0dfd` | BSD-style 3-clause notice in `COPYING` |
+| `BLAKE2/BLAKE2` | `b52178a376ca85a8ffe50492263c2a5bc0fa4f46` | CC0-1.0 |
+| `SoftEtherVPN/libhamcore` | `fb8d49782a68f5c2fb8e2d081d8cb2157582e9eb` | Apache-2.0 |
+| `open-quantum-safe/oqs-provider` | `7b8df2611d2fa3bf97e8daba41fe5c2c9f496ae5` | MIT |
+| `open-quantum-safe/liboqs` | `6ba038476253a9c200b45e7a411d38954c84b814` | MIT applies generally; the repository explicitly notes that some bundled third-party components have separate licenses |
+
+The official Android CMake configuration sets `OQS_ENABLE=OFF` and `SKIP_CPU_FEATURES=ON`. These are intended to exclude the OQS provider/liboqs and cpu_features paths from the Android build. This must be confirmed from the actual compile/link graph and final APK contents, not assumed from the flags alone.
+
+This is a useful first-pass license inventory, not a completed SBOM. It still needs:
+- exact confirmation of all compiled source/object/library inputs;
+- transitive dependencies and build-time tool licenses;
+- notices/copyright files required in the APK or source distribution;
+- review of `src/THIRD_PARTY.TXT` against what the Android target actually compiles;
+- confirmation that the exact vcpkg baseline and ports remain pinned in the new engine build.
+
