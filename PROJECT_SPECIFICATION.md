@@ -8071,6 +8071,11 @@ SSID-specific Wi-Fi evidence. SSID opt-out or permission revocation must
 clear all stored SSID values. Diagnostic events and throughput samples must
 have bounded retention without pruning aggregate ranking evidence.
 
-**Status:** Approved and documented; implementation and CI verification
-remain in progress. The pull request must remain unmerged until explicitly
+**Status:** Phase 1 implementation is on the development branch: primary
+database version 18 removes only the legacy history tables; a dedicated
+version-1 history database starts empty; SSID ranking evidence is aggregated
+separately; diagnostic and throughput rows have bounded retention. Regression
+tests were added for migration ownership, database definition, SSID cleanup
+and bounded diagnostics. CI/KSP verification and physical-device validation
+remain outstanding. The pull request must remain unmerged until explicitly
 approved by the user.
