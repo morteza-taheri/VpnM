@@ -10,7 +10,7 @@ The current `SoftEtherClient` submodule remains intact as a reference and fallba
 
 ## Current state
 
-**Isolated native-build POC; no production integration.** The official Developer Edition source is tracked as a shallow Git submodule at `upstream/`, pinned to the commit in [UPSTREAM.lock](UPSTREAM.lock). CI applies VpnM compatibility changes only to a disposable checkout; the tracked submodule and production connection path remain untouched. The API 24 and API 29 arm64 official samples have both compiled, packaged, and passed packaged min-SDK verification. The VpnM Android CI regression workflow also passed, including unit tests, SoftEther/Split Routing tests, instrumentation APK compilation and app APK builds. Runtime validation, complete socket/DNS protection, and the VpnM-owned JNI/TUN integration are still outstanding.
+**Isolated native-build POC; no production integration.** The official Developer Edition source is tracked as a shallow Git submodule at `upstream/`, pinned to the commit in [UPSTREAM.lock](UPSTREAM.lock). CI applies VpnM compatibility changes only to a disposable checkout; the tracked submodule and production connection path remain untouched. The API 24 and API 29 arm64 official samples have both compiled, packaged, and passed packaged min-SDK verification. The VpnM Android CI regression workflow also passed, including the socket-gate lifecycle test, unit tests, SoftEther/Split Routing tests, instrumentation APK compilation and app APK builds. The disposable official API 24/API 29 sample builds now also compile the VpnM JNI adapter and Mayaqua outbound TCP/ephemeral-UDP hooks. An isolated Kotlin contract wrapper has been added, but it is not yet wired into the app session lifecycle. Runtime validation, complete socket/DNS coverage, native worker stop/join integration, and VpnM TUN integration remain outstanding.
 
 ## Architecture, audit and roadmap
 
@@ -41,6 +41,10 @@ See [UPSTREAM.lock](UPSTREAM.lock) for the exact source/toolchain/dependency sna
 
 The official Android sample declares API 29 as its minimum, while VpnM supports API 24. A CI-only patch candidate is maintained at `patches/apply_android_api24_compat.py`; it replaces Android's API-28+ Bionic iconv calls with UTF-8 conversion code while leaving non-Android Unix iconv behavior intact. The patch is not applied to the tracked upstream submodule or production app. It must pass the pinned-source API 24 native build and conversion/runtime tests before adoption.
 
+
+### Isolated outbound socket-protection path
+
+The VpnM-owned C callback gate, JNI adapter and Kotlin contract wrapper are under `android/`. The disposable upstream patcher adds outbound TCP and ephemeral UDP hooks in Mayaqua and compiles the JNI adapter into the official Android sample. API 24 and API 29 builds, APK packaging and min-SDK checks passed in [API 24 run 48329159124](https://github.com/morteza-taheri/VpnM/actions/runs/48329159124) and [API 29 run 48329158461](https://github.com/morteza-taheri/VpnM/actions/runs/48329158461). The complete VpnM regression workflow passed in [run 48329158796](https://github.com/morteza-taheri/VpnM/actions/runs/48329158796). These remain isolated compile/package checks, not proof of runtime socket routing or complete socket/DNS coverage.
 
 ### Isolated socket-protector lifecycle primitive
 
