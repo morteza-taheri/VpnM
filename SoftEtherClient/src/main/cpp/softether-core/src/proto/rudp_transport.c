@@ -1188,6 +1188,15 @@ int rudp_transport_connect(rudp_transport_t* t, const rudp_transport_config_t* c
             t->error_code = RUDP_T_ERR_UNKNOWN;
             return -1;
         }
+        // Protect the newly-created underlay socket before bind or any packet
+        // transmission. A failed Android protect must never fall through to
+        // the active TUN and recurse into the VPN being established.
+        if (cfg->protect_fn != NULL && cfg->protect_fn(cfg->protect_ctx, udp_fd) != 0) {
+            LOGE("rt: VpnService.protect failed before UDP transport; refusing socket");
+            close(udp_fd);
+            t->error_code = RUDP_T_ERR_UNKNOWN;
+            return -1;
+        }
         struct sockaddr_in local;
         memset(&local, 0, sizeof(local));
         local.sin_family = AF_INET;
