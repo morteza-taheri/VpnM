@@ -15,7 +15,8 @@ class ServerHistoryDatabaseDefinitionTest {
         assertTrue(entities.contains(ServerProtocolSummary::class))
         assertTrue(entities.contains(ServerHistoryEvent::class))
         assertTrue(entities.contains(ServerPerformanceSummary::class))
-        assertEquals(4, entities.size)
+        assertTrue(entities.contains(ServerHistoryWifiSsidSummary::class))
+        assertEquals(5, entities.size)
     }
 
     @Test
