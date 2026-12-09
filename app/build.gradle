@@ -143,8 +143,9 @@ android {
             // v2.4.31 (165) — shared single/batch OpenVPN profile management,
             // per-server download actions, persistent profile caching and
             // cancellable sequential batch progress.
-            versionCode 165
-            versionName "2.4.31"
+            // v2.4.32 (166) — fixes Wi-Fi SSID-aware Auto Mode history lookup.
+            versionCode 166
+            versionName "2.4.32"
         }
     }
 
