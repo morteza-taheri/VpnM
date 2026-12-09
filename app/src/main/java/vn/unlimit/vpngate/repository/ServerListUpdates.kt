@@ -121,22 +121,6 @@ object ServerListUpdates {
                 // throw: the manual merge is not a rung, so it must not
                 // depend on the network having answered.
                 manual.refresh()
-                // Read the compact ranking projection on IO before the
-                // synchronous Store boundary is entered. This keeps Room's
-                // history database off the UI thread and lets the bounded
-                // server-list merge reuse one snapshot.
-                historyCounts.value = withContext(Dispatchers.IO) {
-                    try {
-                        historyDao?.historyViews()
-                            ?.associate { it.hostName.trim() to it.successCount }
-                            .orEmpty()
-                    } catch (e: CancellationException) {
-                        throw e
-                    } catch (e: Exception) {
-                        CollectorLog.d("History ranking snapshot unavailable: ${e.message}")
-                        emptyMap()
-                    }
-                }
                 val result = try {
                     repository.refresh()
                 } catch (e: kotlinx.coroutines.CancellationException) {
@@ -153,6 +137,24 @@ object ServerListUpdates {
                         "Server list refresh failed: ${e.javaClass.name}: ${e.message}",
                     )
                     throw e
+                }
+                // Read after network acquisition so the ranking snapshot
+                // includes the latest completed connection evidence.
+                // Read the compact ranking projection on IO before the
+                // synchronous Store boundary is entered. This keeps Room's
+                // history database off the UI thread and lets the bounded
+                // server-list merge reuse one snapshot.
+                historyCounts.value = withContext(Dispatchers.IO) {
+                    try {
+                        historyDao?.historyViews()
+                            ?.associate { it.hostName.trim() to it.successCount }
+                            .orEmpty()
+                    } catch (e: CancellationException) {
+                        throw e
+                    } catch (e: Exception) {
+                        CollectorLog.d("History ranking snapshot unavailable: ${e.message}")
+                        emptyMap()
+                    }
                 }
                 when {
                     result == null -> null
