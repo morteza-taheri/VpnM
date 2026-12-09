@@ -441,3 +441,71 @@ Other relevant mappings:
 - `AuthType`, username/password and optional client certificate: map through the official account CFG reader; do not reimplement password hashing in the Android adapter.
 
 **Compatibility gate:** the direct-RUDP path, TCP plus negotiated UDP acceleration, NAT-T fallback, multi-channel behavior, and fallback between transports must each be tested against real VPNGate servers. Do not assume the old module's simultaneous TCP/RUDP race semantics are reproduced automatically by the official client.
+
+
+## 17. Certificate verification behavior in the official core
+
+The source-level TLS path is stronger than the sample's defaults suggest, but the Android integration still needs an explicit first-use flow.
+
+### 17.1 What the core does when verification is enabled
+
+In `src/Cedar/Session.c`, when `Account->CheckServerCert` is true, `NewSessionX` creates an `SSL_VERIFY_OPTION` with:
+- `VerifyPeer = true`;
+- `VerifyHostname = true`;
+- `AddDefaultCA` copied from the account;
+- `SavedCert` cloned from `Account->ServerCert`;
+- the Cedar CA list cloned into `CaList`.
+
+The Android JNI bridge imports Android system CA certificates into Cedar's CA list. In `src/Mayaqua/Network.c`, the client TLS path adds `CaList` certificates to OpenSSL's trust store, sets hostname verification using the TLS server-name value, and enables `SSL_VERIFY_PEER`.
+
+After TLS handshake, if verification failed, the core permits the error to be overridden only when:
+- a saved certificate exists;
+- the peer certificate exactly matches that saved certificate;
+- the peer certificate is not expired.
+
+Otherwise the TLS connection fails when `PromptOnVerifyFail` is false. This is the default non-Windows behavior.
+
+### 17.2 Android first-use limitation
+
+The interactive certificate confirmation path is Windows-specific. The non-Windows `CiCheckCertProc` path does not present a user dialog and returns false when no saved certificate matches. The Android sample does not add a first-use certificate confirmation UI.
+
+Therefore:
+- With `CheckServerCert=true`, a normal CA-trusted certificate with a matching hostname can work without a saved pin.
+- A self-signed VPNGate certificate without a saved pin fails closed.
+- With `CheckServerCert=false`, the sample accepts the peer without this verification.
+- Importing Android CA anchors does not solve self-signed first use and does not compensate for the sample's false default.
+
+### 17.3 VpnM trust design
+
+The current VpnM fingerprint store records a SHA-256 fingerprint, while the official core's built-in `ServerCert` pin stores the full certificate object. The new adapter must choose one of these approaches:
+
+**Option A — retain full certificate DER:** extend the VpnM trust record to store the certificate DER plus its SHA-256 display fingerprint, then serialize it into the official account's `ServerCert` field. This uses the upstream pin mechanism with minimal core changes.
+
+**Option B — add SHA-256 pin verification to the TLS core:** pass the expected fingerprint into the native TLS verification path and allow a self-signed/hostname/chain error to be overridden only when the leaf certificate fingerprint matches and the certificate is within the approved validity policy. This aligns directly with VpnM's existing fingerprint store but requires a small, documented upstream patch.
+
+The decision should be made before implementing the certificate adapter. Either approach must check the peer identity during TLS setup, before SoftEther authentication/session credentials are sent.
+
+For first use of a self-signed endpoint, the recommended secure UX is a certificate-only preflight:
+1. Perform a TLS certificate probe that sends no VPN authentication or session credentials.
+2. Display the endpoint, SHA-256 fingerprint, certificate subject/issuer and validity dates.
+3. Require explicit user approval before saving the pin.
+4. Reconnect with verification enabled and the saved identity.
+5. Reject any later mismatch without silently replacing the pin.
+
+For a CA-trusted certificate, normal chain and hostname validation should be sufficient. For an IP-addressed endpoint, verify how the core's `X509_VERIFY_PARAM_set1_host()` behavior treats IP SANs; do not assume hostname validation is correct for numeric addresses.
+
+**Auto Mode policy remains open:** an unknown self-signed certificate must not be silently accepted by an unattended server-selection loop. The product needs a clear rule for whether Auto Mode can use only previously trusted endpoints until the user confirms a new certificate.
+
+### 17.4 Required certificate regression tests
+
+- CA-trusted certificate + matching DNS SAN succeeds.
+- CA-trusted certificate + wrong hostname fails.
+- CA-trusted certificate + IP SAN is tested with numeric endpoint.
+- Self-signed certificate + no pin fails before credentials.
+- Self-signed certificate + exact saved pin succeeds (if within validity policy).
+- Different certificate at same endpoint fails before credentials.
+- Expired pinned certificate fails according to the approved policy.
+- Missing peer certificate fails.
+- Additional TCP/RUDP channels match the primary peer identity.
+- Preflight certificate probe sends no SoftEther authentication PACK and stores nothing before explicit approval.
+
