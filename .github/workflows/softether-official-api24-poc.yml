@@ -39,7 +39,7 @@ jobs:
         working-directory: official-softether
         run: |
           patch --dry-run -p1 < ../vpnm/SoftEtherEngine/patches/0001-android-api24-utf8-without-iconv.patch
-          patch -p1 < ../SoftEtherEngine/patches/0001-android-api24-utf8-without-iconv.patch
+          patch -p1 < ../vpnm/SoftEtherEngine/patches/0001-android-api24-utf8-without-iconv.patch
 
           python3 - <<'PY'
           from pathlib import Path
