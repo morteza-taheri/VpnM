@@ -140,7 +140,14 @@ class OpenVpnProfileManager(
                 ))
                 val hostName = connection.hostName?.trim().orEmpty()
                 val stored = withContext(Dispatchers.IO) {
-                    dao.getAll().firstOrNull { it.hostName.equals(hostName, ignoreCase = true) }
+                    dao.getByHostName(hostName)
+                }
+                if (stored == null) {
+                    mutableRows.value = mutableRows.value + (key to OpenVpnProfileRowState(
+                        status = OpenVpnProfileStatus.UNAVAILABLE,
+                        message = "Server is not stored in the VPN Gate server table",
+                    ))
+                    return@withLock OpenVpnProfileStatus.UNAVAILABLE
                 }
                 if (!forceRefresh && !stored?.openVpnConfigData.isNullOrBlank()) {
                     connection.openVpnConfigData = stored?.openVpnConfigData
