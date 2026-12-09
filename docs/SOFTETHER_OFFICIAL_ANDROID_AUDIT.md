@@ -1,0 +1,288 @@
+# Official SoftEther Android Client — Technical Audit
+
+**Audit status:** Initial source-level audit completed; device validation and full dependency/license inventory remain open.  
+**Audited on:** 2026-12-09  
+**VpnM branch:** `feature/softether-native-engine`  
+**VpnM baseline:** `main` at `9e45ac64f53cbaf821ddb38c71da99635b85c8b2`  
+**Candidate upstream:** [SoftEtherVPN/SoftEtherVPN](https://github.com/SoftEtherVPN/SoftEtherVPN)  
+**Pinned source snapshot:** `5be682bda753b65a24b9ee87edf336a105a9a87a` (master, 2026-12-07; project version string 5.02)
+
+## 1. Executive findings
+
+The official Developer Edition repository contains a real Android client and an Android-specific packet adapter integrated into the official Cedar/Mayaqua core. This is materially better than adopting a third-party protocol reimplementation.
+
+The Android sample is **not a drop-in module for VpnM**:
+- It owns its own `VpnService`, foreground notification, reconnect loop, TUN builder, profile/UI layer, and native singleton.
+- Its native `VLanAndroid` adapter is useful and is compiled into the official Cedar core for Android.
+- The sample's default account configuration disables server-certificate verification.
+- The inspected sample does not call `VpnService.protect()` for native-created outbound TCP/UDP sockets. The Mayaqua socket layer creates sockets directly, so a VpnM integration must add a fail-closed Android socket-protection/binding hook before bind/connect/send.
+- Its Android sample currently targets API 29 minimum, while VpnM's declared minimum is API 24. Compatibility must be established rather than assumed.
+
+**Recommendation:** Use the pinned official Developer Edition core and its `VLanAndroid` adapter as the first integration candidate. Reuse VpnM's existing SoftEther service and TUN ownership; do not import the sample's `VpnEngine` service or its UI/reconnect manager. Before treating this candidate as production-ready, compare it against the Stable 4.44 code line and validate VPNGate/server compatibility, API 24 support, certificate policy, and every outbound socket path.
+
+## 2. Which official repository is the Android source in?
+
+Two official repositories must not be conflated:
+
+| Repository | Snapshot inspected | Android adapter | Meaning |
+|---|---|---|---|
+| `SoftEtherVPN/SoftEtherVPN` | master `5be682b...`, version 5.02 | Yes: `SoftEtherVPN-Android/` and `src/Cedar/VLanAndroid.c/.h` | Developer Edition; contains the current Android implementation |
+| `SoftEtherVPN/SoftEtherVPN_Stable` | `ed17437...`, v4.44-9807-rtm (2025-04-16) | No Android paths or `VLanAndroid` in the inspected tree | Stable release line; does not contain the Android adapter |
+
+The Android sample is therefore tied to the Developer Edition repository at the audited snapshot. We should not silently describe it as the Stable 4.44 client.
+
+The candidate commit is pinned, not a floating branch. Its current upstream identity and build metadata must be recorded in the source manifest whenever the pin changes.
+
+## 3. Official Android architecture
+
+The official Android sample's documented and inspected architecture is:
+
+```text
+Official sample UI / profile
+          |
+     VpnEngine : VpnService
+          |
+  Android Builder.establish()
+          |
+   ParcelFileDescriptor / TUN fd
+          |
+       JNI: se_jni.c
+          |
+  NewClientSessionEx(Cedar, ...)
+          |
+  Cedar SESSION + PACKET_ADAPTER
+          |
+  VLanAndroid (official Cedar Android adapter)
+          |
+  Mayaqua / Cedar IPC machinery
+  - DHCPv4
+  - ARP
+  - IPv6 Neighbor Discovery / Router Advertisement
+          |
+       TUN read/write pump
+```
+
+Important source files:
+- `BUILD_ANDROID.md`: Android architecture, build prerequisites, ABI and profile format.
+- `SoftEtherVPN-Android/CMakeLists.txt`: Android native build entry point.
+- `SoftEtherVPN-Android/app/src/main/cpp/se_jni.c`: JNI lifecycle, CFG loading, Cedar session creation, TUN-fd handoff.
+- `SoftEtherVPN-Android/app/src/main/java/org/softether/android/VpnEngine.kt`: sample VpnService, reconnect policy, TUN setup and teardown.
+- `SoftEtherVPN-Android/app/src/main/java/org/softether/android/SeNative.kt`: JNI API and Android system CA import.
+- `SoftEtherVPN-Android/app/src/main/java/org/softether/android/SeConfig.kt`: SoftEther account CFG mapping.
+- `src/Cedar/VLanAndroid.c/.h`: official Android packet adapter.
+- `src/Cedar/Session.c` and `src/Mayaqua/Network.c`: core session and socket/TLS behavior.
+
+### 3.1 What is genuinely reusable
+
+- Cedar/Mayaqua protocol and session implementation.
+- Official account CFG parsing and composition conventions.
+- `NewClientSessionEx` and `PACKET_ADAPTER` integration pattern.
+- `VLanAndroid` bridge, including DHCPv4, ARP, IPv6 ND/RA and TUN pump.
+- Official core's account-level server-certificate verification and `ServerCert` pin support.
+- The Android build's vcpkg manifest and ABI-specific native build approach, subject to adapting it to VpnM's Gradle setup.
+
+### 3.2 What must not be copied as-is
+
+- The sample's `VpnEngine : VpnService`: VpnM already has `SoftEtherVpnService : VpnService`.
+- The sample's Compose UI, widget, profile store and notification policy.
+- Its reconnect worker and retry decisions: VpnM already has Auto Mode, session-generation ownership, native lifetime coordination and teardown rules.
+- Its default trust settings.
+- Its current socket routing assumptions.
+
+## 4. Security audit findings
+
+### 4.1 Certificate verification defaults
+
+The official sample seeds Android system CA certificates into Cedar using `TrustManagerFactory` and `nativeAddCaCert()`. This is a useful Android-specific adaptation because native OpenSSL trust paths are not automatically populated from Android's trust store.
+
+However:
+- `se_jni.c:nativeCfgDefault()` writes `CheckServerCert=false`.
+- `SeConfig.kt` also defaults `checkServerCert=false`.
+- Therefore, the fact that system CA certificates are imported does **not** mean the sample verifies certificates by default.
+- The JNI bridge documents that Cedar uses `Account->CheckServerCert` and `Account->ServerCert` for verification/pinning when enabled.
+
+**Required VpnM policy:**
+1. The production configuration must never silently disable certificate checks.
+2. Publicly trusted certificates should be validated using the Android system CA set and the correct server identity/hostname semantics.
+3. Self-signed/IP-addressed VPNGate servers require an explicit trust decision. A first-use fingerprint must not be accepted invisibly if the product intends to protect against first-use interception.
+4. A saved pin must be checked by the core during TLS verification, before authentication credentials are sent.
+5. A pin mismatch, missing required certificate, or verification error must fail closed.
+6. Secondary connections must authenticate the same peer identity as the primary session.
+
+The exact first-use user experience and unattended Auto Mode policy remain an open product/security decision.
+
+### 4.2 Native socket protection is a required integration task
+
+The inspected official sample's Kotlin `VpnEngine.kt` does not call `protect()`, and its JNI bridge does not register a socket-protection callback.
+
+The official core creates outbound sockets in Mayaqua, including:
+- IPv4 and IPv6 UDP sockets in `NewUDP4()` / `NewUDP6()` in `src/Mayaqua/Network.c`.
+- TCP sockets in `BindConnectTimeoutIPv4()` and the corresponding IPv6 path.
+- Additional transport/NAT-T and DNS-related sockets through the shared Mayaqua networking layer.
+
+On Android, a socket created while the VpnService TUN is active can route back into the VPN unless it is protected and, where required, bound to the selected physical network.
+
+**Required design:** add an Android-only, fail-closed socket hook at the lowest common outbound socket-creation points in Mayaqua. The hook must run after `socket()` returns and before `bind()`, `connect()`, or any send operation that can route traffic. It must cover TCP, UDP, IPv4, IPv6, DNS, NAT-T and auxiliary transport sockets. The hook must return failure if the service callback is unavailable, the fd cannot be protected, or the selected physical network cannot be bound.
+
+The JNI callback must:
+- attach native threads to the JVM only when needed and detach only threads it attached;
+- use a global service reference with explicit lifetime ownership;
+- avoid calling Java while holding core locks that can deadlock teardown;
+- have a bounded and documented callback lifetime;
+- fail closed on Java exceptions or missing methods;
+- be exercised during reconnect while the TUN is already active.
+
+A simple callback pointer without retained ownership is not acceptable.
+
+## 5. TUN and packet-path integration
+
+The official `VLanAndroid` adapter receives a TUN file descriptor through `VLanAndroidSetTunFd()`. Its native pump reads IP packets from the TUN and writes return packets to it, while Cedar's packet adapter and IPC logic handle the Ethernet-side behavior.
+
+This differs from VpnM's current custom module:
+- VpnM's current `TunTerminal` reads/writes the TUN in Kotlin.
+- The current native implementation handles its own packet framing, DHCP and forwarding.
+- The official `VLanAndroid` path moves the TUN pump and L2/L3 bridge into the official native core.
+
+The new backend should use exactly one TUN data-path owner per session. Do not run VpnM's `TunTerminal` packet loop at the same time as `VLanAndroid` on the same fd.
+
+**Recommended integration sequence:**
+1. Start the official Cedar session and wait for its native Android adapter to report network configuration ready.
+2. Retrieve IPv4/IPv6 configuration from the native adapter.
+3. Convert that configuration into the existing VpnM TUN configuration/route model.
+4. Ask the existing `SoftEtherVpnService.establishVpnInterface()` / `buildTun()` ownership gate to create the interface.
+5. Pass the established fd to `VLanAndroidSetTunFd()`.
+6. Keep the Kotlin `ParcelFileDescriptor` alive while the native pump is active.
+7. Stop/join the native session and pump before VpnM releases/closes the TUN descriptor.
+
+The exact descriptor close semantics must be confirmed against the pinned source and physical-device tests before implementation is finalized.
+
+## 6. VpnM integration points already available
+
+The VpnM baseline already has useful infrastructure that should be reused rather than replaced:
+
+| Existing VpnM component | Reuse in the new backend |
+|---|---|
+| `SoftEtherVpnService : VpnService` | Sole owner of the SoftEther VPN service and Android TUN |
+| `establishVpnInterface()` / `buildTun()` | Existing session ownership gate, routes, DNS, MTU and app filters |
+| `tunOwnership` | Prevent stale sessions from installing/replacing the active TUN |
+| `ConnectionController` lifecycle patterns | Cancellation, native operation ownership and state transitions; adapt behind a new engine API |
+| `NativeLifetimeRegistry` | Process-wide native lifecycle and confirmed teardown model |
+| `protectAndBindSocket(fd)` | Existing fail-closed Android callback that protects a native fd and binds it to a validated physical network |
+| `selectedPhysicalNetwork` and underlying-network tracking | Preserve Wi-Fi/mobile selection and network-change handling |
+| `AndroidConnectionAdapter` / Auto Mode | Keep backend selection invisible to UI and Auto Mode |
+| `ConnectionConfig`, routes and app-exclusion settings | Map into official account CFG and VpnM TUN configuration |
+
+### 6.1 Existing protection gap to close
+
+Vpm's current service already exposes `protectAndBindSocket(fd)`, and the current native module uses a JNI callback for additional TCP connections. This is a strong pattern to reuse.
+
+However, on the audited VpnM `main` baseline:
+- the additional-TCP callback is registered before the connection begins;
+- the primary TCP, RUDP and NAT-T sockets are protected later by polling their descriptors after the native connect returns;
+- failure of those post-connect protection calls is logged, rather than making the original connection attempt fail.
+
+The new official backend must not inherit this gap. All native-created outbound sockets must be protected/bound before the first network operation.
+
+## 7. Build-system and ABI findings
+
+The official Android build currently documents:
+- Android SDK platform 35/36;
+- NDK `30.0.16248370`;
+- CMake `4.1.2`;
+- JDK 25 / modern AGP and Gradle wrapper;
+- vcpkg manifest mode;
+- dependencies `openssl`, `libsodium`, and `zlib`;
+- Android triplets `arm64-android`, `x64-android`, and `arm-neon-android`.
+
+The Android app sample currently declares `minSdk = 29`, `compileSdk = 36`, and `targetSdk = 35`. VpnM's current app baseline declares `minSdkVersion = 24`, `compileSdkVersion = 37`, and `targetSdkVersion = 37`.
+
+Consequences:
+- Do not copy the sample's Gradle project wholesale.
+- Build the official native core as a separate Android library/native target, keeping VpnM's existing AGP, Kotlin and application configuration.
+- Start with `arm64-v8a`, but prove that the core can be built and run at VpnM's minimum supported API level. If not, identify the exact native/API blocker before proposing any global minSdk change.
+- The vcpkg toolchain is configured at CMake configure time. It must be isolated to the new native module/build rather than unexpectedly changing the current SoftEtherClient, OpenVPN or SSTP native builds.
+- Pin vcpkg itself and all port versions/baselines; do not let a release build resolve moving dependency revisions.
+
+## 8. Dependency and license inventory — preliminary
+
+The VpnM root project is GPL-3.0. The current SoftEtherClient module and the official SoftEtherVPN repository identify their original code as Apache-2.0. Apache-2.0 is generally compatible with GPL-3.0, but this is not a complete distribution clearance.
+
+The official upstream repository contains submodules including:
+- `cpu_features`;
+- `tinydir`;
+- `BLAKE2`;
+- `libhamcore`;
+- `oqs-provider` and `liboqs`.
+
+The Android CMake configuration disables OQS and skips cpu_features for Android. The vcpkg manifest declares OpenSSL, libsodium and zlib. The source tree also includes `src/THIRD_PARTY.TXT`.
+
+Before importing or distributing binaries, produce a complete inventory of:
+- the exact submodule commit IDs included in the pinned tree;
+- the actual libraries compiled into the Android shared object;
+- licenses and NOTICE/attribution obligations for each compiled dependency;
+- dependencies disabled or excluded from the Android build;
+- any source-offer or corresponding-source obligations triggered by the final packaging.
+
+No legal conclusion should be inferred from the root LICENSE file alone.
+
+## 9. Integration design decision
+
+The following is the recommended division of responsibility:
+
+```text
+VpnM UI / Auto Mode / server ranking
+                 |
+       Stable SoftEther Engine API
+                 |
+       VpnM Official-Core Adapter
+       - native lifecycle and callbacks
+       - config/CFG mapping
+       - certificate and trust policy
+       - diagnostics and error translation
+       - Android socket protector registration
+                 |
+       Official Cedar / Mayaqua
+       - protocol, TLS, authentication
+       - session and transport
+       - official VLanAndroid packet adapter
+                 |
+       Existing SoftEtherVpnService
+       - selected physical network
+       - protect + bind outbound sockets
+       - TUN ownership / routes / DNS / app filters
+```
+
+The Android adapter must not introduce a second VpnService or a second TUN owner. The official sample's `VpnEngine.kt` is reference code for the native call sequence and configuration mapping, not a class to transplant.
+
+## 10. Remaining audit tasks before implementation
+
+- [ ] Inspect all socket-creation paths in the pinned Mayaqua/Cedar source, including helper and platform-specific paths, and produce a complete coverage map.
+- [ ] Design and test the Android JNI socket-protection callback with safe reference-counted/owned lifetime.
+- [ ] Inspect the official core's certificate validation and `ServerCert` pin matching in `Session.c` and TLS verification code.
+- [ ] Compare Developer Edition 5.02 protocol behavior with Stable 4.44 for VPNGate server compatibility and supported auth/transport options.
+- [ ] Complete the compiled dependency/license/NOTICE inventory, including submodule commit IDs.
+- [ ] Prove Android API 24 compatibility or document the minimum actual API required by the native core.
+- [ ] Inspect VpnM's current TUN builder and route planner against the official adapter's DHCP/IPv6 configuration model.
+- [ ] Build a minimal JNI integration harness that does not alter the production connection path.
+- [ ] Add instrumentation for socket protection, certificate failures, TUN ownership and native teardown.
+
+## 11. Source references
+
+All source references below are pinned to the audited official commit where possible:
+
+- [Official upstream commit 5be682b](https://github.com/SoftEtherVPN/SoftEtherVPN/commit/5be682bda753b65a24b9ee87edf336a105a9a87a)
+- [Official Android build guide](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/BUILD_ANDROID.md)
+- [Android CMake entry point](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/SoftEtherVPN-Android/CMakeLists.txt)
+- [Official Android JNI bridge](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/SoftEtherVPN-Android/app/src/main/cpp/se_jni.c)
+- [Official Android VpnService sample](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/SoftEtherVPN-Android/app/src/main/java/org/softether/android/VpnEngine.kt)
+- [Official Android native API](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/SoftEtherVPN-Android/app/src/main/java/org/softether/android/SeNative.kt)
+- [Official Android account configuration](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/SoftEtherVPN-Android/app/src/main/java/org/softether/android/SeConfig.kt)
+- [VLanAndroid implementation](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/VLanAndroid.c)
+- [VLanAndroid interface](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/VLanAndroid.h)
+- [Mayaqua socket/TLS layer](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Mayaqua/Network.c)
+- [Third-party notices](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/THIRD_PARTY.TXT)
+- [Stable 4.44-9807-rtm repository](https://github.com/SoftEtherVPN/SoftEtherVPN_Stable/tree/ed17437af9719ac66acab30faa29e375d613c35f)
+
+---
+
+**Audit conclusion:** The official Android implementation provides a credible foundation for VpnM, especially Cedar/Mayaqua and `VLanAndroid`. The safe integration is not to copy the official sample app. It is to pin the official core, reuse VpnM's existing SoftEtherVpnService/TUN ownership and physical-network protection, and add a complete Android socket-protection bridge plus an explicit certificate-trust policy before any production connection is attempted.
