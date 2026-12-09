@@ -1,0 +1,233 @@
+/*
+ * VpnM-owned JNI adapter for the official Cedar/Mayaqua socket-protection gate.
+ *
+ * Kotlin host contract:
+ *   package vn.unlimit.softether.engine
+ *   class OfficialSoftEtherSocketProtector {
+ *       external fun nativeInstall(service: android.app.Service): Boolean
+ *       external fun nativeClear()
+ *   }
+ *
+ * The supplied service must expose:
+ *   @Keep fun protectAndBindSocket(fd: Int): Boolean
+ *
+ * IMPORTANT: nativeClear() is a lifetime barrier, not a native-session stop.
+ * The caller must first stop and join every Cedar/Mayaqua worker that can
+ * create sockets. nativeClear() then closes callback admission, waits for any
+ * callback already in Java, and only afterwards releases the global reference.
+ */
+
+#include <jni.h>
+#include <pthread.h>
+#include <stdlib.h>
+
+#include "Mayaqua/vpnm_socket_protector.h"
+
+typedef struct VpnMJniSocketProtector
+{
+    JavaVM *vm;
+    jobject service_global;
+    jmethodID protect_and_bind;
+} VpnMJniSocketProtector;
+
+static pthread_mutex_t g_registration_lock = PTHREAD_MUTEX_INITIALIZER;
+static VpnMJniSocketProtector *g_registration = NULL;
+
+static void clear_pending_exception(JNIEnv *env)
+{
+    if ((*env)->ExceptionCheck(env))
+    {
+        (*env)->ExceptionClear(env);
+    }
+}
+
+static int vpnm_jni_protect_callback(void *context, int socket_fd)
+{
+    VpnMJniSocketProtector *protector = (VpnMJniSocketProtector *)context;
+    JNIEnv *env = NULL;
+    jobject service_local = NULL;
+    jint get_result;
+    int attached_here = 0;
+    int result = -1;
+
+    if (protector == NULL || protector->vm == NULL ||
+        protector->service_global == NULL ||
+        protector->protect_and_bind == NULL || socket_fd < 0)
+    {
+        return -1;
+    }
+
+    get_result = (*protector->vm)->GetEnv(
+        protector->vm, (void **)&env, JNI_VERSION_1_6);
+
+    if (get_result == JNI_EDETACHED)
+    {
+        if ((*protector->vm)->AttachCurrentThread(
+                protector->vm, (void **)&env, NULL) != JNI_OK)
+        {
+            return -1;
+        }
+        attached_here = 1;
+    }
+    else if (get_result != JNI_OK || env == NULL)
+    {
+        return -1;
+    }
+
+    service_local = (*env)->NewLocalRef(env, protector->service_global);
+    if (service_local == NULL || (*env)->ExceptionCheck(env))
+    {
+        clear_pending_exception(env);
+        goto cleanup;
+    }
+
+    {
+        jboolean protected_and_bound = (*env)->CallBooleanMethod(
+            env, service_local, protector->protect_and_bind, (jint)socket_fd);
+
+        if ((*env)->ExceptionCheck(env))
+        {
+            /* A Java exception is a protection failure, never a fallback. */
+            clear_pending_exception(env);
+            goto cleanup;
+        }
+
+        result = protected_and_bound == JNI_TRUE ? 0 : -1;
+    }
+
+cleanup:
+    if (service_local != NULL)
+    {
+        (*env)->DeleteLocalRef(env, service_local);
+    }
+
+    if (attached_here)
+    {
+        (*protector->vm)->DetachCurrentThread(protector->vm);
+    }
+
+    return result;
+}
+
+/*
+ * Register before Cedar/Mayaqua starts any worker capable of opening sockets.
+ * A second registration is rejected; replacing a live service reference would
+ * make teardown ownership ambiguous.
+ */
+JNIEXPORT jboolean JNICALL
+Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeInstall(
+    JNIEnv *env, jobject thiz, jobject service)
+{
+    VpnMJniSocketProtector *candidate = NULL;
+    jclass service_class = NULL;
+    jmethodID method = NULL;
+    jobject global = NULL;
+    JavaVM *vm = NULL;
+    int installed = 0;
+
+    (void)thiz;
+
+    if (env == NULL || service == NULL ||
+        (*env)->GetJavaVM(env, &vm) != JNI_OK || vm == NULL)
+    {
+        return JNI_FALSE;
+    }
+
+    service_class = (*env)->GetObjectClass(env, service);
+    if (service_class == NULL || (*env)->ExceptionCheck(env))
+    {
+        clear_pending_exception(env);
+        return JNI_FALSE;
+    }
+
+    method = (*env)->GetMethodID(
+        env, service_class, "protectAndBindSocket", "(I)Z");
+    if (method == NULL || (*env)->ExceptionCheck(env))
+    {
+        clear_pending_exception(env);
+        (*env)->DeleteLocalRef(env, service_class);
+        return JNI_FALSE;
+    }
+
+    global = (*env)->NewGlobalRef(env, service);
+    (*env)->DeleteLocalRef(env, service_class);
+    if (global == NULL || (*env)->ExceptionCheck(env))
+    {
+        clear_pending_exception(env);
+        return JNI_FALSE;
+    }
+
+    candidate = (VpnMJniSocketProtector *)calloc(1, sizeof(*candidate));
+    if (candidate == NULL)
+    {
+        (*env)->DeleteGlobalRef(env, global);
+        return JNI_FALSE;
+    }
+
+    candidate->vm = vm;
+    candidate->service_global = global;
+    candidate->protect_and_bind = method;
+
+    if (pthread_mutex_lock(&g_registration_lock) != 0)
+    {
+        (*env)->DeleteGlobalRef(env, global);
+        free(candidate);
+        return JNI_FALSE;
+    }
+
+    if (g_registration == NULL &&
+        VpnMInstallSocketProtectCallback(
+            vpnm_jni_protect_callback, candidate) == 0)
+    {
+        g_registration = candidate;
+        installed = 1;
+    }
+
+    (void)pthread_mutex_unlock(&g_registration_lock);
+
+    if (!installed)
+    {
+        (*env)->DeleteGlobalRef(env, global);
+        free(candidate);
+        return JNI_FALSE;
+    }
+
+    return JNI_TRUE;
+}
+
+/*
+ * Call only after native session workers have been stopped and joined.
+ * The gate's clear operation waits for every admitted Java callback before
+ * this function deletes the global reference or frees its context.
+ */
+JNIEXPORT void JNICALL
+Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeClear(
+    JNIEnv *env, jobject thiz)
+{
+    VpnMJniSocketProtector *old = NULL;
+
+    (void)thiz;
+
+    if (env == NULL || pthread_mutex_lock(&g_registration_lock) != 0)
+    {
+        return;
+    }
+
+    old = g_registration;
+    if (old != NULL)
+    {
+        VpnMClearSocketProtectCallback();
+        g_registration = NULL;
+    }
+
+    (void)pthread_mutex_unlock(&g_registration_lock);
+
+    if (old != NULL)
+    {
+        if (old->service_global != NULL)
+        {
+            (*env)->DeleteGlobalRef(env, old->service_global);
+        }
+        free(old);
+    }
+}
