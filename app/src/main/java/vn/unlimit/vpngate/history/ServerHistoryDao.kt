@@ -7,7 +7,7 @@ import androidx.room.Query
 import androidx.room.Transaction
 
 /**
- * F.29 — the only writer of the three history tables.
+ * F.29 — the only writer of the server-history tables.
  *
  * The single write path is [record]: it reads the current rows, applies the pure
  * arithmetic in [HistoryCounters], upserts both summaries and appends one event,
@@ -64,12 +64,12 @@ interface ServerHistoryDao {
 
     /** SSID ranking reads the compact aggregate, never the diagnostic event log. */
     @Query(
-        "SELECT current.hostName AS hostName, " +
-            "current.lastQualifiedSuccessAt AS lastQualifiedSuccessAt, " +
-            "current.lastServerFailureAt AS lastServerFailureAt, " +
+        "SELECT target.hostName AS hostName, " +
+            "target.lastQualifiedSuccessAt AS lastQualifiedSuccessAt, " +
+            "target.lastServerFailureAt AS lastServerFailureAt, " +
             "(SELECT MAX(other.lastQualifiedSuccessAt) FROM server_history_wifi_ssid AS other " +
             "WHERE other.hostName = current.hostName AND other.wifiSsid != :ssid) AS lastOtherWifiSuccessAt " +
-            "FROM server_history_wifi_ssid AS current WHERE current.wifiSsid = :ssid",
+            "FROM server_history_wifi_ssid AS target WHERE target.wifiSsid = :ssid",
     )
     fun wifiSsidHistoryViews(ssid: String): List<ServerWifiSsidHistoryView>
 
@@ -183,8 +183,9 @@ interface ServerHistoryDao {
     )
     fun pruneThroughputSamples(hostName: String, protocol: String, networkType: String)
 
-    // Keep qualified sessions as the durable per-SSID success evidence; only
-    // unqualified diagnostic windows age out after the short retention window.
+    // Qualified SSID evidence is stored in server_history_wifi_ssid. The
+    // event rows are a bounded idempotency/diagnostic window; old unqualified
+    // samples also expire after the short retention window.
     @Query("DELETE FROM server_history_event WHERE eventType = 'THROUGHPUT_SAMPLE' AND trafficSessionQualified = 0 AND createdAt < :before")
     fun pruneOldThroughputSamples(before: Long)
 
