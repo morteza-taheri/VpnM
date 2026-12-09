@@ -1,0 +1,42 @@
+package vn.unlimit.softether.engine
+
+import android.app.Service
+import androidx.annotation.Keep
+
+/**
+ * VpnM-owned bridge for the official Cedar/Mayaqua outbound socket protector.
+ *
+ * This wrapper is intentionally isolated from the production SoftEtherClient
+ * module until the official engine's session lifecycle is implemented.
+ *
+ * The supplied Service must expose:
+ *   @Keep fun protectAndBindSocket(fd: Int): Boolean
+ *
+ * Lifecycle contract:
+ * 1. Call install(service) before starting any Cedar/Mayaqua worker.
+ * 2. Stop the native session and join every worker that may create sockets.
+ * 3. Only then call clearAfterNativeWorkersStopped().
+ *
+ * clearAfterNativeWorkersStopped() waits for callbacks already in Java to
+ * return. It cannot stop native workers itself. Do not call it from a socket
+ * protection callback or while native socket creation can still be initiated.
+ */
+@Keep
+class OfficialSoftEtherSocketProtector {
+
+    /**
+     * Installs the service callback. Returns false if registration fails.
+     * A second live registration is rejected.
+     */
+    external fun nativeInstall(service: Service): Boolean
+
+    /**
+     * Lifetime barrier; invoke only after the native session has been stopped
+     * and all socket-producing Cedar/Mayaqua workers have been joined.
+     */
+    external fun nativeClear()
+
+    fun install(service: Service): Boolean = nativeInstall(service)
+
+    fun clearAfterNativeWorkersStopped() = nativeClear()
+}
