@@ -3,6 +3,7 @@
 
 #include <assert.h>
 #include <pthread.h>
+#include <stdatomic.h>
 #include <stdio.h>
 #include <time.h>
 
@@ -42,10 +43,15 @@ static void *protect_thread(void *opaque)
     return NULL;
 }
 
+static atomic_int clear_started = 0;
+static atomic_int clear_finished = 0;
+
 static void *clear_thread(void *unused)
 {
     (void)unused;
+    atomic_store(&clear_started, 1);
     VpnMClearSocketProtectCallback();
+    atomic_store(&clear_finished, 1);
     return NULL;
 }
 
@@ -104,15 +110,20 @@ int main(void)
     /* Start a callback and prove clear waits for its completion. */
     assert(pthread_create(&worker, NULL, protect_thread, &protect_result) == 0);
     wait_for_entered(&ctx);
+    atomic_store(&clear_started, 0);
+    atomic_store(&clear_finished, 0);
     assert(pthread_create(&clearer, NULL, clear_thread, NULL) == 0);
+    while (!atomic_load(&clear_started)) { }
 
-    /* Give the clearer time to enter its wait; the active callback is still blocked. */
+    /* Clear must still be blocked while the callback owns an in-flight lease. */
     struct timespec pause = {0, 30 * 1000 * 1000};
     (void)nanosleep(&pause, NULL);
+    assert(atomic_load(&clear_finished) == 0);
 
     allow_callback_to_return(&ctx);
     assert(pthread_join(worker, NULL) == 0);
     assert(pthread_join(clearer, NULL) == 0);
+    assert(atomic_load(&clear_finished) == 1);
     assert(protect_result == 0);
 
     /* After clear returns, the callback/context are no longer reachable. */
