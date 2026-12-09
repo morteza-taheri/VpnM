@@ -410,4 +410,5 @@
     <string name="openvpn_profile_batch_summary">Đã cập nhật: %1$d · thất bại: %2$d · không khả dụng: %3$d</string>
     <string name="openvpn_profile_batch_current">Máy chủ hiện tại: %1$s</string>
 
+    <string name="openvpn_profile_batch_cancelled">Đã hủy cập nhật; các cấu hình tải thành công vẫn được giữ lại.</string>
 </resources>
