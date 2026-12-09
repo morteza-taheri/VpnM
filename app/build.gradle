@@ -140,8 +140,8 @@ android {
             // v2.4.29 (163) — dedicated bounded server-history database,
             // consent-safe Wi-Fi SSID aggregates, and exact network-aware
             // history snapshots for Auto Mode server ranking.
-            versionCode 163
-            versionName "2.4.29"
+            versionCode 164
+            versionName "2.4.30"
         }
     }
 
