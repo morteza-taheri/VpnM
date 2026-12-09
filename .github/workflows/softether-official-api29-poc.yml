@@ -36,10 +36,28 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - name: Apply VpnM Android compatibility patch
+      - name: Apply VpnM Android compatibility patch and API 29 probe settings
         working-directory: official-softether
         run: |
           python3 ../vpnm/SoftEtherEngine/patches/apply_android_api24_compat.py
+
+          # The pinned upstream Gradle script recognizes only its three built-in
+          # triplet names. Add our custom API-29 arm64 triplet explicitly so AGP
+          # configures arm64-v8a only (otherwise its fallback also configures
+          # x86_64 against the arm64 vcpkg triplet).
+          python3 - <<'PY'
+          from pathlib import Path
+
+          gradle = Path("SoftEtherVPN-Android/app/build.gradle.kts")
+          source = gradle.read_text(encoding="utf-8")
+          old = '"arm64-android" -> listOf("arm64-v8a")'
+          new = ('"arm64-android" -> listOf("arm64-v8a")\n'
+                 '                "arm64-android-api29" -> listOf("arm64-v8a")')
+          if source.count(old) != 1:
+              raise SystemExit("Expected exactly one arm64-android ABI mapping")
+          gradle.write_text(source.replace(old, new), encoding="utf-8")
+          print("Mapped custom API-29 triplet to arm64-v8a only.")
+          PY
 
       - name: Set up JDK 25
         uses: actions/setup-java@v5
