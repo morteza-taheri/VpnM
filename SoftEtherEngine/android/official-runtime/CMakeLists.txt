@@ -6,11 +6,11 @@ if(NOT ANDROID OR NOT CMAKE_SYSTEM_NAME STREQUAL "Android")
   message(FATAL_ERROR "This target must be configured with the Android NDK toolchain.")
 endif()
 
-if(NOT DEFINED SE_UPSTREAM_ROOT OR NOT EXISTS "\${SE_UPSTREAM_ROOT}/src/Cedar/CMakeLists.txt")
+if(NOT DEFINED SE_UPSTREAM_ROOT OR NOT EXISTS "${SE_UPSTREAM_ROOT}/src/Cedar/CMakeLists.txt")
   message(FATAL_ERROR "Set SE_UPSTREAM_ROOT to the pinned SoftEtherVPN source checkout.")
 endif()
 
-get_filename_component(SE_REPO_ROOT "\${SE_UPSTREAM_ROOT}" ABSOLUTE)
+get_filename_component(SE_REPO_ROOT "${SE_UPSTREAM_ROOT}" ABSOLUTE)
 set(CMAKE_C_STANDARD 99)
 
 if(NOT DEFINED VCPKG_TARGET_TRIPLET)
@@ -36,31 +36,31 @@ else()
   add_definitions(-DNDEBUG -DVPN_SPEED)
 endif()
 
-add_subdirectory("\${SE_REPO_ROOT}" "\${CMAKE_CURRENT_BINARY_DIR}/softether-core")
+add_subdirectory("${SE_REPO_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/softether-core")
 
-set(SE_ANDROID_CPP "\${SE_REPO_ROOT}/SoftEtherVPN-Android/app/src/main/cpp")
+set(SE_ANDROID_CPP "${SE_REPO_ROOT}/SoftEtherVPN-Android/app/src/main/cpp")
 foreach(required_file
-    "\${SE_ANDROID_CPP}/se_jni.c"
-    "\${SE_ANDROID_CPP}/se_cfg.c"
-    "\${SE_ANDROID_CPP}/se_cfg.h"
-    "\${SE_ANDROID_CPP}/vpnm_socket_protector_jni.c"
-    "\${SE_ANDROID_CPP}/vpnm_dns_resolver_jni.c")
-  if(NOT EXISTS "\${required_file}")
-    message(FATAL_ERROR "Required official/VpnM JNI source is missing: \${required_file}")
+    "${SE_ANDROID_CPP}/se_jni.c"
+    "${SE_ANDROID_CPP}/se_cfg.c"
+    "${SE_ANDROID_CPP}/se_cfg.h"
+    "${SE_ANDROID_CPP}/vpnm_socket_protector_jni.c"
+    "${SE_ANDROID_CPP}/vpnm_dns_resolver_jni.c")
+  if(NOT EXISTS "${required_file}")
+    message(FATAL_ERROR "Required official/VpnM JNI source is missing: ${required_file}")
   endif()
 endforeach()
 
 add_library(vpnm_softether_official SHARED
-  "\${SE_ANDROID_CPP}/se_jni.c"
-  "\${SE_ANDROID_CPP}/se_cfg.c"
-  "\${SE_ANDROID_CPP}/vpnm_socket_protector_jni.c"
-  "\${SE_ANDROID_CPP}/vpnm_dns_resolver_jni.c")
+  "${SE_ANDROID_CPP}/se_jni.c"
+  "${SE_ANDROID_CPP}/se_cfg.c"
+  "${SE_ANDROID_CPP}/vpnm_socket_protector_jni.c"
+  "${SE_ANDROID_CPP}/vpnm_dns_resolver_jni.c")
 
 target_include_directories(vpnm_softether_official PRIVATE
-  "\${SE_REPO_ROOT}/src"
-  "\${SE_REPO_ROOT}/src/Cedar"
-  "\${SE_REPO_ROOT}/src/libhamcore/include"
-  "\${SE_ANDROID_CPP}")
+  "${SE_REPO_ROOT}/src"
+  "${SE_REPO_ROOT}/src/Cedar"
+  "${SE_REPO_ROOT}/src/libhamcore/include"
+  "${SE_ANDROID_CPP}")
 
 target_link_libraries(vpnm_softether_official PRIVATE cedar mayaqua log m)
 
@@ -74,4 +74,4 @@ set_target_properties(vpnm_softether_official PROPERTIES
   VISIBILITY_INLINES_HIDDEN OFF)
 
 message(STATUS "VpnM official SoftEther JNI target: vpnm_softether_official")
-message(STATUS "Pinned upstream root: \${SE_REPO_ROOT}")
+message(STATUS "Pinned upstream root: ${SE_REPO_ROOT}")
