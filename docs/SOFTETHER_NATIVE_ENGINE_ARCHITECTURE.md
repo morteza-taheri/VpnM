@@ -425,7 +425,7 @@ CI evidence on commit `072d7a649d19b1998152f63681cfc3f794e643c3`:
 - [API 29 native build/package/min-SDK probe](https://github.com/morteza-taheri/VpnM/actions/runs/48489139292): passed.
 - [Android CI](https://github.com/morteza-taheri/VpnM/actions/runs/48489139345): passed, including Gradle compilation/execution of the isolated coordinator and DNS tests, native C callback-gate tests, Android adapter compilation, app unit/Split Routing/SoftEther tests, instrumentation compilation, and Debug/Release APK builds.
 
-The next test increment adds concurrent start/stop and retry-after-partial-install-cleanup cases. These newer tests must pass CI before the coordinator test set is considered complete.
+The concurrent start/stop and cleanup-retry regression cases have now been added and passed in Android CI run 48498750157. The latest exact validation is recorded in section 23.
 
 ## 22. Official Android client integration boundary and TUN ownership (2026-12-10)
 
@@ -490,3 +490,16 @@ Open issues to resolve before a test-service path:
 - End-to-end tests proving only one packet pump is active and that socket/DNS callbacks remain installed until every Cedar worker has stopped.
 
 No production source set, live SoftEtherVpnService path, legacy backend, or main branch is changed by this architecture decision.
+
+## 23. Latest lifecycle retry validation (2026-12-10)
+
+The lifecycle coordinator now permits restart from FAILED only after confirmed cleanup and only when no callback ownership remains. FAILED_RETAINED remains non-restartable until cleanup can be retried. The Android owner refuses to consume a start attempt without a selected physical network, recreates the DNS resolver after successful clear, and serializes start/network-selection updates.
+
+Regression tests cover clean retry after socket-install, DNS-install and native-start failures; retry after a failed socket clear; rejection of start while FAILED_RETAINED; and concurrent stop during native start.
+
+Latest CI on commit 968e8f8425232b3fb9417b05d3244025492ecd97:
+- API 24 official arm64 build/package/min-SDK: passed ([run 48498750355](https://github.com/morteza-taheri/VpnM/actions/runs/48498750355)).
+- API 29 official arm64 build/package/min-SDK: passed ([run 48498750267](https://github.com/morteza-taheri/VpnM/actions/runs/48498750267)).
+- Android CI: passed ([run 48498750157](https://github.com/morteza-taheri/VpnM/actions/runs/48498750157)), including C callback-gate tests, DNS/lifecycle JVM tests, Android adapter compile, existing unit/Split Routing/SoftEther tests, instrumentation compilation and Debug/Release APK builds.
+
+These are build and isolated-contract validations only; live JNI routing, device DNS, TUN data plane, account-CFG mapping and end-to-end connectivity remain unvalidated.
