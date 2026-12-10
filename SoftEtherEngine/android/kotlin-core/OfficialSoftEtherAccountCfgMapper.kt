@@ -12,8 +12,13 @@ internal enum class OfficialAccountAuthMethod {
     PLAIN_PASSWORD
 }
 
-internal enum class OfficialAccountIpMode(val cfgValue: String) {
+internal enum class OfficialAccountIpv4Mode(val cfgValue: String) {
     DHCP("dhcp"),
+    STATIC("static")
+}
+
+internal enum class OfficialAccountIpv6Mode(val cfgValue: String) {
+    ROUTER_ADVERTISEMENT("ra"),
     STATIC("static")
 }
 
@@ -30,8 +35,17 @@ internal data class OfficialAccountCfgInput(
     val useCompress: Boolean = false,
     val useIpv4: Boolean = true,
     val useIpv6: Boolean = false,
-    val ipv4Mode: OfficialAccountIpMode = OfficialAccountIpMode.DHCP,
-    val ipv6Mode: OfficialAccountIpMode = OfficialAccountIpMode.DHCP
+    val ipv4Mode: OfficialAccountIpv4Mode = OfficialAccountIpv4Mode.DHCP,
+    val ipv6Mode: OfficialAccountIpv6Mode = OfficialAccountIpv6Mode.ROUTER_ADVERTISEMENT,
+    val staticIpv4Address: String = "",
+    val staticIpv4Mask: String = "",
+    val staticIpv4Gateway: String = "",
+    val staticIpv4Dns1: String = "",
+    val staticIpv4Dns2: String = "",
+    val staticIpv6Address: String = "",
+    val staticIpv6PrefixLength: Int = 64,
+    val staticIpv6Gateway: String = "",
+    val staticIpv6Dns: String = ""
 )
 
 /**
@@ -96,6 +110,15 @@ internal object OfficialSoftEtherAccountCfgMapper {
             }
         }
 
+        if (input.ipv4Mode == OfficialAccountIpv4Mode.STATIC) {
+            require(input.staticIpv4Address.isNotBlank()) { "Static IPv4 address is required" }
+            require(input.staticIpv4Mask.isNotBlank()) { "Static IPv4 mask is required" }
+        }
+        if (input.ipv6Mode == OfficialAccountIpv6Mode.STATIC) {
+            require(input.staticIpv6Address.isNotBlank()) { "Static IPv6 address is required" }
+            require(input.staticIpv6PrefixLength in 1..128) { "Static IPv6 prefix must be between 1 and 128" }
+        }
+
         val authType = when (input.authMethod) {
             OfficialAccountAuthMethod.ANONYMOUS -> 0
             OfficialAccountAuthMethod.PASSWORD -> 1
@@ -147,6 +170,15 @@ internal object OfficialSoftEtherAccountCfgMapper {
         set(ANDROID_OPTIONS + "UseIPv6", "bool", input.useIpv6.toString())
         set(ANDROID_OPTIONS + "IPv4Mode", "string", input.ipv4Mode.cfgValue)
         set(ANDROID_OPTIONS + "IPv6Mode", "string", input.ipv6Mode.cfgValue)
+        set(ANDROID_OPTIONS + "StaticIp", "string", input.staticIpv4Address)
+        set(ANDROID_OPTIONS + "StaticMask", "string", input.staticIpv4Mask)
+        set(ANDROID_OPTIONS + "StaticGw", "string", input.staticIpv4Gateway)
+        set(ANDROID_OPTIONS + "Dns1", "string", input.staticIpv4Dns1)
+        set(ANDROID_OPTIONS + "Dns2", "string", input.staticIpv4Dns2)
+        set(ANDROID_OPTIONS + "StaticIPv6", "string", input.staticIpv6Address)
+        set(ANDROID_OPTIONS + "StaticMask6", "string", input.staticIpv6PrefixLength.toString())
+        set(ANDROID_OPTIONS + "StaticGw6", "string", input.staticIpv6Gateway)
+        set(ANDROID_OPTIONS + "StaticDns6", "string", input.staticIpv6Dns)
 
         return composeCfg(triples.toTypedArray()).also {
             require(it.isNotBlank()) { "Official CFG serialization returned an empty result" }
