@@ -60,7 +60,16 @@ internal class OfficialSoftEtherLifecycleCoordinator(
     private var nativeStartAttempted = false
 
     fun start(): Boolean = synchronized(lock) {
-        if (state != OfficialSoftEtherLifecycleState.NEW) return@synchronized false
+        // FAILED means the previous attempt completed cleanup successfully.
+        // FAILED_RETAINED is deliberately excluded: unresolved native workers or
+        // callback ownership must never be overlapped by a new session.
+        if (state != OfficialSoftEtherLifecycleState.NEW &&
+            state != OfficialSoftEtherLifecycleState.FAILED
+        ) return@synchronized false
+        if (socketInstalled || dnsInstalled || nativeStartAttempted) {
+            state = OfficialSoftEtherLifecycleState.FAILED_RETAINED
+            return@synchronized false
+        }
         state = OfficialSoftEtherLifecycleState.STARTING
 
         if (!safe { operations.installSocketProtection() }) {
