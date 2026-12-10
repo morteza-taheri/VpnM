@@ -81,3 +81,18 @@ Validation at commit `072d7a649d19b1998152f63681cfc3f794e643c3`:
 - [VpnM Android CI](https://github.com/morteza-taheri/VpnM/actions/runs/48489139345): passed. Its Gradle `test` task compiled and ran the DNS resolver tests and lifecycle coordinator tests; native socket/DNS C gate tests, isolated Android adapter compilation, existing unit/Split Routing/SoftEther tests, instrumentation compilation, and Debug/Release builds also passed.
 
 Follow-up regression tests are now being added for cleanup retry after partial installation failure and concurrent start/stop serialization. Until that follow-up CI completes, the above green result validates the original lifecycle test set, not the newest test additions.
+
+## Latest lifecycle retry validation and TUN audit (2026-12-10)
+
+The lifecycle coordinator now permits a new start from FAILED only when the previous attempt completed cleanup and all callback ownership flags are clear. FAILED_RETAINED remains non-restartable until stop/join and callback cleanup can be retried. The Android session owner also refuses to consume a lifecycle start attempt when there is no selected validated physical network, recreates the DNS resolver after a successful clear, and serializes start/network-selection updates.
+
+Regression tests now cover clean retry after socket-install failure, DNS-install failure and native-start failure, retry of failed socket clear after retained ownership, rejection of start while FAILED_RETAINED, and concurrent stop during native start. The Android session owner remains an isolated composition prototype, not a production service integration.
+
+Latest CI on commit 968e8f8425232b3fb9417b05d3244025492ecd97:
+- API 24 official arm64 build, APK packaging and min-SDK verification: passed ([run 48498750355](https://github.com/morteza-taheri/VpnM/actions/runs/48498750355)).
+- API 29 official arm64 build, APK packaging and min-SDK verification: passed ([run 48498750267](https://github.com/morteza-taheri/VpnM/actions/runs/48498750267)).
+- VpnM Android CI: passed ([run 48498750157](https://github.com/morteza-taheri/VpnM/actions/runs/48498750157)), including C socket/DNS lifecycle tests, network-scoped DNS and lifecycle coordinator JVM tests, Android adapter compilation, existing unit/Split Routing/SoftEther tests, instrumentation compilation, and Debug/Release APK builds.
+
+The source audit in section 22 below establishes that upstream VLanAndroidThread owns the TUN packet pump. The official backend must therefore not run the existing VpnM TunTerminal/ConnectionController packet pump on that same descriptor. The Java service owns the TUN descriptor and must keep it open until nativeDisconnect() has joined the upstream worker. See also audit section 44.
+
+These checks validate builds and isolated contracts, not live JNI routing, physical-device DNS, TUN data plane, account-CFG conversion, or end-to-end connectivity. No production backend switch or main-branch merge is authorized by these results.
