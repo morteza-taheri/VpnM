@@ -25,53 +25,83 @@ object SeNative {
      * Exercises official CFG JNI only after the same hamcore path setup and
      * Mayaqua/Cedar initialization sequence used by the upstream Android app.
      * No session, socket, VPN permission, or TUN descriptor is created.
+     *
+     * The whole operation is synchronized because Cedar/Mayaqua are process-global.
+     * This serializes all calls made through this facade, including init/release.
      */
+    @Synchronized
     fun runCfgSmokeTest(context: Context, onStage: (String) -> Unit = {}): String {
         var initialized = false
+        fun stage(message: String) {
+            // UI/logging callbacks must never prevent native cleanup.
+            runCatching { onStage(message) }
+        }
+
         try {
-            onStage("Preparing official hamcore data…")
+            stage("Preparing official hamcore data…")
             val hamcore = File(context.filesDir, "hamcore.se2")
-            if (!hamcore.exists() || hamcore.length() == 0L) {
-                context.assets.open("hamcore.se2").use { input ->
-                    hamcore.outputStream().use { output -> input.copyTo(output) }
+            if (!hamcore.isFile || hamcore.length() == 0L) {
+                val temporary = File(context.filesDir, "hamcore.se2.tmp")
+                try {
+                    context.assets.open("hamcore.se2").use { input ->
+                        temporary.outputStream().use { output -> input.copyTo(output) }
+                    }
+                    check(temporary.isFile && temporary.length() > 0L) {
+                        "Official hamcore.se2 asset is empty"
+                    }
+                    if (hamcore.exists() && !hamcore.delete()) {
+                        error("Could not replace incomplete hamcore.se2")
+                    }
+                    check(temporary.renameTo(hamcore)) {
+                        "Could not atomically install hamcore.se2"
+                    }
+                } finally {
+                    if (temporary.exists()) temporary.delete()
                 }
             }
             check(hamcore.isFile && hamcore.length() > 0L) {
                 "Official hamcore.se2 asset was not installed"
             }
 
-            onStage("Initializing official Mayaqua/Cedar runtime…")
+            stage("Initializing official Mayaqua/Cedar runtime…")
             nativeSetPaths(hamcore.absolutePath, context.cacheDir.absolutePath)
             nativeInit()
             initialized = true
 
-            onStage("Generating default CFG…")
+            stage("Generating default CFG…")
             val generated = nativeCfgDefault("VpnM JNI smoke test")
             check(generated.isNotBlank()) { "nativeCfgDefault returned an empty profile" }
 
-            onStage("Parsing CFG…")
+            stage("Parsing CFG…")
             val parsed = nativeCfgParse(generated)
                 ?: error("nativeCfgParse rejected the generated profile")
             check(parsed.isNotEmpty() && parsed.size % 3 == 0) {
                 "nativeCfgParse returned malformed path/type/value triples"
             }
 
-            onStage("Composing CFG…")
+            stage("Composing CFG…")
             val composed = nativeCfgCompose(parsed)
             check(composed.isNotBlank()) { "nativeCfgCompose returned an empty profile" }
 
-            onStage("Checking CFG round trip…")
+            stage("Checking CFG semantic round trip…")
             val reparsed = nativeCfgParse(composed)
                 ?: error("nativeCfgParse rejected the composed profile")
             check(reparsed.isNotEmpty() && reparsed.size % 3 == 0) {
                 "Round-trip CFG parse returned malformed triples"
             }
+            fun canonicalTriples(values: Array<String>): List<String> =
+                values.toList().chunked(3)
+                    .map { triple -> triple.joinToString("\u0000") }
+                    .sorted()
+            check(canonicalTriples(parsed) == canonicalTriples(reparsed)) {
+                "CFG round trip changed one or more path/type/value entries"
+            }
 
-            return "PASS: hamcore setup, runtime init/release and CFG round trip completed " +
+            return "PASS: hamcore setup, runtime init/release and CFG semantic round trip completed " +
                 "(${parsed.size / 3} triples)."
         } finally {
             if (initialized) {
-                onStage("Releasing official Cedar/Mayaqua runtime…")
+                stage("Releasing official Cedar/Mayaqua runtime…")
                 nativeRelease()
             }
         }
