@@ -10,7 +10,7 @@ import androidx.annotation.Keep
  * production app/session lifecycle yet.
  */
 @Keep
-class OfficialSoftEtherDnsResolver(
+internal class OfficialSoftEtherDnsResolver(
     private val delegate: NetworkScopedDnsResolver
 ) {
     /** Called synchronously by a native Mayaqua DNS worker. */
