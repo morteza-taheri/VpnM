@@ -5,7 +5,7 @@
  *   package vn.unlimit.softether.engine
  *   class OfficialSoftEtherSocketProtector {
  *       external fun nativeInstall(service: android.app.Service): Boolean
- *       external fun nativeClear()
+ *       external fun nativeClear(): Boolean
  *   }
  *
  * The supplied service must expose:
@@ -200,7 +200,7 @@ Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeInstall(
  * The gate's clear operation waits for every admitted Java callback before
  * this function deletes the global reference or frees its context.
  */
-JNIEXPORT void JNICALL
+JNIEXPORT jboolean JNICALL
 Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeClear(
     JNIEnv *env, jobject thiz)
 {
@@ -210,7 +210,7 @@ Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeClear(
 
     if (env == NULL || pthread_mutex_lock(&g_registration_lock) != 0)
     {
-        return;
+        return JNI_FALSE;
     }
 
     old = g_registration;
@@ -221,7 +221,7 @@ Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeClear(
             /* Keep both the registration and global ref if the gate cannot
              * prove that every callback has left the context. */
             (void)pthread_mutex_unlock(&g_registration_lock);
-            return;
+            return JNI_FALSE;
         }
         g_registration = NULL;
     }
@@ -236,4 +236,5 @@ Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeClear(
         }
         free(old);
     }
+    return JNI_TRUE;
 }
