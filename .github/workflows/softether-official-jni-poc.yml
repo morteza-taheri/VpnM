@@ -1,0 +1,149 @@
+name: SoftEther official JNI library build-inclusion POC
+
+on:
+  push:
+    branches:
+      - feature/softether-native-engine
+    paths:
+      - ".github/workflows/softether-official-jni-poc.yml"
+      - "SoftEtherEngine/android/**"
+      - "SoftEtherEngine/patches/**"
+      - "SoftEtherEngine/vcpkg-triplets/**"
+      - "SoftEtherEngine/UPSTREAM.lock"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: softether-official-jni-poc-\${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-official-jni:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - api: 24
+            triplet: arm64-android
+          - api: 29
+            triplet: arm64-android-api29
+    steps:
+      - name: Checkout VpnM POC sources
+        uses: actions/checkout@v7
+        with:
+          path: vpnm
+          persist-credentials: false
+
+      - name: Checkout pinned official SoftEther source
+        uses: actions/checkout@v7
+        with:
+          repository: SoftEtherVPN/SoftEtherVPN
+          ref: 5be682bda753b65a24b9ee87edf336a105a9a87a
+          path: official-softether
+          submodules: recursive
+          persist-credentials: false
+
+      - name: Apply API compatibility and VpnM socket/DNS hooks
+        run: |
+          python3 vpnm/SoftEtherEngine/patches/apply_android_api24_compat.py
+          python3 vpnm/SoftEtherEngine/patches/apply_android_socket_protector.py --upstream official-softether --vpnm-root vpnm
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install pinned Android native toolchain
+        run: |
+          SDK_ROOT="\${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDKMANAGER="$(find "$SDK_ROOT/cmdline-tools" -type f -name sdkmanager | sort | tail -n 1)"
+          test -n "$SDKMANAGER"
+          echo "ANDROID_HOME=$SDK_ROOT" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
+          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null
+          "$SDKMANAGER" --sdk_root="$SDK_ROOT" \
+            "platforms;android-36" \
+            "build-tools;36.0.0" \
+            "ndk;30.0.16248370" \
+            "cmake;4.1.2"
+          echo "ANDROID_NDK_HOME=$SDK_ROOT/ndk/30.0.16248370" >> "$GITHUB_ENV"
+
+      - name: Install native build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y autoconf autoconf-archive automake libtool libtool-bin pkg-config ninja-build
+
+      - name: Bootstrap pinned vcpkg
+        run: |
+          git init "$RUNNER_TEMP/vcpkg"
+          git -C "$RUNNER_TEMP/vcpkg" remote add origin https://github.com/microsoft/vcpkg.git
+          git -C "$RUNNER_TEMP/vcpkg" fetch --depth 1 origin c424a39c3297a88fd83c6c797fcc3be932afed2a
+          git -C "$RUNNER_TEMP/vcpkg" checkout --detach FETCH_HEAD
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
+
+      - name: Configure isolated official JNI build (API \${{ matrix.api }})
+        env:
+          VCPKG_OVERLAY_TRIPLETS: \${{ github.workspace }}/vpnm/SoftEtherEngine/vcpkg-triplets
+        run: |
+          cmake -S vpnm/SoftEtherEngine/android/official-runtime \
+            -B "$RUNNER_TEMP/softether-official-build" \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DSE_UPSTREAM_ROOT="$GITHUB_WORKSPACE/official-softether" \
+            -DCMAKE_TOOLCHAIN_FILE="$VCPKG_ROOT/scripts/buildsystems/vcpkg.cmake" \
+            -DVCPKG_TARGET_TRIPLET="\${{ matrix.triplet }}" \
+            -DVCPKG_MANIFEST_DIR="$GITHUB_WORKSPACE/official-softether" \
+            -DVCPKG_OVERLAY_TRIPLETS="$VCPKG_OVERLAY_TRIPLETS" \
+            -DVCPKG_CHAINLOAD_TOOLCHAIN_FILE="$ANDROID_NDK_HOME/build/cmake/android.toolchain.cmake" \
+            -DANDROID_NDK="$ANDROID_NDK_HOME" \
+            -DCMAKE_ANDROID_NDK="$ANDROID_NDK_HOME" \
+            -DANDROID_ABI=arm64-v8a \
+            -DANDROID_PLATFORM=android-\${{ matrix.api }} \
+            -DANDROID_STL=none
+
+      - name: Build official Cedar, Mayaqua and VpnM JNI bridge
+        run: cmake --build "$RUNNER_TEMP/softether-official-build" --target vpnm_softether_official --parallel 2
+
+      - name: Verify native library outputs and JNI exports
+        run: |
+          BUILD="$RUNNER_TEMP/softether-official-build"
+          NDK_LLVM_NM="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
+          JNI_LIB="$BUILD/libvpnm_softether_official.so"
+          test -s "$JNI_LIB"
+          test -s "$BUILD/softether-core/src/Cedar/libcedar.so"
+          test -s "$BUILD/softether-core/src/Mayaqua/libmayaqua.so"
+          "$NDK_LLVM_NM" -D --defined-only "$JNI_LIB" > "$RUNNER_TEMP/official-jni-symbols.txt"
+          for symbol in \
+            Java_org_softether_android_SeNative_nativeCfgDefault \
+            Java_org_softether_android_SeNative_nativeCfgParse \
+            Java_org_softether_android_SeNative_nativeCfgCompose \
+            Java_org_softether_android_SeNative_nativeHashPassword \
+            Java_org_softether_android_SeNative_nativeEncryptPassword \
+            Java_vn_unlimit_softether_engine_VpnmSocketProtectorNative_nativeInstall \
+            Java_vn_unlimit_softether_engine_VpnmDnsResolverNative_nativeInstall; do
+            grep -F "$symbol" "$RUNNER_TEMP/official-jni-symbols.txt"
+          done
+
+      - name: Package isolated native runtime libraries
+        run: |
+          mkdir -p "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a"
+          cp "$RUNNER_TEMP/softether-official-build/libvpnm_softether_official.so" "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/"
+          cp "$RUNNER_TEMP/softether-official-build/softether-core/src/Cedar/libcedar.so" "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/"
+          cp "$RUNNER_TEMP/softether-official-build/softether-core/src/Mayaqua/libmayaqua.so" "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/"
+          (cd "$RUNNER_TEMP/official-runtime-libs" && zip -qr "$RUNNER_TEMP/softether-official-runtime-api\${{ matrix.api }}-arm64.zip" jni)
+
+      - name: Upload isolated native runtime artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: softether-official-runtime-api\${{ matrix.api }}-arm64
+          path: \${{ runner.temp }}/softether-official-runtime-api\${{ matrix.api }}-arm64.zip
+          if-no-files-found: error
+          retention-days: 14
