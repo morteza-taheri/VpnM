@@ -168,8 +168,14 @@ class OfficialSoftEtherAccountCfgMapperTest {
                 useCompress = true,
                 useIpv4 = false,
                 useIpv6 = true,
-                ipv4Mode = OfficialAccountIpMode.STATIC,
-                ipv6Mode = OfficialAccountIpMode.DHCP
+                ipv4Mode = OfficialAccountIpv4Mode.STATIC,
+                ipv6Mode = OfficialAccountIpv6Mode.ROUTER_ADVERTISEMENT,
+                staticIpv4Address = "192.0.2.10",
+                staticIpv4Mask = "255.255.255.0",
+                staticIpv4Gateway = "192.0.2.1",
+                staticIpv4Dns1 = "192.0.2.53",
+                staticIpv6Address = "",
+                staticIpv6PrefixLength = 64
             ),
             hashPassword = { _, _ -> error("hash must not be called") },
             encryptPassword = { error("encrypt must not be called") },
@@ -184,7 +190,47 @@ class OfficialSoftEtherAccountCfgMapperTest {
         assertEquals("false", value(triples, "AccountDatabase/Account0/AndroidOptions/UseIPv4"))
         assertEquals("true", value(triples, "AccountDatabase/Account0/AndroidOptions/UseIPv6"))
         assertEquals("static", value(triples, "AccountDatabase/Account0/AndroidOptions/IPv4Mode"))
-        assertEquals("dhcp", value(triples, "AccountDatabase/Account0/AndroidOptions/IPv6Mode"))
+        assertEquals("ra", value(triples, "AccountDatabase/Account0/AndroidOptions/IPv6Mode"))
+        assertEquals("192.0.2.10", value(triples, "AccountDatabase/Account0/AndroidOptions/StaticIp"))
+        assertEquals("255.255.255.0", value(triples, "AccountDatabase/Account0/AndroidOptions/StaticMask"))
+        assertEquals("192.0.2.1", value(triples, "AccountDatabase/Account0/AndroidOptions/StaticGw"))
+        assertEquals("192.0.2.53", value(triples, "AccountDatabase/Account0/AndroidOptions/Dns1"))
+    }
+
+    @Test fun staticAddressModesRequireTheirEssentialValues() {
+        val base = OfficialAccountCfgInput(
+            hostname = host,
+            port = 443,
+            hubName = hub,
+            username = user,
+            password = "",
+            authMethod = OfficialAccountAuthMethod.ANONYMOUS,
+            checkServerCert = true
+        )
+        fun compose(input: OfficialAccountCfgInput) = OfficialSoftEtherAccountCfgMapper.compose(
+            defaults(),
+            input,
+            hashPassword = { _, _ -> "hash" },
+            encryptPassword = { "encrypted" },
+            composeCfg = { it.joinToString("|") }
+        )
+
+        assertFailsWith<IllegalArgumentException> {
+            compose(base.copy(ipv4Mode = OfficialAccountIpv4Mode.STATIC))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            compose(base.copy(
+                ipv6Mode = OfficialAccountIpv6Mode.STATIC,
+                staticIpv6Address = "2001:db8::10",
+                staticIpv6PrefixLength = 129
+            ))
+        }
+        val valid = compose(base.copy(
+            ipv6Mode = OfficialAccountIpv6Mode.STATIC,
+            staticIpv6Address = "2001:db8::10",
+            staticIpv6PrefixLength = 64
+        ))
+        assertTrue(valid.isNotBlank())
     }
 
     @Test fun rejectsMalformedDefaultTripleListAndFailedCompose() {
