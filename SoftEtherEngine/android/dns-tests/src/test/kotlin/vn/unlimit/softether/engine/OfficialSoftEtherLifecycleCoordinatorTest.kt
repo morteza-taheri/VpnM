@@ -163,7 +163,6 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         assertFalse(coordinator.start())
         assertEquals(emptyList(), ops.calls)
     }
-}
 
     @Test fun failedSocketClearAfterDnsInstallFailureCanBeRetried() {
         val ops = FakeOperations().apply {
@@ -243,3 +242,4 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
             pool.shutdownNow()
         }
     }
+}
