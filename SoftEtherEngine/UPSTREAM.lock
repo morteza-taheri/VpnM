@@ -49,4 +49,6 @@ packages:
 - The complete compiled dependency/license/SBOM review is still pending.
 - The official Android sample defaults CheckServerCert to false; VpnM must not inherit that default.
 - The official Android sample has no VpnService.protect callback for outbound native sockets; VpnM must add full fail-closed socket protection/binding.
-- This file does not add the upstream repository as a git submodule and does not vendor source.
+- The upstream repository is tracked as a Git submodule at `SoftEtherEngine/upstream`, pinned to the exact commit above. The submodule is source provenance only; it is not currently a Gradle module, CMake dependency, or runtime library in the VpnM APK.
+- The standalone CI probes currently clone the same pinned upstream commit into disposable workspaces, apply compatibility/socket-protection patches there, and build the upstream sample APK. They do not package an official SoftEther JNI library into the VpnM app.
+- Keep the submodule isolated from the production Gradle graph until a dedicated native library target and JNI symbol/package verification are implemented.
