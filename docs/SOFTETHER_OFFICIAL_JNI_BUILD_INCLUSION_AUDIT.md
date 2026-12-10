@@ -152,3 +152,21 @@ The next CI run rebuilt the consumer application with the activity-level CFG JNI
 - The consumer APK DEX payloads contain the `runCfgSmokeTest`, `VpnM JNI smoke test`, and `PASS` strings, confirming that the updated activity and smoke-test call are present in both API artifacts.
 
 **Device execution remains pending.** The artifacts are arm64-v8a only. Install and launch the consumer APK on a compatible arm64 Android device to verify actual library loading and CFG JNI execution. This is an offline serialization/JNI probe only; it does not validate Cedar lifecycle, VPN session creation, TUN routing, socket protection under live traffic, or a SoftEther connection. The official runtime remains isolated from the production app and `main`.
+
+
+## Follow-up: device smoke-test failure analysis and corrected bootstrap (2026-12-10)
+
+The first device run installed both API 24 and API 29 consumer APKs, but launching each showed a blank screen briefly and then the process closed. This is **not** a passing runtime test.
+
+Inspection of the pinned upstream `SeNative.kt` explicitly documents that the CFG text bridge requires `nativeInit()` to have run. The initial VpnM smoke-test facade called `nativeCfgDefault/Parse/Compose` without initializing Mayaqua/Cedar. The upstream Android initialization path also extracts `hamcore.se2`, calls `nativeSetPaths(hamcore, cacheDir)`, and only then calls `nativeInit()`. The POC omitted that prerequisite asset and initialization sequence. This is a confirmed harness defect and is the leading explanation for the observed process exit; a native crash can bypass Kotlin's `runCatching` handler.
+
+The isolated harness has been corrected to:
+- build the official `hamcore.se2` using the pinned upstream `hamcorebuilder` and package it in the consumer APK;
+- copy the asset into app-private storage and call `nativeSetPaths` before `nativeInit()`;
+- execute CFG default/parse/compose/parse only after initialization;
+- call `nativeRelease()` in a `finally` block after successful initialization;
+- display stage-by-stage progress and log failures under `VpnMSoftEtherPOC`;
+- include an explicit launcher icon;
+- verify the native JNI exports for `nativeSetPaths`, `nativeInit`, and `nativeRelease` in CI.
+
+The rebuilt API 24/API 29 artifacts are pending CI validation. Do not interpret the previous device run as evidence that the official runtime works. Even a successful corrected CFG smoke test will validate only hamcore setup, runtime init/release, and offline CFG JNI calls—not VPN session lifecycle, socket protection, TUN routing, or live connectivity.
