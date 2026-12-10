@@ -1,9 +1,15 @@
 # SoftEther Native Engine — Architecture Decision & Development Roadmap
 
-**Status:** Approved direction; implementation not yet started  
+**Status:** Approved direction; isolated native-engine POC and regression coverage implemented; production integration not started  
 **Target branch:** `feature/softether-native-engine`  
 **Baseline:** `main` at branch creation (2026-12-09)  
 **Scope:** A new Android-native SoftEther engine designed for VpnM, based on the official SoftEtherVPN codebase.
+
+## Current implementation checkpoint (2026-12-10)
+
+The branch now contains isolated socket/DNS callback gates, a network-scoped DNS resolver prototype, a retryable lifecycle coordinator, an Android session-owner composition prototype, and a pure Kotlin official-account CFG mapper. The mapper's strict validation covers IPv4/IPv6 literals, contiguous IPv4 masks, gateway/DNS literals, endpoint syntax and static-address family compatibility. Its JVM regression suite passed in Android CI run [48521612584](https://github.com/morteza-taheri/VpnM/actions/runs/48521612584), commit `a94c64f1b42134b06a90036b1184365f496ef315`.
+
+The mapper is not yet connected to the official CFG JNI API. Cedar process-global ownership, real native session cancellation, negotiated configuration projection, TUN descriptor attachment and worker stop/join remain unimplemented. All work remains isolated from the production service and app source sets. CI build/test success is not physical-device or end-to-end VPN certification.
 
 ## 1. Executive decision
 
