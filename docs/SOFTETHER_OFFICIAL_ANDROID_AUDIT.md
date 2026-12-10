@@ -1066,3 +1066,18 @@ This is build and isolated-test evidence, not physical-device or end-to-end evid
 5. Complete socket coverage, certificate trust policy, TUN ownership/packet path, split-routing behavior, protocol compatibility, dependency/license inventory and performance comparison remain separate acceptance gates.
 
 Do not enable the new backend, alter the existing SoftEther production path, or merge this work to `main` based on these CI results alone.
+
+## 43. Isolated session lifecycle coordinator (2026-12-10)
+
+The VpnM-owned Kotlin core now includes `OfficialSoftEtherLifecycleCoordinator`, an isolated state machine for callback installation, native startup, worker stop/join and callback cleanup. It enforces this order: install socket callback, install DNS callback, start native session; on stop or partial startup, stop and join all callback-capable native workers, clear DNS callback, then clear socket callback.
+
+The coordinator treats a failed native start as possibly partial and still calls stop/join. If worker termination or callback clear cannot be confirmed, it enters `FAILED_RETAINED` and preserves ownership of the remaining callback registrations so cleanup can be retried. Its adapter contract requires atomic callback installation and idempotent stop/join. The socket JNI clear method was changed to return a Boolean to expose the native gate's actual clear result.
+
+The coordinator is currently tested only with deterministic fake operations in the isolated JVM project. It is not wired to Cedar/Mayaqua, the app's VPN service, physical-network snapshots, or TUN ownership. Thus this is a lifecycle contract and test harness, not yet an implementation of native worker cancellation/join. Physical-device and end-to-end validation remain outstanding.
+
+At commit `072d7a649d19b1998152f63681cfc3f794e643c3`, CI passed:
+- [API 24 native build/package/min-SDK](https://github.com/morteza-taheri/VpnM/actions/runs/48489139403).
+- [API 29 native build/package/min-SDK](https://github.com/morteza-taheri/VpnM/actions/runs/48489139292).
+- [VpnM Android CI](https://github.com/morteza-taheri/VpnM/actions/runs/48489139345), including the then-current coordinator/DNS JVM tests, C callback-gate lifecycle tests, Android adapter compilation, existing app tests, instrumentation compilation and Debug/Release builds.
+
+The next incremental test change adds concurrent start/stop serialization and retry after partial installation cleanup; its CI result is pending.
