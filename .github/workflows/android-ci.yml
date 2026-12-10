@@ -162,6 +162,12 @@ jobs:
           fi
           echo "android-37 platform present: $(ls -d $SDK/platforms/android-37)"
 
+      - name: Compile isolated Android network-scoped DNS adapter
+        # Compile the exact Kotlin core and Android Network adapter sources
+        # against compileSdk 37 with minSdk 24. This standalone module is not
+        # included in the production app settings or source sets.
+        run: sh ./gradlew --no-daemon -p SoftEtherEngine/android/dns-android-check assembleDebug
+
       - name: Diagnose android-37 resolution
         # Read-only diagnosis of "Failed to find target with hash string
         # 'android-37'". Reports only: it never installs, symlinks or mutates
