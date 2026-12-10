@@ -8,10 +8,14 @@ import org.softether.android.SeNative
 class MainActivity : Activity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        // Resolve the facade at compile time. Native calls are intentionally not
-        // invoked in this packaging-only APK smoke test.
+
+        val result = runCatching { SeNative.runCfgSmokeTest() }
+            .getOrElse { error ->
+                "FAIL: ${error.javaClass.simpleName}: ${error.message ?: "no details"}"
+            }
+
         TextView(this).apply {
-            text = "Official SoftEther JNI package smoke test: ${SeNative::class.java.name}"
+            text = "Official SoftEther JNI runtime smoke test\n\n$result"
             setPadding(24, 24, 24, 24)
         }.also(::setContentView)
     }
