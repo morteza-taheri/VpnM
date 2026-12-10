@@ -179,6 +179,18 @@ def main() -> int:
 		if (s != INVALID_SOCKET){'''
     source = replace_exactly_once(source, tcp6_anchor, tcp6_patch, "IPv6 outbound TCP hook")
 
+    # Android is a VPN client here, not a LAN name-service client. Avoid
+    # GetHostName() falling through to NetBIOS UDP/137 after PTR lookup fails.
+    # The caller then uses its numeric IP/original configured hostname fallback.
+    source = replace_once_in_region(
+        source,
+        "bool GetHostName(char *hostname, UINT size, IP *ip)",
+        "#define\tNUM_NBT_QUERYS_SEND",
+        "\tif (IsIP4(ip) && GetNetBiosName(hostname, size, ip))\n\t{\n\t\tDnsCacheReverseUpdate(ip, hostname);\n\t\treturn true;\n\t}\n\n\treturn false;\n}",
+        "#ifndef UNIX_ANDROID\n\t/* NetBIOS name probing is not part of the Android VPN-client resolver path. */\n\tif (IsIP4(ip) && GetNetBiosName(hostname, size, ip))\n\t{\n\t\tDnsCacheReverseUpdate(ip, hostname);\n\t\treturn true;\n\t}\n#endif\n\n\treturn false;\n}",
+        "Android GetHostName NetBIOS fallback exclusion",
+    )
+
     network_c.write_text(source, encoding="utf-8", newline="")
 
     print("Android socket-protection hooks applied:")
@@ -186,6 +198,7 @@ def main() -> int:
     print("- outbound TCP IPv6")
     print("- ephemeral UDP IPv4")
     print("- ephemeral UDP IPv6")
+    print("- NetBIOS reverse-name fallback disabled on Android")
     print("Listeners, raw sockets and IPv6 capability probes unchanged.")
     return 0
 
