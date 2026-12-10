@@ -54,6 +54,10 @@ def main() -> int:
                  mayaqua / "vpnm_socket_protector.h")
     shutil.copy2(vpnm_root / "SoftEtherEngine/android/vpnm_socket_protector.c",
                  mayaqua / "vpnm_socket_protector.c")
+    shutil.copy2(vpnm_root / "SoftEtherEngine/android/vpnm_dns_resolver.h",
+                 mayaqua / "vpnm_dns_resolver.h")
+    shutil.copy2(vpnm_root / "SoftEtherEngine/android/vpnm_dns_resolver.c",
+                 mayaqua / "vpnm_dns_resolver.c")
 
     # The JNI adapter is VpnM-owned and is copied into the disposable Android
     # sample project only. It is not added to the tracked upstream submodule.
@@ -85,6 +89,7 @@ def main() -> int:
 
 #ifdef UNIX_ANDROID
 #include "vpnm_socket_protector.h"
+#include "vpnm_dns_resolver.h"
 #endif'''
     source = replace_exactly_once(source, include_anchor, include_patch,
                                   "Network.c Android include")
@@ -193,12 +198,78 @@ def main() -> int:
 
     network_c.write_text(source, encoding="utf-8", newline="")
 
-    print("Android socket-protection hooks applied:")
+    # Replace Android's libc getaddrinfo path with the VpnM callback gate.
+    # No callback means DNS fails closed; there is no process-default fallback.
+    dns_c = mayaqua / "DNS.c"
+    dns_source = dns_c.read_text(encoding="utf-8")
+    dns_include_anchor = '#include "Network.h"'
+    dns_include_patch = '''#include "Network.h"
+
+#ifdef UNIX_ANDROID
+#include "vpnm_dns_resolver.h"
+#endif'''
+    dns_source = replace_exactly_once(
+        dns_source, dns_include_anchor, dns_include_patch, "DNS.c Android include")
+
+    resolver_start = dns_source.find("void DnsResolver(THREAD *t, void *param)")
+    resolver_end = dns_source.find("\\nbool DnsResolveReverse(", resolver_start)
+    if resolver_start < 0 or resolver_end < 0:
+        raise RuntimeError("DnsResolver function boundaries not found")
+    resolver_region = dns_source[resolver_start:resolver_end]
+    block_start = resolver_region.find("\\tstruct addrinfo hints;")
+    block_end = resolver_region.find("\\n\\tReleaseDnsResolver(resolver);", block_start)
+    if block_start < 0 or block_end < 0:
+        raise RuntimeError("DnsResolver getaddrinfo block anchors not found")
+
+    original_block = resolver_region[block_start:block_end]
+    android_block = '''#ifdef UNIX_ANDROID
+    VpnMDnsAddress vpnm_addresses[VPNM_DNS_MAX_ADDRESSES];
+    unsigned int vpnm_address_count = 0;
+    if (VpnMResolveHostName(resolver->Hostname, vpnm_addresses,
+                            VPNM_DNS_MAX_ADDRESSES, &vpnm_address_count) == 0)
+    {
+        for (unsigned int i = 0; i < vpnm_address_count; ++i)
+        {
+            IP ip;
+            if (vpnm_addresses[i].family == AF_INET)
+            {
+                struct in_addr address4;
+                Copy(&address4, vpnm_addresses[i].bytes, sizeof(address4));
+                InAddrToIP(&ip, &address4);
+                if (IsIP4(&ip))
+                {
+                    AddHostIPAddressToList(resolver->IPList_v4, &ip);
+                }
+            }
+            else if (vpnm_addresses[i].family == AF_INET6)
+            {
+                struct in6_addr address6;
+                Copy(&address6, vpnm_addresses[i].bytes, sizeof(address6));
+                InAddrToIP6(&ip, &address6);
+                if (IsIP6(&ip))
+                {
+                    AddHostIPAddressToList(resolver->IPList_v6, &ip);
+                }
+            }
+        }
+        resolver->OK = LIST_NUM(resolver->IPList_v4) > 0 ||
+                       LIST_NUM(resolver->IPList_v6) > 0;
+    }
+#else
+''' + original_block + '''
+#endif'''
+    resolver_region = (resolver_region[:block_start] + android_block +
+                       resolver_region[block_end:])
+    dns_source = dns_source[:resolver_start] + resolver_region + dns_source[resolver_end:]
+    dns_c.write_text(dns_source, encoding="utf-8", newline="")
+
+    print("Android socket-protection and DNS hooks applied:")
     print("- outbound TCP IPv4")
     print("- outbound TCP IPv6")
     print("- ephemeral UDP IPv4")
     print("- ephemeral UDP IPv6")
     print("- NetBIOS reverse-name fallback disabled on Android")
+    print("- Android forward DNS uses VpnM callback gate; libc fallback disabled")
     print("Listeners, raw sockets and IPv6 capability probes unchanged.")
     return 0
 
