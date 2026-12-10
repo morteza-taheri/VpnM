@@ -46,6 +46,20 @@ internal class NetworkScopedDnsResolver(
     private val threadIds = AtomicInteger()
     private val executor: ThreadPoolExecutor
 
+    /** Construct directly from the atomic selected-network state owner. */
+    constructor(
+        networkState: ScopedDnsNetworkState,
+        timeoutMs: Long = DEFAULT_TIMEOUT_MS,
+        workerCount: Int = DEFAULT_WORKERS,
+        queueCapacity: Int = DEFAULT_QUEUE_CAPACITY
+    ) : this(
+        snapshotProvider = networkState::snapshot,
+        isGenerationCurrent = networkState::isCurrent,
+        timeoutMs = timeoutMs,
+        workerCount = workerCount,
+        queueCapacity = queueCapacity
+    )
+
     init {
         require(timeoutMs > 0)
         require(workerCount > 0)
