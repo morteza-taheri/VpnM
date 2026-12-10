@@ -73,6 +73,10 @@ internal class OfficialSoftEtherAndroidSessionOwner(
     /** Install callbacks and start only when a validated physical network is available. */
     @Synchronized
     fun start(): Boolean {
+        if (lifecycle.state != OfficialSoftEtherLifecycleState.NEW &&
+            lifecycle.state != OfficialSoftEtherLifecycleState.FAILED
+        ) return false
+
         val selected = try {
             selectedNetworkProvider()
         } catch (_: Exception) {
