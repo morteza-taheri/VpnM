@@ -212,12 +212,12 @@ def main() -> int:
         dns_source, dns_include_anchor, dns_include_patch, "DNS.c Android include")
 
     resolver_start = dns_source.find("void DnsResolver(THREAD *t, void *param)")
-    resolver_end = dns_source.find("\\nbool DnsResolveReverse(", resolver_start)
+    resolver_end = dns_source.find("\nbool DnsResolveReverse(", resolver_start)
     if resolver_start < 0 or resolver_end < 0:
         raise RuntimeError("DnsResolver function boundaries not found")
     resolver_region = dns_source[resolver_start:resolver_end]
-    block_start = resolver_region.find("\\tstruct addrinfo hints;")
-    block_end = resolver_region.find("\\n\\tReleaseDnsResolver(resolver);", block_start)
+    block_start = resolver_region.find("\tstruct addrinfo hints;")
+    block_end = resolver_region.find("\n\tReleaseDnsResolver(resolver);", block_start)
     if block_start < 0 or block_end < 0:
         raise RuntimeError("DnsResolver getaddrinfo block anchors not found")
 
