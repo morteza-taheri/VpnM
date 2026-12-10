@@ -167,7 +167,7 @@ class OfficialSoftEtherAccountCfgMapperTest {
                 checkServerCert = false,
                 useEncrypt = false,
                 useCompress = true,
-                useIpv4 = false,
+                useIpv4 = true,
                 useIpv6 = true,
                 ipv4Mode = OfficialAccountIpv4Mode.STATIC,
                 ipv6Mode = OfficialAccountIpv6Mode.ROUTER_ADVERTISEMENT,
@@ -227,6 +227,7 @@ class OfficialSoftEtherAccountCfgMapperTest {
             ))
         }
         val valid = compose(base.copy(
+            useIpv6 = true,
             ipv6Mode = OfficialAccountIpv6Mode.STATIC,
             staticIpv6Address = "2001:db8::10",
             staticIpv6PrefixLength = 64
