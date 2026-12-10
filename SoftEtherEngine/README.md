@@ -18,14 +18,14 @@ The isolated VpnM-owned components now include:
 - a retryable lifecycle coordinator that retains callback ownership until native stop/join and callback clearing are confirmed;
 - a pure Kotlin official account-CFG mapper with regression tests for anonymous, hashed-password and encrypted-password modes, endpoint/transport settings, explicit certificate policy, and IPv4/IPv6 configuration.
 
-The mapper is **not yet connected to the official CFG JNI functions or nativeConnect()**. Likewise, the native session owner is still an isolated composition prototype: Cedar process-runtime ownership, real session-handle cancellation, negotiated configuration projection, TUN fd attachment and native worker stop/join are not integrated with `SoftEtherVpnService`.
+The mapper is **not yet connected to the official CFG JNI functions or nativeConnect()**. Its current strict input-validation regression suite passed in Android CI run [48521612584](https://github.com/morteza-taheri/VpnM/actions/runs/48521612584) on commit `a94c64f1b42134b06a90036b1184365f496ef315`. Likewise, the native session owner is still an isolated composition prototype: Cedar process-runtime ownership, real session-handle cancellation, negotiated configuration projection, TUN fd attachment and native worker stop/join are not integrated with `SoftEtherVpnService`.
 
 Latest branch-head validation before the documentation refresh was commit `73fffe23ddb82aca1ce573e7e88e179f8ef9de01`:
 - [Android CI](https://github.com/morteza-taheri/VpnM/actions/runs/48506934858): passed.
 - [Official API 24 probe](https://github.com/morteza-taheri/VpnM/actions/runs/48506934836): passed.
 - [Official API 29 probe](https://github.com/morteza-taheri/VpnM/actions/runs/48506935177): passed.
 
-These are build, package and isolated-contract checks—not physical-device runtime certification or end-to-end VPN connectivity. Static IP literal/mask/gateway/DNS validation is still incomplete. The existing `SoftEtherClient`, production source sets and `main` remain unchanged.
+These are build, package and isolated-contract checks—not physical-device runtime certification or end-to-end VPN connectivity. The pure Kotlin mapper now validates IPv4/IPv6 literals, contiguous IPv4 masks, optional gateway/DNS literals, hostname/endpoint syntax, and static-address family compatibility; regression tests cover malformed inputs. This validation is still performed before serialization by an injected composer: the mapper is not yet connected to the official CFG JNI functions or `nativeConnect()`. The existing `SoftEtherClient`, production source sets and `main` remain unchanged.
 ## Architecture, audit and roadmap
 
 - [Architecture Decision & Development Roadmap](../docs/SOFTETHER_NATIVE_ENGINE_ARCHITECTURE.md)
