@@ -60,6 +60,7 @@ jobs:
 
       - name: Set up Android SDK
         uses: android-actions/setup-android@v3
+        continue-on-error: true
 
       - name: Install pinned Android native toolchain
         run: |
