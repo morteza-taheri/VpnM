@@ -25,7 +25,7 @@ class OfficialSoftEtherAccountCfgFactoryTest {
         checkServerCert = true
     )
 
-    private class FakeNativeApi(
+    private open class FakeNativeApi(
         var parsed: Array<String>? = null
     ) : OfficialSoftEtherCfgNativeApi {
         var defaultName: String? = null
