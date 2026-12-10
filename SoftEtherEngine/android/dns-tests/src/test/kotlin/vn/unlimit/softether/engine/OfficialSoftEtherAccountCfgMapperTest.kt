@@ -188,7 +188,7 @@ class OfficialSoftEtherAccountCfgMapperTest {
         assertEquals("MY-HUB", value(triples, "AccountDatabase/Account0/ClientOption/HubName"))
         assertEquals("false", value(triples, "AccountDatabase/Account0/ClientOption/UseEncrypt"))
         assertEquals("true", value(triples, "AccountDatabase/Account0/ClientOption/UseCompress"))
-        assertEquals("false", value(triples, "AccountDatabase/Account0/AndroidOptions/UseIPv4"))
+        assertEquals("true", value(triples, "AccountDatabase/Account0/AndroidOptions/UseIPv4"))
         assertEquals("true", value(triples, "AccountDatabase/Account0/AndroidOptions/UseIPv6"))
         assertEquals("static", value(triples, "AccountDatabase/Account0/AndroidOptions/IPv4Mode"))
         assertEquals("ra", value(triples, "AccountDatabase/Account0/AndroidOptions/IPv6Mode"))
