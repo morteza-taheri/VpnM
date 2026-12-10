@@ -220,3 +220,36 @@ artifacts. The artifacts expire on 2026-12-24.
 The successful Android CI run was triggered by the preceding POC commit; a later
 documentation-only commit records this inspection. Production integration and merge
 to `main` remain out of scope.
+
+
+### Follow-up: CFG smoke-test lifecycle and round-trip hardening (2026-12-10)
+
+A source-level comparison against the pinned upstream se_cfg.c found that the
+flattened triple order is not a stable serialization invariant: the reconstruction
+routine creates folders in a first pass and items in a second pass, while flattening
+emits items before folders. Therefore a direct array-order equality check would
+incorrectly reject a semantically unchanged CFG.
+
+The isolated facade now performs an order-independent comparison of the complete
+(path, type, value) triples after compose/parse. It preserves duplicate entries while
+sorting the triples, so it detects changed, missing, or added CFG entries without
+depending on folder/item traversal order.
+
+The smoke-test operation is also synchronized at the facade boundary because the
+upstream JNI bridge owns a process-global static Cedar pointer. Diagnostic stage
+callbacks are best-effort and cannot prevent the finally cleanup path. Hamcore
+extraction now writes to a temporary file and renames it into place only after a
+non-empty copy is complete, avoiding a partially copied asset being mistaken for a
+valid cache file on the next launch.
+
+#### Lifecycle limitation retained
+
+The pinned upstream nativeInit() JNI signature returns void and stores its
+process-global Cedar pointer only after Mayaqua/Cedar initialization and NewCedar.
+The Kotlin facade cannot independently distinguish every partial native-init failure
+from success. A native signal/crash also cannot be caught by Kotlin. The current
+initialized flag means only that nativeInit() returned to Kotlin; it is not a
+proof that all internal initialization stages succeeded. Physical-device execution
+and native Logcat/tombstone inspection remain mandatory. Do not expand this facade
+to live sessions until a dedicated lifecycle owner and native failure contract have
+been designed and tested.
