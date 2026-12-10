@@ -178,6 +178,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/aar-check" "$RUNNER_TEMP/apk-check"
           unzip -oq "$AAR" -d "$RUNNER_TEMP/aar-check"
           unzip -oq "$APK" -d "$RUNNER_TEMP/apk-check"
+          test -s "$RUNNER_TEMP/apk-check/assets/hamcore.se2"
           for lib in libvpnm_softether_official.so libcedar.so libmayaqua.so; do
             test -s "$RUNNER_TEMP/aar-check/jni/arm64-v8a/$lib"
             test -s "$RUNNER_TEMP/apk-check/lib/arm64-v8a/$lib"
