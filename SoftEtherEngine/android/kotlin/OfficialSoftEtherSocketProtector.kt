@@ -34,9 +34,9 @@ class OfficialSoftEtherSocketProtector {
      * Lifetime barrier; invoke only after the native session has been stopped
      * and all socket-producing Cedar/Mayaqua workers have been joined.
      */
-    external fun nativeClear()
+    external fun nativeClear(): Boolean
 
     fun install(service: Service): Boolean = nativeInstall(service)
 
-    fun clearAfterNativeWorkersStopped() = nativeClear()
+    fun clearAfterNativeWorkersStopped(): Boolean = nativeClear()
 }
