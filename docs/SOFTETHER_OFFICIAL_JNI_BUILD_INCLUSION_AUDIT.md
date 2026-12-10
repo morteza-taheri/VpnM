@@ -139,3 +139,16 @@ and JNI reachability, not approving the generated profile for production use.
 The standalone module remains outside root `settings.gradle` and the production app
 dependency graph. The legacy `SoftEtherClient`, production service, and `main` branch
 remain unchanged.
+
+
+## Follow-up: rebuilt consumer APK and artifact inspection (2026-12-10)
+
+The next CI run rebuilt the consumer application with the activity-level CFG JNI smoke test included:
+
+- [API 24 + API 29 native/AAR/consumer build](https://github.com/morteza-taheri/VpnM/actions/runs/48580140738): both matrix jobs passed all 16 build and verification steps.
+- Commit: `78b2388f4632d52764bb7ee6cdf086d2d6174391`.
+- Artifact IDs: API 24 `16422910574`; API 29 `16421876717`.
+- Both downloaded ZIP artifacts were inspected. Each contains the release AAR and debug consumer APK. The AAR contains `jni/arm64-v8a/libcedar.so`, `libmayaqua.so`, and `libvpnm_softether_official.so`; the APK contains the corresponding three entries under `lib/arm64-v8a/`. All entries have non-zero sizes.
+- The consumer APK DEX payloads contain the `runCfgSmokeTest`, `VpnM JNI smoke test`, and `PASS` strings, confirming that the updated activity and smoke-test call are present in both API artifacts.
+
+**Device execution remains pending.** The artifacts are arm64-v8a only. Install and launch the consumer APK on a compatible arm64 Android device to verify actual library loading and CFG JNI execution. This is an offline serialization/JNI probe only; it does not validate Cedar lifecycle, VPN session creation, TUN routing, socket protection under live traffic, or a SoftEther connection. The official runtime remains isolated from the production app and `main`.
