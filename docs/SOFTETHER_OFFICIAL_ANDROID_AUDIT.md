@@ -989,3 +989,30 @@ This is a source-level prototype with successful isolated compile validation, bu
 6. Keep the JNI global reference alive for the duration of the synchronous callback. The background resolver task must remain independent of JNI and Service ownership after the callback returns.
 
 No production service, existing SoftEther backend, or `main` was changed. The new prototype is intentionally not wired into the app.
+
+
+## 40. Reverse-DNS usage and Android behavior impact (pinned-source call-site audit)
+
+The pinned source at `5be682bda753b65a24b9ee87edf336a105a9a87a` was checked directly, including `src/Mayaqua/DNS.c`, `src/Mayaqua/Network.c`, `src/Cedar/Virtual.c`, and `src/Cedar/Proto_EtherIP.c`.
+
+### Confirmed behavior and call sites
+
+- `DnsResolverReverse()` is the only direct `getnameinfo(..., NI_NAMEREQD)` path in Mayaqua DNS. It performs PTR lookup on a worker thread.
+- `GetHostName()` first calls `DnsResolveReverse()`. If that fails, IPv4 addresses get a NetBIOS-name fallback through `GetNetBiosName()`; IPv6 has no equivalent fallback in this function.
+- The accepted TCP connection path calls `GetHostName()` for the remote peer unless hostname lookup is disabled. If lookup fails, the service formats the numeric remote IP instead. This is diagnostic/display metadata, not a prerequisite for establishing the accepted connection.
+- The outbound TCP socket path also attempts `GetHostName()` for the remote endpoint; on failure it retains the original configured hostname. This does not replace the hostname used for TLS peer identity.
+- `Cedar/Proto_EtherIP.c` calls `GetHostName()` for the client IP while processing EtherIP client identity/logging. Failure does not itself abort the EtherIP session in the inspected call site.
+- SecureNAT DNS explicitly handles reverse queries ending in `.in-addr.arpa`: it converts the query to an IP and calls `GetHostName()`. If that succeeds, it returns a PTR answer; if it fails, `DnsOk` remains false and the generated DNS response is NXDOMAIN. Thus, disabling PTR resolution has a real user-visible effect for clients relying on SecureNAT reverse DNS; it is not merely a logging trade-off.
+- A special VPN Azure reverse name is answered from a local configured hostname and does not require external PTR resolution.
+
+### Decision
+
+Do **not** describe reverse DNS as unnecessary or silently fall back to libc on Android. The current prototype's `resolveReverse() = null` is safe as a fail-closed placeholder, but it is not feature parity.
+
+For the first Android integration, forward name resolution can use the selected physical `Network` through `Network.getAllByName()`. PTR support needs a separately routed implementation. The preferred candidate is an explicit DNS PTR query over a UDP socket created by the native resolver and passed through the same fail-closed protect-and-bind callback, using DNS server addresses obtained from the selected physical network's link properties. The implementation must validate response ID, source address/port, QR/opcode/rcode, question name/type/class, compression pointers and bounds; enforce a deadline and bounded retry policy; and never fall back to process-default DNS. TCP fallback for truncated responses (TC bit) must be specified and tested rather than silently ignored.
+
+Before changing `DNS.c`, add a small independently tested DNS wire-format module (PTR query builder/parser) and native socket tests. Keep Android's libc `getaddrinfo()` and `getnameinfo()` paths unreachable for network names once the Android callback path is enabled. Preserve numeric-IP and localhost special cases separately. On Android, the IPv4 NetBIOS fallback must also be reviewed: it is a second name-resolution mechanism and must not be allowed to create an unprotected or VPN-recursive network path. Until that review is complete, the Android policy should skip NetBIOS fallback and return the numeric IP / NXDOMAIN behavior explicitly.
+
+### Evidence boundary
+
+This is a source-level call-site and behavior audit, not a runtime test. The search covered the pinned repository snapshot and the concrete call sites listed above; it does not prove that no future upstream revision adds new reverse-lookup consumers. The existing isolated resolver still has no PTR implementation and remains outside production source sets.
