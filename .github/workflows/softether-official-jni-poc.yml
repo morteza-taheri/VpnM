@@ -144,10 +144,36 @@ jobs:
           test -s "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/libcedar.so"
           test -s "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/libmayaqua.so"
 
-      - name: Upload isolated native runtime artifact
+      - name: Build standalone Android library and consumer APK
+        run: |
+          MODULE="vpnm/SoftEtherEngine/android/official-runtime-library"
+          mkdir -p "$MODULE/official-runtime/src/main/jniLibs/arm64-v8a"
+          cp "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/"*.so "$MODULE/official-runtime/src/main/jniLibs/arm64-v8a/"
+          chmod +x vpnm/gradlew
+          ./vpnm/gradlew -p "$MODULE" --no-daemon :official-runtime:assembleRelease :consumer:assembleDebug
+
+      - name: Verify AAR and consumer APK native packaging
+        run: |
+          MODULE="vpnm/SoftEtherEngine/android/official-runtime-library"
+          AAR="$MODULE/official-runtime/build/outputs/aar/official-runtime-release.aar"
+          APK="$MODULE/consumer/build/outputs/apk/debug/consumer-debug.apk"
+          test -s "$AAR"
+          test -s "$APK"
+          mkdir -p "$RUNNER_TEMP/aar-check" "$RUNNER_TEMP/apk-check"
+          unzip -oq "$AAR" -d "$RUNNER_TEMP/aar-check"
+          unzip -oq "$APK" -d "$RUNNER_TEMP/apk-check"
+          for lib in libvpnm_softether_official.so libcedar.so libmayaqua.so; do
+            test -s "$RUNNER_TEMP/aar-check/jni/arm64-v8a/$lib"
+            test -s "$RUNNER_TEMP/apk-check/lib/arm64-v8a/$lib"
+          done
+
+      - name: Upload standalone AAR, consumer APK and native libraries
         uses: actions/upload-artifact@v4
         with:
           name: softether-official-runtime-api${{ matrix.api }}-arm64
-          path: ${{ runner.temp }}/official-runtime-libs/jni/**
+          path: |
+            vpnm/SoftEtherEngine/android/official-runtime-library/official-runtime/build/outputs/aar/*.aar
+            vpnm/SoftEtherEngine/android/official-runtime-library/consumer/build/outputs/apk/debug/*.apk
+            ${{ runner.temp }}/official-runtime-libs/jni/**
           if-no-files-found: error
           retention-days: 14
