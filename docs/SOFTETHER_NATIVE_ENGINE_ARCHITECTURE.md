@@ -503,3 +503,26 @@ Latest CI on commit 968e8f8425232b3fb9417b05d3244025492ecd97:
 - Android CI: passed ([run 48498750157](https://github.com/morteza-taheri/VpnM/actions/runs/48498750157)), including C callback-gate tests, DNS/lifecycle JVM tests, Android adapter compile, existing unit/Split Routing/SoftEther tests, instrumentation compilation and Debug/Release APK builds.
 
 These are build and isolated-contract validations only; live JNI routing, device DNS, TUN data plane, account-CFG mapping and end-to-end connectivity remain unvalidated.
+
+### 22.5 Account CFG conversion findings
+
+The pinned upstream Android sample already contains a reusable reference implementation in SeConfig.kt and se_cfg.c. Its supported bridge is:
+- nativeCfgDefault(accountName) to obtain a valid SoftEther account CFG;
+- nativeCfgParse(cfg) to convert the CFG into flat (path, type, value) triples;
+- controlled updates to ClientOption, ClientAuth and AndroidOptions paths;
+- nativeCfgCompose(triples) to serialize the final account CFG;
+- SeCfgLoadAccount() on the native side to load ClientOption/ClientAuth and the Android-specific network options.
+
+The current VpnM ConnectionConfig is not itself an account CFG and does not preserve the full upstream account tree. It has server endpoint, hub, username/password, AuthMethod, IP/route policy and transport flags, but does not carry the imported account CFG triples or client certificate/key material. The conversion must therefore start from the official native default CFG and explicitly map the fields VpnM actually owns; it must not pass an ad-hoc key=value string to nativeConnect().
+
+The existing AuthMethod enum gives an initial mapping:
+- ANONYMOUS: AuthType 0, no password bytes.
+- PASSWORD: AuthType 1, derive HashedPassword using the official nativeHashPassword(username, password) routine.
+- PLAIN_PASSWORD: AuthType 2, encode the password with the official nativeEncryptPassword routine into EncryptedPassword.
+- AUTO: preserve current VpnM semantics (password empty means anonymous; otherwise hashed-password authentication).
+
+The upstream SeConfig implementation preserves AuthType 3 certificate authentication only when an existing CFG triple tree already contains the certificate/key entries. VpnM ConnectionConfig has no certificate/key fields, so certificate authentication cannot be claimed as supported by the first adapter. The account-CFG mapper must reject unsupported auth/profile inputs explicitly rather than silently downgrade them.
+
+Also map Hostname, Port, HubName, UseEncrypt, UseCompress and AndroidOptions IPv4/IPv6 enable/mode values. Do not copy upstream AndroidOptions app filters or routes blindly: VpnM's existing service Builder remains authoritative for app filtering, split routing and bypass policy. Negotiated Cedar addresses and routes must be projected into VpnM's Builder config after the session reaches configuration-ready status.
+
+A pure Kotlin mapper with injected password hash/encryption/CFG-compose functions should be tested for every AuthMethod, empty/non-empty password, hub/port preservation, invalid endpoint, unsupported certificate material, and round-trip preservation of unknown triples before it is connected to JNI.
