@@ -411,3 +411,18 @@ This evidence does not establish physical-device DNS routing, callback registrat
 ### Next implementation milestone
 
 Build an isolated session-owner/lifecycle harness that binds together: physical-network generation snapshots, resolver construction, socket and DNS callback installation, native session start/stop, worker join, callback clear, and TUN descriptor ownership. Add deterministic tests for partial installation failure, concurrent stop, network handover during DNS, callback exceptions, timeout/late resolver completion, and teardown races. Only after that harness is reliable should the adapter be connected to a test-only app service path.
+
+## 21. Isolated session lifecycle coordinator (2026-12-10)
+
+A platform-neutral coordinator now formalizes the callback and native-worker ordering described in section 20. Its operations contract requires callback installation to be atomic (a failed install must leave no live registration), and requires `stopAndJoinNativeWorkers()` to be idempotent and return success only when every worker that can call DNS or create outbound sockets has exited.
+
+The state machine serializes start and stop. It installs socket protection, then DNS, then starts the native session. A failed native start is treated as potentially partial startup and therefore still triggers stop/join before callback cleanup. During teardown it clears DNS first and socket protection second. Any uncertain stop/join or clear result moves the coordinator to `FAILED_RETAINED`; resources still registered remain owned and cleanup can be retried. JNI clear functions must report whether their lifetime barrier actually succeeded.
+
+The coordinator and its fake-operation tests live in the isolated Kotlin core/JVM test project. They are not wired to the Android VPN service, native session APIs, or TUN lifecycle. Therefore the tests prove state-machine ordering and retry behavior against a deterministic fake, not that Cedar/Mayaqua currently offers a complete worker-join primitive. Before production integration, the real adapter must demonstrate atomic installs, cancellation, complete worker inventory, stop/join semantics, TUN pump termination, and resource ownership under service destruction and network handover.
+
+CI evidence on commit `072d7a649d19b1998152f63681cfc3f794e643c3`:
+- [API 24 native build/package/min-SDK probe](https://github.com/morteza-taheri/VpnM/actions/runs/48489139403): passed.
+- [API 29 native build/package/min-SDK probe](https://github.com/morteza-taheri/VpnM/actions/runs/48489139292): passed.
+- [Android CI](https://github.com/morteza-taheri/VpnM/actions/runs/48489139345): passed, including Gradle compilation/execution of the isolated coordinator and DNS tests, native C callback-gate tests, Android adapter compilation, app unit/Split Routing/SoftEther tests, instrumentation compilation, and Debug/Release APK builds.
+
+The next test increment adds concurrent start/stop and retry-after-partial-install-cleanup cases. These newer tests must pass CI before the coordinator test set is considered complete.
