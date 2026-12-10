@@ -1080,7 +1080,7 @@ At commit `072d7a649d19b1998152f63681cfc3f794e643c3`, CI passed:
 - [API 29 native build/package/min-SDK](https://github.com/morteza-taheri/VpnM/actions/runs/48489139292).
 - [VpnM Android CI](https://github.com/morteza-taheri/VpnM/actions/runs/48489139345), including the then-current coordinator/DNS JVM tests, C callback-gate lifecycle tests, Android adapter compilation, existing app tests, instrumentation compilation and Debug/Release builds.
 
-The next incremental test change adds concurrent start/stop serialization and retry after partial installation cleanup; its CI result is pending.
+The concurrent start/stop and cleanup-retry regression cases passed in Android CI run 48498750157. API 24 and API 29 official arm64 builds and packaged min-SDK checks also passed in runs 48498750355 and 48498750267. These remain isolated build/contract checks, not runtime validation.
 
 ## 44. Official Android session and TUN integration boundary (2026-12-10)
 
