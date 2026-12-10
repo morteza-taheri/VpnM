@@ -1100,3 +1100,19 @@ The future official session adapter must map the Cedar-negotiated IPv4/IPv6 conf
 The existing OfficialSoftEtherAndroidSessionOwner remains an isolated composition prototype. It is not wired to SoftEtherVpnService, ConnectionController, TunOwnershipCoordinator, or the upstream SeNative JNI API. API 24/API 29 build probes and Android CI passing do not establish runtime TUN ownership or packet transport correctness. A test-only service integration must wait for the native API adapter, account-CFG mapping, negotiated-route projection and worker/TUN lifetime tests.
 
 No production backend, source set or main branch was changed.
+
+## 45. Account CFG conversion and authentication compatibility (2026-12-10)
+
+The pinned official Android sample already provides a configuration bridge: SeConfig.kt uses nativeCfgDefault(), nativeCfgParse(), nativeCfgCompose(), and native password hash/encryption helpers; se_cfg.c loads the final account CFG through SeCfgLoadAccount(). The native connect bridge requires a valid SoftEther account CFG with AccountDatabase/Account0 containing ClientOption and ClientAuth. A generic key=value string or VpnM ConnectionConfig serialization is not sufficient.
+
+VpnM's existing AuthMethod enum can be mapped without changing its public model:
+- ANONYMOUS -> AuthType 0.
+- PASSWORD -> AuthType 1 and official nativeHashPassword(username, password) for HashedPassword.
+- PLAIN_PASSWORD -> AuthType 2 and official nativeEncryptPassword(password) for EncryptedPassword.
+- AUTO -> current app behavior: empty password selects anonymous, non-empty password selects hashed password.
+
+The official SeConfig code preserves AuthType 3 certificate authentication only when the account CFG already contains ClientCert/ClientKey material. VpnM's current ConnectionConfig does not expose certificate/key fields or preserve account CFG triples, so the first adapter must explicitly reject certificate-auth profiles unless a lossless source for those entries is added. It must never silently downgrade them to password/anonymous.
+
+The mapper must preserve unknown CFG triples when starting from an imported official profile, map endpoint/hub/encryption/compression and IP-family settings, and keep VpnM's existing service Builder authoritative for split routing, excluded apps and bypass routes. Negotiated Cedar IPv4/IPv6 values are runtime Builder inputs, not substitutes for the original profile's account CFG.
+
+No account-CFG mapper has been implemented yet. The required next implementation is a pure Kotlin, injected-function mapper with tests for all AuthMethod values, password edge cases, endpoint/hub preservation, unsupported certificate inputs and unknown-triple round trips. This remains a prerequisite for any test-only live-session path.
