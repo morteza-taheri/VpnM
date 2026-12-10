@@ -3,8 +3,6 @@ package vn.unlimit.softether.engine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
-import kotlin.test.assertTrue
 
 class OfficialSoftEtherAccountCfgMapperTest {
     private val host = "vpn.example.test"
@@ -177,6 +175,7 @@ class OfficialSoftEtherAccountCfgMapperTest {
             encryptPassword = { error("encrypt must not be called") },
             composeCfg = { it.toList().joinToString("|") }
         ).split("|")
+        assertEquals("false", value(triples, "AccountDatabase/Account0/CheckServerCert"))
         assertEquals("vpn.example.test", value(triples, "AccountDatabase/Account0/ClientOption/Hostname"))
         assertEquals("992", value(triples, "AccountDatabase/Account0/ClientOption/Port"))
         assertEquals("MY-HUB", value(triples, "AccountDatabase/Account0/ClientOption/HubName"))
