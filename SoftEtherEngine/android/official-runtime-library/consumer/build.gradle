@@ -1,8 +1,8 @@
-def pocApiLevel = project.findProperty('softetherPocApiLevel') ?: 'generic'
-
 plugins {
     id 'com.android.application'
 }
+
+def pocApiLevel = project.findProperty('softetherPocApiLevel') ?: 'generic'
 
 android {
     namespace 'vn.unlimit.softether.engine.consumer'
