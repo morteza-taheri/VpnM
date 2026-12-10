@@ -69,3 +69,40 @@ The appropriate next build experiment is a **dedicated Android library module** 
 5. Produces an AAR and verifies its `jni/<abi>/*.so` contents, JNI dynamic symbols, and a consuming test APK before the library is added to the app.
 
 This is a build architecture proposal based on the pinned upstream CMake/Gradle layout; it has not yet been implemented or validated. In particular, CMake target reuse, upstream global compile definitions, hamcore asset/path handling, and Android library packaging still need a dedicated proof build.
+
+
+## Follow-up: isolated native build and AAR packaging POC
+
+The first dedicated VpnM-owned CMake build-inclusion workflow was added at
+`.github/workflows/softether-official-jni-poc.yml`, with its CMake entry point at
+`SoftEtherEngine/android/official-runtime/CMakeLists.txt`.
+
+On commit `b528bab3a80e45706fa5eab7416c56cc415ee5a1`, both native build matrix legs
+completed successfully:
+
+- [Official JNI API 24/API 29 native build](https://github.com/morteza-taheri/VpnM/actions/runs/48538507416)
+- [Android CI for the same commit](https://github.com/morteza-taheri/VpnM/actions/runs/48538507407)
+
+The workflow built the pinned upstream Cedar and Mayaqua libraries plus the distinct
+`libvpnm_softether_official.so` bridge for arm64-v8a. It verified the official CFG
+JNI exports and the VpnM socket-protector/DNS-resolver adapter exports. Artifact inspection
+also confirmed the three outputs are Android AArch64 ELF shared objects and that the
+JNI bridge's direct shared-library dependencies resolve to `libcedar.so`,
+`libmayaqua.so`, and Android system libraries.
+
+The downloaded artifact initially contained a ZIP nested inside GitHub's artifact ZIP.
+This was an artifact-layout issue, not a native build failure. The workflow was changed
+to upload the staged `jni/arm64-v8a` directory directly.
+
+A separate standalone Gradle project has now been added under
+`SoftEtherEngine/android/official-runtime-library`. It contains an Android Library
+module with a deliberately narrow CFG-only `org.softether.android.SeNative` facade,
+plus a tiny consumer application. It is intentionally not included in VpnM's root
+`settings.gradle` and is not a dependency of `:app`. The next CI run attempts to
+prove that the three native libraries are packaged into both the AAR and a consuming
+APK. This packaging proof is pending; it must pass before considering any runtime
+integration.
+
+The facade intentionally does not expose native session, TUN, Cedar init/release, or
+disconnect methods. Those APIs remain blocked until process-global Cedar ownership,
+session lifetime, worker joining, and cancellation-during-connect have a safe owner.
