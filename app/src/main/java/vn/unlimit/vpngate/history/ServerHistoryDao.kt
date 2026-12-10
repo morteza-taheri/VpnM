@@ -62,14 +62,24 @@ interface ServerHistoryDao {
     )
     fun historyViews(): List<ServerHistoryView>
 
-    /** SSID ranking reads the compact aggregate, never the diagnostic event log. */
+    /**
+     * SSID ranking reads the compact aggregate, never the diagnostic event log.
+     *
+     * Start from every server that has any consented SSID evidence, then use
+     * correlated lookups for the current SSID and the best result on another
+     * Wi-Fi network. Starting from rows matching :ssid omitted servers that
+     * had only ever connected successfully on a different Wi-Fi network; those
+     * servers were incorrectly classified as unexplored instead of OTHER_WIFI.
+     */
     @Query(
-        "SELECT target.hostName AS hostName, " +
-            "target.lastQualifiedSuccessAt AS lastQualifiedSuccessAt, " +
-            "target.lastServerFailureAt AS lastServerFailureAt, " +
+        "SELECT hosts.hostName AS hostName, " +
+            "(SELECT exact.lastQualifiedSuccessAt FROM server_history_wifi_ssid AS exact " +
+            "WHERE exact.hostName = hosts.hostName AND exact.wifiSsid = :ssid LIMIT 1) AS lastQualifiedSuccessAt, " +
+            "(SELECT exact.lastServerFailureAt FROM server_history_wifi_ssid AS exact " +
+            "WHERE exact.hostName = hosts.hostName AND exact.wifiSsid = :ssid LIMIT 1) AS lastServerFailureAt, " +
             "(SELECT MAX(other.lastQualifiedSuccessAt) FROM server_history_wifi_ssid AS other " +
-            "WHERE other.hostName = target.hostName AND other.wifiSsid != :ssid) AS lastOtherWifiSuccessAt " +
-            "FROM server_history_wifi_ssid AS target WHERE target.wifiSsid = :ssid",
+            "WHERE other.hostName = hosts.hostName AND other.wifiSsid != :ssid) AS lastOtherWifiSuccessAt " +
+            "FROM (SELECT DISTINCT hostName FROM server_history_wifi_ssid) AS hosts",
     )
     fun wifiSsidHistoryViews(ssid: String): List<ServerWifiSsidHistoryView>
 

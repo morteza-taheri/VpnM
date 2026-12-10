@@ -264,6 +264,11 @@ jobs:
         # explicitly so CIDR planner regressions cannot remain invisible.
         run: ./gradlew :routingCore:test :SoftEtherClient:testDebugUnitTest
 
+      - name: Compile app Android instrumentation tests
+        # Compile the real Room-backed SSID history query regression test.
+        # Execution still requires an Android device or emulator.
+        run: ./gradlew :app:assembleProDebugAndroidTest
+
       - name: Compile SoftEther Android instrumentation tests
         # Build the Android test APK so test-only JNI code and Kotlin test
         # declarations are compiled in CI. Execution still requires a device or
