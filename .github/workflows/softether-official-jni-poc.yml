@@ -137,6 +137,9 @@ jobs:
           test -s "$BUILD/softether-core/libmayaqua.so"
           "$NDK_LLVM_NM" -D --defined-only "$JNI_LIB" > "$RUNNER_TEMP/official-jni-symbols.txt"
           for symbol in \
+            Java_org_softether_android_SeNative_nativeSetPaths \
+            Java_org_softether_android_SeNative_nativeInit \
+            Java_org_softether_android_SeNative_nativeRelease \
             Java_org_softether_android_SeNative_nativeCfgDefault \
             Java_org_softether_android_SeNative_nativeCfgParse \
             Java_org_softether_android_SeNative_nativeCfgCompose \
