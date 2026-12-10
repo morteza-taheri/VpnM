@@ -1,5 +1,8 @@
 package vn.unlimit.softether.engine
 
+import java.net.Inet6Address
+import java.net.InetAddress
+
 /**
  * Authentication modes currently representable by VpnM's ConnectionConfig.
  * Certificate authentication is intentionally absent until VpnM can supply
@@ -73,11 +76,7 @@ internal object OfficialSoftEtherAccountCfgMapper {
         require(defaultTriples.isNotEmpty() && defaultTriples.size % 3 == 0) {
             "Official default CFG must contain complete path/type/value triples"
         }
-        require(input.hostname.isNotBlank()) { "Server hostname is required" }
-        require(input.hostname == input.hostname.trim()) { "Server hostname must not contain surrounding whitespace" }
-        require(input.port in 1..65535) { "Server port must be between 1 and 65535" }
-        require(input.hubName.isNotBlank()) { "Virtual hub is required" }
-        require(input.hubName == input.hubName.trim()) { "Virtual hub must not contain surrounding whitespace" }
+        validateEndpoint(input)
 
         val triples = defaultTriples.toMutableList()
 
@@ -96,6 +95,8 @@ internal object OfficialSoftEtherAccountCfgMapper {
             "Certificate-authenticated account CFG cannot be represented by the current VpnM connection model"
         }
 
+        validateStaticNetwork(input)
+
         fun set(path: String, type: String, value: String) {
             val indices = triples.indices.step(3).filter { triples[it] == path }
             if (indices.isEmpty()) {
@@ -108,15 +109,6 @@ internal object OfficialSoftEtherAccountCfgMapper {
                     repeat(3) { triples.removeAt(index) }
                 }
             }
-        }
-
-        if (input.ipv4Mode == OfficialAccountIpv4Mode.STATIC) {
-            require(input.staticIpv4Address.isNotBlank()) { "Static IPv4 address is required" }
-            require(input.staticIpv4Mask.isNotBlank()) { "Static IPv4 mask is required" }
-        }
-        if (input.ipv6Mode == OfficialAccountIpv6Mode.STATIC) {
-            require(input.staticIpv6Address.isNotBlank()) { "Static IPv6 address is required" }
-            require(input.staticIpv6PrefixLength in 1..128) { "Static IPv6 prefix must be between 1 and 128" }
         }
 
         val authType = when (input.authMethod) {
@@ -182,6 +174,100 @@ internal object OfficialSoftEtherAccountCfgMapper {
 
         return composeCfg(triples.toTypedArray()).also {
             require(it.isNotBlank()) { "Official CFG serialization returned an empty result" }
+        }
+    }
+
+    private fun validateEndpoint(input: OfficialAccountCfgInput) {
+        val host = input.hostname
+        require(host.isNotBlank() && host == host.trim()) {
+            "Server hostname is required and must not contain surrounding whitespace"
+        }
+        require(host.length <= 253 && host.none { it.isWhitespace() || it == '/' || it == '\\\\' }) {
+            "Server hostname is malformed"
+        }
+        // A colon means the caller supplied an IPv6 literal; never pass it to DNS parsing.
+        if (host.contains(':')) {
+            require(isIpv6Literal(host)) { "Server IPv6 address is malformed" }
+        } else if (!isIpv4Literal(host)) {
+            require(host.split('.').all { label ->
+                label.isNotEmpty() && label.length <= 63 &&
+                    label.first().isLetterOrDigit() && label.last().isLetterOrDigit() &&
+                    label.all { it.isLetterOrDigit() || it == '-' }
+            }) { "Server hostname is malformed" }
+        }
+        require(input.port in 1..65535) { "Server port must be between 1 and 65535" }
+        require(input.hubName.isNotBlank() && input.hubName == input.hubName.trim()) {
+            "Virtual hub is required and must not contain surrounding whitespace"
+        }
+        require(input.hubName.length <= 128 && input.hubName.none { it.isISOControl() }) {
+            "Virtual hub name is malformed"
+        }
+    }
+
+    private fun validateStaticNetwork(input: OfficialAccountCfgInput) {
+        if (input.ipv4Mode == OfficialAccountIpv4Mode.STATIC) {
+            require(input.useIpv4) { "Static IPv4 settings cannot be used while IPv4 is disabled" }
+            require(isIpv4Literal(input.staticIpv4Address)) { "Static IPv4 address is malformed" }
+            require(isIpv4Mask(input.staticIpv4Mask)) { "Static IPv4 mask must be a contiguous subnet mask" }
+            requireOptionalIpv4(input.staticIpv4Gateway, "Static IPv4 gateway")
+            requireOptionalIpv4(input.staticIpv4Dns1, "Primary IPv4 DNS")
+            requireOptionalIpv4(input.staticIpv4Dns2, "Secondary IPv4 DNS")
+        } else {
+            requireOptionalIpv4(input.staticIpv4Gateway, "Static IPv4 gateway")
+            requireOptionalIpv4(input.staticIpv4Dns1, "Primary IPv4 DNS")
+            requireOptionalIpv4(input.staticIpv4Dns2, "Secondary IPv4 DNS")
+        }
+
+        if (input.ipv6Mode == OfficialAccountIpv6Mode.STATIC) {
+            require(input.useIpv6) { "Static IPv6 settings cannot be used while IPv6 is disabled" }
+            require(isIpv6Literal(input.staticIpv6Address)) { "Static IPv6 address is malformed" }
+            require(input.staticIpv6PrefixLength in 0..128) {
+                "Static IPv6 prefix must be between 0 and 128"
+            }
+            requireOptionalIpv6(input.staticIpv6Gateway, "Static IPv6 gateway")
+            requireOptionalIpv6(input.staticIpv6Dns, "Static IPv6 DNS")
+        } else {
+            requireOptionalIpv6(input.staticIpv6Gateway, "Static IPv6 gateway")
+            requireOptionalIpv6(input.staticIpv6Dns, "Static IPv6 DNS")
+        }
+    }
+
+    private fun requireOptionalIpv4(value: String, label: String) {
+        require(value.isEmpty() || isIpv4Literal(value)) { "$label must be a valid IPv4 literal" }
+    }
+
+    private fun requireOptionalIpv6(value: String, label: String) {
+        require(value.isEmpty() || isIpv6Literal(value)) { "$label must be a valid IPv6 literal" }
+    }
+
+    private fun isIpv4Literal(value: String): Boolean {
+        val parts = value.split('.')
+        if (parts.size != 4) return false
+        return parts.all { part ->
+            part.isNotEmpty() && part.length <= 3 &&
+                part.all { it in '0'..'9' } &&
+                (part.length == 1 || part[0] != '0') &&
+                part.toIntOrNull() in 0..255
+        }
+    }
+
+    private fun isIpv4Mask(value: String): Boolean {
+        if (!isIpv4Literal(value)) return false
+        val bits = value.split('.').fold(0L) { acc, part ->
+            (acc shl 8) or part.toLong()
+        }
+        val inverted = bits.inv() and 0xFFFF_FFFFL
+        return (inverted and (inverted + 1)) == 0L
+    }
+
+    private fun isIpv6Literal(value: String): Boolean {
+        if (value.isEmpty() || '%' in value || value.any { it !in "0123456789abcdefABCDEF:." }) {
+            return false
+        }
+        return try {
+            InetAddress.getByName(value) is Inet6Address
+        } catch (_: Exception) {
+            false
         }
     }
 }
