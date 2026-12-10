@@ -103,7 +103,7 @@ internal class NetworkScopedDnsResolver(
                     is Inet6Address -> address.address.takeIf { it.size == 16 }
                     else -> null
                 }
-            }.distinctBy { it.contentHashCode() to it.joinToString(",") }
+            }.distinctBy { it.contentToString() }
                 .toTypedArray()
                 .takeIf { it.isNotEmpty() }
         }
@@ -116,6 +116,7 @@ internal class NetworkScopedDnsResolver(
 
         return try {
             future.get(requestTimeoutMs, TimeUnit.MILLISECONDS)
+                .takeIf { !closed.get() }
         } catch (_: TimeoutException) {
             future.cancel(true)
             null
