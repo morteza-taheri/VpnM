@@ -110,3 +110,19 @@ Latest CI on commit 968e8f8425232b3fb9417b05d3244025492ecd97:
 The source audit in section 22 below establishes that upstream VLanAndroidThread owns the TUN packet pump. The official backend must therefore not run the existing VpnM TunTerminal/ConnectionController packet pump on that same descriptor. The Java service owns the TUN descriptor and must keep it open until nativeDisconnect() has joined the upstream worker. See also audit section 44.
 
 These checks validate builds and isolated contracts, not live JNI routing, physical-device DNS, TUN data plane, account-CFG conversion, or end-to-end connectivity. No production backend switch or main-branch merge is authorized by these results.
+
+
+## Verified official JNI build-inclusion audit (2026-12-10)
+
+A repository/build inventory confirms that the successful official API 24/API 29 sample probes do not yet place the official JNI bridge in the VpnM runtime. Root `settings.gradle` includes the existing `:SoftEtherClient` module, whose CMake build compiles VpnM's legacy `jni/softether_jni.c` and exports the `SoftEtherClient` API. It does not export the official `SeNative` CFG/runtime/session methods. The standalone `SoftEtherEngine/android/dns-tests` and `dns-android-check` projects are validation targets, not production app source sets.
+
+This means the account-CFG factory currently has only its tested fake/native boundary; no real official JNI implementation is available to instantiate in the app. Do not add declaration-only Kotlin wrappers or alias the legacy library. The next implementation milestone is to build/package the pinned official Cedar/Mayaqua + Android VLAN/session runtime as a separate library, include the VpnM socket/DNS hooks in that same build, and verify exported JNI symbols and APK contents across supported ABIs before connecting the factory.
+
+Detailed evidence and the required sequence are recorded in [Official SoftEther JNI Build-Inclusion Audit](SOFTETHER_OFFICIAL_JNI_BUILD_INCLUSION_AUDIT.md).
+
+Latest validation on commit `392dd6928b903a38ec6d97c86bc3719ccdaee36d`:
+- [VpnM Android CI](https://github.com/morteza-taheri/VpnM/actions/runs/48524335864): passed, including account-CFG factory/mapper tests and app Debug/Release builds.
+- [Official API 24 arm64 sample probe](https://github.com/morteza-taheri/VpnM/actions/runs/48524336218): passed.
+- [Official API 29 arm64 sample probe](https://github.com/morteza-taheri/VpnM/actions/runs/48524336105): passed.
+
+These are build and isolated-test results only. They do not prove official JNI inclusion in VpnM, device loading, or end-to-end VPN connectivity.
