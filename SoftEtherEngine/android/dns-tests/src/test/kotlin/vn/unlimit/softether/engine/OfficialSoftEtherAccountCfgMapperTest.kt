@@ -263,4 +263,110 @@ class OfficialSoftEtherAccountCfgMapperTest {
             )
         }
     }
+
+    @Test fun rejectsMalformedIpv4AddressAndNonContiguousSubnetMask() {
+        val base = OfficialAccountCfgInput(
+            hostname = host,
+            port = 443,
+            hubName = hub,
+            username = user,
+            password = "",
+            authMethod = OfficialAccountAuthMethod.ANONYMOUS,
+            checkServerCert = true,
+            ipv4Mode = OfficialAccountIpv4Mode.STATIC,
+            staticIpv4Address = "192.0.2.10",
+            staticIpv4Mask = "255.255.255.0"
+        )
+        fun compose(input: OfficialAccountCfgInput) = OfficialSoftEtherAccountCfgMapper.compose(
+            defaults(), input,
+            hashPassword = { _, _ -> error("unused") },
+            encryptPassword = { error("unused") },
+            composeCfg = { it.joinToString("|") }
+        )
+
+        assertFailsWith<IllegalArgumentException> {
+            compose(base.copy(staticIpv4Address = "192.0.2.999"))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            compose(base.copy(staticIpv4Address = "192.000.2.10"))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            compose(base.copy(staticIpv4Mask = "255.0.255.0"))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            compose(base.copy(staticIpv4Gateway = "gateway.local"))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            compose(base.copy(staticIpv4Dns1 = "1.1.1"))
+        }
+    }
+
+    @Test fun rejectsMalformedIpv6AddressGatewayDnsAndZoneIdentifier() {
+        val base = OfficialAccountCfgInput(
+            hostname = host,
+            port = 443,
+            hubName = hub,
+            username = user,
+            password = "",
+            authMethod = OfficialAccountAuthMethod.ANONYMOUS,
+            checkServerCert = true,
+            useIpv6 = true,
+            ipv6Mode = OfficialAccountIpv6Mode.STATIC,
+            staticIpv6Address = "2001:db8::10",
+            staticIpv6PrefixLength = 64
+        )
+        fun compose(input: OfficialAccountCfgInput) = OfficialSoftEtherAccountCfgMapper.compose(
+            defaults(), input,
+            hashPassword = { _, _ -> error("unused") },
+            encryptPassword = { error("unused") },
+            composeCfg = { it.joinToString("|") }
+        )
+
+        assertFailsWith<IllegalArgumentException> {
+            compose(base.copy(staticIpv6Address = "2001:db8:::10"))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            compose(base.copy(staticIpv6Address = "fe80::1%wlan0"))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            compose(base.copy(staticIpv6Gateway = "2001:db8::zz"))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            compose(base.copy(staticIpv6Dns = "dns.example.test"))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            compose(base.copy(useIpv6 = false))
+        }
+    }
+
+    @Test fun rejectsMalformedEndpointAndIncompatibleStaticAddressFamilies() {
+        val base = OfficialAccountCfgInput(
+            hostname = host,
+            port = 443,
+            hubName = hub,
+            username = user,
+            password = "",
+            authMethod = OfficialAccountAuthMethod.ANONYMOUS,
+            checkServerCert = true
+        )
+        fun compose(input: OfficialAccountCfgInput) = OfficialSoftEtherAccountCfgMapper.compose(
+            defaults(), input,
+            hashPassword = { _, _ -> error("unused") },
+            encryptPassword = { error("unused") },
+            composeCfg = { it.joinToString("|") }
+        )
+
+        assertFailsWith<IllegalArgumentException> { compose(base.copy(hostname = "bad host.example")) }
+        assertFailsWith<IllegalArgumentException> { compose(base.copy(hostname = "999.999.1.1")) }
+        assertFailsWith<IllegalArgumentException> { compose(base.copy(hostname = "2001:db8:::1")) }
+        assertFailsWith<IllegalArgumentException> {
+            compose(base.copy(
+                ipv4Mode = OfficialAccountIpv4Mode.STATIC,
+                useIpv4 = false,
+                staticIpv4Address = "192.0.2.10",
+                staticIpv4Mask = "255.255.255.0"
+            ))
+        }
+    }
+
 }
