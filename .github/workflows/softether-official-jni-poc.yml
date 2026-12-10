@@ -166,7 +166,7 @@ jobs:
           mkdir -p "$MODULE/official-runtime/src/main/jniLibs/arm64-v8a"
           cp "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/"*.so "$MODULE/official-runtime/src/main/jniLibs/arm64-v8a/"
           chmod +x vpnm/gradlew
-          ./vpnm/gradlew -p "$MODULE" --no-daemon :official-runtime:assembleRelease :consumer:assembleDebug
+          ./vpnm/gradlew -p "$MODULE" --no-daemon -PsoftetherPocApiLevel="${{ matrix.api }}" :official-runtime:assembleRelease :consumer:assembleDebug
 
       - name: Verify AAR and consumer APK native packaging
         run: |
