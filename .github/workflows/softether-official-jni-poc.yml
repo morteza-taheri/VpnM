@@ -51,6 +51,7 @@ jobs:
         run: |
           python3 ../vpnm/SoftEtherEngine/patches/apply_android_api24_compat.py
           python3 ../vpnm/SoftEtherEngine/patches/apply_android_socket_protector.py --upstream . --vpnm-root ../vpnm
+          python3 ../vpnm/SoftEtherEngine/patches/apply_android_cfg_no_banner.py --upstream .
 
       - name: Set up JDK 25
         uses: actions/setup-java@v5
