@@ -268,20 +268,20 @@ def main() -> int:
     # libc getnameinfo() on Android; callers already fall back to numeric IP
     # or the configured hostname when GetHostName() returns false.
     reverse_start = dns_source.find("void DnsResolverReverse(THREAD *t, void *param)")
-    reverse_end = dns_source.find("\\nbool GetIPEx(", reverse_start)
+    reverse_end = dns_source.find("\nbool GetIPEx(", reverse_start)
     if reverse_start < 0 or reverse_end < 0:
         raise RuntimeError("DnsResolverReverse function boundaries not found")
     reverse_region = dns_source[reverse_start:reverse_end]
-    reverse_block_start = reverse_region.find("\\tstruct sockaddr_in6 in;")
-    reverse_block_end = reverse_region.find("\\n\\tReleaseDnsResolverReverse(resolver);",
+    reverse_block_start = reverse_region.find("\tstruct sockaddr_in6 in;")
+    reverse_block_end = reverse_region.find("\n\tReleaseDnsResolverReverse(resolver);",
                                             reverse_block_start)
     if reverse_block_start < 0 or reverse_block_end < 0:
         raise RuntimeError("DnsResolverReverse getnameinfo block anchors not found")
     original_reverse_block = reverse_region[reverse_block_start:reverse_block_end]
     reverse_region = (
         reverse_region[:reverse_block_start] +
-        "#ifndef UNIX_ANDROID\\n" + original_reverse_block +
-        "\\n#endif /* !UNIX_ANDROID: client PTR lookup is intentionally disabled */" +
+        "#ifndef UNIX_ANDROID\n" + original_reverse_block +
+        "\n#endif /* !UNIX_ANDROID: client PTR lookup is intentionally disabled */" +
         reverse_region[reverse_block_end:]
     )
     dns_source = dns_source[:reverse_start] + reverse_region + dns_source[reverse_end:]
