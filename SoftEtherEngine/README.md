@@ -68,3 +68,16 @@ Validation on commit `ce748f827b6bc33dc793fbb0033a4d73eca80ea7`:
 - VpnM Android CI: passed ([run 48485570904](https://github.com/morteza-taheri/VpnM/actions/runs/48485570904)), including socket and DNS callback-gate C lifecycle tests, network-scoped DNS JVM tests, isolated Android resolver/JNI-wrapper compilation, existing unit and Split Routing/SoftEther tests, instrumentation APK compilation, and Debug/Release APK builds.
 
 These results prove patch application, native compilation/package compatibility and isolated contract tests only. They do not prove runtime socket routing, Android DNS behavior on a physical device, JNI callback installation in a live session, native worker stop/join ordering, TUN integration, or end-to-end VPN traffic. The current production backend, app source sets and `main` remain unchanged.
+
+## Isolated session lifecycle coordinator (2026-12-10)
+
+`android/kotlin-core/OfficialSoftEtherLifecycleCoordinator.kt` now provides a platform-neutral, testable lifecycle state machine. It serializes start/stop, requires socket and DNS callback installation before native startup, treats a failed native start as potentially partial startup, and requires native stop plus worker join before clearing DNS and socket callbacks. If stop/join or callback clear cannot be confirmed, it retains the remaining callback registrations and ownership state so cleanup can be retried.
+
+The coordinator is not connected to the app service, Cedar session, TUN descriptor, or production backend. Its operations are an adapter contract, not proof that the current native client can yet satisfy stop/join semantics. The socket JNI clear method now returns a Boolean so the future owner can detect a failed lifetime barrier.
+
+Validation at commit `072d7a649d19b1998152f63681cfc3f794e643c3`:
+- [API 24 official native build and APK/min-SDK verification](https://github.com/morteza-taheri/VpnM/actions/runs/48489139403): passed.
+- [API 29 official native build and APK/min-SDK verification](https://github.com/morteza-taheri/VpnM/actions/runs/48489139292): passed.
+- [VpnM Android CI](https://github.com/morteza-taheri/VpnM/actions/runs/48489139345): passed. Its Gradle `test` task compiled and ran the DNS resolver tests and lifecycle coordinator tests; native socket/DNS C gate tests, isolated Android adapter compilation, existing unit/Split Routing/SoftEther tests, instrumentation compilation, and Debug/Release builds also passed.
+
+Follow-up regression tests are now being added for cleanup retry after partial installation failure and concurrent start/stop serialization. Until that follow-up CI completes, the above green result validates the original lifecycle test set, not the newest test additions.
