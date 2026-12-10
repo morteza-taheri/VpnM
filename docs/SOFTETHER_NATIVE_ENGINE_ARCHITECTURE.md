@@ -526,3 +526,37 @@ The upstream SeConfig implementation preserves AuthType 3 certificate authentica
 Also map Hostname, Port, HubName, UseEncrypt, UseCompress and AndroidOptions IPv4/IPv6 enable/mode values. Do not copy upstream AndroidOptions app filters or routes blindly: VpnM's existing service Builder remains authoritative for app filtering, split routing and bypass policy. Negotiated Cedar addresses and routes must be projected into VpnM's Builder config after the session reaches configuration-ready status.
 
 A pure Kotlin mapper with injected password hash/encryption/CFG-compose functions should be tested for every AuthMethod, empty/non-empty password, hub/port preservation, invalid endpoint, unsupported certificate material, and round-trip preservation of unknown triples before it is connected to JNI.
+
+
+## 24. Pure Kotlin account-CFG mapper implemented (2026-12-10)
+
+The isolated mapper is now implemented at `SoftEtherEngine/android/kotlin-core/OfficialSoftEtherAccountCfgMapper.kt`. It starts from the official native default CFG triple list and updates only VpnM-owned fields, preserving unknown upstream triples and collapsing duplicate instances of fields it owns.
+
+Implemented mappings:
+- Endpoint: Hostname, Port and HubName.
+- Transport: UseEncrypt and UseCompress.
+- Authentication: anonymous (AuthType 0), official hashed password (AuthType 1), and official encrypted/plain-password mode (AuthType 2). AUTO retains VpnM semantics: empty password selects anonymous; non-empty password selects hashed-password authentication.
+- Certificate policy: CheckServerCert is always set explicitly from input. Existing certificate/key material is rejected because the current VpnM connection model cannot preserve it; no silent downgrade to password or anonymous authentication is allowed.
+- Android address configuration: IPv4/IPv6 enable flags, DHCP/static IPv4 mode, router-advertisement/static IPv6 mode, and static address fields.
+
+The pure mapper injects the pinned native hash, password-encryption and CFG-compose operations. It does not implement SoftEther cryptography or serialize a made-up CFG format itself.
+
+Regression tests are in `SoftEtherEngine/android/dns-tests/src/test/kotlin/vn/unlimit/softether/engine/OfficialSoftEtherAccountCfgMapperTest.kt`. They cover all currently representable authentication modes, clearing stale password bytes, preservation of unknown triples, duplicate owned-key collapse, explicit certificate-policy behavior, invalid endpoint/credentials, transport/IP-family flags, static-address required fields, malformed triple input and failed serialization.
+
+Validation at branch head `73fffe23ddb82aca1ce573e7e88e179f8ef9de01`:
+- [Android CI run 48506934858](https://github.com/morteza-taheri/VpnM/actions/runs/48506934858): passed.
+- [Official API 24 probe run 48506934836](https://github.com/morteza-taheri/VpnM/actions/runs/48506934836): passed.
+- [Official API 29 probe run 48506935177](https://github.com/morteza-taheri/VpnM/actions/runs/48506935177): passed.
+
+These results include the branch's current account-CFG mapper test suite plus the existing isolated native build/package checks. They do not establish that the mapper has been connected to the JNI bridge or that a real SoftEther session can connect.
+
+### Remaining adapter work
+
+The next implementation boundary is the real official-session JNI adapter. Before a test-service integration, it must:
+1. Call the official native CFG-default/parse/compose/hash/encrypt functions and pass only the resulting official CFG to `nativeConnect`.
+2. Own the process-global `nativeInit/nativeRelease` lifecycle separately from individual session handles.
+3. Preserve a handle if cancellation races asynchronous `nativeConnect`; a cancelled caller must not orphan a partially created Cedar session.
+4. Expose status and negotiated network configuration without starting VpnM's legacy packet pump.
+5. Attach the already-owned VpnM TUN fd to the upstream VLAN worker, then disconnect and join that worker before releasing the TUN fd or clearing callback gates.
+
+The mapper currently validates presence/ranges for static addressing but does not yet perform strict syntactic validation of IPv4/IPv6 literals, masks, gateways or DNS addresses. Add those checks and corresponding tests before accepting arbitrary imported/static network profiles. The production service, source sets, legacy engine and `main` remain unchanged.
