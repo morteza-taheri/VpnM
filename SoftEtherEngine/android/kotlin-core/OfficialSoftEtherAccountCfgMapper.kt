@@ -24,6 +24,8 @@ internal data class OfficialAccountCfgInput(
     val username: String,
     val password: String,
     val authMethod: OfficialAccountAuthMethod,
+    /** Explicit policy: never inherit the upstream sample's default silently. */
+    val checkServerCert: Boolean,
     val useEncrypt: Boolean = true,
     val useCompress: Boolean = false,
     val useIpv4: Boolean = true,
@@ -139,6 +141,7 @@ internal object OfficialSoftEtherAccountCfgMapper {
         set(CLIENT_AUTH + "AuthType", "uint", authType.toString())
         set(CLIENT_AUTH + "HashedPassword", "byte", hashedPassword)
         set(CLIENT_AUTH + "EncryptedPassword", "byte", encryptedPassword)
+        set(ACCOUNT + "CheckServerCert", "bool", input.checkServerCert.toString())
 
         set(ANDROID_OPTIONS + "UseIPv4", "bool", input.useIpv4.toString())
         set(ANDROID_OPTIONS + "UseIPv6", "bool", input.useIpv6.toString())
