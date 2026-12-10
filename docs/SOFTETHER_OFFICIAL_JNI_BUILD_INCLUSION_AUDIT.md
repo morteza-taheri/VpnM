@@ -185,3 +185,38 @@ The consumer Gradle configuration now uses the valid distinct suffixes
 Android package-name rules. The corrected build must pass the next API 24/API 29 CI run
 before new APKs are distributed for device testing. No corrected device-runtime result
 is available yet.
+
+
+### Follow-up: corrected bootstrap build and package inspection (2026-12-10)
+
+The package-suffix fix was validated by a fresh CI run on commit
+`23543a31754ec060ba8c2130b90734ff86aeac1d`:
+
+- [Official JNI build-inclusion POC](https://github.com/morteza-taheri/VpnM/actions/runs/48602747531): API 24 and API 29 jobs passed.
+- [API 24 compatibility probe](https://github.com/morteza-taheri/VpnM/actions/runs/48602747423): passed.
+- [API 29 comparison probe](https://github.com/morteza-taheri/VpnM/actions/runs/48602747614): passed.
+- [Android CI](https://github.com/morteza-taheri/VpnM/actions/runs/48602747797): passed.
+- Artifact IDs: API 24 `16433396378`; API 29 `16433321115`.
+
+Both GitHub artifact ZIPs were downloaded and inspected. Each contains a release AAR
+and a consumer debug APK. Both APKs contain non-empty
+`lib/arm64-v8a/libcedar.so`, `libmayaqua.so`, and
+`libvpnm_softether_official.so`, plus `assets/hamcore.se2` (2,988,145 bytes).
+Both AARs contain the three expected native libraries under
+`jni/arm64-v8a/`. APK DEX inspection confirms the stage-reporting smoke-test activity
+and `runCfgSmokeTest` entry point are packaged; the launcher icon resource is also
+present. The Gradle configuration sets distinct valid application ID suffixes
+`.api24` and `.api29`.
+
+**What this proves:** reproducible native build, AAR/APK packaging, hamcore inclusion,
+and presence of the corrected JNI smoke-test code for both API matrix legs.
+
+**What this does not prove:** that either APK launches successfully on a physical
+device, that `nativeInit/nativeRelease` and CFG JNI calls complete without a native
+crash, or that any VPN session/TUN/socket-protection path works. The prior device
+failure remains unresolved at runtime until the user installs and launches these new
+artifacts. The artifacts expire on 2026-12-24.
+
+The successful Android CI run was triggered by the preceding POC commit; a later
+documentation-only commit records this inspection. Production integration and merge
+to `main` remain out of scope.
