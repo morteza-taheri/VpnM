@@ -979,7 +979,7 @@ The prototype establishes these initial rules:
 
 ### Prototype limitations and next tests
 
-This is a source-level prototype, not a validated implementation. It has not yet been compiled in an Android target or exercised on a device. In particular:
+This is a source-level prototype with successful isolated compile validation, but it has not been exercised on an Android device or integrated into the app. The exact core and Android adapter sources compile in the standalone Android library target (compileSdk 37/minSdk 24); Android CI run [1096](https://github.com/morteza-taheri/VpnM/actions/runs/48471557278), commit `e70a82aa8a3ede905f85073c335f798247430ae4`, passed. This compile check does not establish resolver runtime behavior, selected-network routing on a device, JNI lifetime safety, or native DNS integration. In particular:
 
 1. Add deterministic tests with a fake backend for IPv4, IPv6, dual-stack, empty/invalid results, exceptions, queue saturation, timeout, interruption, close/reject-new-work and late completion.
 2. Verify that a timed-out task cannot mutate any caller-visible output and that the bounded executor remains bounded when the underlying resolver ignores interruption.
