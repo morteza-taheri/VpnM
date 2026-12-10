@@ -375,3 +375,39 @@ The pinned-source audit now confirms that PTR behavior is not entirely cosmetic.
 VpnM integrates Cedar in client role, not as a SoftEther server. The SecureNAT reverse-query path is server-side and is not part of the first client-only release. For client peer metadata, a failed PTR lookup can safely fall back to the configured hostname or numeric IP without changing TLS identity. Therefore, a native PTR transport is deferred unless server/SecureNAT support enters scope. Android must not fall back to libc reverse lookup or NetBIOS UDP probing; the disposable patcher now excludes the latter. Forward DNS remains mandatory and must be explicitly scoped to the selected physical Network.
 
 See [official Android audit §40](SOFTETHER_OFFICIAL_ANDROID_AUDIT.md#40-reverse-dns-usage-and-android-behavior-impact-pinned-source-call-site-audit). This remains a blocking acceptance item; no production backend or `main` changes are authorized by this finding.
+
+## 20. Isolated Android DNS bridge and current validation (2026-12-10)
+
+The DNS architecture has advanced from a design-only requirement to an isolated implementation, without changing the production integration decision.
+
+### Components
+
+- A platform-neutral C DNS callback gate validates input/output, limits address count and family, fails closed when no resolver is registered, and provides an in-flight callback barrier on clear.
+- A JNI adapter retains a global reference to the Kotlin resolver, safely attaches native threads, marshals IPv4/IPv6 packed addresses, clears Java exceptions and releases the reference only after the native gate has cleared successfully.
+- The Kotlin wrapper exposes explicit install/clear methods. Its resolver delegate is closed only after successful native clear.
+- The network-scoped resolver uses a snapshot of the selected physical Android Network, a bounded executor and timeout, and checks the selected-network generation before accepting results.
+- The disposable upstream patcher routes Android Mayaqua forward DNS through this callback and removes Android libc forward/reverse resolver fallback. Android client PTR metadata falls back to the original hostname or numeric IP; the IPv4 NetBIOS probe is also excluded.
+
+### Mandatory lifetime ordering
+
+The callback gate does not stop Cedar/Mayaqua workers. The session owner must:
+1. stop accepting new session work;
+2. cancel and stop the Cedar/Mayaqua session;
+3. join every native worker that can perform DNS or create outbound sockets;
+4. clear the DNS and socket callback gates;
+5. only after successful clear, release JNI global references and close resolver/service-owned resources;
+6. release the TUN descriptor only after the native packet pump has stopped.
+
+Any failed stop/join/clear step must retain callback context and dependent resources rather than freeing memory that a native worker may still access. DNS clear must not be called from inside a DNS callback.
+
+### CI evidence (commit `ce748f827b6bc33dc793fbb0033a4d73eca80ea7`)
+
+- API 24 official arm64 sample build/package/min-SDK check: [run 48485570897](https://github.com/morteza-taheri/VpnM/actions/runs/48485570897), passed.
+- API 29 official arm64 sample build/package/min-SDK check: [run 48485570899](https://github.com/morteza-taheri/VpnM/actions/runs/48485570899), passed.
+- VpnM Android CI: [run 48485570904](https://github.com/morteza-taheri/VpnM/actions/runs/48485570904), passed. It includes C lifecycle tests for both callback gates, JVM tests for network-scoped DNS, isolated Android adapter/wrapper compilation, existing unit and Split Routing/SoftEther tests, instrumentation APK compilation and app Debug/Release builds.
+
+This evidence does not establish physical-device DNS routing, callback registration during a live connection, native stop/join correctness, socket routing, TUN data flow, or release readiness. All new sources remain outside production app source sets. No backend switch or main-branch change is authorized.
+
+### Next implementation milestone
+
+Build an isolated session-owner/lifecycle harness that binds together: physical-network generation snapshots, resolver construction, socket and DNS callback installation, native session start/stop, worker join, callback clear, and TUN descriptor ownership. Add deterministic tests for partial installation failure, concurrent stop, network handover during DNS, callback exceptions, timeout/late resolver completion, and teardown races. Only after that harness is reliable should the adapter be connected to a test-only app service path.
