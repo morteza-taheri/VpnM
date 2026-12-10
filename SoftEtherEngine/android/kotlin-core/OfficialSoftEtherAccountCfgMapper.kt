@@ -188,7 +188,10 @@ internal object OfficialSoftEtherAccountCfgMapper {
         // A colon means the caller supplied an IPv6 literal; never pass it to DNS parsing.
         if (host.contains(':')) {
             require(isIpv6Literal(host)) { "Server IPv6 address is malformed" }
-        } else if (!isIpv4Literal(host)) {
+        } else if (host.all { it in '0'..'9' || it == '.' }) {
+            // Numeric dotted input is an IP literal, never a DNS hostname fallback.
+            require(isIpv4Literal(host)) { "Server IPv4 address is malformed" }
+        } else {
             require(host.split('.').all { label ->
                 label.isNotEmpty() && label.length <= 63 &&
                     label.first().isLetterOrDigit() && label.last().isLetterOrDigit() &&
