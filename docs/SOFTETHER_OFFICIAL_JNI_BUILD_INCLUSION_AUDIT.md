@@ -170,3 +170,18 @@ The isolated harness has been corrected to:
 - verify the native JNI exports for `nativeSetPaths`, `nativeInit`, and `nativeRelease` in CI.
 
 The rebuilt API 24/API 29 artifacts are pending CI validation. Do not interpret the previous device run as evidence that the official runtime works. Even a successful corrected CFG smoke test will validate only hamcore setup, runtime init/release, and offline CFG JNI calls—not VPN session lifecycle, socket protection, TUN routing, or live connectivity.
+
+
+### Follow-up: valid API-matrix package identifiers (2026-12-10)
+
+The first CI attempt for the corrected hamcore/bootstrap consumer APK successfully built
+hamcore and all native libraries, but both API matrix jobs failed during Android resource
+linking. The generated application IDs ended in numeric package segments
+(`vn.unlimit.softether.engine.consumer.24` and `.29`), which Android rejects because
+a package-name segment cannot begin with a digit.
+
+The consumer Gradle configuration now uses the valid distinct suffixes
+`.api24` and `.api29`. This preserves side-by-side installation while satisfying
+Android package-name rules. The corrected build must pass the next API 24/API 29 CI run
+before new APKs are distributed for device testing. No corrected device-runtime result
+is available yet.
