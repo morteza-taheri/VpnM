@@ -35,9 +35,10 @@ internal class OfficialSoftEtherAndroidSessionOwner(
     private val selectedNetworkProvider: () -> Network?,
     private val nativeSession: OfficialSoftEtherNativeSessionLifecycle
 ) {
-    private val dnsNetworkState = ScopedDnsNetworkState()
-    private val dnsDelegate = NetworkScopedDnsResolver(dnsNetworkState)
-    private val dnsResolver = OfficialSoftEtherDnsResolver(dnsDelegate)
+    private var dnsNetworkState = ScopedDnsNetworkState()
+    private var dnsDelegate = NetworkScopedDnsResolver(dnsNetworkState)
+    private var dnsResolver = OfficialSoftEtherDnsResolver(dnsDelegate)
+    private var dnsResolverClosed = false
     private val socketProtector = OfficialSoftEtherSocketProtector()
 
     private val lifecycle = OfficialSoftEtherLifecycleCoordinator(
@@ -53,8 +54,16 @@ internal class OfficialSoftEtherAndroidSessionOwner(
             override fun stopAndJoinNativeWorkers(): Boolean =
                 nativeSession.stopAndJoinWorkers()
 
-            override fun clearDnsResolver(): Boolean =
-                dnsResolver.clearAfterNativeWorkersStopped()
+            override fun clearDnsResolver(): Boolean {
+                val cleared = dnsResolver.clearAfterNativeWorkersStopped()
+                if (cleared) {
+                    // Invalidate snapshots and release the selected Network only
+                    // after JNI has confirmed that no DNS callback is in flight.
+                    dnsNetworkState.clear()
+                    dnsResolverClosed = true
+                }
+                return cleared
+            }
 
             override fun clearSocketProtection(): Boolean =
                 socketProtector.clearAfterNativeWorkersStopped()
@@ -62,16 +71,33 @@ internal class OfficialSoftEtherAndroidSessionOwner(
     )
 
     /** Install callbacks and start only when a validated physical network is available. */
+    @Synchronized
     fun start(): Boolean {
         val selected = try {
             selectedNetworkProvider()
         } catch (_: Exception) {
             null
         }
-        // Do not consume the one-shot lifecycle start state when Android
-        // currently has no eligible physical network. The caller may retry
-        // after the existing ConnectivityManager callback selects one.
-        if (selected == null) return false
+        // No eligible physical network: keep lifecycle state untouched so the
+        // caller can retry when ConnectivityManager selects a validated network.
+        if (selected == null) {
+            dnsNetworkState.clear()
+            return false
+        }
+
+        // A cleanly failed native-start attempt stops/joins workers and clears
+        // the DNS JNI gate. That also closes its executor, so a retry must use
+        // a fresh resolver instance rather than reinstalling a closed delegate.
+        if (dnsResolverClosed &&
+            (lifecycle.state == OfficialSoftEtherLifecycleState.NEW ||
+                lifecycle.state == OfficialSoftEtherLifecycleState.FAILED)
+        ) {
+            dnsNetworkState = ScopedDnsNetworkState()
+            dnsDelegate = NetworkScopedDnsResolver(dnsNetworkState)
+            dnsResolver = OfficialSoftEtherDnsResolver(dnsDelegate)
+            dnsResolverClosed = false
+        }
+
         updateSelectedPhysicalNetwork(selected)
         return lifecycle.start()
     }
@@ -80,11 +106,13 @@ internal class OfficialSoftEtherAndroidSessionOwner(
      * Update the immutable backend used by subsequent DNS lookups. In-flight
      * results from the previous generation are discarded by NetworkScopedDnsResolver.
      */
+    @Synchronized
     fun onSelectedPhysicalNetworkChanged(network: Network?) {
         when (lifecycle.state) {
+            OfficialSoftEtherLifecycleState.NEW,
             OfficialSoftEtherLifecycleState.STARTING,
             OfficialSoftEtherLifecycleState.RUNNING,
-            OfficialSoftEtherLifecycleState.FAILED_RETAINED ->
+            OfficialSoftEtherLifecycleState.FAILED ->
                 updateSelectedPhysicalNetwork(network)
             else -> Unit
         }
