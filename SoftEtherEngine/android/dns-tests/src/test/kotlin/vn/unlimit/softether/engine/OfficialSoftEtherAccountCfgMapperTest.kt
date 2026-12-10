@@ -38,6 +38,7 @@ class OfficialSoftEtherAccountCfgMapperTest {
                 username = user,
                 password = password,
                 authMethod = method,
+                checkServerCert = true,
                 useEncrypt = true,
                 useCompress = false,
                 useIpv4 = true,
@@ -136,7 +137,8 @@ class OfficialSoftEtherAccountCfgMapperTest {
             hubName = hub,
             username = user,
             password = password,
-            authMethod = OfficialAccountAuthMethod.PASSWORD
+            authMethod = OfficialAccountAuthMethod.PASSWORD,
+            checkServerCert = true
         )
         fun compose(input: OfficialAccountCfgInput) = OfficialSoftEtherAccountCfgMapper.compose(
             defaults(),
@@ -163,6 +165,7 @@ class OfficialSoftEtherAccountCfgMapperTest {
                 username = user,
                 password = "",
                 authMethod = OfficialAccountAuthMethod.ANONYMOUS,
+                checkServerCert = false,
                 useEncrypt = false,
                 useCompress = true,
                 useIpv4 = false,
@@ -192,7 +195,8 @@ class OfficialSoftEtherAccountCfgMapperTest {
             hubName = hub,
             username = user,
             password = "",
-            authMethod = OfficialAccountAuthMethod.ANONYMOUS
+            authMethod = OfficialAccountAuthMethod.ANONYMOUS,
+            checkServerCert = true
         )
         assertFailsWith<IllegalArgumentException> {
             OfficialSoftEtherAccountCfgMapper.compose(
