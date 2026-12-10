@@ -366,3 +366,12 @@ Socket protection alone is not enough. During reconnect, the TUN may remain acti
 The Android adapter must resolve peer hostnames on VpnM's selected physical `Network` (for example, via `Network.getAllByName()`) and pass resolved addresses to the core while retaining the original hostname for TLS identity checks. Do not use process-wide `bindProcessToNetwork()`.
 
 This is a release gate for reconnect and Wi-Fi/mobile handover, even though many VPNGate entries are numeric IP addresses.
+
+
+## 19. Reverse-DNS compatibility gate (2026-12-10)
+
+The pinned-source audit now confirms that PTR behavior is not entirely cosmetic. Mayaqua uses reverse lookup for remote-host metadata and EtherIP logging, but the SecureNAT DNS proxy also answers client `.in-addr.arpa` requests using `GetHostName()`. When lookup fails, its current response is NXDOMAIN. IPv4 has an additional NetBIOS fallback in `GetHostName()`; Android must not inherit that fallback until its transport/routing behavior is audited.
+
+Therefore, the isolated Android resolver's current fail-closed reverse result is acceptable only as a prototype state, not as a production feature decision. Production Android integration must either implement explicitly routed PTR queries or document and approve the SecureNAT reverse-DNS compatibility loss. Preferred engineering direction: implement bounded PTR DNS packets over a native UDP socket protected and bound by the existing physical-network callback, with strict response validation and optional TCP fallback for truncation. No libc or process-default resolver fallback is permitted.
+
+See [official Android audit §40](SOFTETHER_OFFICIAL_ANDROID_AUDIT.md#40-reverse-dns-usage-and-android-behavior-impact-pinned-source-call-site-audit). This remains a blocking acceptance item; no production backend or `main` changes are authorized by this finding.
