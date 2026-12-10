@@ -69,6 +69,8 @@ def main() -> int:
 
     shutil.copy2(vpnm_root / "SoftEtherEngine/android/vpnm_socket_protector_jni.c",
                  android_cpp / "vpnm_socket_protector_jni.c")
+    shutil.copy2(vpnm_root / "SoftEtherEngine/android/vpnm_dns_resolver_jni.c",
+                 android_cpp / "vpnm_dns_resolver_jni.c")
 
     cmake_source = android_cmake.read_text(encoding="utf-8")
     cmake_anchor = '''add_library(softether SHARED
@@ -77,7 +79,8 @@ def main() -> int:
     cmake_patch = '''add_library(softether SHARED
   "${CMAKE_CURRENT_SOURCE_DIR}/app/src/main/cpp/se_jni.c"
   "${CMAKE_CURRENT_SOURCE_DIR}/app/src/main/cpp/se_cfg.c"
-  "${CMAKE_CURRENT_SOURCE_DIR}/app/src/main/cpp/vpnm_socket_protector_jni.c")'''
+  "${CMAKE_CURRENT_SOURCE_DIR}/app/src/main/cpp/vpnm_socket_protector_jni.c"
+  "${CMAKE_CURRENT_SOURCE_DIR}/app/src/main/cpp/vpnm_dns_resolver_jni.c")'''
     cmake_source = replace_exactly_once(
         cmake_source, cmake_anchor, cmake_patch, "official JNI CMake source list")
     android_cmake.write_text(cmake_source, encoding="utf-8", newline="")
