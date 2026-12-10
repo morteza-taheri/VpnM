@@ -10,7 +10,9 @@ android {
 
     defaultConfig {
         applicationId 'vn.unlimit.softether.engine.consumer'
-        applicationIdSuffix ".${pocApiLevel}"
+        // Android package segments cannot begin with a digit.
+        // Keep API-matrix APKs installable side by side.
+        applicationIdSuffix ".api${pocApiLevel}"
         minSdk 24
         targetSdk 36
         versionCode 1
