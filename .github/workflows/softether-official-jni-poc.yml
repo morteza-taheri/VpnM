@@ -118,8 +118,8 @@ jobs:
           NDK_LLVM_NM="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin/llvm-nm"
           JNI_LIB="$BUILD/libvpnm_softether_official.so"
           test -s "$JNI_LIB"
-          test -s "$BUILD/softether-core/src/Cedar/libcedar.so"
-          test -s "$BUILD/softether-core/src/Mayaqua/libmayaqua.so"
+          test -s "$BUILD/softether-core/libcedar.so"
+          test -s "$BUILD/softether-core/libmayaqua.so"
           "$NDK_LLVM_NM" -D --defined-only "$JNI_LIB" > "$RUNNER_TEMP/official-jni-symbols.txt"
           for symbol in \
             Java_org_softether_android_SeNative_nativeCfgDefault \
@@ -127,8 +127,8 @@ jobs:
             Java_org_softether_android_SeNative_nativeCfgCompose \
             Java_org_softether_android_SeNative_nativeHashPassword \
             Java_org_softether_android_SeNative_nativeEncryptPassword \
-            Java_vn_unlimit_softether_engine_VpnmSocketProtectorNative_nativeInstall \
-            Java_vn_unlimit_softether_engine_VpnmDnsResolverNative_nativeInstall; do
+            Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeInstall \
+            Java_vn_unlimit_softether_engine_OfficialSoftEtherDnsResolver_nativeInstall; do
             grep -F "$symbol" "$RUNNER_TEMP/official-jni-symbols.txt"
           done
 
@@ -136,8 +136,8 @@ jobs:
         run: |
           mkdir -p "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a"
           cp "$RUNNER_TEMP/softether-official-build/libvpnm_softether_official.so" "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/"
-          cp "$RUNNER_TEMP/softether-official-build/softether-core/src/Cedar/libcedar.so" "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/"
-          cp "$RUNNER_TEMP/softether-official-build/softether-core/src/Mayaqua/libmayaqua.so" "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/"
+          cp "$RUNNER_TEMP/softether-official-build/softether-core/libcedar.so" "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/"
+          cp "$RUNNER_TEMP/softether-official-build/softether-core/libmayaqua.so" "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/"
           (cd "$RUNNER_TEMP/official-runtime-libs" && zip -qr "$RUNNER_TEMP/softether-official-runtime-api\${{ matrix.api }}-arm64.zip" jni)
 
       - name: Upload isolated native runtime artifact
