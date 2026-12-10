@@ -10,3 +10,13 @@ internal class AndroidNetworkDnsBackend(private val network: Network) : ScopedDn
 /** Captures a selected Network and generation without retaining the Service. */
 internal fun androidDnsSnapshot(network: Network?, generation: Long): ScopedDnsSnapshot? =
     network?.let { ScopedDnsSnapshot(generation, AndroidNetworkDnsBackend(it)) }
+
+/**
+ * Updates the platform-neutral DNS network state from the service's already
+ * validated, non-VPN physical-network selection. Passing null invalidates all
+ * snapshots belonging to the previous selected network.
+ */
+internal fun updateAndroidDnsNetwork(
+    state: ScopedDnsNetworkState,
+    network: Network?
+): Long = state.replace(network?.let(::AndroidNetworkDnsBackend))
