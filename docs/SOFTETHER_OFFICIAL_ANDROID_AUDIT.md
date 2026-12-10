@@ -1016,3 +1016,14 @@ Before changing `DNS.c`, add a small independently tested DNS wire-format module
 ### Evidence boundary
 
 This is a source-level call-site and behavior audit, not a runtime test. The search covered the pinned repository snapshot and the concrete call sites listed above; it does not prove that no future upstream revision adds new reverse-lookup consumers. The existing isolated resolver still has no PTR implementation and remains outside production source sets.
+
+
+## 41. VpnM client-scope decision for PTR and NetBIOS
+
+The call-site review above distinguishes shared upstream code from the role VpnM actually uses. VpnM is integrating Cedar as a **VPN client**. The SecureNAT DNS proxy path in `Cedar/Virtual.c` is server-side functionality; it is not part of the VpnM client session path. Its PTR/NXDOMAIN behavior must be retained if VpnM ever adds a SoftEther server/SecureNAT role, but it does not by itself require a PTR resolver in the first client-only engine release.
+
+For the client role, the inspected `GetHostName()` uses PTR to enrich peer metadata. When that lookup fails, its callers already have safe fallbacks: the accepted-socket path uses the numeric IP, and the outbound-socket path retains the original configured hostname. Neither fallback changes the TLS verification hostname or the connection destination.
+
+The IPv4 NetBIOS fallback is a separate outbound UDP/137 probe and is not needed for VpnM's client connection behavior. The disposable Android patcher has now been extended to compile that fallback out under `UNIX_ANDROID`, so Android `GetHostName()` returns false after PTR failure and callers use their existing safe fallback. This avoids both an extra LAN name-service probe and any ambiguity about its routing/privacy. The source patch is isolated to the disposable upstream checkout; API24/API29 and VpnM CI validation for this patch is currently running.
+
+**Revised client release decision:** a routed PTR implementation is not a blocker for the first VpnM Android client engine, provided tests verify that PTR failure cleanly falls back to the original hostname/numeric IP and that no Android libc reverse resolver or NetBIOS fallback is invoked. A routed PTR implementation remains a separate requirement only if server/SecureNAT behavior is brought into scope later. Forward DNS for hostnames remains mandatory and must use the selected physical network.
