@@ -50,6 +50,11 @@ jobs:
             -o "$binary"
           "$binary"
 
+      - name: Run isolated network-scoped DNS tests
+        run: |
+          set -eu
+          ./gradlew --no-daemon -p SoftEtherEngine/android/dns-tests test
+
       - name: Make gradlew executable
         run: chmod +x ./gradlew
 
