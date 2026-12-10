@@ -32,7 +32,7 @@ class MainActivity : Activity() {
         Log.i(TAG, "Probe activity created; starting offline JNI test")
         Thread({
             val result = runCatching {
-                SeNative.runCfgSmokeTest { stage ->
+                SeNative.runCfgSmokeTest(applicationContext) { stage ->
                     Log.i(TAG, stage)
                     runOnUiThread { status.text = "Official SoftEther JNI runtime probe\n\n$stage" }
                 }
