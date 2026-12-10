@@ -106,3 +106,36 @@ integration.
 The facade intentionally does not expose native session, TUN, Cedar init/release, or
 disconnect methods. Those APIs remain blocked until process-global Cedar ownership,
 session lifetime, worker joining, and cancellation-during-connect have a safe owner.
+
+
+## Follow-up: AAR/APK packaging verified and offline JNI smoke-test entry point (2026-12-10)
+
+The standalone Android Library and consumer APK packaging gate is now green on commit
+`7f4c5cd3ed3d16096886aaff75e2dfffebfee9c5`:
+
+- [API 24 + API 29 native/AAR/consumer packaging workflow](https://github.com/morteza-taheri/VpnM/actions/runs/48573239864): both matrix jobs passed every step, including AAR/APK verification and artifact upload.
+- Artifact IDs: API 24 `16419276636`, API 29 `16417214049`.
+- Both downloaded artifacts were inspected locally. Each AAR contains exactly the expected arm64-v8a native runtime entries under `jni/arm64-v8a/`, and each consumer APK contains the corresponding entries under `lib/arm64-v8a/`: `libvpnm_softether_official.so`, `libcedar.so`, and `libmayaqua.so`. The three libraries' presence and non-zero sizes were verified in both package types for both API legs.
+
+The consumer activity now invokes an offline CFG JNI smoke-test sequence through
+`SeNative.runCfgSmokeTest()`: load the distinct bridge, generate an official default
+profile, parse its path/type/value triples, compose them back to CFG text, and parse
+the result again. This test does not initialize a Cedar session, open sockets, attach
+a TUN descriptor, or connect to a VPN server. It is intended to turn the consumer APK
+into a direct runtime probe when installed on a compatible arm64 Android device.
+
+**Runtime result is still pending.** The green CI run above built and inspected the APK
+before the activity was changed to execute the smoke test. The next CI run must rebuild
+the updated consumer APK. After that, the APK must be installed and launched on an
+arm64 Android device/emulator; a successful package check alone is not evidence that
+`System.loadLibrary` or the CFG JNI calls execute successfully at runtime.
+
+The official sample's `nativeCfgDefault()` emits `CheckServerCert=false` by default.
+That upstream default is not accepted as VpnM's security policy: the future account-CFG
+factory/adapter must explicitly enforce certificate verification and must never silently
+downgrade certificate/key authentication. The smoke test is only checking serialization
+and JNI reachability, not approving the generated profile for production use.
+
+The standalone module remains outside root `settings.gradle` and the production app
+dependency graph. The legacy `SoftEtherClient`, production service, and `main` branch
+remain unchanged.
