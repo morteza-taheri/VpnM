@@ -45,3 +45,27 @@ The Android CI includes the pure Kotlin account-CFG factory/mapper tests and app
 ## Decision
 
 Keep the official engine isolated. The next coding milestone is the **native build and packaging integration**, not a runtime service switch. The current `SoftEtherClient` library, production source sets, and `main` branch remain untouched.
+
+## Follow-up: upstream Android CMake integration shape
+
+The pinned upstream build files were inspected directly after the initial audit. The official Android sample is not just a small JNI CMake target:
+
+- Gradle's `:app` is an **Android application** module, not an Android library.
+- Its `externalNativeBuild` points to `SoftEtherVPN-Android/CMakeLists.txt` (the Android build entry point), not to `app/src/main/cpp/CMakeLists.txt`.
+- That CMake entry point adds the upstream repository root as a CMake subproject, resolves OpenSSL/libsodium/zlib through the pinned vcpkg manifest/triplet, and builds the upstream `mayaqua` and `cedar` targets.
+- It then builds the official `softether` JNI shared library from `app/src/main/cpp/se_jni.c` and `se_cfg.c`, linking it to `cedar`, `mayaqua` and Android system libraries.
+- The official Kotlin facade loads `System.loadLibrary("softether")`; its declarations cover process runtime, CFG conversion, status/configuration, TUN fd attachment and session disconnect.
+
+### Integration consequence
+
+Do not try to solve this by adding the upstream `:app` Gradle project to VpnM's `settings.gradle`, or by copying only `se_jni.c`. That would introduce a second Android application identity and manifest/service ownership, or produce unresolved Cedar/Mayaqua dependencies.
+
+The appropriate next build experiment is a **dedicated Android library module** (kept out of the production app dependency graph initially) with a VpnM-owned CMake entry point that:
+
+1. Reuses the pinned upstream root as a CMake subdirectory and resolves the exact pinned vcpkg dependencies/toolchain.
+2. Builds the upstream core targets and a VpnM-owned JNI bridge as a distinct shared library (for example, `vpnm_softether_official`, not `softether`).
+3. Includes the existing VpnM socket-protection and DNS callback adapters and the corresponding Mayaqua hooks in the same native target.
+4. Exposes a small Kotlin facade whose `System.loadLibrary` name and `external` signatures match the new bridge exactly.
+5. Produces an AAR and verifies its `jni/<abi>/*.so` contents, JNI dynamic symbols, and a consuming test APK before the library is added to the app.
+
+This is a build architecture proposal based on the pinned upstream CMake/Gradle layout; it has not yet been implemented or validated. In particular, CMake target reuse, upstream global compile definitions, hamcore asset/path handling, and Android library packaging still need a dedicated proof build.
