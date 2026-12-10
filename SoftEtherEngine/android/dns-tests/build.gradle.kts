@@ -9,6 +9,7 @@ sourceSets {
     test { kotlin.srcDir("src/test/kotlin") }
 }
 
-dependencies { testImplementation(kotlin("test")) }
+dependencies { testImplementation(kotlin("test-junit5"))
+    testRuntimeOnly("org.junit.jupiter:junit-jupiter-engine:5.12.2") }
 
 tasks.test { useJUnitPlatform() }
