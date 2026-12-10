@@ -21,20 +21,6 @@ object SeNative {
     external fun nativeHashPassword(user: String, pass: String): String
     external fun nativeEncryptPassword(pass: String): String
 
-    private fun prepareAndInit(context: Context) {
-        val hamcore = File(context.filesDir, "hamcore.se2")
-        if (!hamcore.exists() || hamcore.length() == 0L) {
-            context.assets.open("hamcore.se2").use { input ->
-                hamcore.outputStream().use { output -> input.copyTo(output) }
-            }
-        }
-        check(hamcore.isFile && hamcore.length() > 0L) {
-            "Official hamcore.se2 asset was not installed"
-        }
-        nativeSetPaths(hamcore.absolutePath, context.cacheDir.absolutePath)
-        nativeInit()
-    }
-
     /**
      * Exercises official CFG JNI only after the same hamcore path setup and
      * Mayaqua/Cedar initialization sequence used by the upstream Android app.
