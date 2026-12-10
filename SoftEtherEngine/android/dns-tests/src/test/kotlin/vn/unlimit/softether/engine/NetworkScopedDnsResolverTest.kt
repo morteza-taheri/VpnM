@@ -79,6 +79,41 @@ class NetworkScopedDnsResolverTest {
         } finally { release.countDown(); r.close() }
     }
 
+    @Test fun resolverUsingNetworkStateRejectsLateResultAfterPhysicalNetworkHandover() {
+        val entered = CountDownLatch(1)
+        val release = CountDownLatch(1)
+        val state = ScopedDnsNetworkState()
+        state.replace(ScopedDnsBackend {
+            entered.countDown()
+            release.await(1, TimeUnit.SECONDS)
+            arrayOf(InetAddress.getByName("192.0.2.60"))
+        })
+        val r = NetworkScopedDnsResolver(state, timeoutMs = 1_000)
+        try {
+            val result = arrayOfNulls<Array<ByteArray>>(1)
+            val worker = Thread { result[0] = r.resolve("handover.test") }
+            worker.start()
+            assertTrue(entered.await(1, TimeUnit.SECONDS))
+
+            state.replace(ScopedDnsBackend {
+                arrayOf(InetAddress.getByName("192.0.2.61"))
+            })
+            release.countDown()
+            worker.join(1_500)
+
+            assertNull(result[0])
+            val fresh = r.resolve("fresh.test")
+            assertNotNull(fresh)
+            assertContentEquals(
+                InetAddress.getByName("192.0.2.61").address,
+                fresh.single()
+            )
+        } finally {
+            release.countDown()
+            r.close()
+        }
+    }
+
     @Test fun closeRejectsFutureRequests() {
         val r = resolver(ScopedDnsBackend { arrayOf(InetAddress.getByName("192.0.2.40")) })
         r.close(); assertNull(r.resolve("closed.test"))
