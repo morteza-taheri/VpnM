@@ -1,11 +1,10 @@
 plugins {
     id 'com.android.library'
-    id 'org.jetbrains.kotlin.android'
 }
 
 android {
     namespace 'vn.unlimit.softether.engine.official'
-    compileSdk 37
+    compileSdk 36
 
     defaultConfig {
         minSdk 24
