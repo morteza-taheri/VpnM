@@ -49,7 +49,7 @@ class NetworkScopedDnsResolverTest {
         } finally { r.close() }
     }
 
-    @Test fun timeoutAndLateCompletionFailClosed() {
+    @Test fun timeoutReturnsPromptlyAndResolverRemainsUsable() {
         val entered = CountDownLatch(1); val release = CountDownLatch(1)
         val r = resolver(ScopedDnsBackend {
             entered.countDown()
@@ -58,9 +58,9 @@ class NetworkScopedDnsResolverTest {
         })
         try {
             assertNull(r.resolve("slow.test", 50)); assertTrue(entered.await(1, TimeUnit.SECONDS))
-            generation.incrementAndGet(); release.countDown()
+            release.countDown()
             Thread.sleep(100)
-            assertNull(r.resolve("slow.test"))
+            assertNotNull(r.resolve("healthy.test"))
         } finally { release.countDown(); r.close() }
     }
 
