@@ -25,6 +25,7 @@ typedef int (*VpnMDnsResolveCallback)(
 int VpnMInstallDnsResolveCallback(VpnMDnsResolveCallback callback, void *context);
 
 /* Close admission and wait for all in-flight callbacks before freeing context. */
+/* Never call clear from inside the DNS callback itself; it would wait on itself. */
 int VpnMClearDnsResolveCallback(void);
 
 /* Fail-closed. Returns zero only with at least one valid IPv4/IPv6 result. */
