@@ -173,6 +173,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
 
         assertFalse(coordinator.start())
         assertEquals(OfficialSoftEtherLifecycleState.FAILED_RETAINED, coordinator.state)
+        assertFalse(coordinator.start())
         assertEquals(
             listOf("install-socket", "install-dns", "clear-socket"),
             ops.calls
@@ -242,4 +243,65 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
             pool.shutdownNow()
         }
     }
+
+    @Test fun cleanDnsInstallFailureCanBeRetried() {
+        val ops = FakeOperations().apply { dnsInstall = false }
+        val coordinator = OfficialSoftEtherLifecycleCoordinator(ops)
+
+        assertFalse(coordinator.start())
+        assertEquals(OfficialSoftEtherLifecycleState.FAILED, coordinator.state)
+
+        ops.dnsInstall = true
+        assertTrue(coordinator.start())
+        assertEquals(OfficialSoftEtherLifecycleState.RUNNING, coordinator.state)
+        assertEquals(
+            listOf(
+                "install-socket", "install-dns", "clear-socket",
+                "install-socket", "install-dns", "start-native"
+            ),
+            ops.calls
+        )
+        assertTrue(coordinator.stop())
+    }
+
+    @Test fun cleanNativeStartupFailureCanBeRetried() {
+        val ops = FakeOperations().apply { nativeStart = false }
+        val coordinator = OfficialSoftEtherLifecycleCoordinator(ops)
+
+        assertFalse(coordinator.start())
+        assertEquals(OfficialSoftEtherLifecycleState.FAILED, coordinator.state)
+
+        ops.nativeStart = true
+        assertTrue(coordinator.start())
+        assertEquals(OfficialSoftEtherLifecycleState.RUNNING, coordinator.state)
+        assertEquals(
+            listOf(
+                "install-socket", "install-dns", "start-native",
+                "stop-join-native", "clear-dns", "clear-socket",
+                "install-socket", "install-dns", "start-native"
+            ),
+            ops.calls
+        )
+        assertTrue(coordinator.stop())
+    }
+
+    @Test fun socketInstallFailureCanBeRetriedWithoutLeakingARegistration() {
+        val ops = FakeOperations().apply { socketInstall = false }
+        val coordinator = OfficialSoftEtherLifecycleCoordinator(ops)
+
+        assertFalse(coordinator.start())
+        assertEquals(OfficialSoftEtherLifecycleState.FAILED, coordinator.state)
+
+        ops.socketInstall = true
+        assertTrue(coordinator.start())
+        assertEquals(OfficialSoftEtherLifecycleState.RUNNING, coordinator.state)
+        assertEquals(
+            listOf(
+                "install-socket", "install-socket", "install-dns", "start-native"
+            ),
+            ops.calls
+        )
+        assertTrue(coordinator.stop())
+    }
+
 }
