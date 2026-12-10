@@ -182,7 +182,7 @@ internal object OfficialSoftEtherAccountCfgMapper {
         require(host.isNotBlank() && host == host.trim()) {
             "Server hostname is required and must not contain surrounding whitespace"
         }
-        require(host.length <= 253 && host.none { it.isWhitespace() || it == '/' || it == '\\\\' }) {
+        require(host.length <= 253 && host.none { it.isWhitespace() || it == '/' || it == '\\' }) {
             "Server hostname is malformed"
         }
         // A colon means the caller supplied an IPv6 literal; never pass it to DNS parsing.
