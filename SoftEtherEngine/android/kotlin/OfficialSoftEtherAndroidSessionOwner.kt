@@ -68,6 +68,10 @@ internal class OfficialSoftEtherAndroidSessionOwner(
         } catch (_: Exception) {
             null
         }
+        // Do not consume the one-shot lifecycle start state when Android
+        // currently has no eligible physical network. The caller may retry
+        // after the existing ConnectivityManager callback selects one.
+        if (selected == null) return false
         updateSelectedPhysicalNetwork(selected)
         return lifecycle.start()
     }
