@@ -49,3 +49,9 @@ The VpnM-owned C callback gate, JNI adapter and Kotlin contract wrapper are unde
 ### Isolated socket-protector lifecycle primitive
 
 A platform-neutral C callback gate now lives in `android/vpnm_socket_protector.{h,c}`. It provides fail-closed outbound socket admission and waits for in-flight callback completion before the JNI owner may release its callback context. A host-native lifecycle test is run by Android CI. This primitive is not yet wired into Cedar/Mayaqua, the Android JNI adapter, or the app's production backend; it must not be interpreted as socket protection being active.
+
+### Isolated network-scoped DNS test target
+
+The forward resolver core has been separated from the Android Network adapter. The pure Kotlin core is under android/kotlin-core/; the Android adapter remains under android/kotlin/. A standalone Gradle/JVM test project at android/dns-tests/ is invoked by Android CI without being included in the production Gradle settings or app source sets.
+
+The tests cover IPv4/IPv6 mapping and de-duplication, empty/error responses, invalid names, timeout behavior, selected-network generation changes, executor shutdown, and bounded-queue saturation. The generation token is checked before dispatch and again before accepting a result, so a response obtained for a previous physical network is discarded. The Android adapter uses Network.getAllByName() and is still not part of the production app build. CI execution is pending; passing unit tests will not by themselves certify Android resolver behavior, JNI lifetime, reverse DNS, or runtime routing.
