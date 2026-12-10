@@ -426,3 +426,67 @@ CI evidence on commit `072d7a649d19b1998152f63681cfc3f794e643c3`:
 - [Android CI](https://github.com/morteza-taheri/VpnM/actions/runs/48489139345): passed, including Gradle compilation/execution of the isolated coordinator and DNS tests, native C callback-gate tests, Android adapter compilation, app unit/Split Routing/SoftEther tests, instrumentation compilation, and Debug/Release APK builds.
 
 The next test increment adds concurrent start/stop and retry-after-partial-install-cleanup cases. These newer tests must pass CI before the coordinator test set is considered complete.
+
+## 22. Official Android client integration boundary and TUN ownership (2026-12-10)
+
+A source-level comparison against the pinned upstream Android sample changes the integration plan materially. The official Android bridge is not a drop-in replacement for VpnM's current SoftEtherClient API.
+
+### 22.1 Different connection and packet-pump model
+
+The pinned upstream sample exposes a session-oriented JNI surface in SoftEtherVPN-Android/app/src/main/cpp/se_jni.c:
+- nativeInit() initializes process-global Mayaqua/Cedar and creates the Cedar instance.
+- nativeConnect(cfg, reuseIface) parses a SoftEther account CFG, creates a VLAN_ANDROID, creates a Cedar client SESSION, and starts the Android VLAN worker.
+- nativeGetStatus(handle) and the IP/config getters expose asynchronous connection/configuration progress.
+- nativeSetTunFd(handle, fd) hands a TUN descriptor to the Android VLAN adapter.
+- nativeDisconnect(handle) aborts pending DHCP, stops/releases the Cedar session, then calls VLanAndroidFree().
+- nativeRelease() releases the process-global Cedar/Mayaqua runtime; it is not a per-session destroy call.
+
+The official VLanAndroidThread is itself the packet pump: it polls/reads IP packets from TunFd, passes them to Cedar's IPC layer, receives packets from IPC, and writes them back to the same descriptor. VLanAndroidFree() sets the halt flag, wakes DHCP, joins the VLAN worker, and releases its IPC/socket/tube resources. It does not close the Java-owned TUN descriptor. The Java service must keep that descriptor alive until nativeDisconnect() has returned, and only then release it through the service's TUN owner.
+
+This is incompatible with starting VpnM's existing TunTerminal / ConnectionController send-receive loops on the same descriptor. There must be exactly one packet-pump owner per TUN session:
+- legacy backend: ConnectionController + TunTerminal + legacy nativeSend/nativeReceive;
+- official backend: Cedar VLanAndroidThread after nativeSetTunFd, with no legacy packet pump for that session.
+
+Do not run both paths concurrently and do not feed the official engine through the old nativeSend/nativeReceive API.
+
+### 22.2 Reuse service ownership, not service packet transport
+
+The official backend should reuse the existing VpnM service's:
+- validated non-VPN physical-network selection and protectAndBindSocket(fd) callback;
+- NativeLifetimeRegistry admission lease and process-wide single-native-operation policy;
+- TunOwnershipCoordinator / establishVpnInterface(config, sessionId) / releaseVpnInterface(sessionId) ownership protocol;
+- existing VPN Builder policy for allowed/disallowed apps, split routing, bypass routes, and underlying networks;
+- foreground-service, cancellation, teardown identity and notification/state reporting.
+
+It must not instantiate a second VpnService, create a second network callback/selection policy, or introduce a second TUN owner. The Android session owner currently under android/kotlin/OfficialSoftEtherAndroidSessionOwner.kt is only a composition prototype and is not wired to these service contracts yet.
+
+### 22.3 Required official-session sequence
+
+The future test-only backend adapter should implement the following order:
+
+1. Acquire the existing process-wide NativeLifetimeRegistry lease before native work. Initialize Cedar/Mayaqua once under a process-wide runtime owner; seed Android system CA anchors once before sessions.
+2. Install VpnM socket-protection and network-scoped DNS callback gates before nativeConnect, because Cedar session startup can create outbound sockets and perform hostname resolution.
+3. Generate/validate the official SoftEther account CFG from the selected server/profile. Do not reconstruct authentication semantics by guessing from VpnM's legacy username/password fields; preserve hub, port, authentication type, certificate, cipher, retry and protocol settings.
+4. Call nativeConnect(cfg, reuseIface) on a cancellable worker. Poll status/config using a bounded deadline while preserving the returned handle as owned even if cancellation races the call.
+5. Read the negotiated IPv4/IPv6 configuration and route information. Derive the VPN Builder inputs while preserving VpnM's existing split-routing and per-app policy.
+6. Establish the TUN exactly once through SoftEtherVpnService.establishVpnInterface(config, sessionId). Pass its fd to nativeSetTunFd(handle, fd) only after the descriptor is registered with TunOwnershipCoordinator.
+7. Let only VLanAndroidThread move packets for this session. The legacy TunTerminal and legacy ConnectionController packet pump must remain inactive.
+8. On teardown, revoke TUN installation permission first, request nativeDisconnect(handle) and wait for its Cedar session and VLAN worker joins, then release the TUN through releaseVpnInterface(sessionId). Only after all sessions and callback-capable native workers are confirmed stopped may DNS/socket callback gates be cleared.
+9. Call nativeRelease() only at process-level engine shutdown after no session handle, worker, callback, or TUN attachment remains. Never call it from an ordinary disconnect or reconnect.
+10. Release the process-wide native lease only after the session handle is destroyed and all owned resources have been confirmed released.
+
+The precise ordering between disconnect and TUN close is deliberate: upstream's VLAN worker reads/writes the borrowed fd until VLanAndroidFree() joins it. Closing the PFD earlier can terminate the worker unpredictably; retaining it after the native worker exits leaks a live VPN interface.
+
+### 22.4 Adapter and configuration gaps before implementation
+
+The next implementation unit is a VpnM-owned OfficialSoftEtherNativeApi/session adapter with explicit operations for process runtime initialization, account-CFG input, asynchronous connect handle, status/config retrieval, TUN fd attachment, disconnect/join, and process runtime release. It must not be shaped as the old nativeCreate/nativeConnectWithHub/nativeSend/nativeReceive/nativeDestroy interface.
+
+Open issues to resolve before a test-service path:
+- A deterministic, tested conversion from VpnM server/profile data to official SoftEther account CFG, including password authentication variants and certificate-based profiles.
+- A route/config projection from Cedar's negotiated IPv4/IPv6 data into VpnM's existing Builder and split-routing policy.
+- The exact ownership and cancellation boundary for nativeConnect() if the JNI call is interrupted while native work is still creating a handle.
+- A process-wide Cedar runtime owner, since nativeInit/nativeRelease are global and cannot be independently managed by per-session owners.
+- A native test proving nativeDisconnect() returns only after the session and VLanAndroidThread are joined, plus a test proving the borrowed TUN fd is not closed by VLanAndroidFree().
+- End-to-end tests proving only one packet pump is active and that socket/DNS callbacks remain installed until every Cedar worker has stopped.
+
+No production source set, live SoftEtherVpnService path, legacy backend, or main branch is changed by this architecture decision.
