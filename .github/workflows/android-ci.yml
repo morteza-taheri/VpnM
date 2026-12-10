@@ -50,6 +50,17 @@ jobs:
             -o "$binary"
           "$binary"
 
+      - name: Run native DNS callback-gate lifecycle tests
+        run: |
+          set -eu
+          binary="$(mktemp)"
+          trap 'rm -f "$binary"' EXIT
+          cc -std=c11 -Wall -Wextra -Werror -pthread \
+            SoftEtherEngine/android/vpnm_dns_resolver.c \
+            SoftEtherEngine/tests/dns_resolver_lifecycle_test.c \
+            -o "$binary"
+          "$binary"
+
       - name: Run isolated network-scoped DNS tests
         run: |
           set -eu
