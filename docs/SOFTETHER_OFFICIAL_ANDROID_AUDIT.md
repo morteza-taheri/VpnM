@@ -1027,3 +1027,42 @@ For the client role, the inspected `GetHostName()` uses PTR to enrich peer metad
 The IPv4 NetBIOS fallback is a separate outbound UDP/137 probe and is not needed for VpnM's client connection behavior. The disposable Android patcher has now been extended to compile that fallback out under `UNIX_ANDROID`, so Android `GetHostName()` returns false after PTR failure and callers use their existing safe fallback. This avoids both an extra LAN name-service probe and any ambiguity about its routing/privacy. The source patch is isolated to the disposable upstream checkout; API24/API29 and VpnM CI validation for this patch is currently running.
 
 **Revised client release decision:** a routed PTR implementation is not a blocker for the first VpnM Android client engine, provided tests verify that PTR failure cleanly falls back to the original hostname/numeric IP and that no Android libc reverse resolver or NetBIOS fallback is invoked. A routed PTR implementation remains a separate requirement only if server/SecureNAT behavior is brought into scope later. Forward DNS for hostnames remains mandatory and must use the selected physical network.
+
+## 42. Android forward-DNS callback implementation and validation (2026-12-10)
+
+The isolated implementation now exists; this supersedes the earlier audit notes that described the DNS callback as not yet implemented. It remains a prototype and is not connected to the production service lifecycle.
+
+### Native callback gate and JNI contract
+
+- `SoftEtherEngine/android/vpnm_dns_resolver.{h,c}` provides a fail-closed callback gate. It rejects missing/duplicate registration and invalid arguments, bounds the result count, accepts only IPv4/IPv6 address families, and tracks in-flight callbacks.
+- Clearing the gate closes admission and waits for callbacks already admitted before the JNI owner may release its context. As with the socket gate, clear must not be called from inside the callback itself.
+- `vpnm_dns_resolver_jni.c` owns a JVM global reference to the Kotlin resolver object and invokes `resolveHostAddresses(String)`. It attaches native worker threads only when needed, clears Java exceptions, validates packed address lengths (4 or 16 bytes), and fails closed on missing methods, exceptions or invalid results.
+- `OfficialSoftEtherDnsResolver.kt` wraps the native install/clear operations and closes its resolver delegate only after a successful native clear. All native DNS workers must be stopped and joined before clear; the gate is a callback-lifetime barrier, not a session-stop mechanism.
+
+### Patched Android DNS behavior
+
+The disposable patcher now:
+- Copies the DNS gate and JNI adapter into the disposable upstream checkout and compiles the JNI adapter into the official sample shared library.
+- Replaces the Android forward resolver branch in Mayaqua `DNS.c` with `VpnMResolveHostName()`, converting returned IPv4/IPv6 addresses into Cedar IP objects.
+- Excludes Android libc `getnameinfo()` reverse lookup and the IPv4 NetBIOS fallback. Client peer metadata therefore uses the existing numeric-IP or configured-hostname fallback.
+- Leaves non-Android resolver behavior unchanged.
+
+If the DNS callback is not installed, Android forward DNS fails closed; it does not fall back to libc or process-default DNS. This is intentional until a session owner supplies a resolver backed by the currently selected physical Android Network.
+
+### Validation evidence
+
+On VpnM branch commit `ce748f827b6bc33dc793fbb0033a4d73eca80ea7`:
+- [API 24 official Android arm64 probe, run 48485570897](https://github.com/morteza-taheri/VpnM/actions/runs/48485570897): patcher, native build, APK packaging and min-SDK verification passed.
+- [API 29 official Android arm64 probe, run 48485570899](https://github.com/morteza-taheri/VpnM/actions/runs/48485570899): patcher, native build, APK packaging and min-SDK verification passed.
+- [VpnM Android CI, run 48485570904](https://github.com/morteza-taheri/VpnM/actions/runs/48485570904): socket-gate and DNS-gate C lifecycle tests, network-scoped DNS JVM tests, isolated Android resolver/JNI wrapper compile, existing app unit/Split Routing/SoftEther tests, instrumentation APK compilation, and Debug/Release builds passed.
+
+### Evidence boundary and remaining blockers
+
+This is build and isolated-test evidence, not physical-device or end-to-end evidence. The following remain open:
+1. No production session owner creates the resolver with a live selected-network snapshot or registers either JNI callback.
+2. No live service lifecycle currently proves stop-and-join of every Cedar/Mayaqua worker before socket/DNS callback clear.
+3. `Network.getAllByName()` runtime routing, timeout behavior and network-handover behavior have not been exercised on a device.
+4. Native DNS callback behavior, including address conversion and actual Cedar connection use, has not been validated end-to-end.
+5. Complete socket coverage, certificate trust policy, TUN ownership/packet path, split-routing behavior, protocol compatibility, dependency/license inventory and performance comparison remain separate acceptance gates.
+
+Do not enable the new backend, alter the existing SoftEther production path, or merge this work to `main` based on these CI results alone.
