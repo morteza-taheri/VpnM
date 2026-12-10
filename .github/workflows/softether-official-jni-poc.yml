@@ -134,18 +134,20 @@ jobs:
             grep -F "$symbol" "$RUNNER_TEMP/official-jni-symbols.txt"
           done
 
-      - name: Package isolated native runtime libraries
+      - name: Stage isolated native runtime libraries
         run: |
           mkdir -p "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a"
           cp "$RUNNER_TEMP/softether-official-build/libvpnm_softether_official.so" "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/"
           cp "$RUNNER_TEMP/softether-official-build/softether-core/libcedar.so" "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/"
           cp "$RUNNER_TEMP/softether-official-build/softether-core/libmayaqua.so" "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/"
-          (cd "$RUNNER_TEMP/official-runtime-libs" && zip -qr "$RUNNER_TEMP/softether-official-runtime-api${{ matrix.api }}-arm64.zip" jni)
+          test -s "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/libvpnm_softether_official.so"
+          test -s "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/libcedar.so"
+          test -s "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/libmayaqua.so"
 
       - name: Upload isolated native runtime artifact
         uses: actions/upload-artifact@v4
         with:
           name: softether-official-runtime-api${{ matrix.api }}-arm64
-          path: ${{ runner.temp }}/softether-official-runtime-api${{ matrix.api }}-arm64.zip
+          path: ${{ runner.temp }}/official-runtime-libs/jni/**
           if-no-files-found: error
           retention-days: 14
