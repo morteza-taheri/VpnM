@@ -3,6 +3,7 @@ package vn.unlimit.softether.engine
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class OfficialSoftEtherAccountCfgMapperTest {
     private val host = "vpn.example.test"
