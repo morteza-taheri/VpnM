@@ -17,6 +17,7 @@ object SeNative {
     external fun nativeRelease()
     external fun nativeCfgDefault(accountName: String): String
     external fun nativeCfgParse(cfg: String): Array<String>?
+    external fun nativeCfgLoadAccount(cfg: String): Boolean
     external fun nativeCfgCompose(triples: Array<String>): String
     external fun nativeHashPassword(user: String, pass: String): String
     external fun nativeEncryptPassword(pass: String): String
@@ -72,11 +73,26 @@ object SeNative {
             val generated = nativeCfgDefault("VpnM JNI smoke test")
             check(generated.isNotBlank()) { "nativeCfgDefault returned an empty profile" }
 
+            // Preserve the exact JNI-returned profile before Parse for post-mortem inspection.
+            val cfgDump = File(context.filesDir, "softether-generated.cfg")
+            cfgDump.writeText(generated, Charsets.UTF_8)
+            val prefix = generated.lineSequence().take(10).joinToString(" | ")
+            stage("CFG captured (${generated.toByteArray(Charsets.UTF_8).size} bytes); parsing…")
+
             stage("Parsing CFG…")
             val parsed = nativeCfgParse(generated)
-                ?: error("nativeCfgParse rejected the generated profile")
+                ?: error(
+                    "nativeCfgParse rejected the generated profile. " +
+                    "Exact CFG saved at ${cfgDump.absolutePath}; " +
+                    "prefix: ${prefix.take(900)}"
+                )
             check(parsed.isNotEmpty() && parsed.size % 3 == 0) {
                 "nativeCfgParse returned malformed path/type/value triples"
+            }
+
+            stage("Loading Account with official SeCfgLoadAccount…")
+            check(nativeCfgLoadAccount(generated)) {
+                "SeCfgLoadAccount rejected the generated AccountDatabase/Account0 profile"
             }
 
             stage("Composing CFG…")
@@ -97,8 +113,15 @@ object SeNative {
                 "CFG round trip changed one or more path/type/value entries"
             }
 
-            return "PASS: hamcore setup, runtime init/release and CFG semantic round trip completed " +
-                "(${parsed.size / 3} triples)."
+            stage("Loading round-tripped Account…")
+            check(nativeCfgLoadAccount(composed)) {
+                "SeCfgLoadAccount rejected the round-tripped profile"
+            }
+
+            val composedDump = File(context.filesDir, "softether-roundtrip.cfg")
+            composedDump.writeText(composed, Charsets.UTF_8)
+            return "PASS: CFG parse, semantic round trip and SeCfgLoadAccount succeeded " +
+                "(${parsed.size / 3} triples). Dumps: ${cfgDump.name}, ${composedDump.name}."
         } finally {
             if (initialized) {
                 stage("Releasing official Cedar/Mayaqua runtime…")
