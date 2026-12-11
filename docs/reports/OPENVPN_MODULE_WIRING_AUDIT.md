@@ -27,7 +27,7 @@ Scope includes the vendored OpenVPN-for-Android implementation in `vpnLib/` (REA
 
 ### OVN-01 — Auto Mode swallows OpenVPN profile-build/start exceptions
 
-<escape>**Status: correction applied on audit branch; CI/device verification pending.**</escape>
+**Status: correction applied on audit branch; CI/device verification pending.**
 
 `app/src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt`, `connectOpenVpn()` (around line 888) wraps parsing, conversion, profile customization, temporary-profile persistence and `VPNLaunchHelper.startOpenVpn()` in `catch (e: Exception)`, where it only logs the error. The separate missing-profile case correctly sets `lastMissingConfig` and returns `MISSING_CONFIG`, but parser/conversion/storage/start exceptions do not set an equivalent terminal outcome or propagate a typed failure. `awaitArmedOutcome()` has explicit handling for missing config, tunnel-up, native failure/busy and timeout; absent a watcher callback, a local build failure can therefore be reported as `TIMED_OUT` rather than a local profile/start error.
 
