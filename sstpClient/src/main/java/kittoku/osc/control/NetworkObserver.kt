@@ -65,13 +65,13 @@ internal class NetworkObserver(val bridge: SharedBridge) {
     private fun updateSummary(properties: LinkProperties) {
         val summary = mutableListOf<String>()
 
-        bridge.sslTerminal!!.getSession().also {
-            if (!it.isValid) return
-
-            summary.add("[SSL/TLS Parameters]")
-            summary.add("PROTOCOL: ${it.protocol}")
-            summary.add("SUITE: ${it.cipherSuite}")
-        }
+        // A VPN network callback can race controller startup/teardown.
+        // Never crash the observer because the TLS terminal is not attached yet.
+        val sslSession = bridge.sslTerminal?.getSession() ?: return
+        if (!sslSession.isValid) return
+        summary.add("[SSL/TLS Parameters]")
+        summary.add("PROTOCOL: ${sslSession.protocol}")
+        summary.add("SUITE: ${sslSession.cipherSuite}")
         summary.add("")
 
         summary.add("[Assigned IP Address]")
@@ -92,9 +92,9 @@ internal class NetworkObserver(val bridge: SharedBridge) {
                 .firstOrNull { it !is Inet4Address && isGlobalIpv6(it) }
                 ?.hostAddress
             ?: ""
-        if (assignedIp != "") {
-            setStringPrefValue(assignedIp, OscPrefKey.HOME_CONNECTED_IP, bridge.prefs)
-        }
+        // Always overwrite this value: a callback without a negotiated public
+        // address must not leave the previous session's IP visible as current.
+        setStringPrefValue(assignedIp, OscPrefKey.HOME_CONNECTED_IP, bridge.prefs)
         summary.add("")
 
         summary.add("[DNS Server Address]")
@@ -126,12 +126,8 @@ internal class NetworkObserver(val bridge: SharedBridge) {
         }
     }
 
-    private fun isGlobalIpv6(address: InetAddress): Boolean {
-        return !address.isAnyLocalAddress &&
-            !address.isLinkLocalAddress &&
-            !address.isSiteLocalAddress &&
-            !address.isLoopbackAddress
-    }
+    private fun isGlobalIpv6(address: InetAddress): Boolean =
+        isGlobalIpv6Address(address)
 
     private fun wipeStatus() {
         setStringPrefValue("", OscPrefKey.HOME_STATUS, bridge.prefs)
