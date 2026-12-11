@@ -205,7 +205,15 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
             else -> sslHostname
         }
         val socketPort = if (doUseProxy) getIntPrefValue(OscPrefKey.PROXY_PORT, bridge.prefs) else sslPort
-        socket = Socket().also {
+        // Protect the transport socket BEFORE connect(). If another VPN is
+        // already routing traffic, protecting it after the TCP handshake is too
+        // late: the SSTP control connection itself may enter that tunnel.
+        val transportSocket = Socket()
+        if (!bridge.service.protect(transportSocket)) {
+            transportSocket.close()
+            throw java.io.IOException("VpnService.protect() rejected the SSTP transport socket")
+        }
+        socket = transportSocket.also {
             // BLOCK v1.0.78: bounded connect, and a read timeout BEFORE the
             // handshake (the old code only set soTimeout after the SSTP HTTP
             // setup, so a peer that accepted the TCP connection and then went
@@ -382,7 +390,6 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
 
 
         socket!!.soTimeout = 1_000
-        bridge.service.protect(socket)
         return true
     }
 
