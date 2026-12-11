@@ -27,11 +27,11 @@ Scope includes the vendored OpenVPN-for-Android implementation in `vpnLib/` (REA
 
 ### OVN-01 — Auto Mode swallows OpenVPN profile-build/start exceptions
 
-**Status: confirmed defect candidate; high priority.**
+<escape>**Status: correction applied on audit branch; CI/device verification pending.**</escape>
 
 `app/src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt`, `connectOpenVpn()` (around line 888) wraps parsing, conversion, profile customization, temporary-profile persistence and `VPNLaunchHelper.startOpenVpn()` in `catch (e: Exception)`, where it only logs the error. The separate missing-profile case correctly sets `lastMissingConfig` and returns `MISSING_CONFIG`, but parser/conversion/storage/start exceptions do not set an equivalent terminal outcome or propagate a typed failure. `awaitArmedOutcome()` has explicit handling for missing config, tunnel-up, native failure/busy and timeout; absent a watcher callback, a local build failure can therefore be reported as `TIMED_OUT` rather than a local profile/start error.
 
-**Required correction:** introduce a distinct local OpenVPN preparation/start failure outcome (not a server-health failure); reset it for every armed attempt; classify it as neutral for server history; do not issue teardown when the service was never started; preserve cancellation; and test parse failure, profile persistence failure and service-start failure. Before changing this path, verify the watcher arm/reset ordering and all fast/normal Auto Mode branches.
+**Change made (commit `69688c3403976f2e5242caa286fb4cf4d8f35481`):** the connector now rethrows preparation/start exceptions after logging and explicitly rethrows coroutine cancellation. The existing controller catch path records `CONNECT_THREW` with `HistoryOutcome.NEUTRAL`, then performs cleanup for a potentially partially-started service. This avoids misclassifying local profile/storage/start failures as endpoint timeouts or server failures. Source-shape regression checks were added. The distinct outcome enum is not required because the controller already has a neutral exception path.
 
 ### OVN-02 — Server identity verification warning is diagnostic, not a gate
 
@@ -59,7 +59,7 @@ The README states upstream tag `v0.7.65`, but does not record the exact upstream
 
 **Status: test gap.**
 
-Existing tests cover profile transport transforms, VPN Gate auth defaults, downloader behavior, and Auto Mode profile eligibility. `OpenVpnProfileManagerTest` currently exercises only the pure `canDownloadOnDemand()` predicate; it does not exercise the manager's mutex coordination, concurrent row-vs-batch requests, cancellation, Room write failure, stale cache handling or progress accounting. There is no dedicated test visible in the current tree for the Android adapter's OpenVPN parse/start failure classification.
+Existing tests cover profile transport transforms, VPN Gate auth defaults, downloader behavior, and Auto Mode profile eligibility. `OpenVpnProfileManagerTest` currently exercises only the pure `canDownloadOnDemand()` predicate; it does not exercise the manager's mutex coordination, concurrent row-vs-batch requests, cancellation, Room write failure, stale cache handling or progress accounting. The audit branch now adds source-shape regression checks for OpenVPN preparation exception propagation, cancellation preservation, manual runtime-storage containment, and the no-redownload guard. These are guard tests, not substitutes for dependency-injected fault tests of parser, encrypted storage and service-start boundaries.
 
 **Required correction:** add deterministic coroutine tests with fake DAO/repository, and adapter tests with injected parser/profile launcher/service boundary. Add regression tests for every fix, not just compilation.
 
@@ -105,11 +105,11 @@ Commit: `ed37ffd155edc6c380ea71be3c3565aa0d845902`.
 
 ### OVN-10 — Manual profile preparation does not catch the encrypted-storage failure path
 
-**Status: confirmed exception-path gap; user-visible impact needs a regression test.**
+**Status: correction applied on audit branch; CI/device verification pending.**
 
 `DetailActivity.loadVpnProfile()` parses the selected profile, configures routing/DNS and calls `ProfileManager.setTemporaryProfile()` inside a `try` that catches `IOException` and `ConfigParser.ConfigParseError`. The vendored `ProfileManager.saveProfile()` deliberately throws `IllegalStateException` when encrypted profile output fails, refusing to fall back to plaintext (SEC-F16). That runtime exception is not caught by `loadVpnProfile()`, so a Keystore/EncryptedFile failure can escape the manual preparation path instead of being converted into a controlled profile-load failure. The same storage failure is also swallowed by Auto Mode's broad `catch (Exception)` (OVN-01), producing misleading timeout behavior.
 
-**Required correction:** preserve the fail-closed encryption behavior; catch and classify the storage failure at the app integration boundary, show a clear recoverable error, and do not retry the network download when the actual failure was local encrypted storage. Add a test that injects a failing profile-storage boundary and proves no plaintext profile is written and no uncaught UI exception escapes.
+**Change made (commits `69688c3403976f2e5242caa286fb4cf4d8f35481` and `d17501a9c64ca9ab91c3cf22e3b7d26a90e6d3c4`):** manual profile loading now catches runtime preparation/storage failures and returns a controlled failure without weakening ProfileManager's fail-closed encryption. A per-load flag prevents `prepareVpn()` from mistaking a local storage failure for a missing profile and starting an unnecessary network download; it shows the existing recoverable profile error instead. A source-shape regression check covers the catch and no-redownload guard. Fault-injection verification of the encrypted-storage failure remains pending.
 
 
 ## Required trace matrix
