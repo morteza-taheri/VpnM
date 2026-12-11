@@ -258,11 +258,11 @@ jobs:
       - name: Unit tests
         run: ./gradlew :app:testProDebugUnitTest
 
-      - name: Split-routing and SoftEther unit tests
+      - name: Split-routing, SSTP and SoftEther unit tests
         # The app test task does not execute tests belonging to sibling Gradle
-        # modules. Run the pure routing-core suite and SoftEther's JVM tests
-        # explicitly so CIDR planner regressions cannot remain invisible.
-        run: ./gradlew :routingCore:test :SoftEtherClient:testDebugUnitTest
+        # modules. Run each protocol module's JVM suite explicitly so SSTP and
+        # SoftEther regressions cannot remain invisible.
+        run: ./gradlew :routingCore:test :sstpClient:testDebugUnitTest :SoftEtherClient:testDebugUnitTest
 
       - name: Compile app Android instrumentation tests
         # Compile the real Room-backed SSID history query regression test.
