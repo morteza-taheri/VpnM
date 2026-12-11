@@ -136,7 +136,7 @@ jobs:
           for lib in "$BUILD/libvpnm_softether_official.so" "$BUILD/softether-core/libcedar.so" "$BUILD/softether-core/libmayaqua.so"; do
             test -s "$lib"
             "$LLVM_BIN/llvm-strip" --strip-debug "$lib"
-            if "$LLVM_BIN/llvm-readelf" -S "$lib" | grep -q '\\.debug_'; then
+            if "$LLVM_BIN/llvm-readelf" -S "$lib" | grep -q '\.debug_'; then
               echo "Debug sections remain in $lib" >&2
               exit 1
             fi
