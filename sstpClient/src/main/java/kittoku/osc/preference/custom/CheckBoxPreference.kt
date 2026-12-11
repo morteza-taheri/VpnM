@@ -8,12 +8,15 @@ import kittoku.osc.preference.accessor.getBooleanPrefValue
 
 
 internal abstract class ModifiedCheckBoxPreference(context: Context, attrs: AttributeSet) : CheckBoxPreference(context, attrs), OscPreference {
+    protected open val preferenceSummary: String? = null
+
     override fun updateView() {
         isChecked = getBooleanPrefValue(oscPrefKey, sharedPreferences!!)
     }
 
     override fun onAttached() {
         initialize()
+        preferenceSummary?.let { summary = it }
     }
 }
 
@@ -21,6 +24,8 @@ internal class SSLDoVerifyPreference(context: Context, attrs: AttributeSet) : Mo
     override val oscPrefKey = OscPrefKey.SSL_DO_VERIFY
     override val parentKey: OscPrefKey? = null
     override val preferenceTitle = "Verify Hostname"
+    override val preferenceSummary =
+        "Recommended: keep enabled. Disabling this removes server hostname identity checks and can expose your credentials to an impersonated VPN server."
 }
 
 internal class PPPIPv4EnabledPreference(context: Context, attrs: AttributeSet) : ModifiedCheckBoxPreference(context, attrs) {
