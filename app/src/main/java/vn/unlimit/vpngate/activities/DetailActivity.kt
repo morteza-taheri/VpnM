@@ -978,7 +978,11 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
 
         lifecycleScope.launch {
             val resolvedAddress = withContext(Dispatchers.IO) {
-                runCatching { SstpHostResolver.resolve(connection.calculateHostName) }.getOrNull()
+                if (prefs.getBoolean(OscPrefKey.PROXY_DO_USE_PROXY.toString(), false)) {
+                    null
+                } else {
+                    runCatching { SstpHostResolver.resolve(connection.calculateHostName) }.getOrNull()
+                }
             }
             if (attemptId != sstpConnectAttemptId ||
                 isFinishing || isDestroyed ||
