@@ -25,7 +25,9 @@ object SeNative {
     }
 
     external fun nativeSetPaths(hamcorePath: String?, tmpDir: String?)
-    external fun nativeInit()
+    external fun nativeInitMayaqua()
+    external fun nativeInitCedar()
+    external fun nativeCreateCedar()
     external fun nativeRelease()
     external fun nativeCfgDefault(accountName: String): String
     external fun nativeCfgParse(cfg: String): Array<String>?
@@ -82,8 +84,14 @@ object SeNative {
             stage("Setting native runtime paths…")
             nativeSetPaths(hamcore.absolutePath, context.cacheDir.absolutePath)
 
-            stage("Initializing official Mayaqua/Cedar runtime…")
-            nativeInit()
+            stage("Initializing Mayaqua native subsystem…")
+            nativeInitMayaqua()
+
+            stage("Initializing Cedar native subsystem…")
+            nativeInitCedar()
+
+            stage("Creating Cedar runtime instance…")
+            nativeCreateCedar()
             initialized = true
 
             stage("Generating default CFG…")
