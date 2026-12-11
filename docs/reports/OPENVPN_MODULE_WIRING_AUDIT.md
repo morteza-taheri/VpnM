@@ -102,6 +102,16 @@ Commit: `ed37ffd155edc6c380ea71be3c3565aa0d845902`.
 **Verification still required:** Android CI/build, Android 12+ background keepalive test, and a foreground/manual start regression test proving normal connection startup is unchanged. No CI run was returned for this push commit at audit time.
 
 
+
+### OVN-10 — Manual profile preparation does not catch the encrypted-storage failure path
+
+**Status: confirmed exception-path gap; user-visible impact needs a regression test.**
+
+`DetailActivity.loadVpnProfile()` parses the selected profile, configures routing/DNS and calls `ProfileManager.setTemporaryProfile()` inside a `try` that catches `IOException` and `ConfigParser.ConfigParseError`. The vendored `ProfileManager.saveProfile()` deliberately throws `IllegalStateException` when encrypted profile output fails, refusing to fall back to plaintext (SEC-F16). That runtime exception is not caught by `loadVpnProfile()`, so a Keystore/EncryptedFile failure can escape the manual preparation path instead of being converted into a controlled profile-load failure. The same storage failure is also swallowed by Auto Mode's broad `catch (Exception)` (OVN-01), producing misleading timeout behavior.
+
+**Required correction:** preserve the fail-closed encryption behavior; catch and classify the storage failure at the app integration boundary, show a clear recoverable error, and do not retry the network download when the actual failure was local encrypted storage. Add a test that injects a failing profile-storage boundary and proves no plaintext profile is written and no uncaught UI exception escapes.
+
+
 ## Required trace matrix
 
 | Area | Required evidence |
@@ -134,7 +144,7 @@ Commit: `ed37ffd155edc6c380ea71be3c3565aa0d845902`.
 
 ## Audit status
 
-**In progress; not yet complete.** Source-tree inventory, upstream comparison and first integration paths have been inspected. OVN-01 remains a high-priority defect candidate; OVN-02 through OVN-08 require the listed policy/provenance/runtime checks. OVN-09 has one narrowly scoped code correction committed, but no CI or device verification has yet been completed. No runtime/device verification is claimed.
+**In progress; not yet complete.** Source-tree inventory, upstream comparison and first integration paths have been inspected. OVN-01 remains a high-priority defect candidate; OVN-02 through OVN-08 and OVN-10 require the listed policy/provenance/runtime checks. OVN-09 has one narrowly scoped code correction committed, but no CI or device verification has yet been completed. No runtime/device verification is claimed.
 
 ## Acceptance standard
 
