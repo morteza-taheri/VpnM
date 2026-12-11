@@ -88,6 +88,44 @@ The resolver rejected private, loopback, link-local and multicast addresses, but
 
 The app unit-test task does not execute sibling library-module tests. The Android CI workflow now explicitly runs `:sstpClient:testDebugUnitTest` with routing-core and SoftEther tests.
 
+## Second-pass hardening (2026-12-12)
+
+### Fixed: network-observer startup/teardown race
+
+The VPN network callback could run before `SSLTerminal` was attached or after it had begun teardown. A forced non-null access to `bridge.sslTerminal` could crash the callback thread.
+
+**Change:** the observer now safely ignores callbacks until a valid TLS session exists. It also overwrites the connected-IP preference with an empty value when the current network has no usable assigned address, rather than retaining an old session's IP.
+
+### Fixed: IPv6 ULA misreported as a public assigned address
+
+Java's `InetAddress.isSiteLocalAddress()` does not classify IPv6 Unique Local Addresses (`fc00::/7`) as site-local. The previous filter could therefore display a locally generated ULA as if it were a public server-assigned IPv6 address.
+
+**Change:** introduced a pure address policy that rejects unspecified, loopback, link-local, multicast and ULA IPv6 values. JVM tests cover those cases and a public IPv6 example.
+
+### Fixed: Quick Settings Tile could reuse a stale resolved IP
+
+The Tile starts the service without the app-side resolver. It previously reused `HOME_HOSTNAME_IP` from an earlier network, which could point to an obsolete address after Wi-Fi/mobile-network changes.
+
+**Change:** a Tile-initiated connect now clears the cached resolved IP before starting the service. The stack resolves the saved hostname afresh. This prevents stale-IP dialing; unlike the app's manual/Auto Mode path, Tile reconnect still relies on Android's system DNS rather than DoH.
+
+### Hardened: hostname and port validation
+
+The previous hostname validator rejected header-injection characters but still accepted malformed DNS labels (empty labels, labels longer than 63 characters, and labels beginning or ending with a hyphen). It also accepted TCP port zero, which is not a usable remote SSTP/proxy destination port.
+
+**Change:** hostname validation now checks DNS label boundaries and rejects underscores; SSTP and proxy ports must be in 1..65535. Unit tests cover malformed labels and injection cases.
+
+## Recommended next engineering gates
+
+These are deliberately retained as explicit follow-up tasks rather than claimed as completed:
+
+1. **Service-boundary DNS resolver:** move hostname resolution into the SSTP module/service so manual, Auto Mode, Tile and service restarts share one resolver policy. Preserve hostname-based SNI/certificate verification and bypass direct destination DNS when an HTTP proxy is configured.
+2. **Underlying-network migration:** test and, if needed, implement a controlled reconnect policy for Wi-Fi/mobile handover. The current observer reports the VPN network; it is not yet a full underlying-network migration controller.
+3. **TLS policy UX:** keep certificate and hostname verification enabled by default; add a clear warning and diagnostics when a user disables verification. Never silently disable validation to make a server connect.
+4. **Credential/log hygiene:** verify that passwords, proxy credentials, challenge responses and authentication material are never written to logs or diagnostic exports.
+5. **Protocol state-machine tests:** add deterministic tests for SSTP call connect/abort/disconnect, PPP LCP negotiation, PAP/CHAP/MS-CHAPv2/EAP-MSCHAPv2, IPCP/IPv6CP and retry cancellation.
+6. **Leak and lifecycle instrumentation:** add tests proving transport sockets are protected before connect, TUN is closed on every terminal path, DNS does not escape unexpectedly, and no stale controller can close a newer session.
+7. **Real endpoint matrix:** run repeatable tests against a known-good MS-SSTP server across API 24–25, 26–32, 33+, IPv4-only/dual-stack, proxy/no-proxy, custom CA/default CA, and both app- and Tile-started sessions.
+
 ## Existing safeguards confirmed during review
 
 - SSTP port selection is independent from OpenVPN TCP/UDP and SoftEther TCP/UDP ports.
