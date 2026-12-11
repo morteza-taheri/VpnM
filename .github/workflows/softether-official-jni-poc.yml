@@ -1,3 +1,4 @@
+# Builds the isolated consumer APK containing the diagnostic activity and official JNI runtime.
 name: SoftEther official JNI library build-inclusion POC
 
 on:
