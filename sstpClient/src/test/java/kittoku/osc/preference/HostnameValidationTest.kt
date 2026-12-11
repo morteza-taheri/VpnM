@@ -15,7 +15,7 @@ class HostnameValidationTest {
 
     @Test
     fun `ordinary DNS names and IPv4 literals are accepted`() {
-        listOf("vpn.example.com", "opengw.net", "192.0.2.10", "a-b.c_d.example")
+        listOf("vpn.example.com", "opengw.net", "192.0.2.10", "a-b.c.example")
             .forEach { assertTrue("valid host must be accepted: $it", isValidHostname(it)) }
     }
 
@@ -33,6 +33,11 @@ class HostnameValidationTest {
             ".leading.example",
             "trailing.example.",
             "a".repeat(254),
+            "a..example.com",
+            "-bad.example.com",
+            "bad-.example.com",
+            "a".repeat(64) + ".example.com",
+            "bad_host.example.com",
         ).forEach { assertFalse("invalid host must be rejected: $it", isValidHostname(it)) }
     }
 
