@@ -80,13 +80,34 @@ object SstpHostResolver {
      * A poisoned DNS answer is typically one of those, so rejecting them turns
      * a hijack into "no answer" instead of "connect to 10.x.x.x and fail".
      */
-    fun isGlobalAddress(address: InetAddress): Boolean =
-        address is Inet4Address &&
-            !address.isLoopbackAddress &&
-            !address.isLinkLocalAddress &&
-            !address.isSiteLocalAddress &&
-            !address.isMulticastAddress &&
-            !address.isAnyLocalAddress
+    fun isGlobalAddress(address: InetAddress): Boolean {
+        if (address !is Inet4Address ||
+            address.isLoopbackAddress ||
+            address.isLinkLocalAddress ||
+            address.isSiteLocalAddress ||
+            address.isMulticastAddress ||
+            address.isAnyLocalAddress
+        ) return false
+
+        // InetAddress' convenience flags do not cover every special-purpose
+        // IPv4 range. Do not let a DNS response steer the VPN socket toward
+        // shared, documentation, benchmarking, or reserved address space.
+        val octets = address.address.map { it.toInt() and 0xff }
+        val a = octets[0]
+        val b = octets[1]
+        val c = octets[2]
+        return when {
+            a == 0 || a == 100 && b in 64..127 -> false       // this network / CGNAT
+            a == 192 && b == 0 && c == 0 -> false            // IETF protocol assignments
+            a == 192 && b == 0 && c == 2 -> false             // TEST-NET-1
+            a == 192 && b == 88 && c == 99 -> false           // deprecated 6to4 relay
+            a == 198 && b in 18..19 -> false                  // benchmarking
+            a == 198 && b == 51 && c == 100 -> false          // TEST-NET-2
+            a == 203 && b == 0 && c == 113 -> false           // TEST-NET-3
+            a >= 240 -> false                                 // reserved / broadcast
+            else -> true
+        }
+    }
 
     /**
      * First A record in a DoH JSON answer, or null.
