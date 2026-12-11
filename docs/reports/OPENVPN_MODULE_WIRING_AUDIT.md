@@ -13,40 +13,100 @@ Scope includes the vendored OpenVPN-for-Android implementation in `vpnLib/` (REA
 
 ## Confirmed repository facts
 
-- `settings.gradle` includes `:vpnLib`.
-- `app/build.gradle` depends on `:vpnLib` and enables legacy JNI library packaging.
+- `settings.gradle` includes `:vpnLib`; `app/build.gradle` depends on `:vpnLib` and enables legacy JNI library packaging.
 - `vpnLib/build.gradle` is an Android library with namespace `de.blinkt.openvpn`, Java/Kotlin target 17, AIDL and BuildConfig enabled, and dependency on `:routingCore`.
 - Library release minification is disabled deliberately to avoid a second R8 pass; app-level minification remains enabled.
-- `vpnLib/src/main/AndroidManifest.xml` declares ACCESS_NETWORK_STATE, RECEIVE_BOOT_COMPLETED and VIBRATE. The app manifest owns broader permissions and app components.
-- `vpnLib/README.md` identifies upstream baseline `schwabe/ics-openvpn/tree/v0.7.65` and GPL licensing.
+- `vpnLib/src/main/AndroidManifest.xml` declares ACCESS_NETWORK_STATE, RECEIVE_BOOT_COMPLETED and VIBRATE. The app manifest declares `de.blinkt.openvpn.core.OpenVPNService` as a non-exported VpnService with BIND_VPN_SERVICE and `foregroundServiceType=specialUse`.
+- `vpnLib/README.md` identifies upstream baseline `schwabe/ics-openvpn/tree/v0.7.65` and GPL licensing. The exact upstream commit corresponding to the vendored tree and all local patches have not yet been established.
+- The vendored module contains Java/Kotlin sources, AIDL interfaces, four `pie_openvpn.*` assets, and three JNI libraries per ABI (`libopenvpn.so`, `libovpnexec.so`, `libovpnutil.so`) for arm64-v8a, armeabi-v7a, x86 and x86_64.
+- `NativeUtils.loadOsslUtil()` calls `System.loadLibrary("osslutil")`, but no `libosslutil.so` appears anywhere in the current recursive Git tree. The call site and whether this method is reachable in production still need tracing; treat as a packaging/provenance risk, not yet a confirmed runtime failure.
 - Top-level README documents OpenVPN TCP/UDP manual connections. Auto Mode requires a non-empty local cached profile and must not download profiles during candidate scanning or connection.
 - `main` build configuration is versionCode 166 / versionName 2.4.32.
 
-## Audit status
+## Findings from source trace
 
-**In progress; not yet complete.** Module declarations and documented product contract are confirmed. Full source-level call-site tracing and runtime verification remain outstanding. No claim of source correctness or device-level verification is made.
+### OVN-01 — Auto Mode swallows OpenVPN profile-build/start exceptions
+
+**Status: confirmed defect candidate; high priority.**
+
+`app/src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt`, `connectOpenVpn()` (around line 888) wraps parsing, conversion, profile customization, temporary-profile persistence and `VPNLaunchHelper.startOpenVpn()` in `catch (e: Exception)`, where it only logs the error. The separate missing-profile case correctly sets `lastMissingConfig` and returns `MISSING_CONFIG`, but parser/conversion/storage/start exceptions do not set an equivalent terminal outcome or propagate a typed failure. `awaitArmedOutcome()` has explicit handling for missing config, tunnel-up, native failure/busy and timeout; absent a watcher callback, a local build failure can therefore be reported as `TIMED_OUT` rather than a local profile/start error.
+
+**Required correction:** introduce a distinct local OpenVPN preparation/start failure outcome (not a server-health failure); reset it for every armed attempt; classify it as neutral for server history; do not issue teardown when the service was never started; preserve cancellation; and test parse failure, profile persistence failure and service-start failure. Before changing this path, verify the watcher arm/reset ordering and all fast/normal Auto Mode branches.
+
+### OVN-02 — Server identity verification warning is diagnostic, not a gate
+
+**Status: security policy review required.**
+
+Both manual `DetailActivity` and Auto Mode inspect `VpnProfile.mServerIdentityWarning`, but the current behavior logs a warning (and manual UI displays a toast) and proceeds to connect. This may be a deliberate compatibility trade-off for VPN Gate profiles, but it means the user can establish a TLS tunnel without a server-role/name identity check when the parsed profile lacks those directives.
+
+**Required correction:** classify profile trust states explicitly; verify what VPN Gate actually publishes and whether CA validation remains enforced; decide which profiles may connect with a warning, which require explicit user acknowledgement, and which must fail closed. Do not silently disable CA checks or fabricate a hostname match. Add parser/profile security fixtures for each state.
+
+### OVN-03 — Native library inventory has an unresolved `osslutil` reference
+
+**Status: investigate before release.**
+
+`vpnLib/src/main/java/de/blinkt/openvpn/core/NativeUtils.java` calls `System.loadLibrary("osslutil")` lazily from `getOpenSSLVersion()`. The recursive repository tree currently contains no `libosslutil.so`; only `libopenvpn.so`, `libovpnexec.so` and `libovpnutil.so` are present in each of four ABIs. Establish whether the symbol is unused, supplied transitively by another packaged dependency, or an upstream packaging omission. Add a runtime test for the method if it is intended to be callable.
+
+### OVN-04 — OpenVPN module provenance is not yet reproducible
+
+**Status: audit gap.**
+
+The README states upstream tag `v0.7.65`, but does not record the exact upstream commit, a source archive checksum, the native binary build toolchain/NDK, OpenVPN/OpenSSL version strings per ABI, or a maintained local patch series. Without this, native and Java source drift cannot be reliably detected.
+
+**Required correction:** pin the exact upstream commit; document local patches and their rationale; record native compiler/NDK/OpenSSL/OpenVPN versions and SHA-256 hashes; add CI checks that compare the expected ABI/library inventory and fail if a required binary is absent.
+
+### OVN-05 — Existing OpenVPN-specific unit coverage is uneven
+
+**Status: test gap.**
+
+Existing tests cover profile transport transforms, VPN Gate auth defaults, downloader behavior, and Auto Mode profile eligibility. `OpenVpnProfileManagerTest` currently exercises only the pure `canDownloadOnDemand()` predicate; it does not exercise the manager's mutex coordination, concurrent row-vs-batch requests, cancellation, Room write failure, stale cache handling or progress accounting. There is no dedicated test visible in the current tree for the Android adapter's OpenVPN parse/start failure classification.
+
+**Required correction:** add deterministic coroutine tests with fake DAO/repository, and adapter tests with injected parser/profile launcher/service boundary. Add regression tests for every fix, not just compilation.
+
+### OVN-06 — Cleartext transport policy deserves an end-to-end threat review
+
+**Status: architecture review required.**
+
+`app/src/main/res/xml/network_security_config.xml` permits cleartext at the platform base-config level. The comments state that collector clients enforce a mirror allowlist in code and the `HttpFetcher` raw-socket path validates discovered mirrors. `OpenVpnProfileDownloader` defaults to `OkHttpFetcher`, so it shares this transport architecture. Verify every caller and redirect hop, especially profile-download URLs, and prove no untrusted host can use the permissive platform setting outside the guarded collector path. Preserve HTTP mirror compatibility only where required and keep credentials/configuration protected from downgrade or redirect leakage.
 
 ## Required trace matrix
 
 | Area | Required evidence |
 |---|---|
-| Dependency and provenance | Gradle inclusion, source tree, upstream revision, local patches |
-| Profile model/storage | Parsing, validation, identity/server association, persistence, cache invalidation |
-| Profile acquisition | VPN Gate descriptor, URL/token refresh, download, repair, cancellation, batch operations |
-| Manual connection | UI action → controller/API → profile selection → service start → tunnel established |
-| Auto Mode | Eligibility gate, profile lookup, timeout/cancellation, attempt attribution, retry behavior |
-| VPN service lifecycle | VpnService declaration, consent, foreground notification, start/stop/reconnect, process death |
-| Routing and DNS | TUN builder, allowed/disallowed apps, IPv4/IPv6 routes, DNS, MTU, shared routing policy |
-| Network binding | Socket protection/binding, underlying network selection, reconnect/network handover |
-| Native/runtime packaging | JNI declarations, ABI `.so` inventory, NDK/CMake, manifest merge, APK contents |
-| Security | Credentials/config redaction, private-key handling, TLS/auth defaults, logs and exported components |
-| R8/resources | Keep rules, reflection/AIDL/JNI reachability, shrink configuration, resource packaging |
-| Tests/CI | Unit/instrumentation coverage, build matrix, static checks, device-only acceptance tests |
+| Dependency and provenance | Gradle inclusion, source tree, exact upstream commit, local patch series, binary hashes/toolchain |
+| Profile model/storage | Parsing, validation, server identity, Room cache, temporary profile, encryption/fallback, cache invalidation |
+| Profile acquisition | VPN Gate descriptor, URL/token refresh, redirects, mirror allowlist, body validation, download, repair, cancellation, batch concurrency |
+| Manual connection | UI action → profile selection/download → parse → auth defaults → split routing/DNS → temporary profile → service start → tunnel established |
+| Auto Mode | Eligibility gate, cache-only invariant, attempt arm/reset, profile lookup, preparation/start result, timeout/cancellation, history attribution and retry behavior |
+| VPN service lifecycle | VpnService declaration, consent, foreground notification, start/stop/reconnect, process death, Android 8+ background restrictions |
+| Routing and DNS | TUN builder, allowed/disallowed apps, IPv4/IPv6 routes, DNS, MTU, bypass policy, leak tests and shared routing policy |
+| Network binding | Socket protection/binding, underlying network selection, reconnect/network handover, VPN-under-VPN behavior |
+| Native/runtime packaging | JNI declarations, required ABI `.so` inventory, missing-library detection, NDK/CMake, manifest merge, APK contents, native version strings |
+| Security | CA/hostname/server-role checks, auth defaults, credentials/config redaction, profile encryption and fallback, backup/restore, exported components |
+| R8/resources | Keep rules, reflection/AIDL/JNI reachability, shrink configuration, resource packaging and minified-runtime tests |
+| Tests/CI | Unit/instrumentation coverage, concurrency/cancellation, ABI build matrix, static checks, artifact inspection, device-only acceptance tests |
+
+## Additional engineering recommendations
+
+1. Establish a single typed OpenVPN connection lifecycle contract: `PREPARING → START_REQUESTED → CONNECTING → CONNECTED → DISCONNECTING → DISCONNECTED/FAILED`. State transitions must be attempt-ID scoped so stale callbacks from an earlier attempt cannot complete a newer one.
+2. Separate local preparation failures (missing/invalid profile, parse failure, storage failure, permission missing, service-start rejection) from remote endpoint failures (TLS/auth/transport). Only attributable remote failures may affect server health ranking.
+3. Keep parsing/validation and profile transformation off the main thread where safe; keep Android service/VPN API calls on the required thread. Measure rather than assume performance gains.
+4. Build a deterministic profile validation stage before service start: size/encoding bounds, required client directives, valid remote host/port, protocol-port consistency, certificate/key pairing, unsupported directives and server identity policy.
+5. Add a no-leak acceptance suite: DNS, IPv4, IPv6, IPv6-disabled servers, tunnel loss, reconnect, captive portal, Wi-Fi/mobile handover, split-tunnel allowlist/denylist, and excluded-app behavior.
+6. Add observability with structured, redacted events and monotonic timestamps for profile lookup, parse, service start, first CONNECTED state, first byte, teardown request and teardown completion. Never log credentials, inline keys, full profiles, or sensitive tokens.
+7. Benchmark TCP and UDP separately on the same device/network/server set; record connection latency, throughput, CPU, memory, battery and reconnect recovery. Do not tune MTU/ciphers globally without reproducible measurements.
+8. Add reproducible CI artifact checks: inspect merged manifest and APK/AAB native entries for every ABI, run minified release smoke tests, verify JNI symbols/load paths, and archive test reports plus binary checksums.
+9. Review GPL obligations and notices for the vendored upstream source and native artifacts before any distribution; retain provenance and license files.
+10. Keep OpenVPN's engine independent from protocol selection and Auto Mode policy. Expose a narrow adapter/lifecycle API shared at the orchestration layer, while preserving protocol-specific internals.
+
+## Audit status
+
+**In progress; not yet complete.** Source-tree inventory and first integration paths have been inspected. OVN-01 is a concrete high-priority defect candidate requiring regression tests; OVN-02 through OVN-06 require the listed policy/provenance/runtime checks. No runtime/device verification is claimed.
 
 ## Acceptance standard
 
-Each row must have source references and a disposition: pass, defect, risk, or device-only verification. Changes must be narrowly scoped, regression-tested where feasible, and committed only to this branch. A green build alone is not proof of correct VPN runtime behavior.
+Each trace-matrix row and finding must have concrete source references and a disposition (pass, defect, risk, or device-only verification). Changes must be narrowly scoped to `audit/openvpn-module-wiring`, regression-tested where feasible, and committed only to this branch. A green build alone is not proof of correct VPN runtime behavior. No merge to `main` or other protocol branches without explicit approval.
 
 ## Initial limitations
 
-The module README, Gradle configuration, app dependency declaration, app manifest, and documented OpenVPN contract have been inspected. The full source tree and all call sites still need to be enumerated before findings or fixes can be finalized.
+Repository source and metadata were inspected through GitHub. No local Android SDK/device session was available in this audit step, so actual APK extraction, native ELF inspection, on-device tunnel/leak testing, and measured performance remain outstanding.
