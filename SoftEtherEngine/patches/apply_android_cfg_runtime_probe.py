@@ -118,7 +118,7 @@ def main() -> int:
 \t{
 \t\t__android_log_print(ANDROID_LOG_ERROR, "VpnMSoftEtherCFG",
 \t\t\t"CfgBufTextToFolder returned NULL; input_len=%u; prefix=[%.*s]",
-\t\t\tStrLen(p), 512, p);
+\t\t\tStrLen(text), 512, text);
 \t}
 \telse
 \t{
