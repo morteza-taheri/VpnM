@@ -60,6 +60,12 @@ The Auto Mode path overwrote `HOME_HOSTNAME_IP` on every attempt, including with
 
 **Change:** the socket is now protected before its TCP connect (including the proxy socket path), and a failed `protect()` result fails closed. The socket is assigned to the owner field before connect so setup failure cleanup can close it.
 
+### Fixed: Auto Mode did not carry excluded applications into SSTP
+
+Manual SSTP populated `ROUTE_EXCLUDED_APPS` from the app's excluded-app table, while Auto Mode explicitly wrote an empty set. That made the same SSTP tunnel apply different per-app routing depending on how it was started.
+
+**Change:** Auto Mode now reads the same excluded-app table and passes that package set to the SSTP service. The module continues to filter the app's own package before applying disallow rules.
+
 ### Hardened: public DNS answer validation
 
 The resolver rejected private, loopback, link-local and multicast addresses, but convenience flags alone do not reject all special-purpose IPv4 ranges.
@@ -80,6 +86,11 @@ The app unit-test task does not execute sibling library-module tests. The Androi
 - TLS/HTTP setup has bounded connect, read, header-size and overall setup deadlines.
 - The TUN route planner has separate Android 13+ and API 24–32 handling.
 - The app's own package is excluded from the excluded-app disallow list to avoid blocking the app's own management traffic.
+
+## Additional path requiring device validation
+
+- The Quick Settings tile starts `SstpVpnService` directly using the last saved module preferences. It does not run the app-side DoH resolver itself; it relies on the last saved `HOME_HOSTNAME_IP` or the system resolver. This is acceptable for a reconnect to the same saved profile in ordinary conditions, but a stale address after network/server changes can still make tile reconnect fail. A future service-boundary resolver would remove this remaining split path.
+- Auto Mode and manual mode now both pass the excluded-app table to the service. The tile intentionally reuses the currently stored profile and its existing routing preferences.
 
 ## Test coverage and remaining validation
 
