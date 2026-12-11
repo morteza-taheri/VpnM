@@ -118,10 +118,14 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
     }
 
     private suspend fun createTrustManagers(): Array<TrustManager>? {
-        val document = DocumentFile.fromTreeUri(
-            bridge.service,
-            getURIPrefValue(OscPrefKey.SSL_CERT_DIR, bridge.prefs)!!
-        )!!
+        val certUri = getURIPrefValue(OscPrefKey.SSL_CERT_DIR, bridge.prefs)
+        val document = certUri?.let { DocumentFile.fromTreeUri(bridge.service, it) }
+        if (document == null) {
+            bridge.controlMailbox.send(
+                ControlMessage(Where.CERT, Result.ERR_PARSING_FAILED, "The selected certificate directory is unavailable")
+            )
+            return null
+        }
 
         val certFactory = CertificateFactory.getInstance("X.509")
         val keyStore = KeyStore.getDefaultType().let {
@@ -129,22 +133,57 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
         }
         keyStore.load(null, null)
 
-        for (file in document.listFiles()) {
-            if (file.isFile) {
-                val stream = BufferedInputStream(bridge.service.contentResolver.openInputStream(file.uri))
-                val ca: X509Certificate
+        val files = try {
+            document.listFiles()
+        } catch (e: Exception) {
+            bridge.controlMailbox.send(
+                ControlMessage(Where.CERT, Result.ERR_PARSING_FAILED, "Unable to list the selected certificate directory: ${e.javaClass.simpleName}")
+            )
+            return null
+        }
 
-                try {
-                    ca = certFactory.generateCertificate(stream) as X509Certificate
-                } catch (e: CertificateException) {
-                    bridge.controlMailbox.send(ControlMessage(Where.CERT, Result.ERR_PARSING_FAILED, generateParsingCertLog(file.name, e)))
+        var certificateCount = 0
+        for (file in files) {
+            if (!file.isFile) continue
 
-                    return null
-                }
-
-                keyStore.setCertificateEntry(file.name, ca)
-                stream.close()
+            val input = try {
+                bridge.service.contentResolver.openInputStream(file.uri)
+            } catch (e: Exception) {
+                null
             }
+            if (input == null) {
+                bridge.controlMailbox.send(
+                    ControlMessage(Where.CERT, Result.ERR_PARSING_FAILED, "Unable to open certificate file: ${file.name ?: "unnamed"}")
+                )
+                return null
+            }
+
+            val ca = try {
+                BufferedInputStream(input).use {
+                    certFactory.generateCertificate(it) as X509Certificate
+                }
+            } catch (e: Exception) {
+                val certificateError = if (e is CertificateException) e else CertificateException(e)
+                bridge.controlMailbox.send(
+                    ControlMessage(
+                        Where.CERT,
+                        Result.ERR_PARSING_FAILED,
+                        generateParsingCertLog(file.name, certificateError)
+                    )
+                )
+                return null
+            }
+
+            val alias = file.name?.takeIf { it.isNotBlank() } ?: "custom-ca-$certificateCount"
+            keyStore.setCertificateEntry(alias, ca)
+            certificateCount++
+        }
+
+        if (certificateCount == 0) {
+            bridge.controlMailbox.send(
+                ControlMessage(Where.CERT, Result.ERR_PARSING_FAILED, "The selected certificate directory contains no readable X.509 certificates")
+            )
+            return null
         }
 
         val tmFactory = TrustManagerFactory.getDefaultAlgorithm().let {
