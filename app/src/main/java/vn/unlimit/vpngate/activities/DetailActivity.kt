@@ -29,6 +29,7 @@ import androidx.core.content.edit
 import androidx.core.net.toUri
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.MutableLiveData
+import androidx.lifecycle.lifecycleScope
 import androidx.preference.PreferenceManager
 import de.blinkt.openvpn.VpnProfile
 import de.blinkt.openvpn.core.ConfigParser
@@ -51,7 +52,11 @@ import vn.unlimit.vpngate.BuildConfig
 import vn.unlimit.vpngate.R
 import vn.unlimit.vpngate.models.SstpPortKind
 import vn.unlimit.vpngate.models.VPNGateConnection
+import vn.unlimit.vpngate.network.SstpHostResolver
 import vn.unlimit.vpngate.repository.VpnServerRepository
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runBlocking
 import vn.unlimit.vpngate.provider.BaseProvider
 import vn.unlimit.vpngate.ui.screens.detail.DetailScreen
@@ -954,28 +959,11 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
     }
 
     private fun connectSSTPVPN() {
-        dataUtil.setStringSetting(DataUtil.LAST_CONNECT_METHOD, "sstp")
-        val needToStopSoftEther = isSoftEtherConnected || isSoftEtherConnecting
-        if (needToStopSoftEther) {
-            disconnectSoftEther()
-        }
-        val excludedApps = App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList()
-        val excludedPackageNames = excludedApps.map { it.packageName }.toSet()
+        val connection = mVpnGateConnection ?: return
 
-        prefs.edit {
-            putString(OscPrefKey.HOME_HOSTNAME.toString(), mVpnGateConnection!!.calculateHostName)
-            putString(
-                OscPrefKey.HOME_COUNTRY.toString(),
-                mVpnGateConnection!!.countryShort!!.uppercase(),
-            )
-            putString(OscPrefKey.HOME_SERVER_NAME.toString(), mVpnGateConnection!!.getName(false))
-            putString(OscPrefKey.HOME_USERNAME.toString(), "vpn")
-            putString(OscPrefKey.HOME_PASSWORD.toString(), "vpn")
-            putString(OscPrefKey.SSL_PORT.toString(), mVpnGateConnection!!.sstpConnectPort.toString())
-            putStringSet(OscPrefKey.ROUTE_EXCLUDED_APPS.toString(), excludedPackageNames)
-            putBoolean(OscPrefKey.PPP_IPv6_ENABLED.toString(), true)
-            putString(OscPrefKey.HOME_ULA_V6.toString(), Ipv6Ula.getOrDerive(this@DetailActivity))
-        }
+        // Keep manual and Auto Mode on the same DNS path. Always overwrite the
+        // resolved-address preference, including with an empty value, so a
+        // previous server's cached address can never leak into this attempt.
         isConnecting = true
         update {
             it.copy(
@@ -984,14 +972,50 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
                 statusText = getString(R.string.sstp_connecting),
             )
         }
-        if (needToStopSoftEther) {
-            Handler(mainLooper).postDelayed({
-                if (!isFinishing && !isDestroyed) {
-                    startVpnSSTPService(ACTION_VPN_CONNECT)
-                }
-            }, 1000L)
-        } else {
-            startVpnSSTPService(ACTION_VPN_CONNECT)
+
+        lifecycleScope.launch {
+            val resolvedAddress = withContext(Dispatchers.IO) {
+                runCatching { SstpHostResolver.resolve(connection.calculateHostName) }.getOrNull()
+            }
+            if (isFinishing || isDestroyed ||
+                mVpnGateConnection?.calculateHostName != connection.calculateHostName
+            ) {
+                return@launch
+            }
+
+            dataUtil.setStringSetting(DataUtil.LAST_CONNECT_METHOD, "sstp")
+            val needToStopSoftEther = isSoftEtherConnected || isSoftEtherConnecting
+            if (needToStopSoftEther) {
+                disconnectSoftEther()
+            }
+            val excludedApps = App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList()
+            val excludedPackageNames = excludedApps.map { it.packageName }.toSet()
+
+            prefs.edit {
+                putString(OscPrefKey.HOME_HOSTNAME.toString(), connection.calculateHostName)
+                putString(
+                    OscPrefKey.HOME_COUNTRY.toString(),
+                    connection.countryShort!!.uppercase(),
+                )
+                putString(OscPrefKey.HOME_SERVER_NAME.toString(), connection.getName(false))
+                putString(OscPrefKey.HOME_USERNAME.toString(), "vpn")
+                putString(OscPrefKey.HOME_PASSWORD.toString(), "vpn")
+                putString(OscPrefKey.SSL_PORT.toString(), connection.sstpConnectPort.toString())
+                putString(OscPrefKey.HOME_HOSTNAME_IP.toString(), resolvedAddress.orEmpty())
+                putStringSet(OscPrefKey.ROUTE_EXCLUDED_APPS.toString(), excludedPackageNames)
+                putBoolean(OscPrefKey.PPP_IPv6_ENABLED.toString(), true)
+                putString(OscPrefKey.HOME_ULA_V6.toString(), Ipv6Ula.getOrDerive(this@DetailActivity))
+            }
+
+            if (needToStopSoftEther) {
+                Handler(mainLooper).postDelayed({
+                    if (!isFinishing && !isDestroyed) {
+                        startVpnSSTPService(ACTION_VPN_CONNECT)
+                    }
+                }, 1000L)
+            } else {
+                startVpnSSTPService(ACTION_VPN_CONNECT)
+            }
         }
     }
 
