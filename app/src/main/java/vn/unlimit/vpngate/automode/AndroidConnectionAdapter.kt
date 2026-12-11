@@ -164,9 +164,14 @@ class AndroidConnectionAdapter(
         // certificate verification on the hostname. Runs off the main thread
         // and never throws; null means "not resolved", which restores the
         // previous behaviour.
-        val sstpAddress = if (protocol == AutoModeProtocol.MS_SSTP) {
+        val sstpProxyEnabled = PreferenceManager.getDefaultSharedPreferences(context)
+            .getBoolean(OscPrefKey.PROXY_DO_USE_PROXY.toString(), false)
+        val sstpAddress = if (protocol == AutoModeProtocol.MS_SSTP && !sstpProxyEnabled) {
             runCatching { SstpHostResolver.resolve(conn.calculateHostName) }.getOrNull()
         } else {
+            // A configured proxy resolves the target hostname itself. Avoid a
+            // direct DNS/DoH lookup that would be unnecessary and leak the
+            // destination outside the user's proxy path.
             null
         }
 
