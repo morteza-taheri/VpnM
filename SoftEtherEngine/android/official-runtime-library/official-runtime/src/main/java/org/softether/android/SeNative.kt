@@ -76,15 +76,20 @@ object SeNative {
             // Preserve the exact JNI-returned profile before Parse for post-mortem inspection.
             val cfgDump = File(context.filesDir, "softether-generated.cfg")
             cfgDump.writeText(generated, Charsets.UTF_8)
-            val prefix = generated.lineSequence().take(10).joinToString(" | ")
-            stage("CFG captured (${generated.toByteArray(Charsets.UTF_8).size} bytes); parsing…")
+            val preview = generated.lineSequence().take(12)
+                .mapIndexed { index, line -> "${index + 1}: [${line.take(180)}]" }
+                .joinToString("\n")
+            val firstLine = generated.lineSequence().firstOrNull().orEmpty()
+            val firstLineHex = firstLine.toByteArray(Charsets.UTF_8)
+                .take(48).joinToString(" ") { "%02X".format(it) }
+            stage("CFG captured (${generated.toByteArray(Charsets.UTF_8).size} bytes); first line: [${firstLine.take(120)}]; parsing…")
 
             stage("Parsing CFG…")
             val parsed = nativeCfgParse(generated)
                 ?: error(
                     "nativeCfgParse rejected the generated profile. " +
                     "Exact CFG saved at ${cfgDump.absolutePath}; " +
-                    "prefix: ${prefix.take(900)}"
+                    "first-line-bytes: ${firstLineHex}; lines:\n${preview}"
                 )
             check(parsed.isNotEmpty() && parsed.size % 3 == 0) {
                 "nativeCfgParse returned malformed path/type/value triples"
