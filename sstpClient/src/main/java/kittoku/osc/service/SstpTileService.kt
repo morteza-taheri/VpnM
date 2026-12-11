@@ -97,7 +97,15 @@ internal class SstpTileService : TileService() {
         flipTileState()
 
         when (qsTile.state) {
-            Tile.STATE_ACTIVE -> startVpnService(ACTION_VPN_CONNECT)
+            Tile.STATE_ACTIVE -> {
+                // The tile reuses the saved profile without going through the
+                // app-side resolver. Never dial a cached address from a prior
+                // network; let the stack resolve the saved hostname afresh.
+                prefs.edit()
+                    .putString(OscPrefKey.HOME_HOSTNAME_IP.name, "")
+                    .apply()
+                startVpnService(ACTION_VPN_CONNECT)
+            }
             Tile.STATE_INACTIVE -> startVpnService(ACTION_VPN_DISCONNECT)
         }
     }
