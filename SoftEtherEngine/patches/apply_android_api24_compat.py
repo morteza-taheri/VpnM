@@ -64,7 +64,21 @@ static UINT AndroidWideToUtf8(char *dst, UINT size, wchar_t *src)
 {
 	UINT i = 0, o = 0;
 
-	if (dst == NULL || size == 0 || src == NULL)
+	if (dst == NULL || src == NULL)
+	{
+		return 0;
+	}
+
+	// SoftEther's string helpers define size == 0 as an unbounded destination.
+	// Format(..., 0, ...) relies on that contract (notably CfgAddDeclare).
+	// Keep the same sentinel used by StrCpy/StrCat rather than treating it as
+	// a zero-capacity buffer, which would silently omit CFG declaration lines.
+	if (size == 0)
+	{
+		size = 0x7fffffff;
+	}
+
+	if (size < 5)
 	{
 		return 0;
 	}
