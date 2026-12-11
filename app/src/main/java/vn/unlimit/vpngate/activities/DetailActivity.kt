@@ -102,6 +102,8 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
     private var isAuthFailed = false
     private var isSSTPConnectOrDisconnecting = false
     private var isSSTPConnected = false
+    // Invalidates an in-flight DNS lookup when the user cancels or changes server.
+    private var sstpConnectAttemptId = 0L
     private lateinit var excludeAppsManager: ExcludeAppsManager
     private var isSoftEtherConnected = false
 
@@ -960,6 +962,7 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
 
     private fun connectSSTPVPN() {
         val connection = mVpnGateConnection ?: return
+        val attemptId = ++sstpConnectAttemptId
 
         // Keep manual and Auto Mode on the same DNS path. Always overwrite the
         // resolved-address preference, including with an empty value, so a
@@ -977,7 +980,8 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
             val resolvedAddress = withContext(Dispatchers.IO) {
                 runCatching { SstpHostResolver.resolve(connection.calculateHostName) }.getOrNull()
             }
-            if (isFinishing || isDestroyed ||
+            if (attemptId != sstpConnectAttemptId ||
+                isFinishing || isDestroyed ||
                 mVpnGateConnection?.calculateHostName != connection.calculateHostName
             ) {
                 return@launch
@@ -1061,6 +1065,12 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
             dataUtil.lastVPNConnection = mVpnGateConnection
             startSSTPVPN()
         } else {
+            // A manual connect may still be resolving DNS and have no service
+            // instance to disconnect yet. Invalidate that pending attempt so
+            // it cannot start a tunnel after the user's cancel action.
+            if (!isSSTPConnected && isConnecting) {
+                sstpConnectAttemptId++
+            }
             startVpnSSTPService(ACTION_VPN_DISCONNECT)
             isConnecting = false
             update {
