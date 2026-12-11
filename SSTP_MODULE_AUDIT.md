@@ -157,3 +157,38 @@ The current branch's Android CI run is the authority for compilation and unit-te
 - API 24–25, API 26–32, API 33+, including foreground-service behavior.
 
 No APK has been declared device-verified by this audit. No release, merge, or main-branch change is part of this work.
+
+## Third-pass deep protocol and TLS review (2026-12-12)
+
+### Fixed: TLS delegated-task state was not handled
+
+The SSLEngine handshake loop handled NEED_WRAP and NEED_UNWRAP, but treated every other state as an implementation error. Providers can return NEED_TASK when certificate-path validation or other TLS work must be executed through delegated tasks. On those providers the connection could fail even with a valid server certificate.
+
+**Change:** the handshake loop now drains and runs all delegated tasks whenever the engine reports NEED_TASK, and fails with an explicit TLS exception if the provider reports the state without supplying a task.
+
+### Fixed: HTTP success detection accepted incidental 200 text
+
+The proxy CONNECT and SSTP HTTP setup previously used substring checks for 200. A non-success response whose reason phrase or other text happened to contain 200 could be mistaken for a successful tunnel setup. Proxy authentication failures were also checked only for 403, not the standard 407.
+
+**Change:** added a small, pure HTTP/1.0 and HTTP/1.1 status-line parser. Both handshake stages now require an explicit numeric status token equal to 200; proxy 401, 403 and 407 responses are reported as authentication failures. Unit tests cover valid responses, malformed lines, and misleading reason phrases.
+
+### Hardened: custom CA directory and stream lifecycle
+
+The custom-CA loader used force-unwrapped URI and DocumentFile values, and could throw if the directory permission had been revoked or a selected file could not be opened. Certificate input streams were not guaranteed to close on parse errors, and an empty directory could silently create an unusable trust store.
+
+**Change:** invalid/missing directories, listing/open failures, malformed certificates and empty certificate directories now fail closed with a certificate diagnostic. Each opened stream is closed with use, including exceptional paths. This does not weaken default platform trust or silently fall back to it when custom trust was explicitly selected.
+
+### Confirmed TLS policy defaults
+
+- SSL_DO_VERIFY defaults to true.
+- Default trust uses the platform SSL context and Android network security configuration.
+- When custom certificates are explicitly selected, the configured trust store is used instead of silently falling back to platform roots.
+- Hostname verification remains a separate setting from certificate-chain validation. Disabling it is a security downgrade and must remain an explicit advanced choice; it is not required for IP pre-resolution because the original hostname remains the TLS peer identity.
+
+### Remaining TLS and protocol gates
+
+- Add an explicit warning/confirmation in the settings UI before allowing hostname verification to be disabled; preserve the current secure default.
+- Verify custom SNI interaction with hostname verification and document the expected identity rules.
+- Add instrumented TLS tests using a local test server for trusted CA, untrusted CA, hostname mismatch, expired certificate, custom CA, proxy CONNECT and TLS provider NEED_TASK.
+- Add PPP/SSTP golden-vector tests for MS-CHAPv2 challenge/response, authenticator response and MPPE key derivation. The existing implementation uses the expected MS-CHAPv2 SHA-1/MD4/DES construction, but interoperability still requires known test vectors and a real endpoint.
+- Audit remaining state-machine edges and data-plane close semantics under cancellation, socket EOF, renegotiation and network handover.
