@@ -134,6 +134,77 @@ def main() -> int:
     cfg.write_text(source, encoding="utf-8", newline="")
 
     source = jni.read_text(encoding="utf-8")
+    init_old = """JNIEXPORT void JNICALL
+Java_org_softether_android_SeNative_nativeInit(JNIEnv *env, jobject thiz)
+{
+\tchar *argv0 = "softether-android";
+\tchar *argv[] = { argv0 };
+
+\tif (cedar != NULL)
+\t{
+\t\treturn;
+\t}
+
+\tDebug("init: begin");
+
+\tif (g_hamcore_path[0] != 0)
+\t{
+\t\tSetHamcorePath(g_hamcore_path);
+\t}
+\tif (g_tmp_dir[0] != 0)
+\t{
+\t\tsetenv("TMPDIR", g_tmp_dir, 1);
+\t}
+
+#ifdef SE_DEBUG_LOG
+\tInitMayaqua(false, true, 1, argv);
+#else\t// SE_DEBUG_LOG
+\tInitMayaqua(false, false, 1, argv);
+#endif\t// SE_DEBUG_LOG
+\tDebug("init: mayaqua done");
+
+\tInitCedar();
+\tDebug("init: cedar done");
+
+\tcedar = NewCedar(NULL, NULL);
+\tDebug("init: newcedar done");
+}"""
+    init_new = """JNIEXPORT void JNICALL
+Java_org_softether_android_SeNative_nativeInitMayaqua(JNIEnv *env, jobject thiz)
+{
+\tchar *argv0 = "softether-android";
+\tchar *argv[] = { argv0 };
+\t(void)env; (void)thiz;
+\tif (cedar != NULL) return;
+\tDebug("init-step: begin Mayaqua");
+\tif (g_hamcore_path[0] != 0) SetHamcorePath(g_hamcore_path);
+\tif (g_tmp_dir[0] != 0) setenv("TMPDIR", g_tmp_dir, 1);
+#ifdef SE_DEBUG_LOG
+\tInitMayaqua(false, true, 1, argv);
+#else
+\tInitMayaqua(false, false, 1, argv);
+#endif
+\tDebug("init-step: Mayaqua complete");
+}
+
+JNIEXPORT void JNICALL
+Java_org_softether_android_SeNative_nativeInitCedar(JNIEnv *env, jobject thiz)
+{
+\t(void)env; (void)thiz;
+\tDebug("init-step: begin Cedar");
+\tInitCedar();
+\tDebug("init-step: Cedar complete");
+}
+
+JNIEXPORT void JNICALL
+Java_org_softether_android_SeNative_nativeCreateCedar(JNIEnv *env, jobject thiz)
+{
+\t(void)env; (void)thiz;
+\tDebug("init-step: begin NewCedar");
+\tcedar = NewCedar(NULL, NULL);
+\tDebug("init-step: NewCedar complete");
+}"""
+    source = replace_once(source, init_old, init_new, "split native runtime initialization")
     anchor = """JNIEXPORT jstring JNICALL
 Java_org_softether_android_SeNative_nativeCfgCompose"""
     addition = """JNIEXPORT jboolean JNICALL
