@@ -78,4 +78,19 @@ class SstpHostResolverTest {
         assertNull(SstpHostResolver.parseDnsJson("{\"Answer\":["))
         assertNull(SstpHostResolver.parseDnsJson("{\"Status\":2}"))
     }
+
+    @Test
+    fun `shared documentation benchmarking and reserved ipv4 ranges are rejected`() {
+        listOf(
+            "100.64.0.1",
+            "192.0.0.1",
+            "192.0.2.1",
+            "198.18.0.1",
+            "198.51.100.1",
+            "203.0.113.1",
+            "240.0.0.1",
+        ).forEach { value ->
+            assertFalse("$value must not be accepted as a public DNS answer", SstpHostResolver.isGlobalAddress(address(value)))
+        }
+    }
 }
