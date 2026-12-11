@@ -78,6 +78,30 @@ The root `.gitmodules` still declares submodule path `vpnLib` and URL `git@githu
 
 **Required correction:** determine whether these modules were intentionally converted to vendored source. If so, remove or accurately revise stale submodule metadata in a separate repository-maintenance change, and document the pinned upstream commit for each vendored module. Do not run submodule update commands or rewrite module contents until the intended ownership model is confirmed.
 
+
+### OVN-08 — Upstream tree comparison shows substantial local divergence; native binaries differ
+
+**Status: confirmed comparison result; semantic review outstanding.**
+
+The public upstream repository referenced by `.gitmodules`, `hoang-rio/vpnLib`, currently points to commit `3d567e3751feb27136e07f8297042e567df29dc4` (2026-11-30). Its README identifies the source baseline as `schwabe/ics-openvpn v0.7.69`, whereas this VpnM tree's `vpnLib/README.md` says `v0.7.65`. Comparing the 89 tracked files under VpnM `vpnLib/` with the 89 files in the current upstream tree found 45 byte-identical files, 43 differing files, one VpnM-only file (`ic_notification.xml`) and one upstream-only file (`ic_notification.png`). The differing set includes `OpenVPNService.java`, `OpenVpnManagementThread.java`, `ConfigParser.java`, `VpnProfile.java`, `ProfileManager.java`, `VPNLaunchHelper.java`, all four `libopenvpn.so` binaries, all four `libovpnutil.so` binaries, and all four `pie_openvpn.*` assets.
+
+Important local changes must be preserved during any upstream refresh: `ConfigParser` adds hard limits (2 MiB config, 20,000 lines, 64 KiB per line, 1 MiB inline block) and the SEC-F5 server-identity warning; `ProfileManager` refuses silent plaintext fallback if encrypted profile storage fails; `OpenVPNService` contains the app's shared split-routing integration and foreground-service deadline hardening. The current upstream `ProfileManager` has a plaintext fallback after encrypted-write failure, so blindly syncing it would regress the local fail-closed storage policy.
+
+**Required correction:** do not wholesale replace the local module with upstream. Establish the exact historical source commit used by VpnM, compare each local patch against that base, review Java/AIDL changes separately from native binary changes, and identify whether upstream v0.7.69 changes are compatible. Native updates require ABI, JNI symbol, OpenSSL/OpenVPN version, checksum, minified APK and device regression evidence.
+
+### OVN-09 — Android 12+ background keepalive can reject `startForegroundService()`
+
+**Status: correction applied on audit branch; CI/device verification pending.**
+
+`keepVPNAlive.onStartJob()` calls `VPNLaunchHelper.startOpenVpn()` to restart a saved profile. The local `VPNLaunchHelper.startOpenVpn()` previously called `context.startForegroundService()` without handling Android 12+ `ForegroundServiceStartNotAllowedException`. Upstream commit `3d567e3751feb27136e07f8297042e567df29dc4` contains a targeted guard for this best-effort background keepalive path.
+
+**Change made:** on `audit/openvpn-module-wiring`, `VPNLaunchHelper.startOpenVpn()` now catches `RuntimeException` only to recognize `ForegroundServiceStartNotAllowedException` on Android S+, logs a warning and skips the best-effort restart. All other runtime exceptions are rethrown so genuine failures remain visible.
+
+Commit: `ed37ffd155edc6c380ea71be3c3565aa0d845902`.
+
+**Verification still required:** Android CI/build, Android 12+ background keepalive test, and a foreground/manual start regression test proving normal connection startup is unchanged. No CI run was returned for this push commit at audit time.
+
+
 ## Required trace matrix
 
 | Area | Required evidence |
@@ -110,7 +134,7 @@ The root `.gitmodules` still declares submodule path `vpnLib` and URL `git@githu
 
 ## Audit status
 
-**In progress; not yet complete.** Source-tree inventory and first integration paths have been inspected. OVN-01 is a concrete high-priority defect candidate requiring regression tests; OVN-02 through OVN-06 require the listed policy/provenance/runtime checks. No runtime/device verification is claimed.
+**In progress; not yet complete.** Source-tree inventory, upstream comparison and first integration paths have been inspected. OVN-01 remains a high-priority defect candidate; OVN-02 through OVN-08 require the listed policy/provenance/runtime checks. OVN-09 has one narrowly scoped code correction committed, but no CI or device verification has yet been completed. No runtime/device verification is claimed.
 
 ## Acceptance standard
 
