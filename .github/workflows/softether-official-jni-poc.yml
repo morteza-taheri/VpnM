@@ -129,6 +129,20 @@ jobs:
       - name: Build official Cedar, Mayaqua and VpnM JNI bridge
         run: cmake --build "$RUNNER_TEMP/softether-official-build" --target vpnm_softether_official --parallel 2
 
+      - name: Strip native debug sections and verify runtime exports remain
+        run: |
+          LLVM_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          BUILD="$RUNNER_TEMP/softether-official-build"
+          for lib in "$BUILD/libvpnm_softether_official.so" "$BUILD/softether-core/libcedar.so" "$BUILD/softether-core/libmayaqua.so"; do
+            test -s "$lib"
+            "$LLVM_BIN/llvm-strip" --strip-debug "$lib"
+            if "$LLVM_BIN/llvm-readelf" -S "$lib" | grep -q '\\.debug_'; then
+              echo "Debug sections remain in $lib" >&2
+              exit 1
+            fi
+          done
+          "$LLVM_BIN/llvm-nm" -D --defined-only "$BUILD/libvpnm_softether_official.so" | grep -F Java_org_softether_android_SeNative_nativeInit
+
       - name: Verify native library outputs and JNI exports
         run: |
           BUILD="$RUNNER_TEMP/softether-official-build"
