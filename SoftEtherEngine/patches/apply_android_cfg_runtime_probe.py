@@ -38,6 +38,77 @@ def main() -> int:
     )
     source = replace_once(
         source,
+        """\tconst char *p;
+
+\tif (text == NULL || text[0] == 0)""",
+        """\tconst char *p;
+\tconst char *line_start;
+\tconst char *scan;
+\tchar *filtered;
+\tUINT filtered_len = 0;
+
+\tif (text == NULL || text[0] == 0)""",
+        "CFG comment-filter declarations",
+    )
+    source = replace_once(
+        source,
+        """\tp = text;
+
+\t// Skip the UTF-8 BOM which CfgFolderToBufEx writes in the banner
+\tif (((UCHAR)p[0] == 0xEF) && ((UCHAR)p[1] == 0xBB) && ((UCHAR)p[2] == 0xBF))
+\t{
+\t\tp += 3;
+\t}
+
+\tb = NewBuf();
+\tWriteBuf(b, (void *)p, StrLen(p));""",
+        """\tp = text;
+
+\t// Skip the UTF-8 BOM which CfgFolderToBufEx writes in the banner
+\tif (((UCHAR)p[0] == 0xEF) && ((UCHAR)p[1] == 0xBB) && ((UCHAR)p[2] == 0xBF))
+\t{
+\t\tp += 3;
+\t}
+
+\t// CfgFolderToBufEx emits a human-readable '#' banner. The generic
+\t// CfgReadNextTextBUF parser treats a bare '#' line as end-of-input,
+\t// so remove comment and blank lines before passing text to it.
+\tfiltered = ZeroMalloc(StrLen(p) + 1);
+\twhile (*p != 0)
+\t{
+\t\tline_start = p;
+\t\tscan = p;
+\t\twhile (*p != 0 && *p != '\\n')
+\t\t{
+\t\t\tp++;
+\t\t}
+\t\tscan = line_start;
+\t\twhile (scan < p && (*scan == ' ' || *scan == '\\t' || *scan == '\\r'))
+\t\t{
+\t\t\tscan++;
+\t\t}
+\t\tif (scan < p && *scan != '#')
+\t\t{
+\t\t\tUINT line_len = (UINT)(p - line_start);
+\t\t\tmemcpy(filtered + filtered_len, line_start, line_len);
+\t\t\tfiltered_len += line_len;
+\t\t\tif (*p == '\\n')
+\t\t\t{
+\t\t\t\tfiltered[filtered_len++] = '\\n';
+\t\t\t}
+\t\t}
+\t\tif (*p == '\\n')
+\t\t{
+\t\t\tp++;
+\t\t}
+\t}
+\tb = NewBuf();
+\tWriteBuf(b, filtered, filtered_len);
+\tFree(filtered);""",
+        "CFG banner/comment filtering",
+    )
+    source = replace_once(
+        source,
         """root = CfgBufTextToFolder(b);
 
 \tFreeBuf(b);""",
