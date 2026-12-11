@@ -72,6 +72,12 @@ Manual SSTP populated `ROUTE_EXCLUDED_APPS` from the app's excluded-app table, w
 
 **Change:** Auto Mode now reads the same excluded-app table and passes that package set to the SSTP service. The module continues to filter the app's own package before applying disallow rules.
 
+### Fixed: proxy mode no longer performs an unnecessary direct DNS lookup
+
+The SSTP transport ignores `HOME_HOSTNAME_IP` when an HTTP proxy is enabled and asks the proxy to connect to the original hostname. Resolving the target directly first was unnecessary and could disclose the destination outside the configured proxy path.
+
+**Change:** manual and Auto Mode now skip system DNS/DoH resolution when the SSTP proxy setting is enabled, and the stored address is overwritten with an empty value for that attempt.
+
 ### Hardened: public DNS answer validation
 
 The resolver rejected private, loopback, link-local and multicast addresses, but convenience flags alone do not reject all special-purpose IPv4 ranges.
