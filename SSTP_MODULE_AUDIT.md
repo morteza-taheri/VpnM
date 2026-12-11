@@ -60,6 +60,12 @@ The Auto Mode path overwrote `HOME_HOSTNAME_IP` on every attempt, including with
 
 **Change:** the socket is now protected before its TCP connect (including the proxy socket path), and a failed `protect()` result fails closed. The socket is assigned to the owner field before connect so setup failure cleanup can close it.
 
+### Fixed: missing Android 14+ special-use foreground-service subtype
+
+The app targets SDK 37 and the SSTP VPN service declares `foregroundServiceType="specialUse"`, but its manifest did not declare `android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE`. The sibling SoftEther service already declares this property.
+
+**Change:** the SSTP service manifest now declares the subtype as `vpn`, matching the service's actual foreground use.
+
 ### Fixed: Auto Mode did not carry excluded applications into SSTP
 
 Manual SSTP populated `ROUTE_EXCLUDED_APPS` from the app's excluded-app table, while Auto Mode explicitly wrote an empty set. That made the same SSTP tunnel apply different per-app routing depending on how it was started.
