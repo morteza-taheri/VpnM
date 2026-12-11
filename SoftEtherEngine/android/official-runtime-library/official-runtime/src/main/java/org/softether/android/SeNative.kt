@@ -8,8 +8,20 @@ import java.io.File
  * Cedar is process-global; this probe initializes it for the offline test only.
  */
 object SeNative {
-    init {
-        System.loadLibrary("vpnm_softether_official")
+    @Volatile
+    private var nativeLibraryLoaded = false
+
+    /**
+     * Explicit loading lets the consumer persist a diagnostic marker first.
+     * An UnsatisfiedLinkError is then reported by the managed test harness
+     * instead of escaping from Kotlin object initialization.
+     */
+    @Synchronized
+    fun loadNativeLibrary() {
+        if (!nativeLibraryLoaded) {
+            System.loadLibrary("vpnm_softether_official")
+            nativeLibraryLoaded = true
+        }
     }
 
     external fun nativeSetPaths(hamcorePath: String?, tmpDir: String?)
@@ -39,6 +51,9 @@ object SeNative {
         }
 
         try {
+            stage("Loading official JNI library…")
+            loadNativeLibrary()
+
             stage("Preparing official hamcore data…")
             val hamcore = File(context.filesDir, "hamcore.se2")
             if (!hamcore.isFile || hamcore.length() == 0L) {
@@ -64,8 +79,10 @@ object SeNative {
                 "Official hamcore.se2 asset was not installed"
             }
 
-            stage("Initializing official Mayaqua/Cedar runtime…")
+            stage("Setting native runtime paths…")
             nativeSetPaths(hamcore.absolutePath, context.cacheDir.absolutePath)
+
+            stage("Initializing official Mayaqua/Cedar runtime…")
             nativeInit()
             initialized = true
 
