@@ -111,6 +111,7 @@ class AutoConnectAttemptClassificationTest {
         val end = source.indexOf("private fun checkStatus", start)
         assertTrue("profile loader must be present", start >= 0 && end > start)
         assertTrue("runtime storage failures must be caught", source.substring(start, end).contains("catch (e: RuntimeException)"))
+        assertTrue("local storage failures must not trigger an on-demand network retry", source.contains("if (lastProfilePreparationFailedLocally)"))
     }
 
 }

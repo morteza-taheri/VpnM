@@ -107,6 +107,9 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
     private var pendingSoftEtherUseTcp: Boolean = true
     private var notificationPermissionRequested = false
 
+    /** Distinguishes local profile/storage failures from a genuinely absent profile. */
+    private var lastProfilePreparationFailedLocally = false
+
     /**
      * BLOCK v1.0.77: the export waiting on the one-time storage permission
      * request (legacy API 24..28 only). `null` means no export is waiting.
@@ -1079,6 +1082,10 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
             startOpenVpn()
             return
         }
+        if (lastProfilePreparationFailedLocally) {
+            Toast.makeText(this, getString(R.string.error_load_profile), Toast.LENGTH_SHORT).show()
+            return
+        }
         // No stored profile. If this server published sid/hid, the profile is
         // still obtainable from openvpn_download.aspx — that is what makes an
         // HTML-only collection fully usable. Download off the main thread, then
@@ -1163,6 +1170,7 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
     }
 
     private fun loadVpnProfile(useUDP: Boolean): Boolean {
+        lastProfilePreparationFailedLocally = false
         val connection = mVpnGateConnection
         if (connection == null) {
             Log.e(TAG, "loadVpnProfile: no server selected")
@@ -1225,6 +1233,7 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
             // Keep that security property, but report a recoverable preparation failure
             // instead of letting the Activity crash (callers show error_load_profile).
             Log.e(TAG, "loadVpnProfile runtime preparation error", e)
+            lastProfilePreparationFailedLocally = true
             return false
         }
         return true
