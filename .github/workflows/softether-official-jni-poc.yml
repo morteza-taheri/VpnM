@@ -143,6 +143,7 @@ jobs:
             Java_org_softether_android_SeNative_nativeRelease \
             Java_org_softether_android_SeNative_nativeCfgDefault \
             Java_org_softether_android_SeNative_nativeCfgParse \
+            Java_org_softether_android_SeNative_nativeCfgLoadAccount \
             Java_org_softether_android_SeNative_nativeCfgCompose \
             Java_org_softether_android_SeNative_nativeHashPassword \
             Java_org_softether_android_SeNative_nativeEncryptPassword \
