@@ -69,6 +69,15 @@ Existing tests cover profile transport transforms, VPN Gate auth defaults, downl
 
 `app/src/main/res/xml/network_security_config.xml` permits cleartext at the platform base-config level. The comments state that collector clients enforce a mirror allowlist in code and the `HttpFetcher` raw-socket path validates discovered mirrors. `OpenVpnProfileDownloader` defaults to `OkHttpFetcher`, so it shares this transport architecture. Verify every caller and redirect hop, especially profile-download URLs, and prove no untrusted host can use the permissive platform setting outside the guarded collector path. Preserve HTTP mirror compatibility only where required and keep credentials/configuration protected from downgrade or redirect leakage.
 
+
+### OVN-07 — `.gitmodules` declares `vpnLib` as a submodule, but the current tree vendors it as a normal directory
+
+**Status: confirmed repository metadata inconsistency.**
+
+The root `.gitmodules` still declares submodule path `vpnLib` and URL `git@github.com:hoang-rio/vpnLib.git`. However, the root Git tree reports `vpnLib` as a normal directory (mode `040000`), not a gitlink (mode `160000`). The same tree shape is present for `sstpClient` and `SoftEtherClient`, while all three paths remain declared in `.gitmodules`.
+
+**Required correction:** determine whether these modules were intentionally converted to vendored source. If so, remove or accurately revise stale submodule metadata in a separate repository-maintenance change, and document the pinned upstream commit for each vendored module. Do not run submodule update commands or rewrite module contents until the intended ownership model is confirmed.
+
 ## Required trace matrix
 
 | Area | Required evidence |
