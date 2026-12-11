@@ -180,6 +180,8 @@ The custom-CA loader used force-unwrapped URI and DocumentFile values, and could
 
 ### Confirmed TLS policy defaults
 
+The Verify Hostname preference now displays an in-place security warning when the setting is reviewed, while retaining the existing enabled-by-default behavior.
+
 - SSL_DO_VERIFY defaults to true.
 - Default trust uses the platform SSL context and Android network security configuration.
 - When custom certificates are explicitly selected, the configured trust store is used instead of silently falling back to platform roots.
@@ -187,7 +189,7 @@ The custom-CA loader used force-unwrapped URI and DocumentFile values, and could
 
 ### Remaining TLS and protocol gates
 
-- Add an explicit warning/confirmation in the settings UI before allowing hostname verification to be disabled; preserve the current secure default.
+- The Verify Hostname setting now displays a persistent warning that disabling it removes server identity checks and can expose credentials to an impersonated server. A separate confirmation dialog remains a possible UX improvement.
 - Verify custom SNI interaction with hostname verification and document the expected identity rules.
 - Add instrumented TLS tests using a local test server for trusted CA, untrusted CA, hostname mismatch, expired certificate, custom CA, proxy CONNECT and TLS provider NEED_TASK.
 - Add PPP/SSTP golden-vector tests for MS-CHAPv2 challenge/response, authenticator response and MPPE key derivation. The existing implementation uses the expected MS-CHAPv2 SHA-1/MD4/DES construction, but interoperability still requires known test vectors and a real endpoint.
