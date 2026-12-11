@@ -71,7 +71,7 @@ def main() -> int:
 \t}
 
 \t// CfgFolderToBufEx emits a human-readable '#' banner. The generic
-\t// CfgReadNextTextBUF parser treats a bare '#' line as end-of-input,
+\t// parser does not treat '#' as end-of-input,
 \t// so remove comment and blank lines before passing text to it.
 \tfiltered = ZeroMalloc(StrLen(p) + 1);
 \twhile (*p != 0)
@@ -104,6 +104,7 @@ def main() -> int:
 \t}
 \tb = NewBuf();
 \tWriteBuf(b, filtered, filtered_len);
+\tSeekBuf(b, 0, 0);
 \tFree(filtered);""",
         "CFG banner/comment filtering",
     )
