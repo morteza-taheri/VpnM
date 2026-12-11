@@ -952,6 +952,10 @@ class AndroidConnectionAdapter(
             throw AutoModeController.VpnPermissionMissingException()
         }
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
+        val excludedPackageNames = App.instance?.excludedAppDao?.getAllExcludedApps()
+            ?.map { it.packageName }
+            ?.toSet()
+            .orEmpty()
         prefs.edit()
             .putString(OscPrefKey.HOME_HOSTNAME.toString(), conn.calculateHostName)
             .putString(OscPrefKey.HOME_COUNTRY.toString(), conn.countryShort?.uppercase() ?: "")
@@ -961,7 +965,7 @@ class AndroidConnectionAdapter(
             // v1.0.87: written on EVERY SSTP connect, including the empty value,
             // so a stale address from a previous server can never be dialled.
             .putString(OscPrefKey.HOME_HOSTNAME_IP.toString(), resolvedAddress.orEmpty())
-            .putStringSet(OscPrefKey.ROUTE_EXCLUDED_APPS.toString(), emptySet())
+            .putStringSet(OscPrefKey.ROUTE_EXCLUDED_APPS.toString(), excludedPackageNames)
             .apply()
         SplitRoutingSettings.applySstp(dataUtil, context)
         SstpVpnService.notificationTargetActivity =
