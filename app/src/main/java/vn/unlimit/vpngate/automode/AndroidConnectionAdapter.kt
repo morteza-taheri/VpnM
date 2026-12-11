@@ -941,8 +941,15 @@ class AndroidConnectionAdapter(
             dataUtil.setBooleanSetting(DataUtil.LAST_CONNECT_USE_UDP, useUdp)
             dataUtil.setStringSetting(DataUtil.LAST_CONNECT_METHOD, "openvpn")
             dataUtil.lastVPNConnection = conn
+        } catch (e: kotlinx.coroutines.CancellationException) {
+            // Cancellation is control flow, never a connection failure.
+            throw e
         } catch (e: Exception) {
-            Log.e(TAG, "OpenVPN profile build failed", e)
+            // Do not turn local profile parsing, encrypted persistence, or service-start
+            // failures into a silent wait. AutoModeController classifies a thrown connect
+            // exception as CONNECT_THREW/NEUTRAL and tears down any partially-started service.
+            Log.e(TAG, "OpenVPN profile build/start failed", e)
+            throw e
         }
     }
 

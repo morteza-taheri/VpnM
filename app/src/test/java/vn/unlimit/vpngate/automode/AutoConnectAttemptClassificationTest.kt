@@ -87,4 +87,30 @@ class AutoConnectAttemptClassificationTest {
         assertTrue(source.contains("lastMissingConfig = true"))
         assertTrue(source.contains("reporting MISSING_CONFIG instead of waiting"))
     }
+    
+    @Test
+    fun openVpnPreparationExceptionsArePropagatedToTheNeutralControllerPath() {
+        val source = File(
+            "src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt",
+        ).readText().replace("\r\n", "\n")
+        val start = source.indexOf("private fun connectOpenVpn")
+        val end = source.indexOf("private fun connectSstp", start)
+        assertTrue("OpenVPN connector must be present", start >= 0 && end > start)
+        val connector = source.substring(start, end)
+        assertTrue("cancellation must be rethrown", connector.contains("catch (e: kotlinx.coroutines.CancellationException)"))
+        assertTrue("local preparation failures must propagate", connector.contains("throw e"))
+        assertTrue("the old silent catch must not return normally", connector.contains("OpenVPN profile build/start failed"))
+    }
+
+    @Test
+    fun manualOpenVpnPreparationContainsRuntimeStorageFailures() {
+        val source = File(
+            "src/main/java/vn/unlimit/vpngate/activities/DetailActivity.kt",
+        ).readText().replace("\r\n", "\n")
+        val start = source.indexOf("private fun loadVpnProfile")
+        val end = source.indexOf("private fun checkStatus", start)
+        assertTrue("profile loader must be present", start >= 0 && end > start)
+        assertTrue("runtime storage failures must be caught", source.substring(start, end).contains("catch (e: RuntimeException)"))
+    }
+
 }

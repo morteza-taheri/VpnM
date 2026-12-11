@@ -1220,6 +1220,12 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
         } catch (e: ConfigParser.ConfigParseError) {
             Log.e(TAG, "loadVpnProfile error", e)
             return false
+        } catch (e: RuntimeException) {
+            // ProfileManager deliberately fails closed if encrypted profile storage fails.
+            // Keep that security property, but report a recoverable preparation failure
+            // instead of letting the Activity crash (callers show error_load_profile).
+            Log.e(TAG, "loadVpnProfile runtime preparation error", e)
+            return false
         }
         return true
     }
