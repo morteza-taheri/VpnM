@@ -280,6 +280,21 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
                     }
                 }
 
+                // SSLEngine delegates certificate-path validation and other
+                // provider work through NEED_TASK. Ignoring this state makes
+                // otherwise valid TLS handshakes fail on providers/API levels
+                // that require delegated work (notably Android Conscrypt).
+                SSLEngineResult.HandshakeStatus.NEED_TASK -> {
+                    var task = engine.delegatedTask
+                    if (task == null) {
+                        throw javax.net.ssl.SSLException("TLS engine requested a delegated task but supplied none")
+                    }
+                    while (task != null) {
+                        task.run()
+                        task = engine.delegatedTask
+                    }
+                }
+
                 else -> {
                     throw NotImplementedError(engine.handshakeStatus.name)
                 }
@@ -331,14 +346,14 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
             }
         }
 
-        val responseHeader = response.split(HTTP_DELIMITER)[0]
+        val statusCode = parseHttpStatusCode(response.substringBefore(HTTP_DELIMITER))
 
-        if (responseHeader.contains("403")) {
+        if (statusCode == 401 || statusCode == 403 || statusCode == 407) {
             bridge.controlMailbox.send(ControlMessage(Where.PROXY, Result.ERR_AUTHENTICATION_FAILED))
             return false
         }
 
-        if (!responseHeader.contains("200")) {
+        if (statusCode != 200) {
             bridge.controlMailbox.send(ControlMessage(Where.PROXY, Result.ERR_UNEXPECTED_MESSAGE))
             return false
         }
@@ -383,7 +398,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
             }
         }
 
-        if (!response.split(HTTP_DELIMITER)[0].contains("200")) {
+        if (parseHttpStatusCode(response.substringBefore(HTTP_DELIMITER)) != 200) {
             bridge.controlMailbox.send(ControlMessage(Where.SSL, Result.ERR_UNEXPECTED_MESSAGE))
             return false
         }
