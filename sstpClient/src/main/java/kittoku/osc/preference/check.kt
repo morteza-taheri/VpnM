@@ -21,13 +21,22 @@ import kittoku.osc.preference.accessor.getURIPrefValue
  * characters, whitespace and delimiters so an imported/preference value
  * cannot inject a header or a second request line.
  */
-private val SAFE_HOST_RE = Regex("^[A-Za-z0-9._-]+$")
+private val SAFE_HOST_RE = Regex("^[A-Za-z0-9.-]+$")
 
 internal fun isValidHostname(value: String): Boolean {
     if (value.isEmpty() || value.length > 253) return false
     if (!SAFE_HOST_RE.matches(value)) return false
     if (value.startsWith('.') || value.endsWith('.')) return false
-    return true
+
+    // Validate DNS label boundaries as well as the overall header-safe syntax.
+    // This rejects empty labels, labels over 63 octets, and leading/trailing
+    // hyphens that are not valid host labels.
+    return value.split('.').all { label ->
+        label.isNotEmpty() &&
+            label.length <= 63 &&
+            label.first().isLetterOrDigit() &&
+            label.last().isLetterOrDigit()
+    }
 }
 
 internal fun toastInvalidSetting(message: String, context: Context) {
@@ -41,7 +50,7 @@ internal fun checkPreferences(prefs: SharedPreferences): String? {
     }
 
     getIntPrefValue(OscPrefKey.SSL_PORT, prefs).also {
-        if (it !in 0..65535) return "The given port is out of 0-65535"
+        if (it !in 1..65535) return "The given port is out of 1-65535"
     }
 
     val doSpecifyCerts = getBooleanPrefValue(OscPrefKey.SSL_DO_SPECIFY_CERT, prefs)
@@ -70,7 +79,7 @@ internal fun checkPreferences(prefs: SharedPreferences): String? {
         }
 
         getIntPrefValue(OscPrefKey.PROXY_PORT, prefs).also {
-            if (it !in 0..65535) return "The given proxy server port is out of 0-65535"
+            if (it !in 1..65535) return "The given proxy server port is out of 1-65535"
         }
     }
 
