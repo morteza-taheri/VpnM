@@ -357,3 +357,15 @@ The same datagram validator is now shared by both directions. Outgoing packets r
 A second pass corrected the SSTP control-header availability calculation so the declared packet length is compared against the bytes remaining after the first four header bytes. The packet end is also checked against the original ByteBuffer limit before narrowing the limit. This ensures truncated declared control packets fail with `ParsingDataUnitException`, not a ByteBuffer limit exception.
 
 Call Connect NAK now requires at least one Status Info attribute and bounds the attribute count by the minimum legal Status Info size before iterating. Added tests for a declared packet extending beyond its bounded input and non-zero reserved bytes in Status Info.
+
+## Tenth-pass implementation: EAP-MSCHAPv2 parsing and RFC 2759 cryptographic vector
+
+The EAP-MSCHAPv2 handler previously read its embedded opcode, identifier and length fields without first checking that the EAP type-data contained a complete inner packet. It also used assertions for the inner length and identifier. The new pure parser rejects truncated headers, lengths below the four-byte inner header, and any declared/actual length mismatch. Challenge, Success and Failure identifiers are now checked with controlled parse errors, and unknown inner opcodes are reported explicitly. Malformed CHAP value/name fields are converted to an authentication parse error instead of escaping the handler.
+
+MS-CHAPv2 cryptographic operations were extracted into deterministic functions for challenge hash, NT-Response, Authenticator Response and Master Key. Production still generates the peer challenge with `SecureRandom`; the deterministic functions make byte-level RFC verification possible without weakening production randomness.
+
+Added the RFC 2759 Section 9 known-answer test using the published `User` / `clientPass` vector. It checks PasswordHash, PasswordHashHash, Challenge, NT-Response, Authenticator Response and Master Key. This test is particularly important because it exercises the in-house MD4 implementation, DES key parity expansion and SHA-1 derivation together.
+
+Server Success-message validation now requires the exact 42-byte `S=` authenticator response and permits only the RFC-style optional ` M=` printable-text suffix. Arbitrary trailing bytes and malformed suffixes are rejected. Unit tests cover both accepted forms and malformed extensions.
+
+CI must pass before these changes are considered verified. Username/domain normalization and end-to-end credential interoperability remain explicit follow-up items; the RFC vector uses a simple username without a Windows domain prefix.
