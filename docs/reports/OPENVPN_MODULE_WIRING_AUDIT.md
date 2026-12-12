@@ -245,3 +245,31 @@ The upstream `ics-openvpn v0.7.65` CMake file itself configures OpenVPN 2 and Op
 ### CI status at HEAD `6f605a633b06226e64cfa797383d4cc713c2859a`
 
 GitHub Actions run `48934535449` (Android CI, run 1318) is attached to this exact HEAD and was **pending** when checked on 2026-12-12. The jobs endpoint returned no jobs yet, so there is no build result to report. Run `48934508166` (run 1317, HEAD `102aeeda27cf3a910eb5657883a0018872c84aab`) was still in progress at the same check. Neither run currently proves the latest branch build passes.
+
+
+## OVN-13 native call-site trace — source-level confirmation (2026-12-12)
+
+The pinned OpenVPN 2 source at `schwabe/openvpn@566ebc9f23259f5d55a8cc763c761073090f0595` has now been inspected directly.
+
+- `src/openvpn/manage.c`: `management_android_control()` calls `management_query_user_pass(..., GET_USER_PASS_NEED_OK, ...)` but does not check that function's boolean result. It then returns whether the response password equals `"ok"`. If the management query is interrupted, the cleared response remains non-ok and this helper returns false.
+- `src/openvpn/manage.h`: declares `management_android_control()` as returning `bool`.
+- `src/openvpn/socket.c`: `protect_fd_nonlocal()` is declared `static void`, sends `PROTECTFD`, and discards the boolean return from `management_android_control()`.
+- The helper is called from two distinct paths:
+  1. `openvpn_connect()` immediately before the native `connect()` call.
+  2. `phase2()` after TCP/UDP/SOCKS setup when a socket descriptor remains valid.
+- Therefore the defect is not simply “Java always says success”: even if the Android management response is correctly changed to non-ok on protect failure, native `socket.c` still proceeds unless the boolean is propagated and acted on at both call sites. The TCP connect path must not call `connect()` after failed protection. The phase2 path must close/abort the socket setup and report a fatal connection setup error through the engine's existing signal/error flow.
+
+**Patch design (not yet applied):** change `protect_fd_nonlocal()` to return `bool` (local addresses return true; missing management/protect rejection return false or use the project's established fatal path); check the result in both call sites; in `openvpn_connect()` return a deterministic failure before `connect()`; in `phase2()` enter its established teardown/error path before publishing the socket as ready. Add native unit/integration coverage for management response `ok`, `cancel`, management disconnect/interruption, local-address exemption, TCP remote connect, UDP remote setup and SOCKS proxy setup. The exact failure propagation needs to respect this pinned revision's socket and signal conventions; no guessed errno or signal has been inserted.
+
+**Additional observation:** `management_android_control()` itself also ignores the boolean return of `management_query_user_pass()`. Its current cleared-structure behavior makes interruption appear as false in the response comparison, but this is implicit. The patch should explicitly check the query result and return false, making the management contract clear and testable.
+
+Source files inspected:
+- `src/openvpn/socket.c` blob `7c6217af91df225c9baebf86b0c89893df0f6e45`
+- `src/openvpn/manage.c` blob `b88e4b40d72f03ba64b026f050fbef9d2c3c3fc8`
+- `src/openvpn/manage.h` blob `4627448201d2600fad79250376795299bc36b023`
+
+### CI status refresh
+
+- Run `48935821261`, commit `d0b521fc2a6287ce8f1e1a992797ca5292da981b`: **success** (`build-pro`).
+- Run `48935835595`, commit `d76b335e1ca781bc70cb57e1cc5a6951db8fd056` (current branch HEAD at the time of check): **in progress** (`build-pro`).
+- The successful `d0b521f` run verifies that commit only; it does not yet verify the later report-only commit `d76b335`.
