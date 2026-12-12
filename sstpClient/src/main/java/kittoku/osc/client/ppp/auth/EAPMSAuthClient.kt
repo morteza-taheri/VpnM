@@ -59,12 +59,15 @@ internal class EAPMSAuthClient(bridge: SharedBridge) : EAPClient(bridge) {
                 isResultAcceptable = false
                 challengeID = message.identifier
 
-                val challenge = ChapValueNameFiled().let {
-                    it.givenLength = message.payload.size
-                    it.read(ByteBuffer.wrap(message.payload))
-                    it
+                val challenge = try {
+                    ChapValueNameFiled().also {
+                        it.givenLength = message.payload.size
+                        it.read(ByteBuffer.wrap(message.payload))
+                    }
+                } catch (_: Exception) {
+                    null
                 }
-                if (!isValidMSCHAPV2ServerChallenge(challenge.value)) {
+                if (challenge == null || !isValidMSCHAPV2ServerChallenge(challenge.value)) {
                     bridge.controlMailbox.send(
                         ControlMessage(Where.MSCHAPV2, Result.ERR_PARSING_FAILED)
                     )
