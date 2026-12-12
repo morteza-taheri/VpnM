@@ -652,3 +652,14 @@ The ancillary-descriptor cleanup was additionally hardened so RuntimeException f
 
 Follow-up change:
 - 1e6d45202cc1e24c1805ea43c2b6eef04aef8c43 — contain runtime failures during fd protection.
+
+
+### Non-blocking management HOLD rate limiting (2026-12-12)
+
+The management Handler is constructed with OpenVPNService.getMainLooper(). The previous releaseHoldCmd() applied its 3-second rate-limit delay with Thread.sleep(), so a HOLD release triggered from the Handler could block Android's main/UI thread. The delay is now represented by a dedicated cancellable Handler runnable. Management commands are sent after the deferred interval without sleeping; shutdown and SIGUSR1 paths cancel the deferred callback, and the callback itself checks the session shutdown flag.
+
+Changes:
+- 944dd83399e96d5279ee5ab85ba95344b4040302 — defer rate-limited HOLD release without blocking main thread.
+- 3334fe52c49fe134705135c3d7591670d178bf48 — preserve exact management command newline framing after the refactor.
+
+Validation: CI is pending. Runtime checks should verify the UI remains responsive during repeated HOLD releases, the 3-second deferral preserves expected reconnect behaviour, and stop/SIGUSR1 cancels deferred writes.
