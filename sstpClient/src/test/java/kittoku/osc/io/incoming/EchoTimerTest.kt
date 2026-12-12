@@ -11,7 +11,7 @@ class EchoTimerTest {
     fun sendsEchoOnlyOnceWhileWaitingForReply() = runBlocking {
         var now = 100L
         var sent = 0
-        val timer = EchoTimer(20L, { sent++ }, { now })
+        val timer = EchoTimer(20L, { now }, { sent++ })
 
         timer.tick()
         now = 120L
@@ -27,7 +27,7 @@ class EchoTimerTest {
     fun timesOutAfterEchoHasGoneUnanswered() = runBlocking {
         var now = 0L
         var sent = 0
-        val timer = EchoTimer(20L, { sent++ }, { now })
+        val timer = EchoTimer(20L, { now }, { sent++ })
 
         timer.tick()
         now = 20L
@@ -43,7 +43,7 @@ class EchoTimerTest {
     fun receivedTrafficResetsPendingEchoAndDeadline() = runBlocking {
         var now = 0L
         var sent = 0
-        val timer = EchoTimer(20L, { sent++ }, { now })
+        val timer = EchoTimer(20L, { now }, { sent++ })
 
         timer.tick()
         now = 20L
@@ -61,12 +61,12 @@ class EchoTimerTest {
 
     @Test
     fun clockCanAdvanceAcrossLargeMonotonicValues() = runBlocking {
-        var now = Long.MAX_VALUE - 30L
+        var now = Long.MAX_VALUE - 10L
         var sent = 0
-        val timer = EchoTimer(20L, { sent++ }, { now })
+        val timer = EchoTimer(20L, { now }, { sent++ })
 
         timer.tick()
-        now += 20L
+        now = Long.MIN_VALUE + 9L
         assertTrue(timer.checkAlive())
         assertEquals(1, sent)
     }
