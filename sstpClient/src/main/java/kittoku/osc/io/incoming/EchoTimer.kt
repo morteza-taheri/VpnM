@@ -15,6 +15,10 @@ internal class EchoTimer(
     private var echoSentAt = 0L
     private var isEchoWaited = false
 
+    init {
+        require(interval > 0L) { "Echo interval must be positive" }
+    }
+
     internal suspend fun checkAlive(): Boolean {
         val now = clockMillis()
         if (now - lastTicked < interval) return true
