@@ -199,3 +199,10 @@ A minimal defensive correction is to set the flag only after `System.loadLibrary
 ### CI result for the reachability/source-pin documentation
 
 The documentation commit `0f4366a552e5367ae097db6a4ba7765ce6792ab0` completed Android CI successfully (run `48948757411`). The job ran the app unit tests, routing/SoftEther tests, Android test APK compilation, and debug/release APK builds. This verifies that the documentation-only change does not break the project build; it does **not** validate the missing OpenVPN JNI libraries or the OpenSSL native build described above.
+
+
+### Additional linkage issue: speed-test JNI library has no loader in NativeUtils
+
+The inspected `NativeUtils.java` static initializer loads only `ovpnutil`; `loadOsslUtil()` loads only `osslutil`. There is no corresponding `System.loadLibrary("osslspeedtest")` in this class, despite the declaration of native `getOpenSSLSpeed(String, int)`. The APK also lacks `libosslspeedtest.so` for all inspected ABIs. Therefore simply adding that shared object to `jniLibs` would not, by itself, guarantee that its JNI symbols become available: the library must be explicitly loaded (or its JNI code intentionally linked/loaded through another verified mechanism) before invoking the native method.
+
+This is a second independent integration requirement beyond compiling the target. Before any fix, the repository-wide caller search must establish whether the speed-test method is used at all. If retained, the implementation should add a deterministic loader with the same success-only state handling and thread-safety as the `osslutil` loader, then test both JNI methods on every supported ABI. If truly unused and not part of a supported public API, deprecation/removal can be evaluated separately after compatibility review.
