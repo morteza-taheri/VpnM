@@ -20,7 +20,7 @@ internal fun isValidMSCHAPV2SuccessMessage(message: ByteArray, expected: ByteArr
     if (expected.size != 42 || message.size < expected.size) return false
     if (!message.copyOfRange(0, expected.size).contentEquals(expected)) return false
     if (message.size == expected.size) return true
-    if (message.size < expected.size + 3) return false
+    if (message.size <= expected.size + 3) return false
 
     val suffixPrefix = " M=".toByteArray(Charsets.US_ASCII)
     if (!message.copyOfRange(expected.size, expected.size + suffixPrefix.size).contentEquals(suffixPrefix)) {
