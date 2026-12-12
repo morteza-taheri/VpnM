@@ -113,7 +113,9 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
         val bytes = response.toByteBuffer().array()
         responseCache.storeResponse(bytes)
         lastResponseIdentifier = response.id
-        if (response.type != EAP_TYPE_NAK) hasSentNonNakResponse = true
+        // Identity (1) and Notification (2) are pre-method exchanges.
+        // Nak remains legal until the first authentication-method response (type >= 4).
+        if ((response.type.toInt() and 0xFF) >= 4) hasSentNonNakResponse = true
         bridge.sslTerminal!!.send(ByteBuffer.wrap(bytes.copyOf()))
     }
 
