@@ -28,6 +28,10 @@ The Pro Debug APK contains the following OpenVPN runtime components for all four
 
 The APK also packages `libsoftether.so`, `libsoftether_test.so`, `libc++_shared.so`, and AndroidX graphics native libraries. They are separate components and are not substitutes for `libosslutil.so`.
 
+## Active runtime selection
+
+`VpnProfile.doUseOpenVPN3(Context)` currently returns `false` unconditionally (its source comment says `Never use OpenVPN3`). Thus `OpenVPNService` selects the classic OpenVPN 2 process and starts `OpenVpnManagementThread` for the audited app path. The `getOpenVPN3GitVersion()` JNI method and its embedded version string are present in the utility library, but this does not mean the app currently selects the OpenVPN 3 engine.
+
 ## ELF observations
 
 ### `libovpnexec.so`
