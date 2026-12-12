@@ -7,7 +7,7 @@ import subprocess
 import tempfile
 
 ROOT = Path(__file__).resolve().parents[2]
-patch = ROOT / "patches/apply_android_api24_compat.py"
+patch = ROOT / "SoftEtherEngine/patches/apply_android_api24_compat.py"
 source = patch.read_text(encoding="utf-8")
 match = re.search(r'android_encoder = r"""(.*?)"""', source, re.S)
 if not match:
@@ -50,7 +50,7 @@ int main(void)
     expect(L"\u20ac", 4, "\xe2\x82\xac", 3);
 
     /* Invalid Unicode scalar values are replaced, not emitted as malformed UTF-8. */
-    expect(L"\ud800", 4, "\xef\xbf\xbd", 3);
+    expect((wchar_t[]){0xD800, 0}, 4, "\xef\xbf\xbd", 3);
 
     /* SoftEther's size==0 sentinel remains supported. */
     {
