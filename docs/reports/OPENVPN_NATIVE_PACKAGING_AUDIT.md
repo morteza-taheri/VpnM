@@ -410,3 +410,26 @@ Commits:
 - `46150c619c1d2d0eca93025eb4c87a879895305c` — guaranteed management-thread cleanup.
 
 These changes have not yet been validated by CI at the time of this report update. They remain isolated to `audit/openvpn-module-wiring`; no PR or merge was created.
+
+
+### Second runtime hardening patch — OpenVPN 2 runner ownership (2026-12-12)
+
+The classic OpenVPN 2 runner completion path now carries the identity of the exact `OpenVPNThread` instance that finished.
+
+- `OpenVPNService` stores the runner `Runnable` alongside its executing `Thread` before starting it. The runner reference is volatile for safe cross-thread publication and is cleared under `mProcessLock` during teardown.
+- `OpenVPNThread.run()` reports completion with `openvpnStopped(this)` instead of the unscoped callback.
+- The service queues this completion callback on the same `mCommandHandler` used by start requests. When processed, it checks that the completing runner is still the active runner; stale completions are logged and ignored. Because start and completion work is serialized on this handler, an old runner cannot pass the identity check and then race a new start task before teardown.
+- Replacement suppression is now applied only when the old runnable is actually an `OpenVPNThread`. This removes the previous unsafe cast for a non-OpenVPNThread implementation and leaves its own `OpenVPNManagement.stopVPN(true)` contract in control.
+- `mNoProcessExitStatus` is now volatile so the replacement marker written by the service thread is visible to the process runner thread before its finally block decides whether to emit a normal disconnect callback.
+
+**Compatibility boundary:** the no-argument `openvpnStopped()` callback remains for the optional reflected OpenVPN 3 implementation, whose source implementation was not present at the inspected path and whose callback ownership could not be verified in this pass. The currently selected production path is OpenVPN 2 (`VpnProfile.doUseOpenVPN3()` returns false). The OpenVPN 3 callback should be converted to an identity-bearing callback before that engine is enabled. The OpenVPN 2 identity guard is not presented as proof of OpenVPN 3 lifecycle safety.
+
+**Tests and validation:** the null-safe process destruction JVM tests were added. The latest full Android CI build that includes all these changes is queued behind the active workflow run; no successful CI result for the final runner-ownership commits is claimed yet. A physical-device test is still required for rapid server replacement, failed process launch, repeated start/stop, and actual TUN continuity.
+
+Commits:
+- `109d0c9ba264836865e9428824312ce814285681` — store runner identity, guard stale completion, and avoid unsafe replacement cast.
+- `a660643b37b43866caa1019969993192fa3bbaa1` — pass the completing OpenVPN 2 runner identity.
+- `1653e72979e18a0a33f3e9008ede8693823bbed7` — publish replacement marker across threads.
+- `a3b4e265b6e6c9f9f4a420a0708a38d9d77a6e67` — safely publish active runner identity.
+
+All changes remain on `audit/openvpn-module-wiring`. No PR or merge was created; `main` and `feature/softether-native-engine` remain untouched.
