@@ -187,6 +187,9 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
             } catch (_: TimeoutCancellationException) {
                 closeSocketOnFailure()
                 bridge.controlMailbox.send(ControlMessage(Where.SSL, Result.ERR_TIMEOUT))
+            } catch (_: SocketTimeoutException) {
+                closeSocketOnFailure()
+                bridge.controlMailbox.send(ControlMessage(Where.SSL, Result.ERR_TIMEOUT))
             } catch (exception: Exception) {
                 // close() deliberately interrupts blocking socket I/O. Do not
                 // report that expected shutdown as a second connection failure.
