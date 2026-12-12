@@ -215,3 +215,13 @@ The resolver still lives in the app layer and is called by manual connect and Au
 ### CI status note
 
 Run 1286 failed because of the incorrect test expectation described above; the app's ProDebug unit-test task completed successfully, while the dedicated SSTP test task failed that one assertion. The assertion was corrected in commit e76957067d7db743c58b194a4d45fb69df434d10. Follow-up CI runs were started for the corrected test and the additional resolver tests; their results must be checked before calling the branch green.
+
+### Additional DoH response hardening
+
+- DoH query hostnames are URL-encoded before being placed in the query string.
+- Automatic redirects are disabled for the fixed HTTPS resolver endpoints so the request cannot silently move to an unexpected host or scheme.
+- A response that fills the configured body limit and contains further bytes is rejected rather than parsed as a truncated JSON document.
+- A non-zero DNS JSON Status is rejected even if an Answer array is present.
+- Added a unit test for a failed DNS status carrying a syntactically valid A record.
+
+These are parser/request hardening changes only. They do not solve the architectural issue that the resolver is app-scoped, system DNS can block synchronously, and DoH requests are blocking I/O. That remains an explicit service-boundary design task.
