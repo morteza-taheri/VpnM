@@ -8,7 +8,7 @@ import java.nio.ByteBuffer
 
 class ControlPacketBoundsTest {
     private fun control(type: Short, length: Int, attributes: Int = 0): ByteBuffer {
-        return ByteBuffer.allocate(length).apply {
+        return ByteBuffer.allocate(maxOf(length, 8)).apply {
             putShort(SSTP_PACKET_TYPE_CONTROL)
             putShort(length.toShort())
             putShort(type)
