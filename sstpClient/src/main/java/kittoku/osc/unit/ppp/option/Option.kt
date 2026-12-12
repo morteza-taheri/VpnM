@@ -1,6 +1,6 @@
 package kittoku.osc.unit.ppp.option
 
-import kittoku.osc.debug.assertAlways
+import kittoku.osc.debug.ParsingDataUnitException
 import kittoku.osc.extension.toIntAsUByte
 import kittoku.osc.unit.DataUnit
 import java.nio.ByteBuffer
@@ -13,8 +13,18 @@ internal abstract class Option : DataUnit() {
     protected var givenLength = 0
 
     protected open fun readHeader(buffer: ByteBuffer) {
-        assertAlways(type == buffer.get())
+        if (buffer.remaining() < headerSize) {
+            throw ParsingDataUnitException()
+        }
+
+        if (type != buffer.get()) {
+            throw ParsingDataUnitException()
+        }
+
         givenLength = buffer.get().toIntAsUByte()
+        if (givenLength < headerSize || givenLength - headerSize > buffer.remaining()) {
+            throw ParsingDataUnitException()
+        }
     }
 
     protected open fun writeHeader(buffer: ByteBuffer) {
@@ -33,17 +43,12 @@ internal class UnknownOption(unknownType: Byte) : Option() {
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
 
-        val holderSize = givenLength - length
-        assertAlways(holderSize >= 0)
-
-        if (holderSize > 0) {
-            holder = ByteArray(holderSize).also { buffer.get(it) }
-        }
+        val holderSize = givenLength - headerSize
+        holder = ByteArray(holderSize).also { if (holderSize > 0) buffer.get(it) }
     }
 
     override fun write(buffer: ByteBuffer) {
         writeHeader(buffer)
-
         buffer.put(holder)
     }
 }
@@ -57,7 +62,7 @@ internal abstract class OptionPack(private val givenLength: Int) : DataUnit() {
     internal var order: MutableMap<Byte, Int> = mutableMapOf()
 
     override val length: Int
-        get() = allOptions.fold(0) {sum, option -> sum + option.length}
+        get() = allOptions.fold(0) { sum, option -> sum + option.length }
 
     protected abstract fun retrieveOption(buffer: ByteBuffer): Option
 
@@ -73,28 +78,36 @@ internal abstract class OptionPack(private val givenLength: Int) : DataUnit() {
     }
 
     override fun read(buffer: ByteBuffer) {
-        var remaining = givenLength - length
+        if (givenLength < 0 || givenLength > buffer.remaining()) {
+            throw ParsingDataUnitException()
+        }
 
+        var remaining = givenLength
         val currentOrder = mutableMapOf<Byte, Int>()
         val currentUnknownOptions = mutableListOf<UnknownOption>()
-
         var i = 0
-        while (true) {
-            assertAlways(remaining >= 0)
-            if (remaining == 0) {
-                break
+
+        while (remaining > 0) {
+            if (remaining < 2 || buffer.remaining() < 2) {
+                throw ParsingDataUnitException()
             }
 
-            retrieveOption(buffer).also {
-                // if the option type is duplicated, the last option is preferred now
-                currentOrder[it.type] = i
-                remaining -= it.length
+            val optionStart = buffer.position()
+            val option = retrieveOption(buffer)
+            val consumed = buffer.position() - optionStart
 
-                if (it is UnknownOption) {
-                    currentUnknownOptions.add(it)
-                }
-             }
+            // Every option must consume exactly its declared length. This also
+            // prevents zero-progress loops and fixed-size option overreads.
+            if (consumed <= 0 || consumed != option.length || consumed > remaining) {
+                throw ParsingDataUnitException()
+            }
 
+            currentOrder[option.type] = i
+            remaining -= consumed
+
+            if (option is UnknownOption) {
+                currentUnknownOptions.add(option)
+            }
             i++
         }
 
@@ -104,7 +117,6 @@ internal abstract class OptionPack(private val givenLength: Int) : DataUnit() {
 
     override fun write(buffer: ByteBuffer) {
         ensureValidOrder()
-
         allOptions.sortedBy { option -> order[option.type] }.forEach { it.write(buffer) }
     }
 }
