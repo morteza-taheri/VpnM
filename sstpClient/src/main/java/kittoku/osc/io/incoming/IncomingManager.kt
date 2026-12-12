@@ -96,6 +96,10 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
         }
     }
 
+    internal fun markSstpActivity() {
+        sstpTimer.tick()
+    }
+
     internal fun markPppActivity() {
         pppEchoTracker.clear()
         pppTimer.tick()
