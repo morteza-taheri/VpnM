@@ -104,7 +104,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     private boolean stopOpenVPN() {
         // A management instance owns exactly one OpenVPN process. Never stop
         // sockets belonging to another (possibly replacement) session.
-        boolean sendCMD = managmentCommand("signal SIGINT\\n");
+        boolean sendCMD = managmentCommand("signal SIGINT\n");
         // Closing the accepted socket stops this instance's management reader.
         closeSocketQuietly(mSocket);
         // accept() blocks until a client connects. Closing this listener releases
