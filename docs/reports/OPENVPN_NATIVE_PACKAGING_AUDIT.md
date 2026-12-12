@@ -723,3 +723,23 @@ Validation boundary:
 - Device validation remains required for a real OPENTUN handoff, concurrent
   management command traffic, descriptor cleanup after socket write failure, and
   an induced OpenVPN executable startup failure.
+
+
+### OpenVPN process-log flag parsing (2026-12-12)
+
+The OpenVPN process stdout parser used a capturing group repeated around a
+single hexadecimal digit: `([0-9a-f])+`. In Java regex matching, the group
+retains only the final capture, so parsing the flags field silently discarded
+all preceding nibbles. That could suppress fatal/warning/debug flag handling
+and misclassify process log messages. The timestamp separator was also an
+unescaped wildcard. The pattern now captures the complete hexadecimal field
+and requires the literal decimal point. A unit test verifies the complete
+`18000002` flags value and rejects a malformed timestamp separator.
+
+Change:
+- This commit — correct OpenVPN stdout log pattern and add regression coverage.
+
+Validation:
+- Regression test is committed but awaits the queued Android CI run. The
+  parser test validates Java regex behaviour; actual process-log integration
+  still needs a runtime log capture from an OpenVPN 2 process.

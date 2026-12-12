@@ -11,6 +11,8 @@ import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
 
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.fail;
 
 public class OpenVPNThreadStopProcessTest {
@@ -43,6 +45,18 @@ public class OpenVPNThreadStopProcessTest {
             Thread.currentThread().interrupt();
             fail("Unexpected interruption");
         }
+    }
+
+    @Test
+    public void logPatternCapturesAllHexFlagsAndRequiresDecimalTimestampSeparator() {
+        java.util.regex.Matcher matcher = OpenVPNThread.LOG_PATTERN.matcher(
+                "1380308330.240114 18000002 Send to HTTP proxy");
+        assertTrue(matcher.matches());
+        assertEquals("18000002", matcher.group(3));
+        assertEquals(0x18000002, Integer.parseInt(matcher.group(3), 16));
+
+        assertFalse(OpenVPNThread.LOG_PATTERN.matcher(
+                "1380308330x240114 18000002 Send to HTTP proxy").matches());
     }
 
     private static final class TrackingProcess extends Process {

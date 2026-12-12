@@ -37,7 +37,7 @@ public class OpenVPNThread implements Runnable {
     @SuppressLint("SdCardPath")
     private static final String TAG = "OpenVPN";
     // 1380308330.240114 18000002 Send to HTTP proxy: 'X-Online-Host: bla.blabla.com'
-    private static final Pattern LOG_PATTERN = Pattern.compile("(\\d+).(\\d+) ([0-9a-f])+ (.*)");
+    static final Pattern LOG_PATTERN = Pattern.compile("(\\d+)\\.(\\d+) ([0-9a-f]+) (.*)");
     public static final int M_FATAL = (1 << 4);
     public static final int M_NONFATAL = (1 << 5);
     public static final int M_WARN = (1 << 6);
