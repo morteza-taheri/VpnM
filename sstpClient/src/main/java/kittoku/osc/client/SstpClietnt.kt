@@ -36,7 +36,9 @@ import javax.crypto.spec.SecretKeySpec
 
 private const val SSTP_REQUEST_INTERVAL = 60_000L
 private const val SSTP_REQUEST_COUNT = 3
-internal const val SSTP_REQUEST_TIMEOUT = SSTP_REQUEST_INTERVAL * SSTP_REQUEST_COUNT
+// Leave a small scheduling margin so Controller does not time out at
+// the same instant the final request window reports exhaustion.
+internal const val SSTP_REQUEST_TIMEOUT = SSTP_REQUEST_INTERVAL * SSTP_REQUEST_COUNT + 5_000L
 
 private class HashSetting(hashProtocol: Byte) {
     val cmacSize: Short // little endian
