@@ -114,7 +114,13 @@ internal class Ipv6cpClient(bridge: SharedBridge) : ConfigClient<Ipv6cpConfigure
     }
 
     override suspend fun tryAcceptClientNak(nak: Ipv6cpConfigureFrame) {
-        val suggested = nak.options.identifierOption?.identifier ?: return
+        val suggested = nak.options.identifierOption?.identifier
+        if (suggested == null) {
+            bridge.controlMailbox.send(
+                ControlMessage(Where.IPV6CP_IDENTIFIER, Result.ERR_OPTION_REJECTED)
+            )
+            return
+        }
         val previousSuggestion = lastPeerNakSuggestion
         if (shouldAdoptIpv6cpNakSuggestion(suggested, bridge.currentIPv6, previousSuggestion)) {
             suggested.copyInto(bridge.currentIPv6)
