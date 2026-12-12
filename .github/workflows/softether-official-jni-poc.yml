@@ -47,6 +47,10 @@ jobs:
         working-directory: vpnm
         run: python3 SoftEtherEngine/tests/test_android_session_teardown_patch.py
 
+      - name: Test partial native runtime initialization cleanup patch
+        working-directory: vpnm
+        run: python3 SoftEtherEngine/tests/test_android_runtime_lifecycle_patch.py
+
       - name: Checkout pinned official SoftEther source
         uses: actions/checkout@v7
         with:
@@ -64,6 +68,7 @@ jobs:
           python3 ../vpnm/SoftEtherEngine/patches/apply_android_session_teardown.py --upstream .
           python3 ../vpnm/SoftEtherEngine/patches/apply_android_cfg_no_banner.py --upstream .
           python3 ../vpnm/SoftEtherEngine/patches/apply_android_cfg_runtime_probe.py --upstream .
+          python3 ../vpnm/SoftEtherEngine/patches/apply_android_runtime_lifecycle.py --upstream .
           python3 ../vpnm/SoftEtherEngine/patches/apply_android_unix_alert_diagnostics.py
           python3 ../vpnm/SoftEtherEngine/patches/apply_android_mayaqua_init_diagnostics.py
           python3 ../vpnm/SoftEtherEngine/patches/apply_android_string_library_diagnostics.py
