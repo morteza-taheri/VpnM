@@ -14,6 +14,8 @@ import javax.crypto.Cipher
 import javax.crypto.spec.SecretKeySpec
 
 
+internal fun isValidMSCHAPV2ServerChallenge(value: ByteArray): Boolean = value.size == 16
+
 internal class MSCHAPV2Client(private val bridge: SharedBridge) {
     private val serverChallenge = ByteArray(16)
     private val clientChallenge = ByteArray(16)
@@ -21,6 +23,7 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
     private val clientResponse = ByteArray(24)
 
     internal fun processChallenge(challenge: ChapValueNameFiled): ChapValueNameFiled {
+        require(isValidMSCHAPV2ServerChallenge(challenge.value)) { "MS-CHAPv2 server challenge must be exactly 16 bytes" }
         challenge.value.copyInto(serverChallenge)
 
         prepareClientResponse()
