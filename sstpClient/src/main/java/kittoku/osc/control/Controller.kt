@@ -43,6 +43,8 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 
 
+internal fun canContinueAfterIpv6cpSkip(ipv4Enabled: Boolean): Boolean = ipv4Enabled
+
 internal class Controller(
     internal val bridge: SharedBridge,
     /**
@@ -206,9 +208,18 @@ internal class Controller(
                             incomingManager!!.unregisterMailbox(it)
                         }
                         Ipv6cpOutcome.SKIPPED -> {
-                            // Server does not support IPv6CP; keep the connection IPv4-only.
                             it.cancel()
                             incomingManager!!.unregisterMailbox(it)
+                            if (!canContinueAfterIpv6cpSkip(bridge.PPP_IPv4_ENABLED)) {
+                                bridge.controlMailbox.send(
+                                    ControlMessage(
+                                        Where.IPv6,
+                                        Result.ERR_INVALID_ADDRESS,
+                                        "IPv6CP did not open and IPv4 is disabled; no usable network protocol remains"
+                                    )
+                                )
+                                return@launch
+                            }
                             bridge.service.logWriter?.report("IPv6CP not supported by server; continuing with IPv4-only")
                         }
                         Ipv6cpOutcome.ABORTED -> return@launch
