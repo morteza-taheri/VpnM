@@ -1,4 +1,4 @@
-# Builds the isolated consumer APK containing the diagnostic activity and official JNI runtime.
+# Builds the isolated consumer APK with the pinned official JNI runtime and VpnM lifecycle patches.
 name: SoftEther official JNI library build-inclusion POC
 
 on:
