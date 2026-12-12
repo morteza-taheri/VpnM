@@ -10,6 +10,8 @@ class MSCHAPV2SuccessMessageValidationTest {
     @Test
     fun acceptsExactAuthenticatorResponseAndOptionalRfcMessage() {
         assertTrue(isValidMSCHAPV2SuccessMessage(expected, expected))
+        val lowercaseHex = ("S=" + "a".repeat(40)).toByteArray(Charsets.US_ASCII)
+        assertTrue(isValidMSCHAPV2SuccessMessage(lowercaseHex, expected))
         assertTrue(
             isValidMSCHAPV2SuccessMessage(
                 (String(expected, Charsets.US_ASCII) + " M=Authentication succeeded").toByteArray(Charsets.US_ASCII),
