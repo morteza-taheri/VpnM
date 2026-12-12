@@ -309,3 +309,7 @@ The common PPP frame decoder now validates:
 Invalid values raise `ParsingDataUnitException`. Added tests for a valid minimal LCP frame, truncated header, wrong SSTP packet type, too-short outer length and inconsistent embedded PPP length.
 
 This hardens the shared PPP control-frame boundary, but SSTP control-packet and attribute decoders still contain assertion-based validation and remain a separate follow-up. CI must pass on the latest branch head before this pass is marked verified.
+
+### Fixed-size IPCP/IPv6CP option length checks
+
+A follow-up review of the shared option decoder found that fixed-size IPCP address and IPv6CP interface-identifier options also needed to compare their declared wire length with their fixed payload size. Both now reject a mismatched length before reading the payload. The shared option-pack boundary additionally requires the number of bytes consumed to equal both the declared option length and the decoded option's actual length. Added malformed-length tests for both option families.
