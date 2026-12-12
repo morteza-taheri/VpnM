@@ -9,6 +9,7 @@ on:
       - ".github/workflows/softether-official-jni-poc.yml"
       - "SoftEtherEngine/android/**"
       - "SoftEtherEngine/patches/**"
+      - "SoftEtherEngine/tests/**"
       - "SoftEtherEngine/vcpkg-triplets/**"
       - "SoftEtherEngine/UPSTREAM.lock"
   workflow_dispatch:
@@ -37,6 +38,10 @@ jobs:
         with:
           path: vpnm
           persist-credentials: false
+
+      - name: Test Android UTF-8 conversion boundaries
+        working-directory: vpnm
+        run: python3 SoftEtherEngine/tests/test_android_wide_to_utf8.py
 
       - name: Checkout pinned official SoftEther source
         uses: actions/checkout@v7
