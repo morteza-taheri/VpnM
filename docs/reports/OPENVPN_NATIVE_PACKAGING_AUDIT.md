@@ -128,3 +128,44 @@ The `osslutilloaded` flag ordering defect remains: set the loaded flag only afte
 - `vpnLib/src/main/java/de/blinkt/openvpn/core/OpenVPNThread.java`
 - `vpnLib/build.gradle`
 - Pro Debug APK native library entries and ELF dynamic symbols/strings for all four ABIs.
+
+
+## Additional reachability and source-pin checks (2026-12-12)
+
+### Focused Java/Kotlin call-site trace
+
+The following app entry points and user-facing screens were fetched and searched for `NativeUtils`, `getOpenSSLVersion`, `getOpenSSLSpeed`, `OpenSSL`, and `osslutil`:
+
+- `app/src/main/java/vn/unlimit/vpngate/App.kt`
+- `app/src/main/java/vn/unlimit/vpngate/activities/MainActivity.kt`
+- `app/src/main/java/vn/unlimit/vpngate/activities/DetailActivity.kt`
+- `app/src/main/java/vn/unlimit/vpngate/ui/AppRoot.kt`
+- `app/src/main/java/vn/unlimit/vpngate/ui/screens/about/AboutScreen.kt`
+- `app/src/main/java/vn/unlimit/vpngate/ui/screens/detail/DetailScreen.kt`
+- `app/src/main/java/vn/unlimit/vpngate/ui/screens/settings/SettingsScreen.kt`
+- `app/src/main/java/vn/unlimit/vpngate/ui/screens/status/StatusScreen.kt`
+- `app/src/main/java/vn/unlimit/vpngate/ui/screens/status/StatusViewModel.kt`
+
+No matching reference was found in those files. Within the vpnLib source files examined in the same pass, the only non-declaration use found was `VpnProfile` calling `NativeUtils.getNativeAPI()`; that call resolves to the already-exported `libovpnutil.so` method and is unrelated to OpenSSL. The two optional OpenSSL JNI methods remain declarations plus their own wrapper/loader in `NativeUtils.java`.
+
+**Important limitation:** this is a focused reachability check, not yet a complete whole-repository proof. It does not rule out reflection, generated code, Java/Kotlin call sites in app files not in the list above, or external consumers of the library API. Therefore no API removal is authorized by this evidence alone. The safe present conclusion is that the missing libraries are not referenced by the principal app entry points and screens inspected, while repository-wide dead-code status remains open.
+
+### Exact upstream submodule pins
+
+The official v0.7.65 superproject tree records these gitlink revisions:
+
+| Component | Pinned commit |
+|---|---|
+| OpenVPN 2 source | `566ebc9f23259f5d55a8cc763c761073090f0595` |
+| OpenVPN 3 source | `c4f61851e119dbe4cd57521a7ff4b0e5805fa65e` |
+| OpenSSL source | `19a1b558a09892381199b2d1484fe1c0ba6d76cf` |
+| mbedTLS source | `b1c8e41ae3b36a9a88e0cbee10ed38a577b54726` |
+| asio | `8806a6803cde7054c3049d3666d3ec36786568c5` |
+| lz4 | `5ff839680134437dbf4678f3d0c7b371d84f4964` |
+| fmt | `1be298e1bd68957e4cd352e1f676f00e07dcfb57` |
+
+The v0.7.65 `.gitmodules` file confirms that OpenSSL is a distinct submodule at `main/src/main/cpp/openssl`, not merely a set of headers supplied by the VpnM SoftEther build. The CMake file links `osslutil` and `osslspeedtest` against the OpenSSL `crypto` and `ssl` targets. This pins the source graph needed for a reproducible repair; it does **not** yet prove that the current VpnM native binaries were built from this OpenSSL revision.
+
+### Build implication
+
+The upstream CMake defines `osslutil` independently and defines `osslspeedtest` outside the skeleton-output configuration. A correct restoration must preserve the upstream configuration and build conditions, not simply copy two outputs from an unrelated build. The OpenSSL gitlink above is now the required provenance anchor for any future native build experiment.
