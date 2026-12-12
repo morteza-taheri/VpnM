@@ -369,3 +369,7 @@ Added the RFC 2759 Section 9 known-answer test using the published `User` / `cli
 Server Success-message validation now requires the exact 42-byte `S=` authenticator response and permits only the RFC-style optional ` M=` printable-text suffix. Arbitrary trailing bytes and malformed suffixes are rejected. Unit tests cover both accepted forms and malformed extensions.
 
 CI must pass before these changes are considered verified. Username/domain normalization and end-to-end credential interoperability remain explicit follow-up items; the RFC vector uses a simple username without a Windows domain prefix.
+
+### Outgoing EOF shutdown propagation
+
+A final lifecycle check found that returning from the TUN reader on EOF could leave the sender coroutine suspended forever on the rendezvous channel. The retrieval side now closes the channel on EOF from either alternating buffer path, and the sender uses a close-aware receive so it exits cleanly. Explicit service cancellation remains idempotent because closing an already-closed channel is safe.
