@@ -38,7 +38,10 @@ internal class Ipv6cpOptionPack(givenLength: Int = 0) : OptionPack(givenLength) 
 
     override fun retrieveOption(buffer: ByteBuffer): Option {
         val option = when (val type = buffer.probeByte(0)) {
-            OPTION_TYPE_IPv6CP_IDENTIFIER -> Ipv6cpIdentifierOption().also { identifierOption = it }
+            OPTION_TYPE_IPv6CP_IDENTIFIER -> {
+                if (identifierOption != null) throw ParsingDataUnitException()
+                Ipv6cpIdentifierOption().also { identifierOption = it }
+            }
 
             else -> UnknownOption(type)
         }
