@@ -15,6 +15,13 @@ internal class ChapMSCHAPV2Client(bridge: SharedBridge) : ChapClient(bridge) {
     private val authClient = MSCHAPV2Client(bridge)
 
     override suspend fun responseChallenge(challenge: ChapChallenge) {
+        if (!isValidMSCHAPV2ServerChallenge(challenge.valueName.value)) {
+            bridge.controlMailbox.send(
+                ControlMessage(Where.MSCHAPV2, Result.ERR_PARSING_FAILED)
+            )
+            return
+        }
+
         ChapResponse().also {
             it.id = challengeID
             it.valueName = authClient.processChallenge(challenge.valueName)
