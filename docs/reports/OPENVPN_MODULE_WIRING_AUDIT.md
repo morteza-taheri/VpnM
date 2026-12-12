@@ -316,3 +316,29 @@ The Java/Kotlin management source is present in VpnM, but the corresponding pinn
 Relevant VpnM source files at the audited HEAD:
 - `vpnLib/src/main/java/de/blinkt/openvpn/core/OpenVpnManagementThread.java` (blob `77c80b14d38e04e1f04510acce43ec5d5aad9529`)
 - `vpnLib/src/main/java/de/blinkt/openvpn/core/OpenVPNService.java` (blob `c7a10bd8e114e80518f5583ce0916e74f22e39d9`)
+
+
+## OVN-13 connection-failure classification guard and final CI artifacts — 2026-12-12
+
+A further caller-level check changes the native patch acceptance criteria:
+
+- `openvpn_connect()` currently calls `protect_fd_nonlocal()` before `connect()`, but the helper is `void` and the management result is ignored.
+- `socket_connect()` treats every nonzero return from `openvpn_connect()` as a TCP connection failure: it closes the socket and registers `SIGUSR1` with the exact text `connection-failed`. In this pinned revision, `register_signal()` maps that text to `SIG_SOURCE_CONNECTION_FAILED`.
+- Therefore, a naive patch that returns an arbitrary nonzero errno for Android `VpnService.protect()` failure would flow into the existing connection-failed classification. That would incorrectly conflate a local Android protection failure with a remote endpoint failure and may contaminate server/protocol health accounting.
+- The later `link_socket_init_phase2()` protection check is also before `phase2_set_socket_flags()` and `linksock_print_addr()`; it must abort socket publication on failure. It is distinct from the earlier pre-connect check and may protect the same TCP socket again. UDP sockets and UDP-over-SOCKS data sockets rely on this later check; the SOCKS TCP control socket uses the pre-connect path.
+
+**Updated implementation gate:** do not implement protection failure as a generic nonzero `openvpn_connect()` status unless the caller is also changed to preserve a distinct local-failure classification. The patch must explicitly distinguish (a) DNS/remote/connect failures from (b) local descriptor transfer/protection failures, and tests must prove the latter cannot create a remote-server bad verdict, consume a remote retry budget, or silently become a timeout. A dedicated internal result/signal or explicit management-to-app local-error path is preferable to overloading `SIGUSR1 connection-failed`. The exact propagation route still needs an end-to-end source trace through OpenVPNService status delivery and AutoModeController outcome mapping before code is changed.
+
+### CI run and artifacts
+
+The latest branch HEAD `9cf340817bae6769b5cf2790f1a3ada084831eb2` passed workflow run `48939725053` (`build-pro`, success). Its completed steps include unit tests, split-routing and SoftEther unit tests, app/SoftEther instrumentation compilation, Pro Debug APK, ARM64 Android 8+ Debug APK, Pro Release APK, signed ARM64 Android 8+ Pro Release APK, and unit-test report upload. Available artifacts at run completion:
+- `apk-pro` (artifact `16602935362`)
+- `vpnm-pro-debug-apk` (artifact `16602795187`)
+- `vpnm-pro-arm64-android8-release-apk` (artifact `16602711759`)
+- `unit-test-reports` (artifact `16602666212`)
+- `vpnm-pro-arm64-android8-debug-apk` (artifact `16602502145`)
+- `softether-instrumentation-apks` (artifact `16601574641`)
+
+The preceding run `48939632485` on commit `4520cab500a734b8bcffbf7f63dea98389481ee4` failed at Unit tests because Gradle could not resolve `org.gradle.toolchains.foojay-resolver-convention:1.0.0` from the configured plugin repositories. The newer HEAD run succeeded, so the failure is recorded as a transient dependency-resolution/build-environment failure rather than a code regression. A separate older run `48938243528` also succeeded on the previous report commit.
+
+The GitHub Actions build does not build the missing pinned OpenVPN C sources from this VpnM tree and does not test PROTECTFD behavior. No APK has been installed or runtime-tested as part of this audit step.
