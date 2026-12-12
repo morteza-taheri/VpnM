@@ -400,6 +400,26 @@ class SstpVpnService : VpnService() {
         }
     }
 
+    /**
+     * Atomically validates a delayed reconnect and installs its controller.
+     * The generation check and increment must share the same monitor as
+     * beginSessionGeneration(); otherwise an explicit CONNECT can slip between
+     * the check and initializeClient(), letting an obsolete reconnect replace
+     * the user's newer session.
+     */
+    @Synchronized
+    private fun initializeClientIfCurrent(expectedGeneration: Int) {
+        if (sessionGeneration.get() != expectedGeneration) {
+            Log.d(
+                "SstpVpnService",
+                "Skipping reconnect initialization for stale session $expectedGeneration",
+            )
+            return
+        }
+
+        initializeClient(beginSessionGeneration())
+    }
+
     private fun resetLogWriterForNewSession() {
         val previous = logWriter
         logWriter = null
@@ -485,7 +505,7 @@ class SstpVpnService : VpnService() {
                     logWriter?.report("Skipping stale reconnect from session $scheduledGeneration")
                     return@launch
                 }
-                initializeClient()
+                initializeClientIfCurrent(scheduledGeneration)
             } catch (_: CancellationException) { }
             finally {
                 // A stale reconnect must not dismiss the notification owned
