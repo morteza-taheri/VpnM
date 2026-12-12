@@ -867,6 +867,15 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                 mProfile.writeConfigFileOutput(this, ((OpenVPNThread) processThread).getOpenVPNStdin());
             } catch (IOException | ExecutionException | InterruptedException e) {
                 VpnStatus.logException("Error generating config file", e);
+                // The process and management reader have already been started.
+                // Tear down this partially initialized session before clearing
+                // service references, otherwise a failed config write can leave
+                // an OpenVPN process waiting on stdin and a blocked accept/read.
+                ((OpenVPNThread) processThread).stopProcess();
+                OpenVPNManagement failedManagement = mManagement;
+                if (failedManagement != null) {
+                    failedManagement.stopVPN(false);
+                }
                 endVpnService();
                 return;
             }
