@@ -742,7 +742,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             socket.setFileDescriptorsForSend(new FileDescriptor[]{fdToSend});
             return managmentCommand(cmd);
         } catch (InvocationTargetException | NoSuchMethodException | IllegalAccessException |
-                 IOException | RuntimeException exp) {
+                 RuntimeException exp) {
             VpnStatus.logException("Could not send fd over management socket", exp);
             return false;
         } finally {
@@ -751,7 +751,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             if (descriptorMayBeQueued && socket != null) {
                 try {
                     socket.setFileDescriptorsForSend(null);
-                } catch (IOException | RuntimeException cleanupError) {
+                } catch (RuntimeException cleanupError) {
                     VpnStatus.logException("Could not clear pending management fd", cleanupError);
                 }
             }
