@@ -64,6 +64,7 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
     protected var isResultAcceptable = false
     private val responseCache = EapResponseCache()
     private var lastResponseIdentifier: Byte? = null
+    private var outstandingRequestIdentifier: Byte? = null
     private var hasSentMethodResponse = false
     private var jobAuth: Job? = null
 
@@ -74,8 +75,10 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
                     is EAPRequest -> {
                         val requestBytes = received.toByteBuffer().array()
                         val cachedResponse = responseCache.beginRequest(requestBytes)
+                        outstandingRequestIdentifier = received.id
                         if (cachedResponse != null) {
                             bridge.sslTerminal!!.send(ByteBuffer.wrap(cachedResponse))
+                            outstandingRequestIdentifier = null
                             continue
                         }
 
@@ -93,7 +96,8 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
                     }
 
                     is EAPResultFrame -> {
-                        if (matchesEapResultIdentifier(received.id, lastResponseIdentifier)) {
+                        if (outstandingRequestIdentifier == null &&
+                            matchesEapResultIdentifier(received.id, lastResponseIdentifier)) {
                             when (received) {
                                 is EAPSuccess -> {
                                     // Success is valid only after the method's mutual
@@ -122,7 +126,10 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
     protected suspend fun sendResponse(response: EAPResponse) {
         val bytes = response.toByteBuffer().array()
         responseCache.storeResponse(bytes)
-        lastResponseIdentifier = response.id
+        if (response.id == outstandingRequestIdentifier) {
+            lastResponseIdentifier = response.id
+            outstandingRequestIdentifier = null
+        }
         // Identity (1) and Notification (2) are pre-method exchanges.
         // Nak remains legal until the first authentication-method response (type >= 4).
         if (isEapAuthenticationMethodResponse(response.type)) hasSentMethodResponse = true
