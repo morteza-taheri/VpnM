@@ -683,3 +683,9 @@ Change:
 - 4e01f78ab53f03db3169fb387b41a4e1fc7be46e — contain malformed management command failures.
 
 Validation: CI is pending. Add parser tests for truncated LOG/HOLD/PROXY messages, invalid numeric fields, and a malformed line followed by a valid command; verify no credential-bearing raw line is written to logs.
+
+
+A follow-up review preserved the prior HOLD semantics: signalusr1() cancels the original retry timer but does not cancel a rate-limited HOLD release already deferred by releaseHoldCmd(). Only session shutdown cancels that deferred release. This avoids leaving OpenVPN in HOLD when a signal arrives during the non-blocking delay.
+
+Follow-up change:
+- 5c59d9c47f7223d0d0c2e1b355857595d8825c6d — preserve deferred HOLD release across signal handling.
