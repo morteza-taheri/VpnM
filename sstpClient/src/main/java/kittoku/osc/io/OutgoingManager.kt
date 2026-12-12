@@ -4,6 +4,7 @@ import kittoku.osc.ControlMessage
 import kittoku.osc.Result
 import kittoku.osc.SharedBridge
 import kittoku.osc.Where
+import kittoku.osc.io.incoming.isValidIPDatagram
 import kittoku.osc.unit.ppp.PPP_HDLC_HEADER
 import kittoku.osc.unit.ppp.PPP_PROTOCOL_IP
 import kittoku.osc.unit.ppp.PPP_PROTOCOL_IPv6
@@ -75,15 +76,20 @@ internal class OutgoingManager(private val bridge: SharedBridge) {
 
     private suspend fun load(packet: ByteBuffer): Boolean { // true if data protocol is enabled
         val payloadSize = packet.remaining()
-        val header = packet.getInt(0)
-        val protocol = when (header and IP_VERSION_MASK) {
-            IPv4_VERSION_HEADER -> {
+        if (payloadSize < 1) {
+            bridge.controlMailbox.send(ControlMessage(Where.OUTGOING, Result.ERR_INVALID_PACKET_SIZE))
+            return false
+        }
+
+        val firstByte = packet.get(packet.position()).toInt() and 0xFF
+        val protocol = when (firstByte ushr 4) {
+            4 -> {
                 if (!bridge.PPP_IPv4_ENABLED) return false
 
                 PPP_PROTOCOL_IP
             }
 
-            IPv6_VERSION_HEADER -> {
+            6 -> {
                 if (!bridge.PPP_IPv6_ENABLED) return false
 
                 PPP_PROTOCOL_IPv6
@@ -94,6 +100,11 @@ internal class OutgoingManager(private val bridge: SharedBridge) {
 
                 return false
             }
+        }
+
+        if (!isValidIPDatagram(protocol, packet, packet.position(), payloadSize)) {
+            bridge.controlMailbox.send(ControlMessage(Where.OUTGOING, Result.ERR_INVALID_PACKET_SIZE))
+            return false
         }
 
         mainBuffer.putShort(SSTP_PACKET_TYPE_DATA)
