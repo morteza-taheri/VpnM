@@ -616,3 +616,14 @@ This is a source-level lifecycle correction. Actual Android main-looper ordering
 The management `NEED-OK: PROTECTFD` handler previously called Android `VpnService.protect(fd)`, logged a warning if it returned false, but still sent the default `needok 'PROTECTFD' ok` response. That acknowledged success even though the socket might remain subject to the VPN route, risking a routing loop or broken tunnel transport.
 
 The handler now propagates the actual protection result into the management acknowledgement: `ok` only when `protect()` succeeds, otherwise `cancel`. Missing ancillary descriptors and reflection/protection exceptions also fail closed and produce `cancel`. The descriptor is still closed in all non-null cases. The asynchronous `PROTECTFD:` event path now reports a missing descriptor explicitly. A pure unit test covers both acknowledgement mappings.
+
+
+### OVN-26 — Explicitly stop the child process when the Android service is destroyed
+
+**Status: correction applied; CI pending.**
+
+The previous `onDestroy()` path sent a best-effort management SIGINT but did not invoke the bounded process-stop path. If destruction occurred while the OpenVPN 2 process was starting and the management client had not connected yet, the listener could be closed without delivering SIGINT and the child process could outlive the service.
+
+The service now publishes its no-more-starts state while holding `mProcessLock`, snapshots management, stops management outside the lock, and then calls `forceStopOpenVpnProcess()` to destroy the exact OpenVPN 2 child and perform the bounded thread join. Process startup publication uses the same lock and checks the revocation/destruction flag: either startup publishes the runner before teardown snapshots it, or startup is rejected and its management listener is stopped. This closes the start-vs-destroy interleaving without waiting or socket I/O under `mProcessLock`.
+
+Device process-lifecycle behavior remains subject to real Android validation; CI can validate compilation and unit tests but cannot prove the OS-level child-process behavior.

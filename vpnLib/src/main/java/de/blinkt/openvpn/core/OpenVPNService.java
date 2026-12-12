@@ -867,12 +867,26 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             processThread = new OpenVPNThread(this, argv, nativeLibraryDirectory, tmpDir);
         }
 
+        boolean processStarted = false;
         synchronized (mProcessLock) {
-            // Keep the Runnable identity paired with its executing Thread. The
-            // completion callback uses this identity to reject stale sessions.
-            mOpenVPNThread = processThread;
-            mProcessThread = new Thread(processThread, "OpenVPNProcessThread");
-            mProcessThread.start();
+            // onDestroy() publishes revocation under this same lock. Either the
+            // runner is fully published before teardown snapshots it, or this
+            // start is rejected and its management listener is closed below.
+            if (!mVpnPermissionRevoked) {
+                // Keep the Runnable identity paired with its executing Thread.
+                // Completion rejects stale sessions using this exact identity.
+                mOpenVPNThread = processThread;
+                mProcessThread = new Thread(processThread, "OpenVPNProcessThread");
+                mProcessThread.start();
+                processStarted = true;
+            }
+        }
+        if (!processStarted) {
+            OpenVPNManagement rejectedManagement = mManagement;
+            if (rejectedManagement != null)
+                rejectedManagement.stopVPN(false);
+            endVpnService();
+            return;
         }
 
         if (!useOpenVPN3) {
@@ -1000,14 +1014,21 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
 
     @Override
     public void onDestroy() {
+        final OpenVPNManagement management;
         synchronized (mProcessLock) {
-            if (mProcessThread != null) {
-                OpenVPNManagement management = mManagement;
-                if (management != null) {
-                    management.stopVPN(true);
-                }
-            }
+            // Prevent a queued/in-flight start from publishing a new process
+            // after this service begins destruction.
+            mVpnPermissionRevoked = true;
+            management = mManagement;
         }
+
+        if (management != null)
+            management.stopVPN(true);
+
+        // Management SIGINT is best-effort and may not reach a process whose
+        // management socket never connected. Always destroy/join the exact
+        // published runner before this service drops its references.
+        forceStopOpenVpnProcess();
 
         final DeviceStateReceiver receiverToUnregister;
         synchronized (mDeviceStateReceiverLock) {
