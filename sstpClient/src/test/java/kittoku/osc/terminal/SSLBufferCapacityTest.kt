@@ -23,4 +23,12 @@ class SSLBufferCapacityTest {
             // Expected: callers must fail closed instead of reading zero bytes.
         }
     }
+
+    @Test
+    fun detectsExpiredAbsoluteSetupDeadline() {
+        assertEquals(true, isSetupDeadlineExceeded(100L, 100L))
+        assertEquals(true, isSetupDeadlineExceeded(100L, 101L))
+        assertEquals(false, isSetupDeadlineExceeded(100L, 99L))
+        assertEquals(false, isSetupDeadlineExceeded(0L, Long.MAX_VALUE))
+    }
 }
