@@ -178,3 +178,24 @@ The pinned OpenSSL submodule is `schwabe/platform_external_openssl` at commit `1
 This is a more precise native-build requirement than “use OpenSSL headers”: a repair must use the pinned fork/revision and its CMake source list/configuration, including the provider sources required by `sslspeed.c`. Substituting a system OpenSSL, an arbitrary NDK package, or a different OpenSSL release would not reproduce the official v0.7.65 build graph.
 
 **Still unverified:** the exact OpenSSL build configuration and compiler flags embedded in the already-shipped `libopenvpn.so` artifacts have not been independently reproduced. The pinned source graph is a provenance target for the missing optional JNI artifacts, not proof that a newly built pair will be binary-compatible until tested against the app's shipped core and all four ABIs.
+
+
+### CI naming collision resolved: existing “Build OpenSSL headers” is not the OpenVPN JNI build
+
+The current `.github/workflows/android-ci.yml` step named **Build OpenSSL headers** runs:
+
+```sh
+cd SoftEtherClient/src/main/cpp && ./build-openssl-android.sh --headers-only
+```
+
+This builds headers for the separate `SoftEtherClient` native module. It does not enter `vpnLib`, does not configure the pinned `ics-openvpn v0.7.65` CMake project, and does not produce or validate `libosslutil.so` or `libosslspeedtest.so`. The same CI job successfully builds the app and packages APKs while those two libraries remain absent, confirming that the current build has no packaging-time gate for these optional JNI entry points.
+
+### Loader-state defect in NativeUtils
+
+`NativeUtils.loadOsslUtil()` currently sets `osslutilloaded = true` **before** calling `System.loadLibrary("osslutil")`. If loading throws (as it will when the library is absent), the flag remains true and later calls skip the loader attempt. This does not create the missing library, but it makes the failure state sticky for the process and prevents a later retry if the library becomes available through a corrected packaging/test environment.
+
+A minimal defensive correction is to set the flag only after `System.loadLibrary` returns successfully, and to make the state safely published if calls can occur from multiple threads (e.g. synchronize the loader or use a suitable atomic/volatile state). No code change is made yet because the complete caller/reachability and compatibility review remains open; the missing JNI library is still the primary defect.
+
+### CI result for the reachability/source-pin documentation
+
+The documentation commit `0f4366a552e5367ae097db6a4ba7765ce6792ab0` completed Android CI successfully (run `48948757411`). The job ran the app unit tests, routing/SoftEther tests, Android test APK compilation, and debug/release APK builds. This verifies that the documentation-only change does not break the project build; it does **not** validate the missing OpenVPN JNI libraries or the OpenSSL native build described above.
