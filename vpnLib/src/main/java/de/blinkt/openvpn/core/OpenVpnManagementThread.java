@@ -170,12 +170,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         byte[] buffer = new byte[2048];
         //	mSocket.setSoTimeout(5); // Setting a timeout cannot be that bad
 
-        String pendingInput = "";
-        synchronized (active) {
-            active.add(this);
-        }
-
-        try {
+        String pendingInput = "";try {
             // Wait for a client to connect
             mSocket = mServerSocket.accept();
             InputStream instream = mSocket.getInputStream();
@@ -218,13 +213,10 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             String message = e.getMessage();
             if (!"socket closed".equals(message) && !"Connection reset by peer".equals(message))
                 VpnStatus.logException(e);
-        } finally {
-            // EOF, socket errors, and normal stop must all unregister this exact
-            // management session. Ancillary descriptors retain their existing owner.
-            synchronized (active) {
-                active.remove(this);
-            }
-            closeSocketQuietly(mSocket);
+        } finally {            // EOF, socket errors, and normal stop all close only this
+            // management instance's sockets. Ancillary descriptors retain
+            // their existing owner.
+closeSocketQuietly(mSocket);
             closeServerSocketQuietly(mServerSocket);
         }
     }
