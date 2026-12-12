@@ -187,7 +187,7 @@ jobs:
           mkdir -p "$MODULE/official-runtime/src/main/jniLibs/arm64-v8a"
           cp "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/"*.so "$MODULE/official-runtime/src/main/jniLibs/arm64-v8a/"
           chmod +x vpnm/gradlew
-          ./vpnm/gradlew -p "$MODULE" --no-daemon -PsoftetherPocApiLevel="${{ matrix.api }}" :official-runtime:assembleRelease :consumer:assembleDebug
+          ./vpnm/gradlew -p "$MODULE" --no-daemon -PsoftetherPocApiLevel="${{ matrix.api }}" :official-runtime:assembleRelease :consumer:assembleDebug :consumer:assembleDebugAndroidTest
 
       - name: Verify AAR and consumer APK native packaging
         run: |
@@ -212,6 +212,7 @@ jobs:
           path: |
             vpnm/SoftEtherEngine/android/official-runtime-library/official-runtime/build/outputs/aar/*.aar
             vpnm/SoftEtherEngine/android/official-runtime-library/consumer/build/outputs/apk/debug/*.apk
+            vpnm/SoftEtherEngine/android/official-runtime-library/consumer/build/outputs/apk/androidTest/debug/*.apk
             ${{ runner.temp }}/official-runtime-libs/jni/**
           if-no-files-found: error
           retention-days: 14
