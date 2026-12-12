@@ -613,6 +613,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     synchronized void unregisterDeviceStateReceiver(DeviceStateReceiver deviceStateReceiver) {
         if (deviceStateReceiver == null)
             return;
+        deviceStateReceiver.shutdown();
         try {
             VpnStatus.removeByteCountListener(deviceStateReceiver);
             this.unregisterReceiver(deviceStateReceiver);

@@ -593,3 +593,14 @@ A final concurrency pass found two check-then-use patterns in `OpenVPNService`:
 - `userPause()` and the PAUSE/RESUME start-command branches similarly checked the receiver field and then dereferenced it in a separate read.
 
 The service now snapshots `mManagement` and `mDeviceStateReceiver` once per operation. PAUSE/RESUME route through the same null-safe helper. A concurrent teardown may still mean that a request is not delivered to a retired session (which is correct), but it cannot fail because the field changed between the check and use.
+
+
+### OVN-24 — Retire DeviceStateReceiver callbacks during session teardown
+
+**Status: correction applied; CI pending.**
+
+A further lifecycle review found that unregistering `DeviceStateReceiver` did not cancel its delayed 20-second network-disconnect runnable or queued screen-off/byte-count pause work. The receiver also remained installed as the management instance's `PausedStateCallback`. A callback already queued at teardown could therefore issue a late pause command and retain the old management/session objects after replacement.
+
+The receiver now has an idempotent shutdown state. Shutdown cancels the delayed disconnect runnable, clears its traffic window, detaches itself from the management pause callback, and makes incoming broadcasts, network changes, user-pause calls, byte-count updates, and queued pause work no-ops. `unregisterDeviceStateReceiver()` retires the receiver before unregistering it and removing its byte-count listener.
+
+This is a source-level lifecycle correction. Actual Android main-looper ordering and network/screen broadcast behavior still require device validation.

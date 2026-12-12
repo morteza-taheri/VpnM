@@ -26,6 +26,7 @@ public class DeviceStateReceiver extends BroadcastReceiver implements ByteCountL
     private final Handler mDisconnectHandler;
     private int lastNetwork = -1;
     private OpenVPNManagement mManagement;
+    private volatile boolean mShutdown;
 
     // Window time in s
     private final int TRAFFIC_WINDOW = 60;
@@ -45,7 +46,7 @@ public class DeviceStateReceiver extends BroadcastReceiver implements ByteCountL
         @Override
         public void run() {
             synchronized (trafficDataLock) {
-                if (network != connectState.PENDINGDISCONNECT)
+                if (mShutdown || network != connectState.PENDINGDISCONNECT)
                     return;
 
                 network = connectState.DISCONNECTED;
@@ -57,14 +58,15 @@ public class DeviceStateReceiver extends BroadcastReceiver implements ByteCountL
                 }
             }
 
-            mManagement.pause(getPauseReason());
+            if (!mShutdown)
+                mManagement.pause(getPauseReason());
         }
     };
     private NetworkInfo lastConnectedNetwork;
 
     @Override
     public boolean shouldBeRunning() {
-        return shouldBeConnected();
+        return !mShutdown && shouldBeConnected();
     }
 
     private enum connectState {
@@ -88,7 +90,7 @@ public class DeviceStateReceiver extends BroadcastReceiver implements ByteCountL
 
     @Override
     public void updateByteCount(long in, long out, long diffIn, long diffOut) {
-        if (screen != connectState.PENDINGDISCONNECT)
+        if (mShutdown || screen != connectState.PENDINGDISCONNECT)
             return;
 
         boolean shouldPause = false;
@@ -124,7 +126,7 @@ public class DeviceStateReceiver extends BroadcastReceiver implements ByteCountL
             // that looper so a concurrent screen-on/resume cannot be followed
             // by a stale pause command.
             mDisconnectHandler.post(() -> {
-                if (screen == connectState.DISCONNECTED)
+                if (!mShutdown && screen == connectState.DISCONNECTED)
                     mManagement.pause(getPauseReason());
             });
         }
@@ -132,6 +134,8 @@ public class DeviceStateReceiver extends BroadcastReceiver implements ByteCountL
 
 
     public void userPause(boolean pause) {
+        if (mShutdown)
+            return;
         if (pause) {
             userpause = connectState.DISCONNECTED;
             // Check if we should disconnect
@@ -157,6 +161,8 @@ public class DeviceStateReceiver extends BroadcastReceiver implements ByteCountL
 
     @Override
     public void onReceive(Context context, Intent intent) {
+        if (mShutdown || intent == null)
+            return;
         SharedPreferences prefs = Preferences.getDefaultSharedPreferences(context);
 
 
@@ -206,6 +212,8 @@ public class DeviceStateReceiver extends BroadcastReceiver implements ByteCountL
     }
 
     public void networkStateChange(Context context) {
+        if (mShutdown)
+            return;
         SharedPreferences prefs = Preferences.getDefaultSharedPreferences(context);
         boolean ignoreNetworkState = prefs.getBoolean("ignorenetstate", false);
         if (ignoreNetworkState) {
@@ -298,6 +306,22 @@ public class DeviceStateReceiver extends BroadcastReceiver implements ByteCountL
 
     }
 
+
+    /**
+     * Retires this receiver before unregistering it. Delayed screen/network
+     * callbacks and byte-count dispatches must not send commands to a stopped
+     * management session or retain it through the main-looper queue.
+     */
+    public void shutdown() {
+        if (mShutdown)
+            return;
+        mShutdown = true;
+        mDisconnectHandler.removeCallbacks(mDelayDisconnectRunnable);
+        mManagement.setPauseCallback(null);
+        synchronized (trafficDataLock) {
+            trafficdata.clear();
+        }
+    }
 
     public boolean isUserPaused() {
         return userpause == connectState.DISCONNECTED;
