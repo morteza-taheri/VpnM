@@ -363,3 +363,22 @@ In `OpenVpnManagementThread.run()`, the EOF branch returns directly from inside 
 - Add deterministic JVM tests around extracted lifecycle/cleanup helpers where feasible; reserve actual VPN/TUN and descriptor-passing validation for Android instrumentation or physical devices.
 
 These findings are isolated to the OpenVPN 2 runtime lifecycle and management path. No runtime code was changed as part of this source-audit pass.
+
+
+### Lifecycle audit — serialized starts and stale-session callback risk (2026-12-12)
+
+A second pass traced the service command dispatch and teardown synchronization around the previously identified replacement-thread defect.
+
+- onStartCommand() posts startOpenVPN(intent, startId) to the single OpenVPNServiceCommandThread handler. This serializes start requests with each other, but it does not serialize process-thread completion callbacks against a later start.
+- startOpenVPN() sets mStarting = true, calls stopOldOpenVPNProcess(mManagement, mOpenVPNThread), then clears mStarting before constructing and starting the replacement process thread.
+- mOpenVPNThread still has no non-null assignment anywhere in OpenVPNService; the new processThread is only stored indirectly as the target of mProcessThread = new Thread(processThread, ...). Therefore the old OpenVPNThread.setReplaceConnection() marker is not applied.
+- OpenVPNThread.run() calls the no-argument OpenVPNService.openvpnStopped() from its finally block whenever its local replacement marker is false. That callback unconditionally enters endVpnService().
+- endVpnService() synchronizes only the assignment mProcessThread = null; after leaving the lock it clears shared service state, including mOpenVPNThread, profile-connected state, listeners, and receiver registration. There is no session token or runner-identity check. An old runner's delayed callback can therefore clear state belonging to a newer session.
+- forceStopOpenVpnProcess() interrupts the currently stored process thread and waits up to one second while holding mProcessLock, but it does not join() the thread or prove that its finally callback has completed before the new session proceeds. The lock protects the pointer update, not session ownership.
+- onDestroy() calls mManagement.stopVPN(true) when mProcessThread != null, without a null guard on mManagement. The normal OpenVPN 2 startup path assigns management before assigning the process thread, but this ordering assumption should be retained or made explicit if startup paths are refactored.
+
+**Correction design required before implementation:** treat each process launch as a distinct session with an immutable owner/generation token. A completion callback must identify its originating runner/session, and service teardown must be conditional on that session still being current. Keep the process Thread and its Runnable target together as one session record under mProcessLock; apply replacement suppression to the old OpenVPNThread before requesting its stop. Do not let a stale callback call the global teardown path. Preserve the OpenVPN 3 interface path with an explicit type-safe branch rather than casting an arbitrary Runnable to OpenVPNThread.
+
+**Management-thread follow-up:** OpenVpnManagementThread.stopVPN(boolean) currently delegates to a static stopOpenVPN() that iterates the global active vector and signals/closes every active management socket. This global behavior is inherited by the current implementation and means an instance-level stop request is not scoped to the receiver object. It should be reviewed together with active-list lifecycle cleanup; changing it without understanding the single management socket path and ancillary FD delivery could break replacement/shutdown behavior.
+
+No runtime code change is made in this pass. The above evidence narrows the race and supplies a safer design boundary; deterministic tests and Android lifecycle validation are still required before a patch.
