@@ -252,11 +252,13 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             String message = e.getMessage();
             if (!"socket closed".equals(message) && !"Connection reset by peer".equals(message))
                 VpnStatus.logException(e);
-        } finally {            // EOF, socket errors, and normal stop all close only this
-            // management instance's sockets. Ancillary descriptors retain
-            // their existing owner.
-closeSocketQuietly(mSocket);
+        } finally {
+            // EOF, socket errors, and normal stop all close only this
+            // management instance's sockets and any ancillary descriptors
+            // that were received but never consumed by a PROTECTFD command.
+            closeSocketQuietly(mSocket);
             closeServerSocketQuietly(mServerSocket);
+            closePendingFileDescriptors();
         }
     }
 
@@ -280,6 +282,14 @@ closeSocketQuietly(mSocket);
         }
     }
 
+    /** Closes descriptors received over SCM_RIGHTS that OpenVPN never requested. */
+    private void closePendingFileDescriptors() {
+        FileDescriptor fd;
+        while ((fd = mFDList.pollFirst()) != null) {
+            fdClose(fd);
+        }
+    }
+
     //! Hack O Rama 2000!
     private void protectFileDescriptor(FileDescriptor fd) {
         try {
@@ -291,16 +301,12 @@ closeSocketQuietly(mSocket);
             boolean result = mOpenVPNService.protect(fdint);
             if (!result)
                 VpnStatus.logWarning("Could not protect VPN socket");
-
-            fdClose(fd);
-
-            return;
-        } catch ( NoSuchMethodException | IllegalArgumentException | InvocationTargetException | IllegalAccessException | NullPointerException e) {
+        } catch (NoSuchMethodException | IllegalArgumentException | InvocationTargetException | IllegalAccessException | NullPointerException e) {
             VpnStatus.logException("Failed to retrieve fd from socket (" + fd + ")", e);
+        } finally {
+            // The received descriptor is ours even if reflection or protect() fails.
+            fdClose(fd);
         }
-
-        Log.d("Openvpn", "Failed to retrieve fd from socket: " + fd);
-
     }
 
     private void fdClose(FileDescriptor fd) {
