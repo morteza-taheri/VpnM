@@ -480,3 +480,49 @@ Validation:
 - CI for this service-lifecycle change must complete before it is considered
   build-verified. Device-level revocation and rapid-reconnect testing remains
   outstanding.
+
+
+### Permission-revocation race closure (2026-12-12)
+
+A follow-up trace of `onStartCommand()`, its queued `startOpenVPN()` work, and
+`onRevoke()` identified two cases not fully covered by the previous
+serialization change:
+
+- A start request queued after the revocation callback could run after the
+  cleanup task and create a new session in the same service instance.
+- `onRevoke()` captured `mManagement` before posting cleanup. If a start
+  already executing on the command thread replaced that field before the
+  cleanup task ran, the task could stop the old management object rather than
+  the newly-created one.
+
+The service now publishes a volatile `mVpnPermissionRevoked` flag immediately
+when `onRevoke()` is entered. `startOpenVPN()` rejects queued/later requests
+when the flag is set, and checks it again after old-session replacement but
+before creating a new management interface or process. The revocation task
+now reads the current `mManagement` on the command thread immediately before
+stopping it, so it targets the latest session created by any start that was
+already in progress.
+
+Change:
+- `ab6270d87fc1c064fae321a63c1071c809746c12` —
+  `fix(openvpn): prevent restart after VPN permission revocation`.
+
+Validation boundary:
+- Android CI run `48986440927` was queued/in progress immediately after this
+  commit; it must complete successfully before this patch is considered
+  build-verified.
+- No dedicated JVM test currently drives Android's `VpnService.onRevoke()`
+  and the command Handler together. The volatile gate and queue ordering are
+  source-reviewed; revoke-during-start and post-revoke-start still require
+  instrumentation/device coverage.
+
+### Optional OpenVPN 3 implementation inventory
+
+A recursive tree inventory of the exact audit-branch HEAD found no
+`OpenVPNThreadv3` source file. The service still contains a reflective lookup
+for `de.blinkt.openvpn.core.OpenVPNThreadv3`, but the current production
+selection remains OpenVPN 2 (`VpnProfile.doUseOpenVPN3()` returns false).
+Therefore the no-argument `openvpnStopped()` compatibility callback is not
+evidence of a working or tested OpenVPN 3 engine. Treat OpenVPN 3 as unavailable
+and unverified until its implementation is actually supplied, wired, and
+covered by lifecycle tests.
