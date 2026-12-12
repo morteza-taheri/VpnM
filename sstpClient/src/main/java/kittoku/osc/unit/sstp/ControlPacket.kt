@@ -39,7 +39,7 @@ internal abstract class ControlPacket : DataUnit() {
             throw ParsingDataUnitException()
         }
         givenLength = buffer.short.toIntAsUShort()
-        if (givenLength < 8 || givenLength - 8 > buffer.remaining()) {
+        if (givenLength < 8 || givenLength - 4 > buffer.remaining()) {
             throw ParsingDataUnitException()
         }
         if (buffer.short != type) {
@@ -49,6 +49,9 @@ internal abstract class ControlPacket : DataUnit() {
 
         originalLimit = buffer.limit()
         packetEnd = packetStart + givenLength
+        if (packetEnd > originalLimit) {
+            throw ParsingDataUnitException()
+        }
         buffer.limit(packetEnd)
     }
 
