@@ -342,3 +342,33 @@ The latest branch HEAD `9cf340817bae6769b5cf2790f1a3ada084831eb2` passed workflo
 The preceding run `48939632485` on commit `4520cab500a734b8bcffbf7f63dea98389481ee4` failed at Unit tests because Gradle could not resolve `org.gradle.toolchains.foojay-resolver-convention:1.0.0` from the configured plugin repositories. The newer HEAD run succeeded, so the failure is recorded as a transient dependency-resolution/build-environment failure rather than a code regression. A separate older run `48938243528` also succeeded on the previous report commit.
 
 The GitHub Actions build does not build the missing pinned OpenVPN C sources from this VpnM tree and does not test PROTECTFD behavior. No APK has been installed or runtime-tested as part of this audit step.
+
+
+## OVN-15 ELF identity and four-ABI verification — 2026-12-12
+
+The CI Pro APK artifacts were downloaded and the actual `libopenvpn.so` files extracted and inspected with `file`, `readelf`, `strings`, `llvm-objdump`, and Git's blob hashing.
+
+All four ABI files in `app-pro-debug.apk` match the previously recorded Git blob IDs byte-for-byte (the output of `git hash-object` is identical to the tracked Git blob SHA):
+
+| ABI | Size | Git blob SHA (exact match) |
+|---|---:|---|
+| arm64-v8a | 6,661,536 | `fc6e8167cb07675286f8c14cb607c0f035f5f482` |
+| armeabi-v7a | 4,423,804 | `2901d2b1ccd1fdc21aaaf578bae747bb22ead1fe` |
+| x86 | 6,261,516 | `1b7993eb9878df051ad6f00a6a9fec264e97ba0d` |
+| x86_64 | 7,618,368 | `b376917332ae80690df65dc073af04341591fcd7` |
+
+Each ABI embeds the same build identity with the matching ABI suffix:
+`OpenVPN 2.7-icsopenvpn [git:icsopenvpn/v0.7.65-0-g566ebc9f2]`, built on `Sep 7 2026`. This matches the pinned OpenVPN source commit prefix `566ebc9f2` and the v0.7.65 tag. The ELF files are stripped and have no GNU build-id note. The ARM64 and ARMv7 files report Android API 23 and NDK r30-beta1 (14904198) in their ELF identification. Embedded compiler strings identify Android Clang 21 builds. Thus the exact four shipped OpenVPN core binaries are now positively matched to the pinned source revision at the embedded revision/build-string level and byte-for-byte to the repository's tracked binaries. This closes the earlier uncertainty about the `libopenvpn.so` provenance. It does not prove that the build was reproducible from the available source tree, nor does it independently attest the toolchain inputs beyond the embedded metadata.
+
+### Binary-level confirmation of the ignored management return
+
+The ARM64 ELF exports `management_android_control` and `management_query_user_pass`. Disassembly of `management_android_control` shows a call to `management_query_user_pass`; the return value in the return register is then overwritten by loading/comparing the response password bytes. The function returns the comparison result and does not branch on the query function's boolean result. This independently confirms that the shipped binary contains the same ignored-boolean behavior found in the pinned source.
+
+The ELF also exports `openvpn_connect` and `link_socket_init_phase2`. The native management/protection path is therefore present in the actual shipped core, not an unused or absent source-only code path.
+
+### Artifact scope
+
+- The Pro Release APK artifact contained ARM64 and ARMv7 OpenVPN libraries.
+- The Pro Debug APK artifact contained all four ABIs and was used for the complete four-ABI comparison.
+- The signed ARM64 Android 8+ Release APK is a separate CI artifact; this ELF comparison used the Pro Debug APK because it carries all four ABIs.
+- These are inspection results of the CI artifacts, not an on-device PROTECTFD test. No source or binary changes were made.
