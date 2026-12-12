@@ -26,6 +26,22 @@ Latest branch-head validation before the documentation refresh was commit `73fff
 - [Official API 29 probe](https://github.com/morteza-taheri/VpnM/actions/runs/48506935177): passed.
 
 These are build, package and isolated-contract checks—not physical-device runtime certification or end-to-end VPN connectivity. The pure Kotlin mapper now validates IPv4/IPv6 literals, contiguous IPv4 masks, optional gateway/DNS literals, hostname/endpoint syntax, and static-address family compatibility; regression tests cover malformed inputs. This validation is still performed before serialization by an injected composer: the mapper is not yet connected to the official CFG JNI functions or `nativeConnect()`. The existing `SoftEtherClient`, production source sets and `main` remain unchanged.
+## Native session teardown ordering audit (2026-12-12)
+
+The pinned upstream Android JNI disconnect path previously called `StopSession()`, then `ReleaseSession()`, and only afterwards `VLanAndroidFree()`. Source inspection shows that these are different worker lifetimes: `StopSession()` waits for Cedar's client Session thread, while `VLanAndroidFree()` sets the VLan halt flag and joins the VLan packet-pump and IPv6 gate threads. The VLan worker retains pointers to both `VLAN_ANDROID` and its associated `SESSION`; the Session's PacketAdapter also stores the VLan pointer in `Param`. Releasing the Session before joining the VLan workers therefore creates a credible use-after-free window.
+
+A VpnM-owned disposable-checkout patch is now maintained at `patches/apply_android_session_teardown.py`. It changes both normal disconnect and the partial-start failure path to:
+
+1. Abort a pending DHCP wait.
+2. Stop the Cedar Session and wait for its client thread.
+3. Call `VLanAndroidFree()` to halt and join the VLan/IPv6 workers while the Session and PacketAdapter remain alive.
+4. Release the Session/PacketAdapter.
+5. Free the separately owned Account.
+
+The patch is anchor-checked and fails the build if the pinned upstream source no longer matches. Host tests verify both teardown paths and reject unknown source layouts. The official JNI POC workflow runs these tests and applies the patch only to its disposable pinned upstream checkout. No tracked upstream submodule, production source set, production VPN service, or `main` branch is changed.
+
+This is a source-level lifetime correction and build-time patch validation, not yet physical-device evidence of Session startup/disconnect. Before any live connection/TUN test, the next gates are: successful API 24/API 29 native builds with this patch, inspection of the resulting patch diff, then an offline native lifecycle harness or instrumented device test that exercises partial startup and repeated disconnect without opening a network connection.
+
 ## Architecture, audit and roadmap
 
 - [Architecture Decision & Development Roadmap](../docs/SOFTETHER_NATIVE_ENGINE_ARCHITECTURE.md)
