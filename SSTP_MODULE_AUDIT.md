@@ -375,3 +375,7 @@ CI must pass before these changes are considered verified. Username/domain norma
 A final lifecycle check found that returning from the TUN reader on EOF could leave the sender coroutine suspended forever on the rendezvous channel. The retrieval side now closes the channel on EOF from either alternating buffer path, and the sender uses a close-aware receive so it exits cleanly. Explicit service cancellation remains idempotent because closing an already-closed channel is safe.
 
 The authenticator-response parser also compares the 40 hexadecimal digits case-insensitively, as hexadecimal notation permits, while keeping the `S=` field marker and optional ` M=` delimiter exact. Tests cover lowercase hexadecimal success responses.
+
+### RFC username/domain handling
+
+The RFC 2759 challenge-hash input now strips a Windows `DOMAIN\\Username` prefix and hashes only the username component, while the CHAP response Name field continues to carry the configured username as supplied. The RFC vector test also confirms that `DOMAIN\\User` and `User` produce the same ChallengeHash.
