@@ -161,7 +161,7 @@ public class OpenVPNThread implements Runnable {
                 Matcher m = LOG_PATTERN.matcher(logline);
                 if (m.matches()) {
                     long flags = parseLogFlags(m.group(3));
-                    String msg = m.group(4);
+                    String msg = sanitizeManagementCommandLog(m.group(4));
                     int logLevel = (int) (flags & 0x0F);
 
                     VpnStatus.LogLevel logStatus = VpnStatus.LogLevel.INFO;
@@ -211,6 +211,12 @@ public class OpenVPNThread implements Runnable {
             lbpath = mNativeDir + ":" + lbpath;
         }
         return lbpath;
+    }
+
+    static String sanitizeManagementCommandLog(String message) {
+        if (message != null && message.startsWith("MANAGEMENT: CMD"))
+            return "MANAGEMENT: CMD [redacted]";
+        return message;
     }
 
     static long parseLogFlags(String hexFlags) {

@@ -750,3 +750,18 @@ hexadecimal range. The flags field is now parsed as a long before applying the
 low-bit verbosity and severity masks, avoiding signed-int overflow when the
 high bit is set. Uppercase hexadecimal output is accepted as well. Regression
 coverage uses the high-bit value `F8000002`.
+
+
+### Management command log redaction (2026-12-12)
+
+OpenVPN management command echoes are intentionally assigned verbosity level 4,
+but the message text was still retained in the in-app log buffer and log file.
+A command echo can contain credentials or challenge responses. The process
+stdout parser and management LOG-event parser now replace every
+`MANAGEMENT: CMD` payload with a fixed redacted marker before it reaches
+VpnStatus, optional logcat mirroring, minidump output, or log-file persistence.
+Other diagnostic log messages are unchanged. A regression test verifies that a
+password-bearing command echo is redacted and ordinary TLS diagnostics survive.
+
+Change:
+- This commit — redact management command payloads in both OpenVPN 2 log paths.

@@ -48,6 +48,15 @@ public class OpenVPNThreadStopProcessTest {
     }
 
     @Test
+    public void managementCommandLogPayloadIsRedacted() {
+        assertEquals("MANAGEMENT: CMD [redacted]",
+                OpenVPNThread.sanitizeManagementCommandLog(
+                        "MANAGEMENT: CMD 'password \"Auth\" super-secret'"));
+        assertEquals("TLS: Initial packet from peer",
+                OpenVPNThread.sanitizeManagementCommandLog("TLS: Initial packet from peer"));
+    }
+
+    @Test
     public void logPatternCapturesAllHexFlagsAndRequiresDecimalTimestampSeparator() {
         java.util.regex.Matcher matcher = OpenVPNThread.LOG_PATTERN.matcher(
                 "1380308330.240114 F8000002 Send to HTTP proxy");

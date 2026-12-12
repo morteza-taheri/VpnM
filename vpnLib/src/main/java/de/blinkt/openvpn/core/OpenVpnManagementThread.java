@@ -453,8 +453,10 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         int ovpnlevel = Integer.parseInt(args[2]) & 0x0F;
         String msg = args[3];
 
-        if (msg.startsWith("MANAGEMENT: CMD"))
+        if (msg.startsWith("MANAGEMENT: CMD")) {
             ovpnlevel = Math.max(4, ovpnlevel);
+            msg = OpenVPNThread.sanitizeManagementCommandLog(msg);
+        }
 
         VpnStatus.logMessageOpenVPN(level, ovpnlevel, msg);
     }
