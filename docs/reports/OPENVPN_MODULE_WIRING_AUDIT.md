@@ -581,3 +581,15 @@ A final interleaving review of OVN-21 found a narrow but important startup race:
 The runner now publishes both the process reference and a stop-request flag as volatile state. `stopProcess()` sets the cancellation flag before reading the current process reference. Process publication goes through a single helper: after assigning the new process, it checks the flag and immediately destroys the child if a stop was already requested. This covers both interleavings: process published before stop (stop sees and destroys it), and stop requested before publication (publisher sees the flag and destroys it).
 
 A regression unit test exercises the stop-before-publication ordering with a tracking Process double. It does not launch a real native OpenVPN process; process startup/shutdown behavior still requires device-level validation.
+
+
+### OVN-23 — Snapshot management and receiver references in public service callbacks
+
+**Status: correction applied; CI pending.**
+
+A final concurrency pass found two check-then-use patterns in `OpenVPNService`:
+
+- `stopVPN()` called `getManagement()` once for the null check and a second time for the invocation. Because teardown clears the volatile management reference, it could become null between those reads and throw `NullPointerException` on a late disconnect request.
+- `userPause()` and the PAUSE/RESUME start-command branches similarly checked the receiver field and then dereferenced it in a separate read.
+
+The service now snapshots `mManagement` and `mDeviceStateReceiver` once per operation. PAUSE/RESUME route through the same null-safe helper. A concurrent teardown may still mean that a request is not delivered to a retired session (which is correct), but it cannot fail because the field changed between the check and use.

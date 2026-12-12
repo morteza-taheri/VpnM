@@ -623,17 +623,18 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     }
 
     public void userPause(boolean shouldBePaused) {
-        if (mDeviceStateReceiver != null)
-            mDeviceStateReceiver.userPause(shouldBePaused);
+        DeviceStateReceiver receiver = mDeviceStateReceiver;
+        if (receiver != null)
+            receiver.userPause(shouldBePaused);
     }
 
     @Override
     public boolean stopVPN(boolean replaceConnection) throws RemoteException {
         mIsUserDisconnect = true;
-        if (getManagement() != null)
-            return getManagement().stopVPN(replaceConnection);
-        else
-            return false;
+        // Teardown may clear the volatile reference between calls. Use one
+        // snapshot so a concurrent endVpnService() cannot cause a null dereference.
+        OpenVPNManagement management = mManagement;
+        return management != null && management.stopVPN(replaceConnection);
     }
 
     @Override
@@ -657,14 +658,12 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         }
 
         if (intent != null && PAUSE_VPN.equals(intent.getAction())) {
-            if (mDeviceStateReceiver != null)
-                mDeviceStateReceiver.userPause(true);
+            userPause(true);
             return START_NOT_STICKY;
         }
 
         if (intent != null && RESUME_VPN.equals(intent.getAction())) {
-            if (mDeviceStateReceiver != null)
-                mDeviceStateReceiver.userPause(false);
+            userPause(false);
             return START_NOT_STICKY;
         }
 
