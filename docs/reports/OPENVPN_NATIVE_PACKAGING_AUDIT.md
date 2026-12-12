@@ -526,3 +526,34 @@ Therefore the no-argument `openvpnStopped()` compatibility callback is not
 evidence of a working or tested OpenVPN 3 engine. Treat OpenVPN 3 as unavailable
 and unverified until its implementation is actually supplied, wired, and
 covered by lifecycle tests.
+
+
+### Management shutdown isolation between replacement sessions (2026-12-12)
+
+A deeper review of the management lifecycle found that
+`OpenVpnManagementThread.active` was a process-wide static registry and
+`stopOpenVPN()` iterated every registered management thread. During a slow
+replacement, the previous management thread can still be unwinding while a
+new session is being prepared. A stop requested through one management object
+could therefore send `SIGINT` to, and close the sockets of, another session.
+
+The registry was unnecessary for the service's ownership model: each
+`OpenVpnManagementThread` represents one OpenVPN process and the service
+already holds the current management instance. Shutdown is now instance-scoped:
+it signals and closes only that object's accepted socket and listener. The
+static registry and its add/remove bookkeeping were removed. The socket and
+shutdown-state references read across the management and service threads are
+now volatile to make the stop/accept hand-off visible.
+
+Change:
+- `ee5285c78b4822242503279ff3275e015ddab384` —
+  `fix(openvpn): preserve management signal newline` (contains the final
+  instance-scoped shutdown implementation and correct management command
+  newline framing).
+
+Validation:
+- Android CI for the final management isolation commit is pending and must
+  pass before this change is build-verified.
+- Runtime replacement under delayed process shutdown still needs device or
+  instrumentation validation. In particular, test that stopping session A
+  cannot interrupt session B while A's management thread is still exiting.
