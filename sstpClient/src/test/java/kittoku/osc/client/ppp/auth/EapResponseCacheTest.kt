@@ -64,4 +64,10 @@ class EapResponseCacheTest {
         assertEquals(true, isEapAuthenticationMethodResponse(4))
         assertEquals(true, isEapAuthenticationMethodResponse(26))
     }
+
+    @Test
+    fun rejectsIdentityRequeryAfterMethodResponseBegins() {
+        assertEquals(true, canRespondToEapIdentity(false))
+        assertEquals(false, canRespondToEapIdentity(true))
+    }
 }
