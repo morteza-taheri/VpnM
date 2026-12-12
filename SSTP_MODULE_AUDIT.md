@@ -351,3 +351,9 @@ This intentionally validates structural framing only; it does not attempt to val
 The same datagram validator is now shared by both directions. Outgoing packets read from Android's TUN are checked for IPv4/IPv6 version and internal length consistency before SSTP encapsulation; malformed packets are not sent or counted as outbound traffic. Empty TUN reads are ignored safely.
 
 `IPTerminal.readPacket` now handles a missing stream and EOF without attempting to set a ByteBuffer position to -1. It returns an explicit byte count, and the retrieval coroutine exits on EOF rather than publishing an invalid packet buffer. This is a defensive lifecycle fix; device-level shutdown ordering still needs runtime validation.
+
+### Additional control-parser boundary checks
+
+A second pass corrected the SSTP control-header availability calculation so the declared packet length is compared against the bytes remaining after the first four header bytes. The packet end is also checked against the original ByteBuffer limit before narrowing the limit. This ensures truncated declared control packets fail with `ParsingDataUnitException`, not a ByteBuffer limit exception.
+
+Call Connect NAK now requires at least one Status Info attribute and bounds the attribute count by the minimum legal Status Info size before iterating. Added tests for a declared packet extending beyond its bounded input and non-zero reserved bytes in Status Info.
