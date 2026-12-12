@@ -79,16 +79,20 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
                     }
 
                     is EAPResultFrame -> {
-                        if (isResultAcceptable &&
-                            matchesEapResultIdentifier(received.id, lastResponseIdentifier)) {
+                        if (matchesEapResultIdentifier(received.id, lastResponseIdentifier)) {
                             when (received) {
                                 is EAPSuccess -> {
-                                    bridge.controlMailbox.send(
-                                        ControlMessage(Where.EAP, Result.PROCEEDED)
-                                    )
+                                    // Success is valid only after the method's mutual
+                                    // authentication checks have completed.
+                                    if (isResultAcceptable) {
+                                        bridge.controlMailbox.send(
+                                            ControlMessage(Where.EAP, Result.PROCEEDED)
+                                        )
+                                    }
                                 }
 
                                 is EAPFailure -> {
+                                    // Failure may terminate an in-progress method too.
                                     bridge.controlMailbox.send(
                                         ControlMessage(Where.EAP, Result.ERR_AUTHENTICATION_FAILED)
                                     )
