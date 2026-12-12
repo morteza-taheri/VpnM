@@ -45,7 +45,7 @@ anchors = [
     ("\n\tInitProcessCallOnce();", "\n\tInitProcessCallOnce();\n\tSE_INIT_TRACE(\"InitProcessCallOnce complete\");"),
     ("\n\tOSInit();", "\n\tOSInit();\n\tSE_INIT_TRACE(\"OSInit complete\");"),
     ("\n\tInitThreading();", "\n\tInitThreading();\n\tSE_INIT_TRACE(\"InitThreading complete\");"),
-    ("\n\tSE_INIT_TRACE(\"InitThreading complete\");\n\tInitStringLibrary();", "\n\tSE_INIT_TRACE(\"InitThreading complete\");\n\tSE_INIT_TRACE(\"Before InitStringLibrary\");\n\tInitStringLibrary();\n\tSE_INIT_TRACE(\"After InitStringLibrary\");"),
+    ("\n\tInitStringLibrary();", "\n\tSE_INIT_TRACE(\"Before InitStringLibrary\");\n\tInitStringLibrary();\n\tSE_INIT_TRACE(\"After InitStringLibrary\");"),
     ("\n\tSetLocale(NULL);", "\n\tSE_INIT_TRACE(\"Before SetLocale\");\n\tSetLocale(NULL);\n\tSE_INIT_TRACE(\"After SetLocale\");"),
     ("\n\tInitCryptLibrary();", "\n\tSE_INIT_TRACE(\"Before InitCryptLibrary\");\n\tInitCryptLibrary();\n\tSE_INIT_TRACE(\"After InitCryptLibrary\");"),
     ("\n\tInitNetwork();", "\n\tInitNetwork();\n\tSE_INIT_TRACE(\"InitNetwork complete\");"),
