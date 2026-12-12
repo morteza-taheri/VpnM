@@ -455,3 +455,28 @@ Validation:
 - Android CI run `48968442309` was pending at the time of this update.
 - Device-level validation is still required to confirm that closing the
   listener interrupts `accept()` on the supported Android API levels.
+
+
+### Service teardown and VPN permission revocation
+
+A review of the service lifecycle found two additional edge cases:
+
+- `onRevoke()` previously queued `stopVPN(false)` but immediately called
+  `endVpnService()` on the caller thread. That could clear runner ownership
+  before the management stop ran, and it did not serialize revocation with
+  pending start commands. Revocation now performs management stop and service
+  teardown together on the command handler, in queue order.
+- `onDestroy()` assumed `mManagement` was non-null whenever a process thread
+  existed. Startup failures can leave a process runner without a fully
+  initialised management object, so teardown now checks the reference before
+  stopping it. The management reference is volatile because it is published
+  by the command thread and can be read by lifecycle callbacks.
+
+Validation:
+- Code change: `7bdc5deab8f03c4d91bd229a581eb6bfa3aee4fa`.
+- The preceding listener-cancellation commit passed Android CI run
+  `48968480049` (all build-pro steps, unit tests, instrumentation compilation,
+  Debug and Release APK assembly succeeded).
+- CI for this service-lifecycle change must complete before it is considered
+  build-verified. Device-level revocation and rapid-reconnect testing remains
+  outstanding.
