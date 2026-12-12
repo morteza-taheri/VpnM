@@ -220,3 +220,18 @@ The application packaging configuration was checked to determine whether the abs
 **Conclusion:** ABI selection does not account for the missing libosslutil.so and libosslspeedtest.so. Those libraries are absent from each ABI's checked-in native payload, so they cannot appear in universal, split, or ARM fallback APKs unless the source payload or build pipeline is corrected. This is independent of the earlier finding that the current CI does not build the pinned ics-openvpn CMake targets.
 
 This review does not establish that every ABI split artifact was independently inspected in this pass; the conclusion follows from the Gradle configuration and the previously inspected per-ABI jniLibs tree.
+
+
+### Whole app production-source reachability pass (2026-12-12)
+
+A file-by-file scan was completed for all 141 Kotlin/Java files under app/src/main/java at the audited branch head. The scan looked for NativeUtils, getOpenSSLVersion, getOpenSSLSpeed, osslutil, osslspeedtest, Class.forName, java.lang.reflect, and loadLibrary patterns. No matches were found in the app production source tree. In particular, no UI, application startup, connection adapter, profile manager, or repository code calls either optional OpenSSL JNI API.
+
+The vpnLib Java/Kotlin review remains consistent with the earlier focused trace: NativeUtils contains the two optional OpenSSL JNI entry points and the osslutil loader; VpnProfile uses getNativeAPI(), which is supplied by the present ovpnutil library. No application production call site was found for the optional OpenSSL methods. A targeted additional pass through Auto Mode and collector tests also found no such references, but this was not a complete scan of every test/resource/generated/external-consumer surface.
+
+### Reachability conclusion and safe disposition
+
+The repository evidence now strongly indicates that getOpenSSLVersion(), getOpenSSLSpeed(), and openSSLlengths are not used by the VpnM application itself. However, NativeUtils and these members are declared public in the vpnLib module. Before removing them, check whether vpnLib is consumed outside this repository or whether a supported downstream integration relies on that public surface. The current project configuration includes vpnLib as a local Gradle project dependency; no publication configuration was identified in the Gradle files examined. This is not proof that no downstream consumer exists.
+
+Recommended order if the API is confirmed internal-only: (1) mark the optional methods/constants deprecated for one compatibility cycle or document their unsupported status; (2) remove the broken optional JNI API surface in a separate, reviewable commit; (3) add a static test that rejects accidental reintroduction of calls to these removed methods; (4) retain the required ovpnutil JNI methods and verify the APK still packages them for each supported ABI. If downstream compatibility is required, retain the methods and instead rebuild/package/load both exact pinned JNI targets with JNI-symbol and device tests. Do not silently leave the current methods callable while their native libraries are absent.
+
+**Scope limitation:** the 141-file app production Kotlin/Java pass and the previously inspected vpnLib source are now covered, with targeted test-file checks. The scan is not a formal proof over every test file, XML/resource asset, generated source, reflection from third-party dependencies, or external consumer. No production code or native binaries were changed as part of this reachability pass.
