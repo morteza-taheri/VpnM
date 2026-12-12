@@ -1,5 +1,6 @@
 package vn.unlimit.vpngate.network
 
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
@@ -169,7 +170,9 @@ object SstpHostResolver {
                 }
                 String(buffer, 0, total, Charsets.UTF_8)
             }
-        } catch (_: Throwable) {
+        } catch (cancelled: CancellationException) {
+            throw cancelled
+        } catch (_: Exception) {
             null
         } finally {
             runCatching { connection?.disconnect() }
