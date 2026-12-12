@@ -50,7 +50,7 @@ object SeNative {
      */
     @Synchronized
     fun runCfgSmokeTest(context: Context, onStage: (String) -> Unit = {}): String {
-        var initialized = false
+        var releaseRequired = false
         fun stage(message: String) {
             // UI/logging callbacks must never prevent native cleanup.
             runCatching { onStage(message) }
@@ -88,6 +88,9 @@ object SeNative {
             stage("Setting native runtime paths…")
             nativeSetPaths(hamcore.absolutePath, context.cacheDir.absolutePath)
 
+            // Arm cleanup before entering native init: a native init call may
+            // fail after partially allocating process-global state.
+            releaseRequired = true
             stage("Initializing Mayaqua native subsystem…")
             nativeInitMayaqua()
 
@@ -96,7 +99,6 @@ object SeNative {
 
             stage("Creating Cedar runtime instance…")
             nativeCreateCedar()
-            initialized = true
 
             stage("Generating default CFG…")
             val generated = nativeCfgDefault("VpnM JNI smoke test")
@@ -220,7 +222,7 @@ object SeNative {
             return "PASS: CFG parse/round trip, VpnM account factory, official password hashing and mapped Account load succeeded " +
                 "(${parsed.size / 3} base triples). Dumps: ${cfgDump.name}, ${composedDump.name}, ${mappedDump.name}."
         } finally {
-            if (initialized) {
+            if (releaseRequired) {
                 stage("Releasing official Cedar/Mayaqua runtime…")
                 nativeRelease()
             }
