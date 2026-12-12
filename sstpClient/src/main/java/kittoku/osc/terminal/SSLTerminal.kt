@@ -84,6 +84,9 @@ internal fun requireTlsReadCapacity(buffer: ByteBuffer): Int {
     return available
 }
 
+internal fun isSetupDeadlineExceeded(deadlineNanos: Long, nowNanos: Long): Boolean =
+    deadlineNanos > 0L && nowNanos >= deadlineNanos
+
 
 /**
  * Holds TLS application bytes received after the SSTP HTTP response header.
@@ -150,6 +153,14 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
     private lateinit var engine: SSLEngine
 
     private var jobInitialize: Job? = null
+    @Volatile
+    private var setupDeadlineNanos: Long = 0L
+
+    private fun checkSetupDeadline() {
+        if (isSetupDeadlineExceeded(setupDeadlineNanos, System.nanoTime())) {
+            throw SocketTimeoutException("SSTP setup exceeded its absolute deadline")
+        }
+    }
 
     private val doUseProxy = getBooleanPrefValue(OscPrefKey.PROXY_DO_USE_PROXY, bridge.prefs)
     private val sslHostname = getStringPrefValue(OscPrefKey.HOME_HOSTNAME, bridge.prefs)
@@ -164,9 +175,14 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
             // the normal 1s data-plane timeout is applied only after success.
             try {
                 withTimeout(SETUP_DEADLINE_MS) {
-                    if (!establishSSL()) return@withTimeout
-                    if (!establishHttp()) return@withTimeout
-                    bridge.controlMailbox.send(ControlMessage(Where.SSL, Result.PROCEEDED))
+                    setupDeadlineNanos = System.nanoTime() + SETUP_DEADLINE_MS * 1_000_000L
+                    try {
+                        if (!establishSSL()) return@withTimeout
+                        if (!establishHttp()) return@withTimeout
+                        bridge.controlMailbox.send(ControlMessage(Where.SSL, Result.PROCEEDED))
+                    } finally {
+                        setupDeadlineNanos = 0L
+                    }
                 }
             } catch (_: TimeoutCancellationException) {
                 closeSocketOnFailure()
@@ -474,7 +490,9 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
 
         var response = ""
         while (true) {
+            checkSetupDeadline()
             val byte = socketInputStream.read()
+            checkSetupDeadline()
             // BLOCK v1.0.78: -1 is EOF, not a character. The old line turned it
             // into U+FFFF and looped forever, growing `response` until the
             // process ran out of memory.
@@ -529,10 +547,15 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
 
         var response = ""
         outer@ while (true) {
+            checkSetupDeadline()
             // A socket read timeout is a poll boundary, not a TLS failure.
             // Keep the partial TLS record in inboundBuffer and retry until the
             // enclosing setup deadline expires.
-            if (receive(buffer) == null) continue
+            if (receive(buffer) == null) {
+                checkSetupDeadline()
+                continue
+            }
+            checkSetupDeadline()
 
             for (i in 0 until buffer.remaining()) {
                 response += buffer.get().toIntAsUByte().toChar()
