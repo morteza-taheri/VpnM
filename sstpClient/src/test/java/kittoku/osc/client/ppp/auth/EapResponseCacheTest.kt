@@ -55,4 +55,13 @@ class EapResponseCacheTest {
         assertEquals(true, canSendEapNak(false))
         assertEquals(false, canSendEapNak(true))
     }
+
+    @Test
+    fun identityAndNotificationAreNotAuthenticationMethodResponses() {
+        assertEquals(false, isEapAuthenticationMethodResponse(1))
+        assertEquals(false, isEapAuthenticationMethodResponse(2))
+        assertEquals(false, isEapAuthenticationMethodResponse(3))
+        assertEquals(true, isEapAuthenticationMethodResponse(4))
+        assertEquals(true, isEapAuthenticationMethodResponse(26))
+    }
 }
