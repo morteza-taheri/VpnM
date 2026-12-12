@@ -8,13 +8,13 @@ import org.junit.Test
 import java.nio.ByteBuffer
 
 class IPPacketValidationTest {
-    private fun frame(ip: ByteArray): ByteBuffer {
+    private fun frame(ip: ByteArray, protocol: Short = PPP_PROTOCOL_IP): ByteBuffer {
         val size = 8 + ip.size
         return ByteBuffer.allocate(size).apply {
             putShort(0x1000)
             putShort(size.toShort())
             putShort(0xFF03.toShort())
-            putShort(PPP_PROTOCOL_IP)
+            putShort(protocol)
             put(ip)
             flip()
         }
@@ -32,7 +32,7 @@ class IPPacketValidationTest {
     fun acceptsWellFormedMinimalIpv4AndIpv6Packets() {
         assertTrue(isValidIPDataFrame(PPP_PROTOCOL_IP, 28, frame(ipv4())))
         val ipv6 = ByteArray(40).also { it[0] = 0x60 }
-        assertTrue(isValidIPDataFrame(PPP_PROTOCOL_IPv6, 48, frame(ipv6)))
+        assertTrue(isValidIPDataFrame(PPP_PROTOCOL_IPv6, 48, frame(ipv6, PPP_PROTOCOL_IPv6)))
     }
 
     @Test
@@ -50,7 +50,7 @@ class IPPacketValidationTest {
             it[0] = 0x60
             it[5] = 1
         }
-        assertFalse(isValidIPDataFrame(PPP_PROTOCOL_IPv6, 48, frame(ipv6)))
+        assertFalse(isValidIPDataFrame(PPP_PROTOCOL_IPv6, 48, frame(ipv6, PPP_PROTOCOL_IPv6)))
     }
 
     @Test
