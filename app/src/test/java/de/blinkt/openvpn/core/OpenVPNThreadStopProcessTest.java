@@ -23,6 +23,21 @@ public class OpenVPNThreadStopProcessTest {
     }
 
     @Test
+    public void stopRequestedBeforeProcessPublicationDestroysTheLateProcess() {
+        OpenVPNThread runner = new OpenVPNThread(null, new String[0], "", "");
+        TrackingProcess process = new TrackingProcess();
+
+        runner.stopProcess();
+        publishProcess(runner, process);
+
+        assertTrue(process.destroyCalled);
+    }
+
+    private static void publishProcess(OpenVPNThread runner, Process process) {
+        runner.setProcessForTesting(process);
+    }
+
+    @Test
     public void destroyProcessRequestsTermination() {
         TrackingProcess process = new TrackingProcess();
 

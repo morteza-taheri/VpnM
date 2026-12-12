@@ -46,7 +46,8 @@ public class OpenVPNThread implements Runnable {
     private OutputStream mOutputStream;
 
     private String[] mArgv;
-    private Process mProcess;
+    private volatile Process mProcess;
+    private volatile boolean mStopRequested = false;
     private String mNativeDir;
     private String mTmpDir;
     private OpenVPNService mService;
@@ -62,7 +63,18 @@ public class OpenVPNThread implements Runnable {
     }
 
     public void stopProcess() {
+        // Publish cancellation before reading the process reference. If startup
+        // has not published its Process yet, setProcess() observes this flag and
+        // destroys the newly-created child immediately.
+        mStopRequested = true;
         destroyProcess(mProcess);
+    }
+
+    void setProcessForTesting(Process process) {
+        mProcess = process;
+        if (mStopRequested) {
+            destroyProcess(process);
+        }
     }
 
     // Package-private seam keeps process-start failure handling testable without
@@ -140,7 +152,7 @@ public class OpenVPNThread implements Runnable {
 
         pb.redirectErrorStream(true);
         try {
-            mProcess = pb.start();
+            setProcessForTesting(pb.start());
             // Close the output, since we don't need it
 
             InputStream in = mProcess.getInputStream();

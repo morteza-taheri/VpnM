@@ -570,3 +570,14 @@ tearing down the replacement session.
 - **آمادگی برای جایگزینی موتور فعال یا ادعای تأیید کامل OpenVPN:** تأیید نمی‌شود تا موارد باز بالا بسته و تست دستگاه ثبت شوند.
 
 این ممیزی فقط روی شاخه `audit/openvpn-module-wiring` انجام شده است؛ هیچ merge به `main`، تغییری در شاخه `feature/softether-native-engine` یا جایگزینی موتور فعال انجام نشده است.
+
+
+### OVN-22 — Forced stop can race with OpenVPN child-process publication
+
+**Status: correction applied; CI for this follow-up pending.**
+
+A final interleaving review of OVN-21 found a narrow but important startup race: `forceStopOpenVpnProcess()` can call `OpenVPNThread.stopProcess()` before `ProcessBuilder.start()` has returned and assigned `mProcess`. In that ordering, the earlier stop implementation sees a null process. If startup then publishes a child process, the reader may block on stdout and the child can outlive the service's bounded join. The process reference also needed cross-thread visibility.
+
+The runner now publishes both the process reference and a stop-request flag as volatile state. `stopProcess()` sets the cancellation flag before reading the current process reference. Process publication goes through a single helper: after assigning the new process, it checks the flag and immediately destroys the child if a stop was already requested. This covers both interleavings: process published before stop (stop sees and destroys it), and stop requested before publication (publisher sees the flag and destroys it).
+
+A regression unit test exercises the stop-before-publication ordering with a tracking Process double. It does not launch a real native OpenVPN process; process startup/shutdown behavior still requires device-level validation.
