@@ -16,10 +16,24 @@ import javax.crypto.spec.SecretKeySpec
 
 internal fun isValidMSCHAPV2ServerChallenge(value: ByteArray): Boolean = value.size == 16
 
+internal fun isValidMSCHAPV2SuccessMessage(message: ByteArray, expected: ByteArray): Boolean {
+    if (expected.size != 42 || message.size < expected.size) return false
+    if (!message.copyOfRange(0, expected.size).contentEquals(expected)) return false
+    if (message.size == expected.size) return true
+    if (message.size < expected.size + 3) return false
+
+    val suffixPrefix = " M=".toByteArray(Charsets.US_ASCII)
+    if (!message.copyOfRange(expected.size, expected.size + suffixPrefix.size).contentEquals(suffixPrefix)) {
+        return false
+    }
+
+    return message.copyOfRange(expected.size + suffixPrefix.size, message.size)
+        .all { (it.toInt() and 0xFF) in 0x20..0x7E }
+}
+
 internal class MSCHAPV2Client(private val bridge: SharedBridge) {
     private val serverChallenge = ByteArray(16)
     private val clientChallenge = ByteArray(16)
-    private val serverResponse = ByteArray(42)
     private val clientResponse = ByteArray(24)
 
     internal fun processChallenge(challenge: ChapValueNameFiled): ChapValueNameFiled {
@@ -37,13 +51,8 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
     }
 
     internal fun verifyAuthenticator(success: ChapMessageField): Boolean {
-        if (success.message.size < serverResponse.size) {
-            return false
-        }
-
-        success.message.copyInto(serverResponse, endIndex = serverResponse.size)
-
-        return checkServerResponse()
+        val expected = ("S=" + checkServerResponseValue()).toByteArray(Charsets.US_ASCII)
+        return isValidMSCHAPV2SuccessMessage(success.message, expected)
     }
 
     private fun isEvenBits(value: Int): Boolean {
@@ -107,7 +116,7 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
         }
     }
 
-    private fun checkServerResponse(): Boolean {
+    private fun checkServerResponseValue(): String {
         val userArray = bridge.HOME_USERNAME.toByteArray(Charsets.US_ASCII)
         val passArray = bridge.HOME_PASSWORD.toByteArray(Charsets.UTF_16LE)
 
@@ -143,9 +152,7 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
             it.digest()
         }
 
-        val expected = "S=${digest.toHexString()}".toByteArray(Charsets.US_ASCII)
-
-        return expected.contentEquals(serverResponse)
+        return digest.toHexString()
     }
 
     internal fun prepareHlak() {
