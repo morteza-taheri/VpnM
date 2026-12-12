@@ -51,6 +51,10 @@ jobs:
         working-directory: vpnm
         run: python3 SoftEtherEngine/tests/test_android_runtime_lifecycle_patch.py
 
+      - name: Test Kotlin partial native initialization cleanup guard
+        working-directory: vpnm
+        run: python3 SoftEtherEngine/tests/test_kotlin_partial_runtime_cleanup.py
+
       - name: Checkout pinned official SoftEther source
         uses: actions/checkout@v7
         with:
