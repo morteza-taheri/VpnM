@@ -20,6 +20,13 @@ import kotlinx.coroutines.launch
 import java.nio.ByteBuffer
 
 
+internal fun buildEapNotificationResponse(identifier: Byte): EAPResponse =
+    EAPResponse().also {
+        it.id = identifier
+        it.type = EAP_TYPE_NOTIFICATION
+        it.typeData = ByteArray(0)
+    }
+
 internal class EapResponseCache {
     private var lastRequest: ByteArray? = null
     private var lastResponse: ByteArray? = null
@@ -105,12 +112,7 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
     }
 
     private suspend fun sendNotificationResponse(serverRequest: EAPRequest) {
-        EAPResponse().also {
-            it.id = serverRequest.id
-            it.type = EAP_TYPE_NOTIFICATION
-            it.typeData = ByteArray(0)
-            sendResponse(it)
-        }
+        sendResponse(buildEapNotificationResponse(serverRequest.id))
     }
 
     private suspend fun sendNak(serverRequest: EAPRequest) {
