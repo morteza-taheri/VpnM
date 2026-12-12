@@ -43,6 +43,10 @@ jobs:
         working-directory: vpnm
         run: python3 SoftEtherEngine/tests/test_android_wide_to_utf8.py
 
+      - name: Test Android native session teardown patch ordering
+        working-directory: vpnm
+        run: python3 SoftEtherEngine/tests/test_android_session_teardown_patch.py
+
       - name: Checkout pinned official SoftEther source
         uses: actions/checkout@v7
         with:
