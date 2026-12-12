@@ -148,10 +148,72 @@ object SeNative {
                 "SeCfgLoadAccount rejected the round-tripped profile"
             }
 
+            // Exercise real VpnM-owned endpoint/authentication fields against the
+            // official parser, serializer, password hash and SeCfgLoadAccount.
+            // This remains offline: no session, socket, VPN permission or TUN.
+            stage("Building mapped password-authentication Account CFG…")
+            val mappedTriples = reparsed.toMutableList()
+            fun setMapped(path: String, type: String, value: String) {
+                val matches = mappedTriples.indices.step(3).filter { mappedTriples[it] == path }
+                if (matches.isEmpty()) {
+                    mappedTriples.addAll(listOf(path, type, value))
+                } else {
+                    val first = matches.first()
+                    mappedTriples[first + 1] = type
+                    mappedTriples[first + 2] = value
+                    matches.drop(1).asReversed().forEach { index ->
+                        repeat(3) { mappedTriples.removeAt(index) }
+                    }
+                }
+            }
+            val accountRoot = "AccountDatabase/Account0/"
+            val clientOption = accountRoot + "ClientOption/"
+            val clientAuth = accountRoot + "ClientAuth/"
+            val smokeUsername = "vpnm-offline-smoke"
+            val smokePasswordHash = nativeHashPassword(smokeUsername, "offline-only-test-secret")
+            check(smokePasswordHash.isNotBlank() && smokePasswordHash != "0") {
+                "Official nativeHashPassword returned an invalid hash"
+            }
+            setMapped(clientOption + "Hostname", "string", "vpnm-smoke.invalid")
+            setMapped(clientOption + "Port", "uint", "5555")
+            setMapped(clientOption + "HubName", "string", "VPNM-OFFLINE")
+            setMapped(clientOption + "UseEncrypt", "bool", "true")
+            setMapped(clientOption + "UseCompress", "bool", "false")
+            setMapped(clientAuth + "Username", "string", smokeUsername)
+            setMapped(clientAuth + "AuthType", "uint", "1")
+            setMapped(clientAuth + "HashedPassword", "byte", smokePasswordHash)
+            setMapped(clientAuth + "EncryptedPassword", "byte", "0")
+            setMapped(accountRoot + "CheckServerCert", "bool", "true")
+
+            val mappedCfg = nativeCfgCompose(mappedTriples.toTypedArray())
+            check(mappedCfg.isNotBlank()) { "Official serializer rejected mapped Account CFG" }
+            val mappedReparsed = nativeCfgParse(mappedCfg)
+                ?: error("Official parser rejected mapped Account CFG")
+            check(mappedReparsed.size % 3 == 0) {
+                "Mapped Account CFG parser returned malformed triples"
+            }
+            val mappedValues = mappedReparsed.toList().chunked(3)
+                .associate { triple -> triple[0] to triple[2] }
+            check(mappedValues[clientOption + "Hostname"] == "vpnm-smoke.invalid")
+            check(mappedValues[clientOption + "Port"] == "5555")
+            check(mappedValues[clientOption + "HubName"] == "VPNM-OFFLINE")
+            check(mappedValues[clientAuth + "Username"] == smokeUsername)
+            check(mappedValues[clientAuth + "AuthType"] == "1")
+            check(mappedValues[clientAuth + "HashedPassword"] == smokePasswordHash)
+            check(mappedValues[accountRoot + "CheckServerCert"] == "true")
+
+            stage("Loading mapped Account with official SeCfgLoadAccount…")
+            check(nativeCfgLoadAccount(mappedCfg)) {
+                "SeCfgLoadAccount rejected the VpnM-mapped password-authentication Account"
+            }
+
+            val mappedDump = File(context.filesDir, "softether-mapped-account.cfg")
+            mappedDump.writeText(mappedCfg, Charsets.UTF_8)
+
             val composedDump = File(context.filesDir, "softether-roundtrip.cfg")
             composedDump.writeText(composed, Charsets.UTF_8)
-            return "PASS: CFG parse, semantic round trip and SeCfgLoadAccount succeeded " +
-                "(${parsed.size / 3} triples). Dumps: ${cfgDump.name}, ${composedDump.name}."
+            return "PASS: CFG parse/round trip, native password hashing and mapped Account load succeeded " +
+                "(${parsed.size / 3} base triples). Dumps: ${cfgDump.name}, ${composedDump.name}, ${mappedDump.name}."
         } finally {
             if (initialized) {
                 stage("Releasing official Cedar/Mayaqua runtime…")
