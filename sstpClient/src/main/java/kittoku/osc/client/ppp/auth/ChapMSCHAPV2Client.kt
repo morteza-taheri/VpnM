@@ -26,7 +26,7 @@ internal class ChapMSCHAPV2Client(bridge: SharedBridge) : ChapClient(bridge) {
             it.id = challengeID
             it.valueName = authClient.processChallenge(challenge.valueName)
 
-            bridge.sslTerminal!!.send(it.toByteBuffer())
+            sendResponse(it)
         }
     }
 
