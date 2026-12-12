@@ -3,6 +3,7 @@ package kittoku.osc.control
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import java.io.BufferedOutputStream
+import java.io.IOException
 import java.io.OutputStream
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -19,8 +20,13 @@ internal class LogWriter(logOutput: OutputStream) {
     @Synchronized
     internal fun write(message: String) {
         if (closed) return
-        // use directly if it's cannot be race condition, like onCreate and onDestroy
-        outputStream.write("[$currentTime] $message\n".toByteArray(Charsets.UTF_8))
+        // Diagnostics are best-effort: a revoked document-provider grant or
+        // full storage must never take down the VPN service.
+        try {
+            outputStream.write("[$currentTime] $message\n".toByteArray(Charsets.UTF_8))
+        } catch (_: IOException) {
+            close()
+        }
     }
 
     internal suspend fun report(message: String) {
@@ -30,11 +36,8 @@ internal class LogWriter(logOutput: OutputStream) {
     @Synchronized
     internal fun close() {
         if (closed) return
-        try {
-            outputStream.flush()
-        } finally {
-            closed = true
-            outputStream.close()
-        }
+        closed = true
+        runCatching { outputStream.flush() }
+        runCatching { outputStream.close() }
     }
 }
