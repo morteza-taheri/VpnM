@@ -2,7 +2,6 @@ package kittoku.osc.unit.sstp
 
 import kittoku.osc.debug.ParsingDataUnitException
 import kittoku.osc.debug.assertAlways
-import kittoku.osc.extension.move
 import kittoku.osc.extension.padZeroByte
 import kittoku.osc.extension.toIntAsUShort
 import kittoku.osc.unit.DataUnit
@@ -85,7 +84,11 @@ internal class StatusInfo : Attribute() {
             throw ParsingDataUnitException()
         }
 
-        buffer.move(3)
+        repeat(3) {
+            if (buffer.get().toInt() != 0) {
+                throw ParsingDataUnitException()
+            }
+        }
         targetId = buffer.get()
         status = buffer.int
         holder = ByteArray(holderSize).also {
@@ -120,7 +123,11 @@ internal class CryptoBinding : Attribute() {
         readHeader(buffer)
         if (givenLength != length) { throw ParsingDataUnitException() }
 
-        buffer.move(3)
+        repeat(3) {
+            if (buffer.get().toInt() != 0) {
+                throw ParsingDataUnitException()
+            }
+        }
         hashProtocol = buffer.get()
         buffer.get(nonce)
         buffer.get(certHash)
@@ -149,7 +156,11 @@ internal class CryptoBindingRequest : Attribute() {
         readHeader(buffer)
         if (givenLength != length) { throw ParsingDataUnitException() }
 
-        buffer.move(3)
+        repeat(3) {
+            if (buffer.get().toInt() != 0) {
+                throw ParsingDataUnitException()
+            }
+        }
         bitmask = buffer.get()
         buffer.get(nonce)
     }
