@@ -33,10 +33,12 @@ import kittoku.osc.unit.sstp.SSTP_MESSAGE_TYPE_CALL_DISCONNECT
 import kittoku.osc.unit.sstp.SSTP_MESSAGE_TYPE_CALL_DISCONNECT_ACK
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
+import kotlinx.coroutines.withContext
 
 
 internal class Controller(
@@ -349,44 +351,39 @@ internal class Controller(
         }
 
         destructionJob = bridge.service.scope.launch {
-            // BLOCK v1.0.77 (deep-review fix): the lock taken by tryLock() above
-            // was NEVER released. The first teardown therefore held it forever,
-            // so every later kill() fell into the `!tryLock()` branch and
-            // returned a stale (possibly completed) destructionJob instead of
-            // cleaning up — a reconnect could leave the previous session's
-            // resources behind. The lock is now released when this cleanup ends,
-            // success or failure, so a later teardown always gets a real chance.
+            // Teardown must finish even if the caller cancels its orchestration
+            // job. Descriptor closure and mutex release must not be skipped.
             try {
-            Log.d("SSTPController", "kill(): Launching cleanup job")
-            observer?.close()
+                withContext(NonCancellable) {
+                    Log.d("SSTPController", "kill(): Launching cleanup job")
+                    observer?.close()
 
-            // Stop the orchestration coroutine first so it cannot create new
-            // clients while this session is being dismantled.
-            jobMain?.cancelAndJoin()
-            Log.d("SSTPController", "kill(): jobMain stopped")
+                    // Stop orchestration so it cannot create new clients.
+                    jobMain?.cancelAndJoin()
+                    Log.d("SSTPController", "kill(): jobMain stopped")
 
-            // Send the final SSTP control packet while the transport is still
-            // available and before its receive dispatcher is stopped.
-            cleanup?.invoke()
-            Log.d("SSTPController", "kill(): cleanup invoked")
+                    // A failed final packet must never prevent local cleanup.
+                    try {
+                        cleanup?.invoke()
+                        Log.d("SSTPController", "kill(): cleanup invoked")
+                    } catch (throwable: Throwable) {
+                        Log.w("SSTPController", "kill(): final control packet failed", throwable)
+                    }
 
-            // IncomingManager is the sole producer for client mailboxes.
-            // Join it before closing those mailboxes to prevent sends racing
-            // with Channel.close() during disconnect/reconnect.
-            incomingManager?.cancelAndJoin()
-            outgoingManager?.cancelAndJoin()
-            cancelClients()
+                    // Stop the producer before closing client mailboxes.
+                    incomingManager?.cancelAndJoin()
+                    outgoingManager?.cancelAndJoin()
+                    cancelClients()
+                    closeTerminals()
 
-            closeTerminals()
-
-            if (isReconnectionRequested && isReconnectionAvailable) {
-                Log.d("SSTPController", "kill(): Triggering reconnection")
-                bridge.service.launchJobReconnect()
-            } else {
-                Log.d("SSTPController", "kill(): Closing service bridge")
-                // BLOCK v1.0.78: only the CURRENT session may stop the service.
-                bridge.service.closeIfCurrent(generation)
-            }
+                    if (isReconnectionRequested && isReconnectionAvailable) {
+                        Log.d("SSTPController", "kill(): Triggering reconnection")
+                        bridge.service.launchJobReconnect()
+                    } else {
+                        Log.d("SSTPController", "kill(): Closing service bridge")
+                        bridge.service.closeIfCurrent(generation)
+                    }
+                }
             } finally {
                 runCatching { mutex.unlock() }
                 destructionJob = null
