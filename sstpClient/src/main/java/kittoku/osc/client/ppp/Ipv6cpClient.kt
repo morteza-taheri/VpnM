@@ -7,6 +7,7 @@ import kittoku.osc.Where
 import kittoku.osc.normalizeRandomPppInterfaceIdentifier
 import kittoku.osc.unit.ppp.Ipv6cpConfigureAck
 import kittoku.osc.unit.ppp.Ipv6cpConfigureFrame
+import kittoku.osc.unit.ppp.Ipv6cpConfigureNak
 import kittoku.osc.unit.ppp.Ipv6cpConfigureReject
 import kittoku.osc.unit.ppp.Ipv6cpConfigureRequest
 import kittoku.osc.unit.ppp.option.Ipv6cpIdentifierOption
