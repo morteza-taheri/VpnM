@@ -1,6 +1,6 @@
 package kittoku.osc.unit.ppp
 
-import kittoku.osc.debug.assertAlways
+import kittoku.osc.debug.ParsingDataUnitException
 import kittoku.osc.extension.toIntAsUShort
 import kittoku.osc.unit.DataUnit
 import kittoku.osc.unit.sstp.SSTP_PACKET_TYPE_DATA
@@ -32,14 +32,28 @@ internal abstract class Frame : DataUnit() {
     internal var id: Byte = 0
 
     protected fun readHeader(buffer: ByteBuffer) {
-        assertAlways(buffer.short == SSTP_PACKET_TYPE_DATA)
-        givenLength = buffer.short.toIntAsUShort()
+        if (buffer.remaining() < headerSize) {
+            throw ParsingDataUnitException()
+        }
 
-        assertAlways(buffer.short == PPP_HDLC_HEADER)
-        assertAlways(buffer.short == protocol)
-        assertAlways(buffer.get() == code)
+        if (buffer.short != SSTP_PACKET_TYPE_DATA) {
+            throw ParsingDataUnitException()
+        }
+
+        givenLength = buffer.short.toIntAsUShort()
+        if (givenLength < headerSize || givenLength != buffer.remaining() + 4) {
+            // Four bytes of the outer SSTP/PPP header have already been consumed.
+            throw ParsingDataUnitException()
+        }
+
+        if (buffer.short != PPP_HDLC_HEADER || buffer.short != protocol || buffer.get() != code) {
+            throw ParsingDataUnitException()
+        }
+
         id = buffer.get()
-        assertAlways(buffer.short.toIntAsUShort()+ offsetSize == givenLength)
+        if (buffer.short.toIntAsUShort() != givenLength - offsetSize) {
+            throw ParsingDataUnitException()
+        }
     }
 
     protected fun writeHeader(buffer: ByteBuffer) {
