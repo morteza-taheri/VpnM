@@ -30,8 +30,11 @@ internal class LogWriter(logOutput: OutputStream) {
     @Synchronized
     internal fun close() {
         if (closed) return
-        closed = true
-        outputStream.flush()
-        outputStream.close()
+        try {
+            outputStream.flush()
+        } finally {
+            closed = true
+            outputStream.close()
+        }
     }
 }
