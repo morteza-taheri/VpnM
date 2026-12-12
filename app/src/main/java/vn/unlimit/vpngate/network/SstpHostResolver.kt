@@ -9,6 +9,7 @@ import java.net.Inet4Address
 import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.URL
+import java.net.URLEncoder
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -132,6 +133,9 @@ object SstpHostResolver {
      * other than 1 (CNAME, AAAA) is skipped; a malformed body yields null.
      */
     fun parseDnsJson(json: String): String? {
+        val status = Regex("\"Status\"\\s*:\\s*(\\d+)").find(json)?.groupValues?.get(1)?.toIntOrNull()
+        if (status != null && status != 0) return null
+
         val answerStart = json.indexOf("\"Answer\"")
         if (answerStart < 0) return null
         val arrayStart = json.indexOf('[', answerStart)
@@ -160,7 +164,8 @@ object SstpHostResolver {
 
     private fun dohLookup(host: String): String? {
         for (endpoint in DOH_ENDPOINTS) {
-            val body = httpsGet("$endpoint?name=$host&type=A") ?: continue
+            val encodedHost = URLEncoder.encode(host, Charsets.UTF_8.name())
+            val body = httpsGet("$endpoint?name=$encodedHost&type=A") ?: continue
             parseDnsJson(body)?.let { return it }
         }
         return null
@@ -173,6 +178,7 @@ object SstpHostResolver {
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
                 requestMethod = "GET"
+                instanceFollowRedirects = false
                 setRequestProperty("Accept", "application/dns-json")
             }
             if (connection.responseCode !in 200..299) return null
@@ -181,9 +187,12 @@ object SstpHostResolver {
                 var total = 0
                 while (total < buffer.size) {
                     val read = input.read(buffer, total, buffer.size - total)
-                    if (read <= 0) break
+                    if (read < 0) break
+                    if (read == 0) continue
                     total += read
                 }
+                // Do not parse a truncated response as if it were complete.
+                if (total == buffer.size && input.read() >= 0) return null
                 String(buffer, 0, total, Charsets.UTF_8)
             }
         } catch (cancelled: CancellationException) {
