@@ -68,16 +68,20 @@ private fun addDESParity(bytes: ByteArray): ByteArray {
     return buffer.array()
 }
 
+internal fun normalizeMSCHAPV2ChallengeUsername(username: String): String =
+    username.substringAfterLast('\\\\')
+
 internal fun calculateMSCHAPV2ChallengeHash(
     peerChallenge: ByteArray,
     authenticatorChallenge: ByteArray,
     username: String
 ): ByteArray {
     require(peerChallenge.size == 16 && authenticatorChallenge.size == 16)
+    val challengeUsername = normalizeMSCHAPV2ChallengeUsername(username)
     return MessageDigest.getInstance("SHA-1").let {
         it.update(peerChallenge)
         it.update(authenticatorChallenge)
-        it.update(username.toByteArray(Charsets.US_ASCII))
+        it.update(challengeUsername.toByteArray(Charsets.US_ASCII))
         it.digest().copyOfRange(0, 8)
     }
 }
