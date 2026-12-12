@@ -87,6 +87,9 @@ internal fun requireTlsReadCapacity(buffer: ByteBuffer): Int {
 internal fun isSetupDeadlineExceeded(deadlineNanos: Long, nowNanos: Long): Boolean =
     deadlineNanos > 0L && nowNanos >= deadlineNanos
 
+internal fun isEstablishedTlsSession(protocol: String, cipherSuite: String): Boolean =
+    protocol != "NONE" && cipherSuite != "SSL_NULL_WITH_NULL_NULL"
+
 internal fun setupReadTimeoutMillis(deadlineNanos: Long, nowNanos: Long): Int? {
     if (deadlineNanos <= 0L) return null
     val remainingNanos = deadlineNanos - nowNanos
@@ -630,6 +633,16 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
 
     internal fun getSession(): SSLSession {
         return engine.session
+    }
+
+    /** Returns null until the SSLEngine has completed its TLS handshake. */
+    internal fun getSessionOrNull(): SSLSession? {
+        if (!this::engine.isInitialized) return null
+        return synchronized(engineLock) {
+            engine.session.takeIf {
+                isEstablishedTlsSession(it.protocol, it.cipherSuite)
+            }
+        }
     }
 
     internal fun getServerCertificate(): ByteArray {
