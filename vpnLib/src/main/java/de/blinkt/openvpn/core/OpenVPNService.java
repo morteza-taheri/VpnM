@@ -329,9 +329,25 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         endVpnService();
     }
 
-    // Similar to revoke but do not try to stop process
+    // Compatibility callback for management implementations that do not expose
+    // their runner identity (currently the optional OpenVPN 3 path).
     public void openvpnStopped() {
         endVpnService();
+    }
+
+    // OpenVPN 2 completion must be associated with the exact runner that ended.
+    // Queue it on the same handler as start requests so an old runner cannot tear
+    // down a replacement session while startOpenVPN() is still executing.
+    public void openvpnStopped(Runnable stoppedRunner) {
+        mCommandHandler.post(() -> {
+            synchronized (mProcessLock) {
+                if (mOpenVPNThread != stoppedRunner) {
+                    VpnStatus.logDebug("Ignoring completion from a stale OpenVPN process thread");
+                    return;
+                }
+            }
+            endVpnService();
+        });
     }
 
     private boolean isAlwaysActiveEnabled()
@@ -355,12 +371,12 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         }
         synchronized (mProcessLock) {
             mProcessThread = null;
+            mOpenVPNThread = null;
         }
         VpnStatus.removeByteCountListener(this);
         unregisterDeviceStateReceiver(mDeviceStateReceiver);
         mDeviceStateReceiver = null;
         ProfileManager.setConntectedVpnProfileDisconnected(this);
-        mOpenVPNThread = null;
         if (!mStarting) {
             stopForeground(!mNotificationAlwaysVisible);
 
@@ -818,6 +834,9 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         }
 
         synchronized (mProcessLock) {
+            // Keep the Runnable identity paired with its executing Thread. The
+            // completion callback uses this identity to reject stale sessions.
+            mOpenVPNThread = processThread;
             mProcessThread = new Thread(processThread, "OpenVPNProcessThread");
             mProcessThread.start();
         }
@@ -848,8 +867,9 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     private void stopOldOpenVPNProcess(OpenVPNManagement management,
                                        Runnable mamanagmentThread) {
         if (management != null) {
-            if (mamanagmentThread != null)
+            if (mamanagmentThread instanceof OpenVPNThread) {
                 ((OpenVPNThread) mamanagmentThread).setReplaceConnection();
+            }
             if (management.stopVPN(true)) {
                 // an old was asked to exit, wait 1s
                 try {
