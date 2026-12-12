@@ -634,3 +634,15 @@ Change:
 - dac8da4f9f541ebc8cd6f8cb8c0a79854d13276a — close unconsumed management file descriptors.
 
 Validation: CI has been triggered for this change. Runtime validation should include normal PROTECTFD handling, descriptor-protection failure, peer disconnect with queued ancillary descriptors, and management shutdown with pending descriptors. These require Android instrumentation/device coverage; no device result is claimed here.
+
+
+### Partial-session cleanup when config streaming fails (2026-12-12)
+
+The OpenVPN 2 process and management listener are started before the generated profile is streamed to the process stdin. The IOException/ExecutionException/InterruptedException path previously called endVpnService() directly. That method clears service references and listeners but does not itself destroy the just-started native process or stop its management listener. A failed or interrupted config write could therefore leave a process waiting for stdin and a management thread blocked in accept/read after the service had discarded its references.
+
+The failure path now explicitly destroys the partially started OpenVPNThread process and stops the associated management instance before calling endVpnService(). This is limited to the failure path after the new runner has been created; normal replacement and completion identity checks remain unchanged.
+
+Change:
+- 2732ac47eb99dd05ebb6a50f4067ceaf3050fdd3 — stop partial session when config streaming fails.
+
+Validation: CI is pending for this change. Add/execute a deterministic failure-injection test for profile config streaming (IOException, failed Future, and interruption) and verify process termination plus management listener release on an Android device or instrumentation environment.
