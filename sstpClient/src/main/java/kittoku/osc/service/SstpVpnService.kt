@@ -446,10 +446,21 @@ class SstpVpnService : VpnService() {
         }
     }
 
-    internal fun launchJobReconnect() {
-        // SEC-F14: bind this job to the session that scheduled it. Even if a
+    internal fun launchJobReconnect(expectedGeneration: Int) {
+        // A teardown from an older Controller may finish after a user has
+        // already started a new session. Never let that stale teardown schedule
+        // a reconnect on behalf of the new session.
+        if (sessionGeneration.get() != expectedGeneration) {
+            Log.d(
+                "SstpVpnService",
+                "Skipping reconnect request from stale session $expectedGeneration",
+            )
+            return
+        }
+
+        // Bind the job to the exact session that requested it. Even if
         // cancellation is missed, a stale job must never initialise a client.
-        val scheduledGeneration = sessionGeneration.get()
+        val scheduledGeneration = expectedGeneration
         jobReconnect = scope.launch {
             try {
                 getIntPrefValue(OscPrefKey.RECONNECTION_LIFE, prefs).also {
