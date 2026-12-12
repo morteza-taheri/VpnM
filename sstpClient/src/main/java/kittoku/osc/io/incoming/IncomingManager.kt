@@ -304,6 +304,7 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
     }
 
     internal fun cancel() {
+        pppEchoTracker.clear()
         jobMain?.cancel()
     }
 }
