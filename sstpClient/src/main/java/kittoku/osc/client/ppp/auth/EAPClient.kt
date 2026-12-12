@@ -17,12 +17,33 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import java.nio.ByteBuffer
 
+
+internal class EapResponseCache {
+    private var lastRequest: ByteArray? = null
+    private var lastResponse: ByteArray? = null
+
+    /** Returns the cached response for an exact retransmission, if available. */
+    fun beginRequest(request: ByteArray): ByteArray? {
+        if (lastRequest?.contentEquals(request) == true) {
+            return lastResponse?.copyOf()
+        }
+        lastRequest = request.copyOf()
+        lastResponse = null
+        return null
+    }
+
+    fun storeResponse(response: ByteArray) {
+        if (lastRequest != null) lastResponse = response.copyOf()
+    }
+}
 
 internal abstract class EAPClient(protected val bridge: SharedBridge) {
     protected abstract val algorithm: Byte
     internal val mailbox = Channel<EAPFrame>(Channel.BUFFERED)
     protected var isResultAcceptable = false
+    private val responseCache = EapResponseCache()
     private var jobAuth: Job? = null
 
     internal fun launchJobAuth() {
@@ -30,13 +51,18 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
             while (isActive) {
                 when (val received = mailbox.receive()) {
                     is EAPRequest -> {
+                        val requestBytes = received.toByteBuffer().array()
+                        val cachedResponse = responseCache.beginRequest(requestBytes)
+                        if (cachedResponse != null) {
+                            bridge.sslTerminal!!.send(ByteBuffer.wrap(cachedResponse))
+                            continue
+                        }
+
                         when (received.type) {
                             EAP_TYPE_IDENTITY -> sendIdentity(received)
-
-                            EAP_TYPE_NOTIFICATION, EAP_TYPE_NAK -> {}
-
+                            EAP_TYPE_NOTIFICATION -> sendNotificationResponse(received)
+                            EAP_TYPE_NAK -> {}
                             algorithm -> responseRequest(received)
-
                             else -> sendNak(received)
                         }
                     }
@@ -63,13 +89,27 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
         }
     }
 
+    protected suspend fun sendResponse(response: EAPResponse) {
+        val bytes = response.toByteBuffer().array()
+        responseCache.storeResponse(bytes)
+        bridge.sslTerminal!!.send(ByteBuffer.wrap(bytes.copyOf()))
+    }
+
     private suspend fun sendIdentity(serverIdentity: EAPRequest) {
         EAPResponse().also {
             it.id = serverIdentity.id
             it.type = EAP_TYPE_IDENTITY
             it.typeData = bridge.HOME_USERNAME.toByteArray(Charsets.US_ASCII)
+            sendResponse(it)
+        }
+    }
 
-            bridge.sslTerminal!!.send(it.toByteBuffer())
+    private suspend fun sendNotificationResponse(serverRequest: EAPRequest) {
+        EAPResponse().also {
+            it.id = serverRequest.id
+            it.type = EAP_TYPE_NOTIFICATION
+            it.typeData = ByteArray(0)
+            sendResponse(it)
         }
     }
 
@@ -78,8 +118,7 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
             it.id = serverRequest.id
             it.type = EAP_TYPE_NAK
             it.typeData = ByteArray(1) { algorithm }
-
-            bridge.sslTerminal!!.send(it.toByteBuffer())
+            sendResponse(it)
         }
     }
 
