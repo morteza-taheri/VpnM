@@ -182,8 +182,6 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
                     continue
                 }
 
-                sstpTimer.tick()
-
                 /*
                  * SEC-F13: confine every parser to the bytes this frame
                  * actually declared. The receive buffer is an aggregate that
