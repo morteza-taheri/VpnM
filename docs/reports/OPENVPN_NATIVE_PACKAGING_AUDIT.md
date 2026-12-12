@@ -169,3 +169,12 @@ The v0.7.65 `.gitmodules` file confirms that OpenSSL is a distinct submodule at 
 ### Build implication
 
 The upstream CMake defines `osslutil` independently and defines `osslspeedtest` outside the skeleton-output configuration. A correct restoration must preserve the upstream configuration and build conditions, not simply copy two outputs from an unrelated build. The OpenSSL gitlink above is now the required provenance anchor for any future native build experiment.
+
+
+### OpenSSL source identity behind the pinned CMake build
+
+The pinned OpenSSL submodule is `schwabe/platform_external_openssl` at commit `19a1b558a09892381199b2d1484fe1c0ba6d76cf`. Its tracked `openssl.version` declares **OpenSSL 4.0.2**. Its `openssl.cmake` defines `crypto` and `ssl` as static targets under the upstream project's `SSLLIBTYPE=STATIC` setting; the v0.7.65 parent CMake links both into the separate JNI shared objects `osslutil` and `osslspeedtest`.
+
+This is a more precise native-build requirement than “use OpenSSL headers”: a repair must use the pinned fork/revision and its CMake source list/configuration, including the provider sources required by `sslspeed.c`. Substituting a system OpenSSL, an arbitrary NDK package, or a different OpenSSL release would not reproduce the official v0.7.65 build graph.
+
+**Still unverified:** the exact OpenSSL build configuration and compiler flags embedded in the already-shipped `libopenvpn.so` artifacts have not been independently reproduced. The pinned source graph is a provenance target for the missing optional JNI artifacts, not proof that a newly built pair will be binary-compatible until tested against the app's shipped core and all four ABIs.
