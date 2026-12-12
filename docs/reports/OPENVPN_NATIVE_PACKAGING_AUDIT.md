@@ -608,3 +608,17 @@ Validation boundary:
 - The previous CI run for commit 3fa157b passed completely, including unit tests and Debug/Release APK assembly.
 - The three changes above have triggered a newer CI run; its result must be checked before treating them as build-verified.
 - Android instrumentation/device validation is still required for Orbot-ready broadcast dispatch, simultaneous timeout-vs-ready removal, session stop while waiting for Orbot, and replacement while an old callback is pending.
+
+
+### Orbot singleton publication and delayed hold-release guard (2026-12-12)
+
+The Orbot lifecycle pass was extended to cover concurrent first use and queued hold-release work:
+
+- OrbotHelper.get() now synchronizes singleton initialization. The helper can be reached from management/session threads as well as the main-thread broadcast callback; the previous unsynchronized lazy initialization could theoretically create multiple helper instances and register duplicate receivers during concurrent first use.
+- The delayed HOLD-release runnable and releaseHoldCmd() now check the management instance shutdown flag. Removing a Handler callback cannot stop one that has already begun executing; the explicit guard prevents a late hold release from sleeping or attempting management commands after shutdown.
+
+Changes:
+- 9c0fe98a6a28c865d99bbf20a223c72e25909960 — synchronize Orbot helper singleton access.
+- 264f3ac303b4518dc5229ff3f54649420bcffab5 — prevent delayed hold release after shutdown.
+
+Validation: CI for these follow-up changes is pending. Device/instrumentation checks remain required for concurrent helper initialization and stop-vs-HOLD callback races.
