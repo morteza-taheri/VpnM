@@ -225,3 +225,7 @@ Run 1286 failed because of the incorrect test expectation described above; the a
 - Added a unit test for a failed DNS status carrying a syntactically valid A record.
 
 These are parser/request hardening changes only. They do not solve the architectural issue that the resolver is app-scoped, system DNS can block synchronously, and DoH requests are blocking I/O. That remains an explicit service-boundary design task.
+
+### MS-CHAPv2 parser hardening
+
+The MS-CHAPv2 implementation copied the received CHAP challenge into a fixed 16-byte buffer without first checking its length. A short challenge could leave zero-filled bytes in the challenge buffer, while an oversized value was silently truncated. Both CHAP-MSCHAPv2 and EAP-MSCHAPv2 paths now reject any server challenge that is not exactly 16 bytes and report a protocol parsing failure instead of deriving a response from malformed input. A JVM unit test covers 0, 15, 16 and 17-byte inputs.
