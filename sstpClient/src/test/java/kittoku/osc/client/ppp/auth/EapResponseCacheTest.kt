@@ -42,4 +42,11 @@ class EapResponseCacheTest {
 
         assertArrayEquals(byteArrayOf(2, 1), cache.beginRequest(request))
     }
+
+    @Test
+    fun acceptsOnlySuccessOrFailureForLastResponseIdentifier() {
+        assertEquals(true, matchesEapResultIdentifier(7, 7))
+        assertEquals(false, matchesEapResultIdentifier(8, 7))
+        assertEquals(false, matchesEapResultIdentifier(7, null))
+    }
 }
