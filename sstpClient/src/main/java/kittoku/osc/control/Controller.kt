@@ -378,7 +378,7 @@ internal class Controller(
 
                     if (isReconnectionRequested && isReconnectionAvailable) {
                         Log.d("SSTPController", "kill(): Triggering reconnection")
-                        bridge.service.launchJobReconnect()
+                        bridge.service.launchJobReconnect(generation)
                     } else {
                         Log.d("SSTPController", "kill(): Closing service bridge")
                         bridge.service.closeIfCurrent(generation)
