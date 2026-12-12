@@ -32,6 +32,8 @@ import kittoku.osc.unit.sstp.SSTP_MESSAGE_TYPE_CALL_ABORT
 import kittoku.osc.unit.sstp.SSTP_MESSAGE_TYPE_CALL_DISCONNECT
 import kittoku.osc.unit.sstp.SSTP_MESSAGE_TYPE_CALL_DISCONNECT_ACK
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.cancelAndJoin
@@ -350,7 +352,13 @@ internal class Controller(
             return destructionJob
         }
 
-        destructionJob = bridge.service.scope.launch {
+        // Teardown must outlive the service's connection scope. Android calls
+        // Service.onDestroy() synchronously; that method cancels service.scope
+        // immediately after requesting cleanup. Launching cleanup in that scope
+        // can cancel this job before its body starts, leaving mutex locked and
+        // sockets/TUN descriptors unreleased. This root IO job is intentionally
+        // independent and is bounded by the explicit close/join operations below.
+        destructionJob = CoroutineScope(Dispatchers.IO).launch {
             // Teardown must finish even if the caller cancels its orchestration
             // job. Descriptor closure and mutex release must not be skipped.
             try {
