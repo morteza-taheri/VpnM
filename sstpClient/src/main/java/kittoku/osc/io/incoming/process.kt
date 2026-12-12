@@ -156,6 +156,12 @@ internal suspend fun IncomingManager.processLcpFrame(code: Byte, buffer: ByteBuf
         }
 
         pppMailbox?.send(frame)
+        if (frame is LCPEchoReply) {
+            // A stale or unrelated reply is not proof that our probe succeeded.
+            acceptPppEchoReply(frame.id)
+        } else {
+            markPppActivity()
+        }
         return true
     }
 
@@ -185,6 +191,7 @@ internal suspend fun IncomingManager.processPAPFrame(code: Byte, buffer: ByteBuf
     }
 
     papMailbox?.send(frame)
+    markPppActivity()
     return true
 }
 
@@ -208,6 +215,7 @@ internal suspend fun IncomingManager.processChapFrame(code: Byte, buffer: ByteBu
     }
 
     chapMailbox?.send(frame)
+    markPppActivity()
     return true
 }
 
@@ -231,6 +239,7 @@ internal suspend fun IncomingManager.processEAPFrame(code: Byte, buffer: ByteBuf
     }
 
     eapMailbox?.send(frame)
+    markPppActivity()
     return true
 }
 
@@ -254,6 +263,7 @@ internal suspend fun IncomingManager.processIpcpFrame(code: Byte, buffer: ByteBu
     }
 
     ipcpMailbox?.send(frame)
+    markPppActivity()
     return true
 }
 
@@ -277,6 +287,7 @@ internal suspend fun IncomingManager.processIpv6cpFrame(code: Byte, buffer: Byte
     }
 
     ipv6cpMailbox?.send(frame)
+    markPppActivity()
     return true
 }
 
@@ -292,6 +303,7 @@ internal suspend fun IncomingManager.processUnknownProtocol(protocol: Short, pac
     }
 
     buffer.move(packetSize)
+    markPppActivity()
 
     return true
 }
@@ -317,5 +329,6 @@ internal suspend fun IncomingManager.processIPPacket(
     }
 
     buffer.move(packetSize)
+    markPppActivity()
     return true
 }
