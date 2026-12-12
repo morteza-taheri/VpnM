@@ -40,6 +40,13 @@ internal class EAPMSAuthClient(bridge: SharedBridge) : EAPClient(bridge) {
                     it.givenLength = fieldLength
                     it.read(wrapped)
 
+                    if (!isValidMSCHAPV2ServerChallenge(it.value)) {
+                        bridge.controlMailbox.send(
+                            ControlMessage(Where.MSCHAPV2, Result.ERR_PARSING_FAILED)
+                        )
+                        return
+                    }
+
                     authClient.processChallenge(it)
                 }
 
