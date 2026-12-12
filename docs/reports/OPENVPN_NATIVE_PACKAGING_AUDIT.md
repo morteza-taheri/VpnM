@@ -663,3 +663,13 @@ Changes:
 - 3334fe52c49fe134705135c3d7591670d178bf48 — preserve exact management command newline framing after the refactor.
 
 Validation: CI is pending. Runtime checks should verify the UI remains responsive during repeated HOLD releases, the 3-second deferral preserves expected reconnect behaviour, and stop/SIGUSR1 cancels deferred writes.
+
+
+### Management command serialization and cross-thread state visibility (2026-12-12)
+
+The management reader thread processes OpenVPN events while Android service, network, and pause callbacks can issue management commands from other threads. The command writer previously had no serialization, allowing concurrent command writes to share the same LocalSocket output stream. managmentCommand() is now synchronized and writes each complete command through one captured OutputStream using explicit UTF-8 encoding. The pause callback, last pause reason, and HOLD-waiting flag are also volatile because they are written and read across the management and Android callback threads.
+
+Change:
+- 9fcb9d0603fd3e3816cd7aaa9a5ae34782476c39 — serialize management writes and publish shared state.
+
+Validation: CI is pending. Device stress validation should issue concurrent network-change, pause/resume, challenge-response, and stop commands while management events are arriving, checking that commands remain line-framed and no stale HOLD state is observed.
