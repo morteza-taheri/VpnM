@@ -50,7 +50,7 @@ public class OpenVPNThread implements Runnable {
     private String mTmpDir;
     private OpenVPNService mService;
     private String mDumpPath;
-    private boolean mNoProcessExitStatus = false;
+    private volatile boolean mNoProcessExitStatus = false;
 
     public OpenVPNThread(OpenVPNService service, String[] argv, String nativelibdir, String tmpdir) {
         mArgv = argv;
