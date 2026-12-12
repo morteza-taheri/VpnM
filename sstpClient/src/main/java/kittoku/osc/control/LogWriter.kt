@@ -15,6 +15,7 @@ internal class LogWriter(logOutput: OutputStream) {
     private val currentTime: String
         get() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault()).format(Date())
 
+    @Synchronized
     internal fun write(message: String) {
         // use directly if it's cannot be race condition, like onCreate and onDestroy
         outputStream.write("[$currentTime] $message\n".toByteArray(Charsets.UTF_8))
@@ -24,6 +25,7 @@ internal class LogWriter(logOutput: OutputStream) {
         mutex.withLock { write(message) }
     }
 
+    @Synchronized
     internal fun close() {
         outputStream.flush()
         outputStream.close()
