@@ -140,8 +140,8 @@ internal class OutgoingManager(private val bridge: SharedBridge) {
         // Closing the descriptors unblocks FileInputStream.read() and socket
         // OutputStream.write() respectively. SSLTerminal.close() is safe here:
         // the final control packet has already been sent by Controller.
-        bridge.ipTerminal?.close()
-        bridge.sslTerminal?.close()
+        runCatching { bridge.ipTerminal?.close() }
+        runCatching { bridge.sslTerminal?.close() }
 
         jobMain?.cancelAndJoin()
         jobRetrieve?.cancelAndJoin()
