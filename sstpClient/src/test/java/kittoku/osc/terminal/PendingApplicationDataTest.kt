@@ -14,10 +14,10 @@ class PendingApplicationDataTest {
         val secondFrame = byteArrayOf(0x20, 0x21, 0x22)
 
         val decrypted = ByteBuffer.allocate(httpHeader.size + firstFrame.size + secondFrame.size)
-            .put(httpHeader)
-            .put(firstFrame)
-            .put(secondFrame)
-            .flip()
+        decrypted.put(httpHeader)
+        decrypted.put(firstFrame)
+        decrypted.put(secondFrame)
+        decrypted.flip()
         decrypted.position(httpHeader.size)
 
         val pending = PendingApplicationData()
