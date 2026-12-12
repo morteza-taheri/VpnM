@@ -45,6 +45,9 @@ import kotlinx.coroutines.withContext
 
 internal fun canContinueAfterIpv6cpSkip(ipv4Enabled: Boolean): Boolean = ipv4Enabled
 
+internal fun shouldIgnoreIpv6cpLeftover(ipv6WasSkipped: Boolean, source: Where): Boolean =
+    ipv6WasSkipped && (source == Where.IPV6CP || source == Where.IPV6CP_IDENTIFIER)
+
 internal class Controller(
     internal val bridge: SharedBridge,
     /**
@@ -208,6 +211,7 @@ internal class Controller(
                             incomingManager!!.unregisterMailbox(it)
                         }
                         Ipv6cpOutcome.SKIPPED -> {
+                            bridge.isIPv6Skipped = true
                             it.cancel()
                             incomingManager!!.unregisterMailbox(it)
                             if (!canContinueAfterIpv6cpSkip(bridge.PPP_IPv4_ENABLED)) {
@@ -284,10 +288,8 @@ internal class Controller(
         }
     }
 
-    private fun isStaleIpv6cpLeftover(received: ControlMessage): Boolean {
-        return received.from == Where.IPV6CP ||
-            received.from == Where.IPV6CP_IDENTIFIER
-    }
+    private fun isStaleIpv6cpLeftover(received: ControlMessage): Boolean =
+        shouldIgnoreIpv6cpLeftover(bridge.isIPv6Skipped, received.from)
 
     private enum class Ipv6cpOutcome {
         PROCEEDED,
