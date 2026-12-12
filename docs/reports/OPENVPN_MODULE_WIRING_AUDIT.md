@@ -397,3 +397,14 @@ Consequently neither generic native connection-failure nor current timeout behav
 The audit branch marks the three connection-state fields volatile and protects screen transitions plus traffic-window access with a dedicated lock. The traffic-window pruning path also handles an empty window explicitly. A low-traffic pause is posted back to the main looper and re-checks the screen state before sending the management pause command, preventing a stale pause from racing after a screen-on resume.
 
 **Remaining verification:** run screen-off traffic-threshold tests while byte-count updates are active; exercise simultaneous screen-on/network-loss events and rapid transitions on Android 8/10/13/14+. The source change is not a substitute for those runtime checks.
+
+
+### OVN-17 — Forced process stop waits while holding the process-identity lock
+
+**Status: correction applied on audit branch; CI passed on commit `8509285`; new correction awaits CI.**
+
+`forceStopOpenVpnProcess()` previously held `mProcessLock` while sleeping for up to one second after interrupting the process thread. The lock protects process/thread identity and is also used by the process-completion callback and replacement path. Holding it during a timed wait unnecessarily blocks those paths and can delay cleanup/replacement bookkeeping. The method now snapshots and interrupts the exact thread under the lock, releases the lock, then joins that thread for at most one second. If the caller is interrupted, its interrupt status is restored. It also avoids self-join.
+
+The preceding audit head `8509285ae872711f29a39e77a5beaac88233a507` passed workflow runs #1588 and #1590. This confirms the earlier lifecycle, management, log, and DeviceStateReceiver changes compile and pass the configured CI workflow; it does not establish device-level VPN behavior. This OVN-17 change is newer and requires its own CI run.
+
+**Runtime verification still required:** replace a live session while the old process is exiting; verify the command handler remains responsive; confirm an interrupted service command preserves interruption and does not start a replacement before the old process has been given its bounded shutdown window.
