@@ -119,7 +119,7 @@ public class OpenVPNThread implements Runnable {
             }
 
             if (!mNoProcessExitStatus)
-                mService.openvpnStopped();
+                mService.openvpnStopped(this);
             Log.i(TAG, "Exiting");
         }
     }
