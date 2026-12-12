@@ -1,6 +1,10 @@
 package org.softether.android
 
 import android.content.Context
+import vn.unlimit.softether.engine.OfficialAccountAuthMethod
+import vn.unlimit.softether.engine.OfficialAccountCfgInput
+import vn.unlimit.softether.engine.OfficialSoftEtherAccountCfgFactory
+import vn.unlimit.softether.engine.OfficialSoftEtherCfgNativeApi
 import java.io.File
 
 /**
@@ -148,63 +152,64 @@ object SeNative {
                 "SeCfgLoadAccount rejected the round-tripped profile"
             }
 
-            // Exercise real VpnM-owned endpoint/authentication fields against the
-            // official parser, serializer, password hash and SeCfgLoadAccount.
+            // Exercise the actual VpnM mapper/factory source used by the future
+            // engine integration, not a duplicate implementation in this probe.
             // This remains offline: no session, socket, VPN permission or TUN.
-            stage("Building mapped password-authentication Account CFG…")
-            val mappedTriples = reparsed.toMutableList()
-            fun setMapped(path: String, type: String, value: String) {
-                val matches = mappedTriples.indices.step(3).filter { mappedTriples[it] == path }
-                if (matches.isEmpty()) {
-                    mappedTriples.addAll(listOf(path, type, value))
-                } else {
-                    val first = matches.first()
-                    mappedTriples[first + 1] = type
-                    mappedTriples[first + 2] = value
-                    matches.drop(1).asReversed().forEach { index ->
-                        repeat(3) { mappedTriples.removeAt(index) }
-                    }
-                }
+            stage("Building mapped password-authentication Account CFG with VpnM factory…")
+            val nativeApi = object : OfficialSoftEtherCfgNativeApi {
+                override fun nativeCfgDefault(accountName: String): String =
+                    this@SeNative.nativeCfgDefault(accountName)
+                override fun nativeCfgParse(cfg: String): Array<String>? =
+                    this@SeNative.nativeCfgParse(cfg)
+                override fun nativeCfgCompose(triples: Array<String>): String =
+                    this@SeNative.nativeCfgCompose(triples)
+                override fun nativeHashPassword(username: String, password: String): String =
+                    this@SeNative.nativeHashPassword(username, password)
+                override fun nativeEncryptPassword(password: String): String =
+                    this@SeNative.nativeEncryptPassword(password)
             }
-            val accountRoot = "AccountDatabase/Account0/"
-            val clientOption = accountRoot + "ClientOption/"
-            val clientAuth = accountRoot + "ClientAuth/"
+            val accountFactory = OfficialSoftEtherAccountCfgFactory(nativeApi)
             val smokeUsername = "vpnm-offline-smoke"
-            val smokePasswordHash = nativeHashPassword(smokeUsername, "offline-only-test-secret")
-            check(smokePasswordHash.isNotBlank() && smokePasswordHash != "0") {
-                "Official nativeHashPassword returned an invalid hash"
+            val smokePassword = "offline-only-test-secret"
+            val mappedCfg = accountFactory.create(
+                accountName = "VpnM offline mapped account",
+                input = OfficialAccountCfgInput(
+                    hostname = "vpnm-smoke.invalid",
+                    port = 5555,
+                    hubName = "VPNM-OFFLINE",
+                    username = smokeUsername,
+                    password = smokePassword,
+                    authMethod = OfficialAccountAuthMethod.PASSWORD,
+                    checkServerCert = true
+                )
+            )
+            check(mappedCfg.isNotBlank()) { "VpnM account factory returned an empty CFG" }
+            check(!mappedCfg.contains(smokePassword)) {
+                "Mapped CFG unexpectedly contains the plaintext test password"
             }
-            setMapped(clientOption + "Hostname", "string", "vpnm-smoke.invalid")
-            setMapped(clientOption + "Port", "uint", "5555")
-            setMapped(clientOption + "HubName", "string", "VPNM-OFFLINE")
-            setMapped(clientOption + "UseEncrypt", "bool", "true")
-            setMapped(clientOption + "UseCompress", "bool", "false")
-            setMapped(clientAuth + "Username", "string", smokeUsername)
-            setMapped(clientAuth + "AuthType", "uint", "1")
-            setMapped(clientAuth + "HashedPassword", "byte", smokePasswordHash)
-            setMapped(clientAuth + "EncryptedPassword", "byte", "0")
-            setMapped(accountRoot + "CheckServerCert", "bool", "true")
-
-            val mappedCfg = nativeCfgCompose(mappedTriples.toTypedArray())
-            check(mappedCfg.isNotBlank()) { "Official serializer rejected mapped Account CFG" }
             val mappedReparsed = nativeCfgParse(mappedCfg)
-                ?: error("Official parser rejected mapped Account CFG")
-            check(mappedReparsed.size % 3 == 0) {
+                ?: error("Official parser rejected VpnM-mapped Account CFG")
+            check(mappedReparsed.isNotEmpty() && mappedReparsed.size % 3 == 0) {
                 "Mapped Account CFG parser returned malformed triples"
             }
             val mappedValues = mappedReparsed.toList().chunked(3)
                 .associate { triple -> triple[0] to triple[2] }
+            val accountRoot = "AccountDatabase/Account0/"
+            val clientOption = accountRoot + "ClientOption/"
+            val clientAuth = accountRoot + "ClientAuth/"
             check(mappedValues[clientOption + "Hostname"] == "vpnm-smoke.invalid")
             check(mappedValues[clientOption + "Port"] == "5555")
             check(mappedValues[clientOption + "HubName"] == "VPNM-OFFLINE")
             check(mappedValues[clientAuth + "Username"] == smokeUsername)
             check(mappedValues[clientAuth + "AuthType"] == "1")
-            check(mappedValues[clientAuth + "HashedPassword"] == smokePasswordHash)
+            check(mappedValues[clientAuth + "HashedPassword"].orEmpty().let {
+                it.isNotBlank() && it != "0"
+            }) { "Mapped Account does not contain an official password hash" }
             check(mappedValues[accountRoot + "CheckServerCert"] == "true")
 
             stage("Loading mapped Account with official SeCfgLoadAccount…")
             check(nativeCfgLoadAccount(mappedCfg)) {
-                "SeCfgLoadAccount rejected the VpnM-mapped password-authentication Account"
+                "SeCfgLoadAccount rejected the VpnM-factory-mapped password Account"
             }
 
             val mappedDump = File(context.filesDir, "softether-mapped-account.cfg")
@@ -212,7 +217,7 @@ object SeNative {
 
             val composedDump = File(context.filesDir, "softether-roundtrip.cfg")
             composedDump.writeText(composed, Charsets.UTF_8)
-            return "PASS: CFG parse/round trip, native password hashing and mapped Account load succeeded " +
+            return "PASS: CFG parse/round trip, VpnM account factory, official password hashing and mapped Account load succeeded " +
                 "(${parsed.size / 3} base triples). Dumps: ${cfgDump.name}, ${composedDump.name}, ${mappedDump.name}."
         } finally {
             if (initialized) {
