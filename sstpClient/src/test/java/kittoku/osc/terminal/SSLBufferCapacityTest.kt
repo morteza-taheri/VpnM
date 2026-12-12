@@ -31,4 +31,21 @@ class SSLBufferCapacityTest {
         assertEquals(false, isSetupDeadlineExceeded(100L, 99L))
         assertEquals(false, isSetupDeadlineExceeded(0L, Long.MAX_VALUE))
     }
+
+    @Test
+    fun capsBlockingReadTimeoutToRemainingSetupDeadline() {
+        assertEquals(10_000, setupReadTimeoutMillis(20_000_000_000L, 0L))
+        assertEquals(1, setupReadTimeoutMillis(1_000_000L, 500_001L))
+        assertEquals(null, setupReadTimeoutMillis(0L, Long.MAX_VALUE))
+    }
+
+    @Test
+    fun rejectsReadWhenAbsoluteSetupDeadlineHasExpired() {
+        try {
+            setupReadTimeoutMillis(100L, 100L)
+            throw AssertionError("Expected an expired setup deadline to be rejected")
+        } catch (_: java.net.SocketTimeoutException) {
+            // Expected: a blocking socket read must not outlive the deadline.
+        }
+    }
 }
