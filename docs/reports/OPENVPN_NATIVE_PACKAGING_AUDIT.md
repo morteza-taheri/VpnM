@@ -235,3 +235,32 @@ The repository evidence now strongly indicates that getOpenSSLVersion(), getOpen
 Recommended order if the API is confirmed internal-only: (1) mark the optional methods/constants deprecated for one compatibility cycle or document their unsupported status; (2) remove the broken optional JNI API surface in a separate, reviewable commit; (3) add a static test that rejects accidental reintroduction of calls to these removed methods; (4) retain the required ovpnutil JNI methods and verify the APK still packages them for each supported ABI. If downstream compatibility is required, retain the methods and instead rebuild/package/load both exact pinned JNI targets with JNI-symbol and device tests. Do not silently leave the current methods callable while their native libraries are absent.
 
 **Scope limitation:** the 141-file app production Kotlin/Java pass and the previously inspected vpnLib source are now covered, with targeted test-file checks. The scan is not a formal proof over every test file, XML/resource asset, generated source, reflection from third-party dependencies, or external consumer. No production code or native binaries were changed as part of this reachability pass.
+
+
+### Complete app test and vpnLib source reachability pass (2026-12-12)
+
+The previous note that only targeted tests had been checked is superseded by this pass:
+
+- All **152** Kotlin/Java files under `app/src/test` and `app/src/androidTest` were fetched and scanned for the exact optional API/library names: `getOpenSSLVersion`, `getOpenSSLSpeed`, `openSSLlengths`, `osslutil`, `osslspeedtest`, and `NativeUtils`. No matches were found.
+- All **66** tracked source/resource files under `vpnLib/src/main/java`, `aidl`, and `res` were scanned. No call to either optional OpenSSL method was found outside the declarations/wrapper in `NativeUtils.java`. The only runtime uses of `NativeUtils` found are `getNativeAPI()` from `VpnProfile`, `VPNLaunchHelper`, and `VpnStatus`; this is provided by the packaged `libovpnutil.so`.
+- A broader reflection scan found unrelated reflection in database tests and Android compatibility code. `OpenVPNService` has a reflective attempt to instantiate `OpenVPNThreadv3`, but no such class exists in the tracked tree and the branch is unreachable in the current configuration: `VpnProfile.doUseOpenVPN3()` returns `false` unconditionally. This is not a reflective caller of the optional OpenSSL JNI API.
+- The vpnLib resource table still contains legacy OpenSSL speed-test strings (including `osslspeedtest`), but no corresponding OpenSSL speed-test activity/layout or Java/Kotlin call site was found in the scanned vpnLib tree. Treat these as possible stale resource strings, not proof of a live feature.
+
+The only reflection caveat remaining is code outside the scanned repository source, such as third-party dependencies or external downstream applications. The repository's own production Java/Kotlin, all app test Java/Kotlin, and vpnLib Java/Kotlin/AIDL/resources have now been covered for the exact optional API identifiers.
+
+### Gradle module exposure and compatibility boundary
+
+A fresh review of the root, app, settings, and vpnLib Gradle files found:
+
+- `app` consumes `vpnLib` using `implementation project(path: ':vpnLib')`, not an `api` dependency.
+- `vpnLib` is included as a local Android library project in `settings.gradle`.
+- No `maven-publish`, `publishing`, `apiElements` customization, or external artifact publication configuration was found in the Gradle files inspected.
+- `vpnLib/build.gradle` does not configure `consumerProguardFiles` or `proguardFiles`; the existing `vpnLib/proguard-rules.pro` is not referenced by that build file. No `consumer-rules.pro` file exists at the module root.
+
+This makes the optional methods appear to be internal implementation surface for the current app rather than a deliberately published Maven/AAR API. It still cannot rule out someone consuming the module by copying source or using an unpublished locally built AAR. Consequently, the audit can now recommend removal as an internal dead-code cleanup, but the change should remain isolated and explicitly documented as a compatibility-affecting cleanup if any external consumers are later identified.
+
+### Updated reachability conclusion
+
+Within the tracked VpnM repository at this branch head, there is no caller for `getOpenSSLVersion()`, `getOpenSSLSpeed()`, or `openSSLlengths` in app production code, app tests, or vpnLib source. The OpenSSL speed-test resource labels appear orphaned. The remaining live `NativeUtils` dependency is `getNativeAPI()`, plus its private JNI implementation in the already-packaged `libovpnutil.so`.
+
+This is now sufficient evidence to prepare a separate, narrow Java-side cleanup of the dead optional API and stale UI resources, while retaining all required OpenVPN runtime JNI entry points. It is **not** a reason to remove or alter `libovpnutil.so`, `libopenvpn.so`, or `libovpnexec.so`. No such cleanup has been applied in this documentation update; source modification should be a distinct commit with focused regression tests and APK/ABI verification.
