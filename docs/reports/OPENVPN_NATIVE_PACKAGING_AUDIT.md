@@ -673,3 +673,13 @@ Change:
 - 9fcb9d0603fd3e3816cd7aaa9a5ae34782476c39 — serialize management writes and publish shared state.
 
 Validation: CI is pending. Device stress validation should issue concurrent network-change, pause/resume, challenge-response, and stop commands while management events are arriving, checking that commands remain line-framed and no stale HOLD state is observed.
+
+
+### Malformed management-line containment (2026-12-12)
+
+The management parser handles native-process lines that feed several parsers with assumptions about delimiters and numeric fields (for example LOG, HOLD, and PROXY). An unexpected or truncated line could raise an unchecked parsing exception and terminate the management reader, bypassing its normal EOF/socket cleanup path. processInput() now isolates each complete line with a RuntimeException boundary, logs the failure without echoing the raw command (which could contain password material), and continues processing subsequent lines. Socket EOF and I/O failures still use the existing outer cleanup path.
+
+Change:
+- 4e01f78ab53f03db3169fb387b41a4e1fc7be46e — contain malformed management command failures.
+
+Validation: CI is pending. Add parser tests for truncated LOG/HOLD/PROXY messages, invalid numeric fields, and a malformed line followed by a valid command; verify no credential-bearing raw line is written to logs.
