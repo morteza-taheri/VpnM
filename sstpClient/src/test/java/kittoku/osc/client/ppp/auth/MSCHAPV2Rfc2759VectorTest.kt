@@ -24,6 +24,12 @@ class MSCHAPV2Rfc2759VectorTest {
 
         val challenge = calculateMSCHAPV2ChallengeHash(peerChallenge, authenticatorChallenge, "User")
         assertEquals("D02E4386BCE91226", challenge.toHexString())
+        val domainQualifiedChallenge = calculateMSCHAPV2ChallengeHash(
+            peerChallenge,
+            authenticatorChallenge,
+            "DOMAIN" + 92.toChar() + "User"
+        )
+        assertEquals(challenge.toHexString(), domainQualifiedChallenge.toHexString())
 
         val ntResponse = calculateMSCHAPV2NTResponse(passwordHash, challenge)
         assertEquals(
