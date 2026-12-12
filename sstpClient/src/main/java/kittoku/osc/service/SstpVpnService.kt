@@ -379,6 +379,7 @@ class SstpVpnService : VpnService() {
     private val sessionGeneration = java.util.concurrent.atomic.AtomicInteger(0)
 
     /** Starts a new session generation; every older one becomes stale. */
+    @Synchronized
     internal fun beginSessionGeneration(): Int = sessionGeneration.incrementAndGet()
 
     /** Stops the service only if [generation] is still the live session. */
@@ -446,6 +447,7 @@ class SstpVpnService : VpnService() {
         }
     }
 
+    @Synchronized
     internal fun launchJobReconnect(expectedGeneration: Int) {
         // A teardown from an older Controller may finish after a user has
         // already started a new session. Never let that stale teardown schedule
@@ -463,6 +465,11 @@ class SstpVpnService : VpnService() {
         val scheduledGeneration = expectedGeneration
         jobReconnect = scope.launch {
             try {
+                // Recheck before touching retry counters or notifications: a
+                // CONNECT may have advanced the generation just after this
+                // request was accepted.
+                if (sessionGeneration.get() != scheduledGeneration) return@launch
+
                 getIntPrefValue(OscPrefKey.RECONNECTION_LIFE, prefs).also {
                     val life = it - 1
                     setIntPrefValue(life, OscPrefKey.RECONNECTION_LIFE, prefs)
@@ -481,7 +488,11 @@ class SstpVpnService : VpnService() {
                 initializeClient()
             } catch (_: CancellationException) { }
             finally {
-                cancelNotification(NOTIFICATION_RECONNECT_ID)
+                // A stale reconnect must not dismiss the notification owned
+                // by a newer session's reconnect attempt.
+                if (sessionGeneration.get() == scheduledGeneration) {
+                    cancelNotification(NOTIFICATION_RECONNECT_ID)
+                }
             }
         }
     }
