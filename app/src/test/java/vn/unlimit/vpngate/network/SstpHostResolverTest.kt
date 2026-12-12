@@ -44,6 +44,23 @@ class SstpHostResolverTest {
     }
 
     @Test
+    fun `malformed ipv4 literals are not treated as ip addresses`() {
+        assertFalse(SstpHostResolver.isIpLiteral("219.100.37.999"))
+        assertFalse(SstpHostResolver.isIpLiteral("219.100.37"))
+        assertFalse(SstpHostResolver.isIpLiteral("219..37.222"))
+    }
+
+    @Test
+    fun `doh a records must be strict ipv4 literals`() {
+        assertNull(SstpHostResolver.parseDnsJson(
+            """{"Answer":[{"type":1,"data":"not-an-ip.example"}]}"""
+        ))
+        assertNull(SstpHostResolver.parseDnsJson(
+            """{"Answer":[{"type":1,"data":"219.100.37.999"}]}"""
+        ))
+    }
+
+    @Test
     fun `the first a record is read from a doh answer`() {
         val json = """
             {"Status":0,"TC":false,"RD":true,"RA":true,"AD":false,"CD":false,
