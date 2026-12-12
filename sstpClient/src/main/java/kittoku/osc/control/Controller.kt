@@ -201,7 +201,10 @@ internal class Controller(
                     it.launchJobNegotiation()
 
                     when (awaitIpv6cpNegotiation()) {
-                        Ipv6cpOutcome.PROCEEDED -> incomingManager!!.unregisterMailbox(it)
+                        Ipv6cpOutcome.PROCEEDED -> {
+                            bridge.isIPv6Negotiated = true
+                            incomingManager!!.unregisterMailbox(it)
+                        }
                         Ipv6cpOutcome.SKIPPED -> {
                             // Server does not support IPv6CP; keep the connection IPv4-only.
                             it.cancel()
