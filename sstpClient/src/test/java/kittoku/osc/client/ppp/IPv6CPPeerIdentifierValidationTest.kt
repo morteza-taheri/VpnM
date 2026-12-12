@@ -32,4 +32,13 @@ class IPv6CPPeerIdentifierValidationTest {
         assertFalse(isValidPppPeerInterfaceIdentifier(ByteArray(7), local))
         assertFalse(isValidPppPeerInterfaceIdentifier(ByteArray(8), ByteArray(7)))
     }
+
+    @Test
+    fun adoptsOnlyNewNonZeroNakSuggestions() {
+        val suggestion = byteArrayOf(9, 8, 7, 6, 5, 4, 3, 2)
+        assertTrue(shouldAdoptIpv6cpNakSuggestion(suggestion, local, null))
+        assertFalse(shouldAdoptIpv6cpNakSuggestion(suggestion, local, suggestion.copyOf()))
+        assertFalse(shouldAdoptIpv6cpNakSuggestion(ByteArray(8), local, null))
+        assertFalse(shouldAdoptIpv6cpNakSuggestion(local, local, null))
+    }
 }
