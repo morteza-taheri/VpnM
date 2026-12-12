@@ -27,6 +27,9 @@ internal fun buildEapNotificationResponse(identifier: Byte): EAPResponse =
         it.typeData = ByteArray(0)
     }
 
+internal fun matchesEapResultIdentifier(resultIdentifier: Byte, lastResponseIdentifier: Byte?): Boolean =
+    lastResponseIdentifier != null && resultIdentifier == lastResponseIdentifier
+
 internal class EapResponseCache {
     private var lastRequest: ByteArray? = null
     private var lastResponse: ByteArray? = null
@@ -51,6 +54,7 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
     internal val mailbox = Channel<EAPFrame>(Channel.BUFFERED)
     protected var isResultAcceptable = false
     private val responseCache = EapResponseCache()
+    private var lastResponseIdentifier: Byte? = null
     private var jobAuth: Job? = null
 
     internal fun launchJobAuth() {
@@ -75,7 +79,8 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
                     }
 
                     is EAPResultFrame -> {
-                        if (isResultAcceptable) {
+                        if (isResultAcceptable &&
+                            matchesEapResultIdentifier(received.id, lastResponseIdentifier)) {
                             when (received) {
                                 is EAPSuccess -> {
                                     bridge.controlMailbox.send(
@@ -99,6 +104,7 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
     protected suspend fun sendResponse(response: EAPResponse) {
         val bytes = response.toByteBuffer().array()
         responseCache.storeResponse(bytes)
+        lastResponseIdentifier = response.id
         bridge.sslTerminal!!.send(ByteBuffer.wrap(bytes.copyOf()))
     }
 
