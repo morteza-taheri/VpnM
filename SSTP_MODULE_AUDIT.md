@@ -486,3 +486,27 @@ Added JVM tests for U/L-bit normalization, zero and duplicate identifier validat
 - Earlier run 1639 passed Unit tests and the dedicated split-routing/SSTP/SoftEther test step, and was compiling Android instrumentation tests on a prior EAP revision. It is not a pass for the latest code.
 - No live SSTP server/device interoperability test has been performed. TLS provider behavior, API 24–25 / 26–32 / 33+ device validation, proxy integration and malformed-frame fuzzing remain release gates.
 - No changes were made to `main` or the active VPN engine.
+
+
+## Fifteenth-pass final audit and CI closure (2026-12-12)
+
+### Final frame-dispatch review
+- Re-reviewed `IncomingManager`, `process.kt`, `ControlPacket`, `Attribute` and `IPPacketValidation` at the final audit head.
+- Confirmed each incoming SSTP frame is parsed under a ByteBuffer limit matching its declared frame length, and the aggregate receive buffer is advanced by exactly one declared frame even when a parser exits early.
+- Confirmed minimum DATA, PPP control and SSTP control header sizes are checked before field access.
+- Confirmed unknown PPP protocols are returned through LCP Protocol-Reject using only the current frame's information bytes.
+- Confirmed IPv4/IPv6 datagrams are structurally validated before TUN injection and traffic accounting; IPv6 jumbograms are intentionally unsupported by this MTU-bounded path.
+- Confirmed malformed SSTP control packets and attributes fail through bounded parse errors rather than reading into the next frame.
+- Confirmed diagnostic output is best-effort and a storage I/O failure does not crash the VPN service.
+
+### Final CI verification
+- Final audit branch HEAD: `b7a1c901bef34d6637a880c1b4296e8563241243`.
+- Android CI run 1655: **SUCCESS** for that exact HEAD.
+- The `build-pro` job completed successfully, including the patched Hev native build verification, OpenSSL header build, unit tests, dedicated split-routing/SSTP/SoftEther tests, Android instrumentation-test compilation, SoftEther instrumentation-test compilation, and Pro Debug/Release APK build steps.
+- Run: https://github.com/morteza-taheri/VpnM/actions/runs/49012118630
+- Earlier run 1639 also completed successfully, but run 1655 is the authoritative final-head result.
+
+### Audit conclusion and external release gates
+The static code audit, targeted JVM test additions, Android CI build/test pipeline and final source review are complete for this branch. This is **not** a claim of successful live SSTP interoperability. A known-good MS-SSTP endpoint and physical Android devices are not available to this audit session; therefore TLS provider/device matrix, real proxy/custom-CA flows, network handover, real authentication interoperability and on-device split-routing behavior remain explicitly unverified. Malformed-frame fuzzing and long-duration soak testing also remain recommended release qualification work.
+
+No changes were made to `main` or `feature/softether-native-engine`. No production-engine switch, merge or release was performed.
