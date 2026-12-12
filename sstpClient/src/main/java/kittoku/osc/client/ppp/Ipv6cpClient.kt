@@ -21,8 +21,42 @@ internal fun isValidPppPeerInterfaceIdentifier(identifier: ByteArray, localIdent
         identifier.any { it != 0.toByte() } &&
         !identifier.contentEquals(localIdentifier)
 
+internal fun shouldAdoptIpv6cpNakSuggestion(
+    suggested: ByteArray,
+    currentIdentifier: ByteArray,
+    previousSuggestion: ByteArray?
+): Boolean =
+    isValidPppPeerInterfaceIdentifier(suggested, currentIdentifier) &&
+        (previousSuggestion == null || !suggested.contentEquals(previousSuggestion))
+
 internal class Ipv6cpClient(bridge: SharedBridge) : ConfigClient<Ipv6cpConfigureFrame>(Where.IPV6CP, bridge) {
     private val random = SecureRandom()
+    private var lastPeerNakSuggestion: ByteArray? = null
+    private var lastPeerRequestIdentifier: ByteArray? = null
+    private var peerOmittedIdentifierNakSent = false
+
+    private fun createFreshLocalIdentifier(excluding: List<ByteArray?>): ByteArray {
+        repeat(32) {
+            val candidate = normalizeRandomPppInterfaceIdentifier(
+                ByteArray(8).also { random.nextBytes(it) }
+            )
+            if (excluding.none { it != null && candidate.contentEquals(it) }) return candidate
+        }
+        throw IllegalStateException("Unable to generate a distinct IPv6CP interface identifier")
+    }
+
+    private fun createServerIdentifierNak(request: Ipv6cpConfigureFrame, identifier: ByteArray): Ipv6cpConfigureFrame {
+        return Ipv6cpConfigureNak().also { nak ->
+            nak.id = request.id
+            nak.options = Ipv6cpOptionPack().also { options ->
+                options.identifierOption = Ipv6cpIdentifierOption().also { identifier.copyInto(it.identifier) }
+                options.order = request.options.order.toMutableMap()
+                if (!options.order.containsKey(1.toByte())) {
+                    options.order[1.toByte()] = (options.order.values.maxOrNull() ?: -1) + 1
+                }
+            }
+        }
+    }
     override fun tryCreateServerReject(request: Ipv6cpConfigureFrame): Ipv6cpConfigureFrame? {
         val reject = Ipv6cpOptionPack()
 
@@ -40,34 +74,26 @@ internal class Ipv6cpClient(bridge: SharedBridge) : ConfigClient<Ipv6cpConfigure
     }
 
     override fun tryCreateServerNak(request: Ipv6cpConfigureFrame): Ipv6cpConfigureFrame? {
-        val peerIdentifier = request.options.identifierOption?.identifier ?: return null
+        val peerIdentifier = request.options.identifierOption?.identifier
+        if (peerIdentifier == null) {
+            // RFC 5072 §4.1: suggest an IID once when the peer omits the option.
+            // If its next Configure-Request still omits it, assume no support.
+            if (peerOmittedIdentifierNakSent) return null
+            peerOmittedIdentifierNakSent = true
+            return createServerIdentifierNak(
+                request,
+                createFreshLocalIdentifier(listOf(bridge.currentIPv6))
+            )
+        }
+
+        lastPeerRequestIdentifier = peerIdentifier.copyOf()
         if (isValidPppPeerInterfaceIdentifier(peerIdentifier, bridge.currentIPv6)) return null
 
-        // RFC 5072 requires the two PPP endpoints to negotiate distinct,
-        // non-zero interface identifiers. Replace a zero or duplicate peer IID.
-        val suggestedIdentifier = createSuggestedPeerIdentifier(peerIdentifier)
-        return Ipv6cpConfigureNak().also { nak ->
-            nak.id = request.id
-            nak.options = Ipv6cpOptionPack().also { options ->
-                options.identifierOption = Ipv6cpIdentifierOption().also {
-                    suggestedIdentifier.copyInto(it.identifier)
-                }
-                options.order = request.options.order.toMutableMap()
-            }
-        }
-    }
-
-    private fun createSuggestedPeerIdentifier(peerIdentifier: ByteArray): ByteArray {
-        repeat(16) {
-            val candidate = normalizeRandomPppInterfaceIdentifier(
-                ByteArray(8).also { random.nextBytes(it) }
-            )
-            if (!candidate.contentEquals(bridge.currentIPv6) &&
-                !candidate.contentEquals(peerIdentifier)) {
-                return candidate
-            }
-        }
-        throw IllegalStateException("Unable to generate a distinct IPv6CP peer identifier")
+        // A zero or duplicate peer IID must be replaced by a distinct non-zero value.
+        return createServerIdentifierNak(
+            request,
+            createFreshLocalIdentifier(listOf(bridge.currentIPv6, peerIdentifier))
+        )
     }
 
     override fun createServerAck(request: Ipv6cpConfigureFrame): Ipv6cpConfigureFrame {
@@ -88,15 +114,16 @@ internal class Ipv6cpClient(bridge: SharedBridge) : ConfigClient<Ipv6cpConfigure
     }
 
     override suspend fun tryAcceptClientNak(nak: Ipv6cpConfigureFrame) {
-        nak.options.identifierOption?.also {
-            if (!isValidPppPeerInterfaceIdentifier(it.identifier, bridge.currentIPv6)) {
-                bridge.controlMailbox.send(
-                    ControlMessage(Where.IPV6CP_IDENTIFIER, Result.ERR_OPTION_REJECTED)
-                )
-            } else {
-                it.identifier.copyInto(bridge.currentIPv6)
-            }
+        val suggested = nak.options.identifierOption?.identifier ?: return
+        val previousSuggestion = lastPeerNakSuggestion
+        if (shouldAdoptIpv6cpNakSuggestion(suggested, bridge.currentIPv6, previousSuggestion)) {
+            suggested.copyInto(bridge.currentIPv6)
+        } else {
+            // RFC 5072 §4.1: a repeated suggestion requires a newly chosen IID.
+            createFreshLocalIdentifier(listOf(lastPeerRequestIdentifier, suggested))
+                .copyInto(bridge.currentIPv6)
         }
+        lastPeerNakSuggestion = suggested.copyOf()
     }
 
     override suspend fun tryAcceptClientReject(reject: Ipv6cpConfigureFrame) {
