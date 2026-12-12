@@ -38,7 +38,8 @@ old_end = """\tif (dst != NULL)
 \t}
 \treturn o;
 }
-#endif\t// __ANDROID__"""
+
+// Convert Android's UTF-32 wchar_t values to UTF-8"""
 new_end = """\tif (dst != NULL && dst_chars >= 1)
 \t{
 \t\t// The loop reserves one wchar_t for this terminator.
