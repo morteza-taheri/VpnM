@@ -382,3 +382,31 @@ A second pass traced the service command dispatch and teardown synchronization a
 **Management-thread follow-up:** OpenVpnManagementThread.stopVPN(boolean) currently delegates to a static stopOpenVPN() that iterates the global active vector and signals/closes every active management socket. This global behavior is inherited by the current implementation and means an instance-level stop request is not scoped to the receiver object. It should be reviewed together with active-list lifecycle cleanup; changing it without understanding the single management socket path and ancillary FD delivery could break replacement/shutdown behavior.
 
 No runtime code change is made in this pass. The above evidence narrows the race and supplies a safer design boundary; deterministic tests and Android lifecycle validation are still required before a patch.
+
+
+### First runtime hardening patch — process-start failure and management EOF cleanup (2026-12-12)
+
+Two narrowly scoped defects from the runtime audit have now been corrected on the audit branch.
+
+#### Process termination after failed launch
+
+`OpenVPNThread.stopProcess()` now delegates to a package-private `destroyProcess(Process)` helper that checks for null before calling `destroy()`. This prevents a `ProcessBuilder.start()` IOException from being obscured by a secondary NullPointerException when no child process was created. The helper preserves the existing behavior for a real process and avoids introducing API-level-dependent calls such as `Process.isAlive()`.
+
+A JVM unit test was added under `app/src/test/java/de/blinkt/openvpn/core/OpenVPNThreadStopProcessTest.java` to cover both a null process and a process whose `destroy()` method must be invoked. This tests the exact cleanup seam without starting an OpenVPN executable.
+
+#### Management-thread cleanup
+
+`OpenVpnManagementThread.run()` now removes its exact instance from the synchronized `active` registry in a `finally` block. This covers EOF returns as well as I/O exceptions. Exception classification now uses constant-first string comparisons, so a null IOException message cannot trigger a secondary NullPointerException. The finally block also closes the accepted LocalSocket and listening LocalServerSocket defensively; already-closed sockets are tolerated.
+
+Ancillary file descriptors are deliberately not closed or removed by this cleanup patch. Their ownership and transfer semantics remain with the existing management protocol path; changing that behavior without a dedicated FD-ownership test would be unsafe.
+
+#### Remaining lifecycle issue
+
+The session replacement race is not fixed by these changes. `mOpenVPNThread` is still not assigned, and stale OpenVPN runner completion can still call the service-wide teardown callback. The next patch must introduce session identity and conditional teardown while preserving the reflected OpenVPN 3 path. The new management cleanup also does not change the global semantics of `stopOpenVPN()` iterating all active management instances.
+
+Commits:
+- `d0c37c079dc6302013d8a0f36145934af0f63e46` — null-safe process destruction.
+- `840a16f03ec16fa5983628db2d6332a902add139` — initial JVM regression test (followed by import cleanup in `8b6f744d6dde969f287b4c3df88e9136f96857ff`).
+- `46150c619c1d2d0eca93025eb4c87a879895305c` — guaranteed management-thread cleanup.
+
+These changes have not yet been validated by CI at the time of this report update. They remain isolated to `audit/openvpn-module-wiring`; no PR or merge was created.
