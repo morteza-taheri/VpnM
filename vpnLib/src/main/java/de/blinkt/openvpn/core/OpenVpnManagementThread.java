@@ -107,12 +107,13 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             boolean sendCMD = false;
             for (OpenVpnManagementThread mt : active) {
                 sendCMD = mt.managmentCommand("signal SIGINT\n");
-                try {
-                    if (mt.mSocket != null)
-                        mt.mSocket.close();
-                } catch (IOException e) {
-                    // Ignore close error on already closed socket
-                }
+                // Closing the accepted socket stops a connected management reader.
+                mt.closeSocketQuietly(mt.mSocket);
+                // accept() blocks until a client connects. Closing the listening
+                // socket is required to release a management thread during startup
+                // cancellation, before mSocket has been assigned.
+                mt.closeServerSocketQuietly(mt.mServerSocket);
+                mt.closeLocalSocketQuietly(mt.mServerSocketLocal);
             }
             return sendCMD;
         }
@@ -231,6 +232,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             }
             closeSocketQuietly(mSocket);
             closeServerSocketQuietly(mServerSocket);
+            closeLocalSocketQuietly(mServerSocketLocal);
         }
     }
 
@@ -251,6 +253,16 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             socket.close();
         } catch (IOException ignored) {
             // The listener may already have been closed after accept().
+        }
+    }
+
+    private void closeLocalSocketQuietly(LocalSocket socket) {
+        if (socket == null)
+            return;
+        try {
+            socket.close();
+        } catch (IOException ignored) {
+            // The bound local socket may already have been closed.
         }
     }
 
