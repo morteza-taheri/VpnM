@@ -938,11 +938,20 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
 
     public void forceStopOpenVpnProcess() {
         final Thread processThread;
+        final Runnable processRunner;
         synchronized (mProcessLock) {
             processThread = mProcessThread;
-            if (processThread != null)
-                processThread.interrupt();
+            processRunner = mOpenVPNThread;
         }
+
+        // Interrupting a Java thread does not reliably unblock BufferedReader
+        // reads from the child process. Destroy the exact OpenVPN 2 process
+        // first so its stdout closes and the reader can finish.
+        if (processRunner instanceof OpenVPNThread)
+            ((OpenVPNThread) processRunner).stopProcess();
+
+        if (processThread != null)
+            processThread.interrupt();
 
         // Never hold mProcessLock while waiting: the process completion path
         // and service replacement logic also need this lock. Join the exact

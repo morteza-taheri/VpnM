@@ -484,3 +484,30 @@ session teardown.
 **Runtime verification:** deliver a challenge response and custom-control
 message concurrently with disconnect/replacement; verify no crash and no
 command is written to a retired management socket.
+
+
+### OVN-21 — Interrupting the Java runner does not guarantee the child process exits
+
+**Status: correction applied on audit branch; CI pending.**
+
+The forced-stop path previously interrupted the Java process-reader thread and
+waited for it, but did not explicitly destroy the OpenVPN 2 child process.
+`BufferedReader.readLine()` on the process stdout stream is not guaranteed to
+unblock on Java thread interruption alone. This is especially relevant when the
+management socket has not connected yet and the graceful `signal SIGINT`
+command could not be delivered.
+
+`forceStopOpenVpnProcess()` now snapshots both the exact Java thread and its
+associated runner under `mProcessLock`, releases the lock, destroys the child
+process when the runner is an OpenVPN 2 `OpenVPNThread`, interrupts the reader
+thread, and joins that exact thread for at most one second. The process destroy
+operation is deliberately outside the identity lock. The optional OpenVPN 3
+runner remains on its own implementation path.
+
+This supplements OVN-17: the lock is not held during waiting, and the underlying
+child process is explicitly terminated so stdout closure can release the reader.
+
+**Runtime verification:** stop during management-listener startup before native
+connect; stop while stdout is idle; replace an active session; confirm process
+PID disappearance, reader-thread termination, and no stale completion callback
+tearing down the replacement session.
