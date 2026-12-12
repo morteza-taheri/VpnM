@@ -31,6 +31,109 @@ internal fun isValidMSCHAPV2SuccessMessage(message: ByteArray, expected: ByteArr
         .all { (it.toInt() and 0xFF) in 0x20..0x7E }
 }
 
+private fun isEvenBits(value: Int): Boolean {
+    var count = 0
+    var holder = value
+    repeat(8) {
+        count += holder and 1
+        holder = holder ushr 1
+    }
+    return count % 2 == 0
+}
+
+private fun addDESParity(bytes: ByteArray): ByteArray {
+    require(bytes.size == 7)
+    val buffer = ByteBuffer.allocate(8)
+    buffer.position(1)
+    buffer.put(bytes)
+    buffer.clear()
+    var holder = buffer.getLong(0)
+    val mask = 0b0111_1111L
+
+    repeat(8) {
+        var value = (holder and mask).toInt()
+        value = value.shl(1) + if (isEvenBits(value)) 1 else 0
+        buffer.put(7 - it, value.toByte())
+        holder = holder.ushr(7)
+    }
+    return buffer.array()
+}
+
+internal fun calculateMSCHAPV2ChallengeHash(
+    peerChallenge: ByteArray,
+    authenticatorChallenge: ByteArray,
+    username: String
+): ByteArray {
+    require(peerChallenge.size == 16 && authenticatorChallenge.size == 16)
+    return MessageDigest.getInstance("SHA-1").let {
+        it.update(peerChallenge)
+        it.update(authenticatorChallenge)
+        it.update(username.toByteArray(Charsets.US_ASCII))
+        it.digest().copyOfRange(0, 8)
+    }
+}
+
+internal fun calculateMSCHAPV2NTResponse(passwordHash: ByteArray, challenge: ByteArray): ByteArray {
+    require(passwordHash.size == 16 && challenge.size == 8)
+    val paddedHash = ByteArray(21)
+    passwordHash.copyInto(paddedHash)
+    val response = ByteArray(24)
+    val cipher = Cipher.getInstance("DES/ECB/NoPadding")
+    repeat(3) { index ->
+        cipher.init(
+            Cipher.ENCRYPT_MODE,
+            SecretKeySpec(addDESParity(paddedHash.copyOfRange(index * 7, (index + 1) * 7)), "DES")
+        )
+        cipher.doFinal(challenge).copyInto(response, index * 8)
+    }
+    return response
+}
+
+internal fun calculateMSCHAPV2AuthenticatorResponse(
+    passwordHashHash: ByteArray,
+    ntResponse: ByteArray,
+    challenge: ByteArray
+): ByteArray {
+    require(passwordHashHash.size == 16 && ntResponse.size == 24 && challenge.size == 8)
+    val magic1 = sum(
+        "4D616769632073657276657220746F20",
+        "636C69656E74207369676E696E672063",
+        "6F6E7374616E74"
+    ).toHexByteArray()
+    val magic2 = sum(
+        "50616420746F206D616B652069742064",
+        "6F206D6F7265207468616E206F6E6520",
+        "697465726174696F6E"
+    ).toHexByteArray()
+
+    val firstDigest = MessageDigest.getInstance("SHA-1").let {
+        it.update(passwordHashHash)
+        it.update(ntResponse)
+        it.update(magic1)
+        it.digest()
+    }
+    return MessageDigest.getInstance("SHA-1").let {
+        it.update(firstDigest)
+        it.update(challenge)
+        it.update(magic2)
+        it.digest()
+    }
+}
+
+internal fun calculateMSCHAPV2MasterKey(passwordHashHash: ByteArray, ntResponse: ByteArray): ByteArray {
+    require(passwordHashHash.size == 16 && ntResponse.size == 24)
+    val magic = sum(
+        "5468697320697320746865204D505045",
+        "204D6173746572204B6579"
+    ).toHexByteArray()
+    return MessageDigest.getInstance("SHA-1").let {
+        it.update(passwordHashHash)
+        it.update(ntResponse)
+        it.update(magic)
+        it.digest().copyOfRange(0, 16)
+    }
+}
+
 internal class MSCHAPV2Client(private val bridge: SharedBridge) {
     private val serverChallenge = ByteArray(16)
     private val clientChallenge = ByteArray(16)
@@ -39,7 +142,6 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
     internal fun processChallenge(challenge: ChapValueNameFiled): ChapValueNameFiled {
         require(isValidMSCHAPV2ServerChallenge(challenge.value)) { "MS-CHAPv2 server challenge must be exactly 16 bytes" }
         challenge.value.copyInto(serverChallenge)
-
         prepareClientResponse()
 
         return ChapValueNameFiled().also {
@@ -55,113 +157,38 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
         return isValidMSCHAPV2SuccessMessage(success.message, expected)
     }
 
-    private fun isEvenBits(value: Int): Boolean {
-        // only count the bits of the least significant byte
-        var count = 0
-        var holder = value
-        repeat(8) {
-            count += (holder and 1)
-            holder = holder.shr(1)
-        }
-
-        return count % 2 == 0
-    }
-
-    private fun addParity(bytes: ByteArray): ByteArray {
-        val buffer = ByteBuffer.allocate(8)
-        buffer.position(1)
-        buffer.put(bytes)
-        buffer.clear()
-        var holder = buffer.getLong(0)
-        val mask = 0b0111_1111L
-
-        repeat(8) {
-            var b = (holder and mask).toInt()
-            b = b.shl(1) + if (isEvenBits(b)) 1 else 0
-            buffer.put(7 - it, b.toByte())
-            holder = holder.shr(7)
-        }
-
-        return buffer.array()
-    }
-
     private fun prepareClientResponse() {
         SecureRandom().nextBytes(clientChallenge)
-
-        val userArray = bridge.HOME_USERNAME.toByteArray(Charsets.US_ASCII)
-        val passArray = bridge.HOME_PASSWORD.toByteArray(Charsets.UTF_16LE)
-
-        val challenge = MessageDigest.getInstance("SHA-1").let {
-            it.update(clientChallenge)
-            it.update(serverChallenge)
-            it.update(userArray)
-            it.digest().sliceArray(0 until 8)
-        }
-
-        val zeroPassHash = ByteArray(21)
-        hashMd4(passArray).copyInto(zeroPassHash)
-
-        Cipher.getInstance("DES/ECB/NoPadding").also {
-            repeat(3) { i ->
-                it.init(
-                    Cipher.ENCRYPT_MODE,
-                    SecretKeySpec(
-                        addParity(zeroPassHash.sliceArray(i * 7 until (i + 1) * 7)),
-                        "DES"
-                    )
-                )
-
-                it.doFinal(challenge).copyInto(clientResponse, i * 8)
-            }
-        }
+        val passwordHash = hashMd4(bridge.HOME_PASSWORD.toByteArray(Charsets.UTF_16LE))
+        val challenge = calculateMSCHAPV2ChallengeHash(
+            clientChallenge,
+            serverChallenge,
+            bridge.HOME_USERNAME
+        )
+        calculateMSCHAPV2NTResponse(passwordHash, challenge).copyInto(clientResponse)
     }
 
     private fun checkServerResponseValue(): String {
-        val userArray = bridge.HOME_USERNAME.toByteArray(Charsets.US_ASCII)
-        val passArray = bridge.HOME_PASSWORD.toByteArray(Charsets.UTF_16LE)
-
-        val magic1 = sum(
-            "4D616769632073657276657220746F20",
-            "636C69656E74207369676E696E672063",
-            "6F6E7374616E74"
-        ).toHexByteArray()
-
-        val magic2 = sum(
-            "50616420746F206D616B652069742064",
-            "6F206D6F7265207468616E206F6E6520",
-            "697465726174696F6E"
-        ).toHexByteArray()
-
-        val challenge = MessageDigest.getInstance("SHA-1").let {
-            it.update(clientChallenge)
-            it.update(serverChallenge)
-            it.update(userArray)
-            it.digest().sliceArray(0 until 8)
-        }
-
-        val digest = MessageDigest.getInstance("SHA-1").let {
-            it.update(hashMd4(hashMd4(passArray)))
-            it.update(clientResponse)
-            it.update(magic1)
-            val tempDigest = it.digest()
-
-            it.reset()
-            it.update(tempDigest)
-            it.update(challenge)
-            it.update(magic2)
-            it.digest()
-        }
-
-        return digest.toHexString()
+        val passwordHashHash = hashMd4(
+            hashMd4(bridge.HOME_PASSWORD.toByteArray(Charsets.UTF_16LE))
+        )
+        val challenge = calculateMSCHAPV2ChallengeHash(
+            clientChallenge,
+            serverChallenge,
+            bridge.HOME_USERNAME
+        )
+        return calculateMSCHAPV2AuthenticatorResponse(
+            passwordHashHash,
+            clientResponse,
+            challenge
+        ).toHexString()
     }
 
     internal fun prepareHlak() {
-        val passArray = bridge.HOME_PASSWORD.toByteArray(Charsets.UTF_16LE)
-
-        val magic1 = sum(
-            "5468697320697320746865204D505045",
-            "204D6173746572204B6579"
-        ).toHexByteArray()
+        val passwordHashHash = hashMd4(
+            hashMd4(bridge.HOME_PASSWORD.toByteArray(Charsets.UTF_16LE))
+        )
+        val masterKey = calculateMSCHAPV2MasterKey(passwordHashHash, clientResponse)
 
         val magic2 = sum(
             "4F6E2074686520636C69656E74207369",
@@ -171,7 +198,6 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
             "20697320746865207265636569766520",
             "6B65792E"
         ).toHexByteArray()
-
         val magic3 = sum(
             "4F6E2074686520636C69656E74207369",
             "64652C20746869732069732074686520",
@@ -186,7 +212,6 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
             "00000000000000000000000000000000",
             "0000000000000000"
         ).toHexByteArray()
-
         val pad2 = sum(
             "F2F2F2F2F2F2F2F2F2F2F2F2F2F2F2F2",
             "F2F2F2F2F2F2F2F2F2F2F2F2F2F2F2F2",
@@ -194,27 +219,21 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
         ).toHexByteArray()
 
         bridge.hlak = MessageDigest.getInstance("SHA-1").let {
-            it.update(hashMd4(hashMd4(passArray)))
-            it.update(clientResponse)
-            it.update(magic1)
-            val masterKey = it.digest().sliceArray(0 until 16)
-
-            val hlak = ByteArray(32)
-            it.reset()
-            it.update(masterKey)
-            it.update(pad1)
-            it.update(magic2)
-            it.update(pad2)
-            it.digest().copyInto(hlak, endIndex = 16)
-
-            it.reset()
-            it.update(masterKey)
-            it.update(pad1)
-            it.update(magic3)
-            it.update(pad2)
-            it.digest().copyInto(hlak, 16, endIndex = 16)
-
-            hlak
+            val sendKey = MessageDigest.getInstance("SHA-1").let { digest ->
+                digest.update(masterKey)
+                digest.update(pad1)
+                digest.update(magic2)
+                digest.update(pad2)
+                digest.digest().copyOfRange(0, 16)
+            }
+            val receiveKey = MessageDigest.getInstance("SHA-1").let { digest ->
+                digest.update(masterKey)
+                digest.update(pad1)
+                digest.update(magic3)
+                digest.update(pad2)
+                digest.digest().copyOfRange(0, 16)
+            }
+            sendKey + receiveKey
         }
     }
 }
