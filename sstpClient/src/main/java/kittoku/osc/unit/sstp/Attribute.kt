@@ -1,5 +1,6 @@
 package kittoku.osc.unit.sstp
 
+import kittoku.osc.debug.ParsingDataUnitException
 import kittoku.osc.debug.assertAlways
 import kittoku.osc.extension.move
 import kittoku.osc.extension.padZeroByte
@@ -23,9 +24,16 @@ internal abstract class Attribute : DataUnit() {
     protected var givenLength = 0
 
     protected fun readHeader(buffer: ByteBuffer) {
-        buffer.move(1)
-        assertAlways(buffer.get() == id)
+        if (buffer.remaining() < 4) {
+            throw ParsingDataUnitException()
+        }
+        if (buffer.get().toInt() != 0 || buffer.get() != id) {
+            throw ParsingDataUnitException()
+        }
         givenLength = buffer.short.toIntAsUShort()
+        if (givenLength < 4 || givenLength - 4 > buffer.remaining()) {
+            throw ParsingDataUnitException()
+        }
     }
 
     protected fun writeHeader(buffer: ByteBuffer) {
@@ -43,7 +51,7 @@ internal class EncapsulatedProtocolId : Attribute() {
 
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
-        assertAlways(givenLength == length)
+        if (givenLength != length) { throw ParsingDataUnitException() }
 
         protocolId = buffer.short
     }
@@ -73,7 +81,9 @@ internal class StatusInfo : Attribute() {
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
         val holderSize = givenLength - minimumLength
-        assertAlways(holderSize in 0..maximumHolderSize)
+        if (holderSize !in 0..maximumHolderSize) {
+            throw ParsingDataUnitException()
+        }
 
         buffer.move(3)
         targetId = buffer.get()
