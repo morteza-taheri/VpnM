@@ -1,5 +1,6 @@
 package kittoku.osc.unit.ppp.option
 
+import kittoku.osc.debug.ParsingDataUnitException
 import kittoku.osc.extension.probeByte
 import java.nio.ByteBuffer
 
@@ -14,6 +15,9 @@ internal class IpcpAddressOption(override val type: Byte) : Option() {
 
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
+        if (givenLength != length) {
+            throw ParsingDataUnitException()
+        }
 
         buffer.get(address)
     }
