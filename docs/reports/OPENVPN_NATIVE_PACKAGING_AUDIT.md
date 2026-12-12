@@ -765,3 +765,30 @@ password-bearing command echo is redacted and ordinary TLS diagnostics survive.
 
 Change:
 - This commit — redact management command payloads in both OpenVPN 2 log paths.
+
+
+### Final management shutdown, HOLD concurrency, and Orbot callback guards (2026-12-12)
+
+A final lifecycle pass added a command-dispatch guard so buffered management
+events are ignored once a session enters shutdown. This prevents late NEED-OK
+events from opening a new TUN descriptor and late PROXY events from registering
+new Orbot callbacks after the session has stopped. The pending ancillary
+descriptors remain owned by the reader and are closed by its existing finally
+cleanup.
+
+HOLD release scheduling and the actual release operation now synchronize on the
+management instance so concurrent network/service callbacks cannot race the
+five-second rate-limit timestamp or schedule duplicate immediate releases.
+Orbot status handling tolerates a broadcast with no extras, and the start/status
+broadcast becomes a no-op if a concurrent final callback removal has cleared the
+application context.
+
+Management command redaction now also covers malformed/unstructured process
+stdout lines that fall back to the generic `P:` log path, not only well-formed
+timestamped lines and management LOG events. Regression coverage includes a
+prefixed command echo.
+
+Change:
+- This commit — ignore buffered commands after shutdown, serialize HOLD release
+  state, guard Orbot context/extras races, and redact command echoes in fallback
+  stdout logging.

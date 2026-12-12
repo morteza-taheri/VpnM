@@ -345,6 +345,10 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     }
 
     private void processCommand(String command) {
+        // Ignore buffered events after this management session has begun shutdown.
+        // In particular, do not process a late NEED-OK/OPENTUN or register new Orbot callbacks.
+        if (mShuttingDown)
+            return;
         //Log.i(TAG, "Line from managment" + command);
 
         if (command.startsWith(">") && command.contains(":")) {
@@ -453,10 +457,9 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         int ovpnlevel = Integer.parseInt(args[2]) & 0x0F;
         String msg = args[3];
 
-        if (msg.startsWith("MANAGEMENT: CMD")) {
+        if (msg.startsWith("MANAGEMENT: CMD"))
             ovpnlevel = Math.max(4, ovpnlevel);
-            msg = OpenVPNThread.sanitizeManagementCommandLog(msg);
-        }
+        msg = OpenVPNThread.sanitizeManagementCommandLog(msg);
 
         VpnStatus.logMessageOpenVPN(level, ovpnlevel, msg);
     }
@@ -486,7 +489,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         }
     }
 
-    private void releaseHoldCmd() {
+    private synchronized void releaseHoldCmd() {
         if (mShuttingDown) {
             return;
         }
@@ -501,7 +504,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         sendHoldReleaseCommands();
     }
 
-    private void sendHoldReleaseCommands() {
+    private synchronized void sendHoldReleaseCommands() {
         if (mShuttingDown) {
             return;
         }

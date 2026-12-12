@@ -181,7 +181,7 @@ public class OpenVPNThread implements Runnable {
                     VpnStatus.logMessageOpenVPN(logStatus, logLevel, msg);
                     VpnStatus.addExtraHints(msg);
                 } else {
-                    VpnStatus.logInfo("P:" + logline);
+                    VpnStatus.logInfo("P:" + sanitizeManagementCommandLog(logline));
                 }
 
                 if (Thread.interrupted()) {
@@ -214,8 +214,11 @@ public class OpenVPNThread implements Runnable {
     }
 
     static String sanitizeManagementCommandLog(String message) {
-        if (message != null && message.startsWith("MANAGEMENT: CMD"))
-            return "MANAGEMENT: CMD [redacted]";
+        if (message == null)
+            return null;
+        int commandStart = message.indexOf("MANAGEMENT: CMD");
+        if (commandStart >= 0)
+            return message.substring(0, commandStart) + "MANAGEMENT: CMD [redacted]";
         return message;
     }
 

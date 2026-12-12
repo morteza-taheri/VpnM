@@ -54,6 +54,9 @@ public class OpenVPNThreadStopProcessTest {
                         "MANAGEMENT: CMD 'password \"Auth\" super-secret'"));
         assertEquals("TLS: Initial packet from peer",
                 OpenVPNThread.sanitizeManagementCommandLog("TLS: Initial packet from peer"));
+        assertEquals("timestamp flags MANAGEMENT: CMD [redacted]",
+                OpenVPNThread.sanitizeManagementCommandLog(
+                        "timestamp flags MANAGEMENT: CMD 'password \"Auth\" super-secret'"));
     }
 
     @Test

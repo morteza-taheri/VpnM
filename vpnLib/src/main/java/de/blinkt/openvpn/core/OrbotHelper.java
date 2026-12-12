@@ -172,8 +172,12 @@ public class OrbotHelper {
         }
     }
 
-    public void sendOrbotStartAndStatusBroadcast() {
-        mContext.sendBroadcast(getOrbotStartIntent(mContext));
+    public synchronized void sendOrbotStartAndStatusBroadcast() {
+        // A session can be stopped between callback registration and this send.
+        // The final callback removal clears mContext; treat that race as a no-op.
+        Context context = mContext;
+        if (context != null)
+            context.sendBroadcast(getOrbotStartIntent(context));
     }
 
     private void startOrbotService(String action) {
