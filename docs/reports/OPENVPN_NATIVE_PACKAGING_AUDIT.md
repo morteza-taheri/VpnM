@@ -589,3 +589,22 @@ Validation:
 - Device validation is still required for bind contention, cancellation
   during retry sleep, listener accept cancellation, and replacement-session
   isolation.
+
+
+### Orbot callback dispatch and shutdown lifecycle hardening (2026-12-12)
+
+A focused review of the Orbot integration found three related callback-lifecycle hazards:
+
+- OrbotHelper iterated its mutable HashSet<StatusCallback> while callbacks were allowed to unregister themselves. The OpenVPN onOrbotReady() callback does exactly that, which can invalidate the iterator and raise ConcurrentModificationException during Orbot's ready broadcast. Dispatch now uses a synchronized snapshot, so self-removal and concurrent registration/removal do not mutate the active iteration.
+- Both the Orbot-ready callback and the timeout runnable could attempt to remove the same callback. The old removal method unregistered the receiver whenever the set was empty, even if the callback had already been removed. Removal now unregisters only when that call actually removed the final callback, and clears the stored application context at that point.
+- Stopping a management session did not cancel its delayed Orbot timeout or pending hold runnable, and the timeout/ready callback could still try to send a proxy command after shutdown. The stop path now marks the instance as shutting down first, removes both handler callbacks, unregisters its Orbot callback, and then closes only its own management sockets. Late timeout and ready callbacks remove themselves but do not send commands once shutdown has begun.
+
+Changes:
+- 2b5634b73b0695ac837ca3c9eda60619d7a03715 — cancel Orbot/handler callbacks during management shutdown.
+- 023f942658d6c075fdc717241265fbd392053d27 — snapshot Orbot callbacks and make removal idempotent.
+- 1c993d0baac985491f8607c99f3904c097e7c5d3 — ignore late Orbot callbacks after shutdown.
+
+Validation boundary:
+- The previous CI run for commit 3fa157b passed completely, including unit tests and Debug/Release APK assembly.
+- The three changes above have triggered a newer CI run; its result must be checked before treating them as build-verified.
+- Android instrumentation/device validation is still required for Orbot-ready broadcast dispatch, simultaneous timeout-vs-ready removal, session stop while waiting for Orbot, and replacement while an old callback is pending.
