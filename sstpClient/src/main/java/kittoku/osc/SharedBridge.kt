@@ -126,6 +126,8 @@ internal class SharedBridge(internal val service: SstpVpnService) {
     /** True only after both IPv6CP Configure directions reached Opened. */
     @Volatile
     internal var isIPv6Negotiated = false
+    @Volatile
+    internal var isIPv6Skipped = false
     internal var currentAuth = ""
     internal val currentIPv4 = ByteArray(4)
     // RFC 5072 §4.1: use a random non-zero IID and clear its U/L bit.
