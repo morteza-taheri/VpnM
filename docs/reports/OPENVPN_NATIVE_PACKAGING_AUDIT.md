@@ -646,3 +646,9 @@ Change:
 - 2732ac47eb99dd05ebb6a50f4067ceaf3050fdd3 — stop partial session when config streaming fails.
 
 Validation: CI is pending for this change. Add/execute a deterministic failure-injection test for profile config streaming (IOException, failed Future, and interruption) and verify process termination plus management listener release on an Android device or instrumentation environment.
+
+
+The ancillary-descriptor cleanup was additionally hardened so RuntimeException failures from descriptor lookup or VpnService.protect() are logged and contained while the finally block still closes the received descriptor. This avoids an unexpected runtime exception terminating the management reader and bypassing normal socket-loop cleanup.
+
+Follow-up change:
+- 1e6d45202cc1e24c1805ea43c2b6eef04aef8c43 — contain runtime failures during fd protection.
