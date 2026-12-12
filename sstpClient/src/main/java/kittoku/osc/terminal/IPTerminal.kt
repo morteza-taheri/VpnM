@@ -117,9 +117,28 @@ internal class IPTerminal(private val bridge: SharedBridge) {
         bridge.builder.setMtu(bridge.PPP_MTU)
         bridge.builder.setBlocking(true)
 
-        fd = bridge.builder.establish()!!.also {
-            inputStream = FileInputStream(it.fileDescriptor)
-            outputStream = FileOutputStream(it.fileDescriptor)
+        val established = bridge.builder.establish()
+        if (established == null) {
+            bridge.controlMailbox.send(
+                ControlMessage(
+                    Where.IP,
+                    Result.ERR_UNEXPECTED_MESSAGE,
+                    "Android could not establish the VPN interface (Builder.establish returned null)"
+                )
+            )
+            return
+        }
+
+        // Own the descriptor before opening either stream. If stream creation
+        // fails, close() can now release the descriptor instead of leaking the
+        // newly-established TUN interface.
+        fd = established
+        try {
+            inputStream = FileInputStream(established.fileDescriptor)
+            outputStream = FileOutputStream(established.fileDescriptor)
+        } catch (exception: Exception) {
+            close()
+            throw exception
         }
 
         bridge.controlMailbox.send(ControlMessage(Where.IP, Result.PROCEEDED))
