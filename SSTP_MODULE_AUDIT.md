@@ -332,3 +332,16 @@ Changes in this pass:
 The existing IncomingManager already confines each incoming frame to its declared frame boundary before dispatch. The new parsers now add their own internal length checks within that boundary; the SSTP control decoder adds a second packet-local limit so an attribute cannot consume bytes belonging to a following packet.
 
 CI run 1338 failed at compilation because the LCP decoder retained one removed import reference. This was identified from the exact compiler output and fixed. The eighth-pass changes are not considered verified until a fresh CI run completes successfully.
+
+## Ninth-pass implementation: validate IP datagrams before TUN injection
+
+The incoming SSTP DATA path previously checked the SSTP/PPP envelope and minimum DATA frame size, but forwarded the IP payload to Android's TUN without validating the inner IP header. A malformed or truncated remote payload could therefore be counted as received traffic and passed to the TUN.
+
+Added `isValidIPDataFrame` and wired it into the incoming IPv4/IPv6 path before any TUN write:
+- IPv4 requires version 4, a minimum 20-byte packet, IHL of at least 20 bytes and no larger than the packet, and a Total Length exactly matching the PPP payload.
+- IPv6 requires version 6, a complete 40-byte base header, and Payload Length matching the actual payload. Zero-length payload is accepted only as an exactly 40-byte base header; IPv6 jumbograms are not supported by this MTU-bounded path.
+- Protocol and frame bounds are checked before absolute ByteBuffer reads.
+- Invalid packets report `ERR_INVALID_PACKET_SIZE`, terminate the incoming session path, and are neither injected into TUN nor counted as received traffic.
+- Added tests for minimal valid IPv4/IPv6 packets, bad IP versions, IPv4 IHL/Total Length errors, truncated IPv6 and payload-length mismatch.
+
+This intentionally validates structural framing only; it does not attempt to validate IPv4 header checksums or transport-layer checksums. Those checks are not required for safe TUN framing and are generally handled by the IP stack.
