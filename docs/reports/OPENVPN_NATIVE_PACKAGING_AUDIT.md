@@ -264,3 +264,20 @@ This makes the optional methods appear to be internal implementation surface for
 Within the tracked VpnM repository at this branch head, there is no caller for `getOpenSSLVersion()`, `getOpenSSLSpeed()`, or `openSSLlengths` in app production code, app tests, or vpnLib source. The OpenSSL speed-test resource labels appear orphaned. The remaining live `NativeUtils` dependency is `getNativeAPI()`, plus its private JNI implementation in the already-packaged `libovpnutil.so`.
 
 This is now sufficient evidence to prepare a separate, narrow Java-side cleanup of the dead optional API and stale UI resources, while retaining all required OpenVPN runtime JNI entry points. It is **not** a reason to remove or alter `libovpnutil.so`, `libopenvpn.so`, or `libovpnexec.so`. No such cleanup has been applied in this documentation update; source modification should be a distinct commit with focused regression tests and APK/ABI verification.
+
+
+### Java-side dead optional JNI cleanup (2026-12-12)
+
+Following the completed repository-wide reachability pass and the Gradle exposure review above, a narrowly scoped cleanup was applied:
+
+- Removed the unused OpenSSL version JNI declaration/wrapper, the osslutil loader and its sticky loaded flag, the unused OpenSSL speed JNI declaration, and the unused openSSLlengths constant from vpnLib/.../NativeUtils.java.
+- Retained getNativeAPI(), getJNIAPI(), getIfconfig(), jniclose(), and both OpenVPN source-version JNI declarations. In particular, the required ovpnutil load remains unchanged.
+- Added NativeUtilsOptionalJniSurfaceTest in the app unit-test source set. It verifies that the unsupported optional OpenSSL JNI names do not return to NativeUtils.java and that the required ovpnutil API/load path remains present.
+- No native binaries, C/C++ sources, VPN connection flow, OpenVPN profile behavior, or SoftEther code were changed.
+- Legacy OpenSSL speed-test string resources were intentionally left untouched in this commit. They are not JNI call sites; removing them should be a separate resource cleanup after a full resource-reference sweep.
+
+This is an internal source cleanup based on the absence of in-repository callers and the lack of a configured publication pipeline. It does not claim compatibility for an unknown external consumer that may have copied the module or built an unpublished AAR. Such a consumer would need to migrate away from the removed optional methods.
+
+Commits: 7c884efdee4c181250be4803cc4f256867595c82 (NativeUtils cleanup) and 97e89c86256e74ba3eb7116289017de4e0146af6 (regression test).
+
+Android CI for the regression-test commit was queued as run 48957370898 at the time of this report update; its final result must be checked before treating the patch as verified.
