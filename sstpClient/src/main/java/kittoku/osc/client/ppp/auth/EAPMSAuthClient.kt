@@ -92,7 +92,7 @@ internal class EAPMSAuthClient(bridge: SharedBridge) : EAPClient(bridge) {
                     header.putShort((PPP_HEADER_SIZE + response.length).toShort())
 
                     it.typeData = header.array() + response.toByteBuffer().array()
-                    bridge.sslTerminal!!.send(it.toByteBuffer())
+                    sendResponse(it)
                 }
             }
 
@@ -124,7 +124,7 @@ internal class EAPMSAuthClient(bridge: SharedBridge) : EAPClient(bridge) {
                         it.id = request.id
                         it.type = EAP_TYPE_MS_AUTH
                         it.typeData = buildEAPMSCHAPV2SuccessResponse(challengeID)
-                        bridge.sslTerminal!!.send(it.toByteBuffer())
+                        sendResponse(it)
                     }
                 } else {
                     bridge.controlMailbox.send(
