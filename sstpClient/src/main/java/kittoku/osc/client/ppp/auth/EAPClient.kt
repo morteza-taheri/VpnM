@@ -30,6 +30,14 @@ internal fun buildEapNotificationResponse(identifier: Byte): EAPResponse =
 internal fun matchesEapResultIdentifier(resultIdentifier: Byte, lastResponseIdentifier: Byte?): Boolean =
     lastResponseIdentifier != null && resultIdentifier == lastResponseIdentifier
 
+internal fun canAcceptEapResult(
+    resultIdentifier: Byte,
+    lastResponseIdentifier: Byte?,
+    outstandingRequestIdentifier: Byte?
+): Boolean =
+    outstandingRequestIdentifier == null &&
+        matchesEapResultIdentifier(resultIdentifier, lastResponseIdentifier)
+
 internal fun canSendEapNak(hasSentMethodResponse: Boolean): Boolean =
     !hasSentMethodResponse
 
@@ -96,8 +104,11 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
                     }
 
                     is EAPResultFrame -> {
-                        if (outstandingRequestIdentifier == null &&
-                            matchesEapResultIdentifier(received.id, lastResponseIdentifier)) {
+                        if (canAcceptEapResult(
+                                received.id,
+                                lastResponseIdentifier,
+                                outstandingRequestIdentifier
+                            )) {
                             when (received) {
                                 is EAPSuccess -> {
                                     // Success is valid only after the method's mutual
