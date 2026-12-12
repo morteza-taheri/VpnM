@@ -33,6 +33,7 @@ import kittoku.osc.unit.sstp.SSTP_MESSAGE_TYPE_CALL_DISCONNECT
 import kittoku.osc.unit.sstp.SSTP_MESSAGE_TYPE_CALL_DISCONNECT_ACK
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.withTimeoutOrNull
@@ -359,12 +360,21 @@ internal class Controller(
             Log.d("SSTPController", "kill(): Launching cleanup job")
             observer?.close()
 
-            jobMain?.cancel()
-            Log.d("SSTPController", "kill(): jobMain cancelled")
-            cancelClients()
+            // Stop the orchestration coroutine first so it cannot create new
+            // clients while this session is being dismantled.
+            jobMain?.cancelAndJoin()
+            Log.d("SSTPController", "kill(): jobMain stopped")
 
+            // Send the final SSTP control packet while the transport is still
+            // available and before its receive dispatcher is stopped.
             cleanup?.invoke()
             Log.d("SSTPController", "kill(): cleanup invoked")
+
+            // IncomingManager is the sole producer for client mailboxes.
+            // Join it before closing those mailboxes to prevent sends racing
+            // with Channel.close() during disconnect/reconnect.
+            incomingManager?.cancelAndJoin()
+            cancelClients()
 
             closeTerminals()
 
@@ -394,7 +404,6 @@ internal class Controller(
         ipv6cpClient?.cancel()
         sstpClient?.cancel()
         pppClient?.cancel()
-        incomingManager?.cancel()
         outgoingManager?.cancel()
     }
 
