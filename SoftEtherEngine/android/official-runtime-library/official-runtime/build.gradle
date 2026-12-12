@@ -13,6 +13,16 @@ android {
 
     sourceSets {
         main {
+            // Compile the exact VpnM account mapper/factory into this isolated
+            // runtime module so the device probe exercises production-intended
+            // mapping code rather than a hand-written imitation.
+            java {
+                srcDirs = ['src/main/java', '../../kotlin-core']
+                include '**/MainActivity.kt',
+                        '**/SeNative.kt',
+                        '**/OfficialSoftEtherAccountCfgMapper.kt',
+                        '**/OfficialSoftEtherAccountCfgFactory.kt'
+            }
             jniLibs.srcDirs = ['src/main/jniLibs']
         }
     }
