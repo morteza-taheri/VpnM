@@ -302,25 +302,37 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     }
 
     //! Hack O Rama 2000!
-    private void protectFileDescriptor(FileDescriptor fd) {
+    private boolean protectFileDescriptor(FileDescriptor fd) {
+        if (fd == null) {
+            VpnStatus.logError("OpenVPN requested PROTECTFD without an ancillary descriptor");
+            return false;
+        }
         try {
             Method getInt = FileDescriptor.class.getDeclaredMethod("getInt$");
             int fdint = (Integer) getInt.invoke(fd);
 
             // You can even get more evil by parsing toString() and extract the int from that :)
 
-            boolean result = mOpenVPNService.protect(fdint);
-            if (!result)
-                VpnStatus.logWarning("Could not protect VPN socket");
+            boolean protectedSocket = mOpenVPNService.protect(fdint);
+            if (!protectedSocket)
+                VpnStatus.logError("Android VpnService.protect() rejected an OpenVPN socket");
+            return protectedSocket;
         } catch (NoSuchMethodException | InvocationTargetException | IllegalAccessException | RuntimeException e) {
-            VpnStatus.logException("Failed to retrieve fd from socket (" + fd + ")", e);
+            VpnStatus.logException("Failed to protect OpenVPN socket descriptor (" + fd + ")", e);
+            return false;
         } finally {
             // The received descriptor is ours even if reflection or protect() fails.
             fdClose(fd);
         }
     }
 
+    static String protectFdNeedOkStatus(boolean protectedSocket) {
+        return protectedSocket ? "ok" : "cancel";
+    }
+
     private void fdClose(FileDescriptor fd) {
+        if (fd == null)
+            return;
         try {
             Os.close(fd);
         } catch (Exception e) {
@@ -409,6 +421,8 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             FileDescriptor fdtoprotect = mFDList.pollFirst();
             if (fdtoprotect != null)
                 protectFileDescriptor(fdtoprotect);
+            else
+                VpnStatus.logError("OpenVPN sent PROTECTFD without an ancillary descriptor");
         } else {
             Log.i(TAG, "Got unrecognized line from management (content omitted)");
             VpnStatus.logWarning("MGMT: Got unrecognized line from management (content omitted)");
@@ -649,7 +663,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         switch (needed) {
             case "PROTECTFD":
                 FileDescriptor fdtoprotect = mFDList.pollFirst();
-                protectFileDescriptor(fdtoprotect);
+                status = protectFdNeedOkStatus(protectFileDescriptor(fdtoprotect));
                 break;
             case "DNSSERVER":
             case "DNS6SERVER":

@@ -607,3 +607,12 @@ This is a source-level lifecycle correction. Actual Android main-looper ordering
 
 
 **OVN-24 follow-up:** The shutdown flag is also rechecked after acquiring the traffic-window lock in `updateByteCount()`. This closes the small interleaving where a callback passed its initial check, shutdown cleared the window, and the callback then repopulated it.
+
+
+### OVN-25 — Do not acknowledge PROTECTFD when socket protection fails
+
+**Status: correction applied; CI pending.**
+
+The management `NEED-OK: PROTECTFD` handler previously called Android `VpnService.protect(fd)`, logged a warning if it returned false, but still sent the default `needok 'PROTECTFD' ok` response. That acknowledged success even though the socket might remain subject to the VPN route, risking a routing loop or broken tunnel transport.
+
+The handler now propagates the actual protection result into the management acknowledgement: `ok` only when `protect()` succeeds, otherwise `cancel`. Missing ancillary descriptors and reflection/protection exceptions also fail closed and produce `cancel`. The descriptor is still closed in all non-null cases. The asynchronous `PROTECTFD:` event path now reports a missing descriptor explicitly. A pure unit test covers both acknowledgement mappings.
