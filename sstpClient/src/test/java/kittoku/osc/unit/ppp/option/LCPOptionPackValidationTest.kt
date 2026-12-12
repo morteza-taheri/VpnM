@@ -53,4 +53,12 @@ class LCPOptionPackValidationTest {
         assertEquals(1, parsed.unknownOptions.size)
         assertEquals(99.toByte(), parsed.unknownOptions.single().type)
     }
+
+    @Test
+    fun rejectsDuplicateKnownLcpOptions() {
+        val duplicateMru = byteArrayOf(1, 4, 0x05, 0xDC.toByte(), 1, 4, 0x05, 0xDC.toByte())
+        assertThrows(ParsingDataUnitException::class.java) {
+            LCPOptionPack(duplicateMru.size).read(ByteBuffer.wrap(duplicateMru))
+        }
+    }
 }
