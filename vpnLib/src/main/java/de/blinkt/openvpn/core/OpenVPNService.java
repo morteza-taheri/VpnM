@@ -951,12 +951,15 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         if (isOpenVpn2Runner)
             ((OpenVPNThread) processRunner).stopProcess();
 
-        // Give the destroyed child process time to close stdout naturally;
+        // Give an OpenVPN 2 child process time to close stdout naturally;
         // interrupting the reader first could abort waitFor() before process
-        // termination has been observed.
+        // termination has been observed. Other runners have no Java Process
+        // handle here, so retain the interrupt-first fallback for them.
         if (processThread != null && processThread != Thread.currentThread()) {
             try {
-                processThread.join(isOpenVpn2Runner ? 1000 : 0);
+                if (!isOpenVpn2Runner)
+                    processThread.interrupt();
+                processThread.join(1000);
                 if (processThread.isAlive()) {
                     processThread.interrupt();
                     processThread.join(250);
