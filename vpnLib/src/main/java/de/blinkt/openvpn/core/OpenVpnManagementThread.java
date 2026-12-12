@@ -323,7 +323,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
 
 
         while (pendingInput.contains("\n")) {
-            String[] tokens = pendingInput.split("\\r?\\n", 2);
+            String[] tokens = pendingInput.split("\\r?\n", 2);
             processCommand(tokens[0]);
             if (tokens.length == 1)
                 // No second part, newline was at the end
@@ -497,10 +497,10 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         }
         mWaitingForRelease = false;
         mLastHoldRelease = System.currentTimeMillis();
-        managmentCommand("hold release\\n");
-        managmentCommand("bytecount " + mBytecountInterval + "\\n");
-        managmentCommand("state on\\n");
-        //managmentCommand("log on all\\n");
+        managmentCommand("hold release\n");
+        managmentCommand("bytecount " + mBytecountInterval + "\n");
+        managmentCommand("state on\n");
+        //managmentCommand("log on all\n");
     }
 
     public void releaseHold() {
