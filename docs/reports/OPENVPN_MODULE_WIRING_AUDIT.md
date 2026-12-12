@@ -443,13 +443,16 @@ also used the global `mDeviceStateReceiver` field as the condition for
 unregistering the receiver argument; a stale receiver could therefore be left
 registered when the field had already been cleared or replaced.
 
-The queued registration now captures its exact management instance and checks
-that it is still the active instance and permission has not been revoked before
-registering. Teardown clears the active management reference, captures and
-clears the exact receiver reference, and posts its removal to the main looper.
-The unregister helper now checks the receiver argument itself, removes its
-byte-count listener, and treats an already-unregistered receiver as an
-idempotent teardown rather than printing a stack trace.
+The queued registration captures its exact management instance and
+checks that it is still active and permission has not been revoked. A dedicated
+receiver lock now makes the active-session check plus registration one atomic
+transaction relative to teardown: `endVpnService()` cannot clear the receiver
+before a queued callback registers it. Teardown clears the active management
+reference and captures/clears the receiver under the same lock, then posts
+removal to the main looper. The receiver reference is volatile for Binder and
+service callback visibility. The unregister helper checks its argument itself,
+removes its byte-count listener, and treats an already-unregistered receiver
+as idempotent teardown rather than printing a stack trace.
 
 The preceding branch head `8509285ae872711f29a39e77a5beaac88233a507` passed
 CI runs #1588 and #1590. This OVN-19 change is newer and awaits its own CI.

@@ -163,7 +163,8 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     private Thread mProcessThread = null;
     private VpnProfile mProfile;
 
-    private DeviceStateReceiver mDeviceStateReceiver;
+    private volatile DeviceStateReceiver mDeviceStateReceiver;
+    private final Object mDeviceStateReceiverLock = new Object();
     private boolean mDisplayBytecount = false;
     private boolean mStarting = false;
     private boolean mIsUserDisconnect = false;
@@ -384,11 +385,16 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             mOpenVPNThread = null;
         }
         VpnStatus.removeByteCountListener(this);
-        final DeviceStateReceiver receiverToUnregister = mDeviceStateReceiver;
-        mDeviceStateReceiver = null;
-        // Retire the management instance as well. A receiver registration
-        // already queued on the main looper must not resurrect a finished session.
-        mManagement = null;
+        final DeviceStateReceiver receiverToUnregister;
+        // Serialize teardown with the main-looper registration transaction.
+        // Otherwise shutdown could observe a null receiver between a queued
+        // callback's active-session check and its registerReceiver() call.
+        synchronized (mDeviceStateReceiverLock) {
+            receiverToUnregister = mDeviceStateReceiver;
+            mDeviceStateReceiver = null;
+            // Retire the management instance atomically with receiver removal.
+            mManagement = null;
+        }
         if (receiverToUnregister != null) {
             guiHandler.post(() -> unregisterDeviceStateReceiver(receiverToUnregister));
         }
@@ -888,22 +894,25 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             }
         }
 
-        final DeviceStateReceiver oldDeviceStateReceiver = mDeviceStateReceiver;
         final OpenVPNManagement newManagement = mManagement;
         final DeviceStateReceiver newDeviceStateReceiver = new DeviceStateReceiver(newManagement);
 
         guiHandler.post(() -> {
             // startOpenVPN() runs on the command handler, while receiver
-            // registration runs on the main looper. The process may finish or
-            // permission may be revoked before this queued registration executes.
-            if (mVpnPermissionRevoked || newManagement == null || mManagement != newManagement)
-                return;
+            // registration runs on the main looper. Serialize the active-session
+            // check and registration with endVpnService() so teardown cannot slip
+            // between the check and registerReceiver().
+            synchronized (mDeviceStateReceiverLock) {
+                if (mVpnPermissionRevoked || newManagement == null || mManagement != newManagement)
+                    return;
 
-            if (oldDeviceStateReceiver != null)
-                unregisterDeviceStateReceiver(oldDeviceStateReceiver);
+                DeviceStateReceiver oldDeviceStateReceiver = mDeviceStateReceiver;
+                if (oldDeviceStateReceiver != null)
+                    unregisterDeviceStateReceiver(oldDeviceStateReceiver);
 
-            registerDeviceStateReceiver(newDeviceStateReceiver);
-            mDeviceStateReceiver = newDeviceStateReceiver;
+                registerDeviceStateReceiver(newDeviceStateReceiver);
+                mDeviceStateReceiver = newDeviceStateReceiver;
+            }
         });
     }
 
@@ -984,10 +993,14 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             }
         }
 
-        if (mDeviceStateReceiver != null) {
-            unregisterDeviceStateReceiver(mDeviceStateReceiver);
+        final DeviceStateReceiver receiverToUnregister;
+        synchronized (mDeviceStateReceiverLock) {
+            receiverToUnregister = mDeviceStateReceiver;
             mDeviceStateReceiver = null;
+            mManagement = null;
         }
+        if (receiverToUnregister != null)
+            unregisterDeviceStateReceiver(receiverToUnregister);
         mCommandHandlerThread.quit();
         // Just in case unregister for state
         VpnStatus.removeStateListener(this);
