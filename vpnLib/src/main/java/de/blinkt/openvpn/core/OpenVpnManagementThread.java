@@ -388,8 +388,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                     processAccMessage(argument);
                     break;
                 default:
-                    VpnStatus.logWarning("MGMT: Got unrecognized command (" + cmd +"):" + command);
-                    Log.i(TAG, "Got unrecognized command" + command);
+                    VpnStatus.logWarning("MGMT: Got unrecognized command: " + cmd);
                     break;
             }
         } else if (command.startsWith("SUCCESS:")) {
@@ -400,8 +399,8 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             if (fdtoprotect != null)
                 protectFileDescriptor(fdtoprotect);
         } else {
-            Log.i(TAG, "Got unrecognized line from managment" + command);
-            VpnStatus.logWarning("MGMT: Got unrecognized line from management:" + command);
+            Log.i(TAG, "Got unrecognized line from management (content omitted)");
+            VpnStatus.logWarning("MGMT: Got unrecognized line from management (content omitted)");
         }
     }
 
@@ -442,7 +441,6 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                  */
         // 2 log message
 
-        Log.d("OpenVPN", argument);
 
         VpnStatus.LogLevel level = switch (args[1]) {
             case "I" -> VpnStatus.LogLevel.INFO;
@@ -664,7 +662,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                 } else if (routeparts.length >= 3) {
                     mOpenVPNService.addRoute(routeparts[0], routeparts[1], routeparts[2], null);
                 } else {
-                    VpnStatus.logError("Unrecognized ROUTE cmd:" + Arrays.toString(routeparts) + " | " + argument);
+                    VpnStatus.logError("Unrecognized OpenVPN ROUTE request");
                 }
 
                 break;
@@ -702,11 +700,11 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                 if (httpproxy.length == 2) {
                     mOpenVPNService.addHttpProxy(httpproxy[0], Integer.parseInt(httpproxy[1]));
                 } else {
-                    VpnStatus.logError("Unrecognized HTTPPROXY cmd: " + Arrays.toString(httpproxy) + " | " + argument);
+                    VpnStatus.logError("Unrecognized OpenVPN HTTPPROXY request");
                 }
                 break;
             default:
-                Log.e(TAG, "Unknown needok command " + argument);
+                Log.e(TAG, "Unknown OpenVPN needok command");
                 return;
         }
 
@@ -715,40 +713,53 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     }
 
 
-    private boolean sendCommandWithFd(String cmd, ParcelFileDescriptor pfd) {
+    /**
+     * Sends the TUN descriptor and its management command as one atomic write.
+     * LocalSocket attaches queued descriptors to the next write, so allowing
+     * another management command between setFileDescriptorsForSend() and the
+     * command write could attach the TUN descriptor to the wrong command.
+     */
+    private synchronized boolean sendCommandWithFd(String cmd, ParcelFileDescriptor pfd) {
         if (pfd == null)
             return false;
 
-        Method setInt;
-        int fdint = pfd.getFd();
+        LocalSocket socket = mSocket;
+        boolean descriptorMayBeQueued = false;
         try {
-            setInt = FileDescriptor.class.getDeclaredMethod("setInt$", int.class);
-            FileDescriptor fdtosend = new FileDescriptor();
+            if (socket == null)
+                return false;
 
-            setInt.invoke(fdtosend, fdint);
+            int fdint = pfd.getFd();
+            Method setInt = FileDescriptor.class.getDeclaredMethod("setInt$", int.class);
+            FileDescriptor fdToSend = new FileDescriptor();
+            setInt.invoke(fdToSend, fdint);
 
-            FileDescriptor[] fds = {fdtosend};
-
-            // Trigger a send so we can close the fd on our side of the channel
-            // The API documentation fails to mention that it will not reset the file descriptor to
-            // be send and will happily send the file descriptor on every write ...
-            mSocket.setFileDescriptorsForSend(fds);
-
-            managmentCommand(cmd);
-
-            // Set the FileDescriptor to null to stop this mad behavior
-            mSocket.setFileDescriptorsForSend(null);
-            pfd.close();
-
-
+            // Keep this monitor through the command write. managmentCommand()
+            // is synchronized on the same instance and is reentrant here.
+            descriptorMayBeQueued = true;
+            socket.setFileDescriptorsForSend(new FileDescriptor[]{fdToSend});
+            return managmentCommand(cmd);
         } catch (InvocationTargetException | NoSuchMethodException | IllegalAccessException |
-                 IOException exp) {
-            VpnStatus.logException("Could not send fd over socket", exp);
+                 IOException | RuntimeException exp) {
+            VpnStatus.logException("Could not send fd over management socket", exp);
             return false;
+        } finally {
+            // Always clear the one-shot ancillary descriptor, including when
+            // descriptor setup or the management write fails.
+            if (descriptorMayBeQueued && socket != null) {
+                try {
+                    socket.setFileDescriptorsForSend(null);
+                } catch (IOException | RuntimeException cleanupError) {
+                    VpnStatus.logException("Could not clear pending management fd", cleanupError);
+                }
+            }
+            try {
+                pfd.close();
+            } catch (IOException closeError) {
+                VpnStatus.logException("Could not close sent TUN descriptor", closeError);
+            }
         }
-        return true;
     }
-
     private boolean sendTunFD(String needed, String extra) {
         if (!extra.equals("tun")) {
             // We only support tun
@@ -782,7 +793,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                 return;
             }
         } catch (StringIndexOutOfBoundsException sioob) {
-            VpnStatus.logError("Could not parse management Password command: " + argument);
+            VpnStatus.logError("Could not parse OpenVPN management password request");
             return;
         }
 
