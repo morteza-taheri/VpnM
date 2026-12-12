@@ -69,13 +69,20 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
 
         @Override
         public void onStatus(Intent statusIntent) {
-            StringBuilder extras = new StringBuilder();
-            for (String key : statusIntent.getExtras().keySet()) {
-                Object val = statusIntent.getExtras().get(key);
-
-                extras.append(String.format(Locale.ENGLISH, "%s - '%s'", key, val == null ? "null" : val.toString()));
+            if (statusIntent == null || statusIntent.getExtras() == null) {
+                VpnStatus.logDebug("Got Orbot status without extras");
+                return;
             }
-            VpnStatus.logDebug("Got Orbot status: " + extras);
+
+            StringBuilder extraKeys = new StringBuilder();
+            for (String key : statusIntent.getExtras().keySet()) {
+                if (extraKeys.length() > 0)
+                    extraKeys.append(", ");
+                // Log only key names. Status values are supplied by another app
+                // and are not needed for diagnosing callback delivery.
+                extraKeys.append(key);
+            }
+            VpnStatus.logDebug("Got Orbot status extras: " + extraKeys);
         }
 
         @Override

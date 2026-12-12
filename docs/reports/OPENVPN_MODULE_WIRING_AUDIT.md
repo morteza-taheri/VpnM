@@ -408,3 +408,24 @@ The audit branch marks the three connection-state fields volatile and protects s
 The preceding audit head `8509285ae872711f29a39e77a5beaac88233a507` passed workflow runs #1588 and #1590. This confirms the earlier lifecycle, management, log, and DeviceStateReceiver changes compile and pass the configured CI workflow; it does not establish device-level VPN behavior. This OVN-17 change is newer and requires its own CI run.
 
 **Runtime verification still required:** replace a live session while the old process is exiting; verify the command handler remains responsive; confirm an interrupted service command preserves interruption and does not start a replacement before the old process has been given its bounded shutdown window.
+
+
+### OVN-18 — Orbot status callback assumes a non-null Intent extras Bundle
+
+**Status: correction applied on audit branch; CI pending.**
+
+The management thread's registered Orbot `onStatus()` callback iterated
+`statusIntent.getExtras().keySet()` without checking whether the Intent or
+Bundle was null. An empty status broadcast could therefore throw a
+NullPointerException on the broadcast/callback path. The callback now treats
+missing Intent/extras as an empty status event and returns safely. For populated
+events it logs only extra key names, not values supplied by the external app,
+reducing unnecessary external-data exposure in debug logs.
+
+This is separate from the OrbotHelper broadcast-context guard already recorded
+under the earlier lifecycle work: that guard protects outbound broadcast after
+callback removal; OVN-18 protects inbound status parsing.
+
+**Runtime verification:** deliver status broadcasts with null Intent, null
+extras, empty extras, and normal extras while the session is both active and
+shutting down.
