@@ -222,3 +222,26 @@ Repository source and metadata were inspected through GitHub. No local Android S
 ### CI status at HEAD `51ef47859bba968d352bca6a3f069f9a296c57cb`
 
 The Android CI run `48931492973` (run 1296, push event) was still **pending** when checked on 2026-12-12. GitHub had not yet created any jobs for that run, so no conclusion can be drawn from it. The earlier successful run `48891186951` remains evidence for the earlier code commit only, not for this latest HEAD. Check the current run again before marking the branch build-verified.
+
+
+## Native source recovery investigation — 2026-12-12
+
+**New result: a reproducible upstream source baseline has been located, but binary provenance is still unproven.**
+
+The local `vpnLib/README.md` points to `schwabe/ics-openvpn` tag `v0.7.65`. GitHub resolves that tag to full commit `ee574f6ff65703e09c1a1f6c2d9243d7940f3f8d`. Its source tree contains `main/src/main/cpp/CMakeLists.txt` (blob `82a8bbbe3cf6c9a26207023130f7ff8c4c35b661`) and a native OpenVPN 2 submodule gitlink at `main/src/main/cpp/openvpn` pointing to `schwabe/openvpn` commit `566ebc9f23259f5d55a8cc763c761073090f0595`. The CMake file explicitly compiles `src/openvpn/socket.c`, `src/openvpn/manage.c`, and the OpenVPN native shared library, so this is a concrete source-recovery route for investigating OVN-13 rather than a guessed source version.
+
+The same tag records additional native dependency gitlinks: OpenVPN 3 `c4f61851e119dbe4cd57521a7ff4b0e5805fa65e`, Asio `8806a6803cde7054c3049d3666d3ec36786568c5`, fmt `1be298e1bd68957e4cd352e1f676f00e07dcfb57`, LZ4 `5ff839680134437dbf4678f3d0c7b371d84f4964`, and mbedTLS `b1c8e41ae3b36a9a88e0cbee10ed38a577b54726`. The OpenSSL submodule also needs to be pinned from the tag's gitlink before any build attempt.
+
+**Important version discrepancy:** the current upstream `hoang-rio/vpnLib` README now says it was built from `ics-openvpn v0.7.69` (upstream vpnLib HEAD `3d567e3751feb27136e07f8297042e567df29dc4`, dated 2026-11-30), while this repository's vendored `vpnLib/README.md` still says `v0.7.65`. This does not establish which exact source produced the currently vendored binaries. The upstream vpnLib repository's `src/main` also contains only Android Java/AIDL/assets/resources and prebuilt `jniLibs`, not the missing native CMake source tree. Therefore it is not a direct native source archive.
+
+The upstream `ics-openvpn v0.7.65` CMake file itself configures OpenVPN 2 and OpenVPN 3 builds, builds `ovpnutil` and `osslutil`, and uses native dependency submodules. This confirms the absence of `libosslutil.so` in the current VpnM package is a packaging/source mismatch worth tracing; do not assume the Java load path is reachable or silently add a library without establishing call reachability and ABI compatibility.
+
+**Next verification steps (not yet completed):**
+1. Retrieve the exact gitlinks for OpenSSL and all native dependencies from tag `v0.7.65`, then obtain a complete recursive source checkout pinned to those immutable SHAs.
+2. Compare the local Android Java sources and native packaging metadata against the upstream tag and against upstream `hoang-rio/vpnLib` history to identify whether the local module actually descends from v0.7.65 or contains later cherry-picks.
+3. Inspect each shipped ELF's build-id, exported JNI symbols, linked dependencies, and embedded version strings; compare these against clean builds for all four ABIs. A matching version string alone is not sufficient.
+4. Only after establishing a defensible source/binary match, patch the native `PROTECTFD` caller to honor `management_android_control()` failure and rebuild all shipped ABIs. Do not treat a Java-only response change as a complete fix.
+
+### CI status at HEAD `6f605a633b06226e64cfa797383d4cc713c2859a`
+
+GitHub Actions run `48934535449` (Android CI, run 1318) is attached to this exact HEAD and was **pending** when checked on 2026-12-12. The jobs endpoint returned no jobs yet, so there is no build result to report. Run `48934508166` (run 1317, HEAD `102aeeda27cf3a910eb5657883a0018872c84aab`) was still in progress at the same check. Neither run currently proves the latest branch build passes.
