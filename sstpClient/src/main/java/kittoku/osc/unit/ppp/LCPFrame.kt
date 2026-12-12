@@ -114,8 +114,10 @@ internal class LCPProtocolReject : LCPFrame() {
         }
         rejectedProtocol = buffer.short
 
-        val holderSize = givenLength - length
-        assertAlways(holderSize >= 0)
+        val holderSize = givenLength - headerSize - Short.SIZE_BYTES
+        if (holderSize < 0) {
+            throw ParsingDataUnitException()
+        }
 
         if (holderSize > 0) {
             holder = ByteArray(holderSize).also { buffer.get(it) }
@@ -147,8 +149,10 @@ internal abstract class LCPMagicNumberFrame : LCPFrame() {
         }
         magicNumber = buffer.int
 
-        val holderSize = givenLength - length
-        assertAlways(holderSize >= 0)
+        val holderSize = givenLength - headerSize - Int.SIZE_BYTES
+        if (holderSize < 0) {
+            throw ParsingDataUnitException()
+        }
 
         if (holderSize > 0) {
             holder = ByteArray(holderSize).also { buffer.get(it) }
