@@ -411,7 +411,7 @@ The first test commit required a follow-up correction to keep the HTTP CRLF deli
 ### Verification
 
 - Branch: `audit/sstp-module-wiring`
-- Head commit: `9ece1bfec77949925b475f7458d3a2f2315c0bbf`
+- Code/test commit verified by CI run 1550: `9ece1bfec77949925b475f7458d3a2f2315c0bbf`
 - Android CI run 1550: **success**.
 - The CI job completed the Unit tests and the dedicated split-routing/SSTP/SoftEther unit-test step successfully, compiled Android instrumentation tests, and built the Pro Debug and Release APK outputs.
 - This is CI/build verification only. It does not establish a live SSTP connection or prove interoperability against a real server/device.
@@ -422,3 +422,25 @@ The first test commit required a follow-up correction to keep the HTTP CRLF deli
 - Add deterministic stream/record tests for partial TLS records, multiple SSTP frames in one TLS read, peer EOF and TLS `close_notify`.
 - Continue reviewing encrypted-buffer growth and malformed-frame fuzz/property coverage.
 - Keep API 24–25, 26–32 and 33+ device/server matrix validation outstanding.
+
+## Thirteenth-pass implementation: IPv6CP interface-identifier negotiation
+
+A standards review against RFC 5072 §4.1 identified additional IPV6CP edge cases beyond the local random identifier bit handling.
+
+**Changes:**
+- Randomly generated 64-bit interface identifiers clear the U/L bit (bit 6 in canonical bit numbering; mask 0x02 in the first octet) and remain non-zero.
+- A peer Configure-Request carrying a zero or duplicate interface identifier receives a Configure-Nak with a non-zero suggestion distinct from the local identifier and the peer's rejected value.
+- The suggestion is cached for retransmissions of the same Configure-Request, avoiding a changing NAK value for an identical retransmitted request.
+- If the peer omits the Interface-Identifier option, a Configure-Nak appends a suggested identifier once. A retransmission with the same Configure-Request identifier receives the same NAK; a subsequent new Configure-Request that still omits the option is accepted without another identifier NAK, following RFC 5072's interoperability rule.
+- A received Configure-Nak suggestion is adopted only when it is non-zero, differs from the current local identifier, and differs from the previous Configure-Nak suggestion. Repeated suggestions cause a fresh local identifier to be generated.
+- A Configure-Nak without the required Interface-Identifier option is reported as an option error.
+- Duplicate Interface-Identifier options in a single IPv6CP option pack are rejected as malformed.
+
+Added JVM tests for U/L-bit normalization, zero and duplicate identifier validation, repeated Configure-Nak suggestions, malformed option lengths and duplicate Interface-Identifier options.
+
+### Verification status
+
+- Previous head `e2168ee712e36d8607bf8490fbb6dd3cf713e2f7` passed Android CI run 1584 (`build-pro`).
+- The latest IPv6CP negotiation changes are on the audit branch and are awaiting Android CI run 1595.
+- RFC reference: RFC 5072 §4.1, Interface Identifier.
+- No live endpoint interoperability test has been performed for these IPv6CP edge cases.
