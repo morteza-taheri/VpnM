@@ -32,4 +32,15 @@ class FixedPPPOptionLengthTest {
             Ipv6cpOptionPack(bytes.size).read(ByteBuffer.wrap(bytes))
         }
     }
+
+    @Test
+    fun rejectsDuplicateIpcpAddressOptions() {
+        val bytes = byteArrayOf(
+            3, 6, 10, 0, 0, 1,
+            3, 6, 10, 0, 0, 2
+        )
+        assertThrows(ParsingDataUnitException::class.java) {
+            IpcpOptionPack(bytes.size).read(ByteBuffer.wrap(bytes))
+        }
+    }
 }
