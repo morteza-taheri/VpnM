@@ -393,3 +393,32 @@ This fix is isolated to the EAP-MSCHAPv2 acknowledgement frame; it does not alte
 ### CI follow-up: unsigned PPP protocol number assertion corrected
 
 CI run 1410 compiled the app and completed the app unit-test task successfully, then failed one SSTP JVM test: `LCPOptionPackValidationTest.acceptsValidChapAndUnknownOptions`. Inspection showed the parser correctly retained the CHAP protocol field as a Kotlin `Short`; the test compared it to the unsigned 16-bit literal `0xC223` using signed `Short.toInt()`, yielding a negative value. This was a test expectation bug, not a parser defect. The assertion now masks the promoted value with `0xFFFF` before comparing the unsigned PPP protocol number. No production parser behavior was changed. A fresh CI run is required to verify the correction and the EAP-MSCHAPv2 response framing change together.
+
+## Twelfth-pass implementation: preserve coalesced TLS application data
+
+A TLS record can contain the SSTP HTTP 200 response header followed immediately by the first SSTP frame bytes. The HTTP setup parser previously stopped at the header delimiter but discarded the remaining decrypted bytes. This could desynchronize the SSTP stream when the server coalesced the first frame with its HTTP response.
+
+**Change:** `SSLTerminal` now stores bytes remaining after the HTTP header in `PendingApplicationData`. The normal receive path drains these bytes before calling `SSLEngine.unwrap()`, preserving the original byte order and the existing read-buffer contract. The pending-data holder rejects overwriting unconsumed bytes and supports partial drains when the caller's destination has insufficient capacity.
+
+Added JVM tests for:
+- preserving the bytes after the HTTP delimiter in order across successive reads;
+- retaining the remainder when a destination can only accept part of the pending stream;
+- appending pending bytes after already-unread destination bytes without overwriting them;
+- rejecting a second store while prior bytes remain unconsumed.
+
+The first test commit required a follow-up correction to keep the HTTP CRLF delimiters as actual carriage-return/line-feed characters in the test fixture. The final test file was re-fetched and verified after that correction.
+
+### Verification
+
+- Branch: `audit/sstp-module-wiring`
+- Head commit: `9ece1bfec77949925b475f7458d3a2f2315c0bbf`
+- Android CI run 1550: **success**.
+- The CI job completed the Unit tests and the dedicated split-routing/SSTP/SoftEther unit-test step successfully, compiled Android instrumentation tests, and built the Pro Debug and Release APK outputs.
+- This is CI/build verification only. It does not establish a live SSTP connection or prove interoperability against a real server/device.
+
+### Follow-up gates retained
+
+- Add instrumented TLS tests for trusted/untrusted CA, hostname mismatch, expiry, custom CA, proxy CONNECT and provider delegated-task behavior.
+- Add deterministic stream/record tests for partial TLS records, multiple SSTP frames in one TLS read, peer EOF and TLS `close_notify`.
+- Continue reviewing encrypted-buffer growth and malformed-frame fuzz/property coverage.
+- Keep API 24–25, 26–32 and 33+ device/server matrix validation outstanding.
