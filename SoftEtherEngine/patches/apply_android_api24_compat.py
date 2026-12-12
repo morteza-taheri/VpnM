@@ -218,4 +218,26 @@ replace_once(
     "OpenSSL symbol-check library ordering",
 )
 
+
+def validate_preprocessor_balance(path: Path) -> None:
+    stack = []
+    for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
+        stripped = line.lstrip()
+        if stripped.startswith("#if " ) or stripped.startswith("#ifdef ") or stripped.startswith("#ifndef "):
+            stack.append((line_number, stripped))
+        elif stripped.startswith("#endif"):
+            if not stack:
+                raise SystemExit(f"{path}:{line_number}: unmatched #endif: {stripped}")
+            stack.pop()
+        elif stripped.startswith("#else") or stripped.startswith("#elif"):
+            if not stack:
+                raise SystemExit(f"{path}:{line_number}: {stripped.split()[0]} without matching #if")
+    if stack:
+        line_number, directive = stack[-1]
+        raise SystemExit(f"{path}:{line_number}: unclosed conditional directive: {directive}")
+
+
+validate_preprocessor_balance(c)
+validate_preprocessor_balance(h)
+
 print("Applied Android API 24 UTF-8 and OpenSSL CMake probe compatibility patches")
