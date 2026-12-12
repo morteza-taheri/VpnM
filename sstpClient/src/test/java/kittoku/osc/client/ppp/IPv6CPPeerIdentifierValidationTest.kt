@@ -40,5 +40,13 @@ class IPv6CPPeerIdentifierValidationTest {
         assertFalse(shouldAdoptIpv6cpNakSuggestion(suggestion, local, suggestion.copyOf()))
         assertFalse(shouldAdoptIpv6cpNakSuggestion(ByteArray(8), local, null))
         assertFalse(shouldAdoptIpv6cpNakSuggestion(local, local, null))
+        assertFalse(
+            shouldAdoptIpv6cpNakSuggestion(
+                suggestion,
+                local,
+                null,
+                suggestion.copyOf()
+            )
+        )
     }
 }
