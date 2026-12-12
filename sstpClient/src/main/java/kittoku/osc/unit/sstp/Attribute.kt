@@ -118,7 +118,7 @@ internal class CryptoBinding : Attribute() {
 
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
-        assertAlways(givenLength == length)
+        if (givenLength != length) { throw ParsingDataUnitException() }
 
         buffer.move(3)
         hashProtocol = buffer.get()
