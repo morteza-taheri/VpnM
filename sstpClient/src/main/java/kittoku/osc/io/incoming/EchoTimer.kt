@@ -1,35 +1,37 @@
 package kittoku.osc.io.incoming
 
-internal class EchoTimer(private val interval: Long, private val echoFunction: suspend () -> Unit) {
+/**
+ * Monotonic PPP/SSTP liveness timer.
+ *
+ * [clockMillis] is injectable so timeout boundaries can be tested without
+ * sleeping. Production uses System.nanoTime(), never wall-clock time.
+ */
+internal class EchoTimer(
+    private val interval: Long,
+    private val echoFunction: suspend () -> Unit,
+    private val clockMillis: () -> Long = { System.nanoTime() / 1_000_000L }
+) {
     private var lastTicked = 0L
-    private var deadline = 0L
-
+    private var echoSentAt = 0L
     private var isEchoWaited = false
 
-    private val isOutOfTime: Boolean
-        get() = System.currentTimeMillis() - lastTicked > interval
-
-    private val isDead: Boolean
-        get() = System.currentTimeMillis() > deadline
-
     internal suspend fun checkAlive(): Boolean {
-        if (isOutOfTime) {
-            if (isEchoWaited) {
-                if (isDead) {
-                    return false
-                }
-            } else {
-                echoFunction.invoke()
-                isEchoWaited = true
-                deadline = System.currentTimeMillis() + interval
-            }
+        val now = clockMillis()
+        if (now - lastTicked < interval) return true
+
+        if (!isEchoWaited) {
+            echoFunction.invoke()
+            echoSentAt = now
+            isEchoWaited = true
+            return true
         }
 
-        return true
+        return now - echoSentAt < interval
     }
 
     internal fun tick() {
-        lastTicked = System.currentTimeMillis()
+        lastTicked = clockMillis()
         isEchoWaited = false
+        echoSentAt = 0L
     }
 }
