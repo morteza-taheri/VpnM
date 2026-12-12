@@ -301,7 +301,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             boolean result = mOpenVPNService.protect(fdint);
             if (!result)
                 VpnStatus.logWarning("Could not protect VPN socket");
-        } catch (NoSuchMethodException | IllegalArgumentException | InvocationTargetException | IllegalAccessException | NullPointerException e) {
+        } catch (NoSuchMethodException | InvocationTargetException | IllegalAccessException | RuntimeException e) {
             VpnStatus.logException("Failed to retrieve fd from socket (" + fd + ")", e);
         } finally {
             // The received descriptor is ours even if reflection or protect() fails.
