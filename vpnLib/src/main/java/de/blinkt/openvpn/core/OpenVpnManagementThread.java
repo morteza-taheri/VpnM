@@ -113,7 +113,6 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                 // socket is required to release a management thread during startup
                 // cancellation, before mSocket has been assigned.
                 mt.closeServerSocketQuietly(mt.mServerSocket);
-                mt.closeLocalSocketQuietly(mt.mServerSocketLocal);
             }
             return sendCMD;
         }
@@ -232,7 +231,6 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             }
             closeSocketQuietly(mSocket);
             closeServerSocketQuietly(mServerSocket);
-            closeLocalSocketQuietly(mServerSocketLocal);
         }
     }
 
@@ -253,16 +251,6 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             socket.close();
         } catch (IOException ignored) {
             // The listener may already have been closed after accept().
-        }
-    }
-
-    private void closeLocalSocketQuietly(LocalSocket socket) {
-        if (socket == null)
-            return;
-        try {
-            socket.close();
-        } catch (IOException ignored) {
-            // The bound local socket may already have been closed.
         }
     }
 
