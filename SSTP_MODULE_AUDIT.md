@@ -373,3 +373,5 @@ CI must pass before these changes are considered verified. Username/domain norma
 ### Outgoing EOF shutdown propagation
 
 A final lifecycle check found that returning from the TUN reader on EOF could leave the sender coroutine suspended forever on the rendezvous channel. The retrieval side now closes the channel on EOF from either alternating buffer path, and the sender uses a close-aware receive so it exits cleanly. Explicit service cancellation remains idempotent because closing an already-closed channel is safe.
+
+The authenticator-response parser also compares the 40 hexadecimal digits case-insensitively, as hexadecimal notation permits, while keeping the `S=` field marker and optional ` M=` delimiter exact. Tests cover lowercase hexadecimal success responses.
