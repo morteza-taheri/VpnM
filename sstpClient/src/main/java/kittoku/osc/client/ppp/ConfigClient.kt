@@ -18,7 +18,10 @@ import kotlinx.coroutines.withTimeoutOrNull
 
 private const val PPP_REQUEST_INTERVAL = 3000L
 private const val PPP_REQUEST_COUNT = 10
-internal const val PPP_NEGOTIATION_TIMEOUT = PPP_REQUEST_INTERVAL * PPP_REQUEST_COUNT
+internal const val PPP_NEGOTIATION_TIMEOUT = PPP_REQUEST_INTERVAL * PPP_REQUEST_COUNT + 5_000L
+
+internal fun consumePppRequestBudget(remainingRequests: Int): Int? =
+    if (remainingRequests > 0) remainingRequests - 1 else null
 
 
 internal abstract class ConfigClient<T: Frame>(private val where: Where, protected val bridge: SharedBridge) {
@@ -35,14 +38,6 @@ internal abstract class ConfigClient<T: Frame>(private val where: Where, protect
     private val isOpen: Boolean
         get() = isClientReady && isServerReady
 
-    private suspend fun consumeRequestCounter() { // consumed in any circumstance for converging
-        requestCount--
-
-        if (requestCount < 0) {
-            bridge.controlMailbox.send(ControlMessage(where, Result.ERR_COUNT_EXHAUSTED))
-        }
-    }
-
     protected abstract fun tryCreateServerReject(request: T): T?
 
     protected abstract fun tryCreateServerNak(request: T): T?
@@ -55,19 +50,25 @@ internal abstract class ConfigClient<T: Frame>(private val where: Where, protect
 
     protected abstract suspend fun tryAcceptClientNak(nak: T)
 
-    private suspend fun sendClientRequest() {
-        consumeRequestCounter()
+    private suspend fun sendClientRequest(): Boolean {
+        val remaining = consumePppRequestBudget(requestCount)
+        if (remaining == null) {
+            bridge.controlMailbox.send(ControlMessage(where, Result.ERR_COUNT_EXHAUSTED))
+            return false
+        }
+        requestCount = remaining
         requestID = bridge.allocateNewFrameID()
 
         createClientRequest().also {
             it.id = requestID
             bridge.sslTerminal!!.send(it.toByteBuffer())
         }
+        return true
     }
 
     internal fun launchJobNegotiation() {
         jobNegotiation = bridge.service.scope.launch(bridge.handler) {
-            sendClientRequest()
+            if (!sendClientRequest()) return@launch
 
             while (isActive) {
                 val tried  = withTimeoutOrNull(PPP_REQUEST_INTERVAL) { mailbox.receive() }
@@ -77,7 +78,7 @@ internal abstract class ConfigClient<T: Frame>(private val where: Where, protect
                 if (tried == null) {
                     isClientReady = false
 
-                    sendClientRequest()
+                    if (!sendClientRequest()) return@launch
 
                     continue
                 } else {
@@ -108,7 +109,7 @@ internal abstract class ConfigClient<T: Frame>(private val where: Where, protect
                     if (isClientReady) {
                         isClientReady = false
 
-                        sendClientRequest()
+                        if (!sendClientRequest()) return@launch
 
                         continue
                     }
@@ -124,12 +125,12 @@ internal abstract class ConfigClient<T: Frame>(private val where: Where, protect
 
                         LCP_CODE_CONFIGURE_NAK -> {
                             tryAcceptClientNak(received)
-                            sendClientRequest()
+                            if (!sendClientRequest()) return@launch
                         }
 
                         LCP_CODE_CONFIGURE_REJECT -> {
                             tryAcceptClientReject(received)
-                            sendClientRequest()
+                            if (!sendClientRequest()) return@launch
                         }
                     }
                 }
