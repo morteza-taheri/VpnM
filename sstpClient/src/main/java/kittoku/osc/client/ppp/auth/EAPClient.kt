@@ -30,8 +30,8 @@ internal fun buildEapNotificationResponse(identifier: Byte): EAPResponse =
 internal fun matchesEapResultIdentifier(resultIdentifier: Byte, lastResponseIdentifier: Byte?): Boolean =
     lastResponseIdentifier != null && resultIdentifier == lastResponseIdentifier
 
-internal fun canSendEapNak(hasSentNonNakResponse: Boolean): Boolean =
-    !hasSentNonNakResponse
+internal fun canSendEapNak(hasSentMethodResponse: Boolean): Boolean =
+    !hasSentMethodResponse
 
 internal fun isEapAuthenticationMethodResponse(type: Byte): Boolean =
     (type.toInt() and 0xFF) >= 4
@@ -64,7 +64,7 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
     protected var isResultAcceptable = false
     private val responseCache = EapResponseCache()
     private var lastResponseIdentifier: Byte? = null
-    private var hasSentNonNakResponse = false
+    private var hasSentMethodResponse = false
     private var jobAuth: Job? = null
 
     internal fun launchJobAuth() {
@@ -81,7 +81,7 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
 
                         when (received.type) {
                             EAP_TYPE_IDENTITY -> {
-                                if (canRespondToEapIdentity(hasSentNonNakResponse)) {
+                                if (canRespondToEapIdentity(hasSentMethodResponse)) {
                                     sendIdentity(received)
                                 }
                             }
@@ -125,7 +125,7 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
         lastResponseIdentifier = response.id
         // Identity (1) and Notification (2) are pre-method exchanges.
         // Nak remains legal until the first authentication-method response (type >= 4).
-        if (isEapAuthenticationMethodResponse(response.type)) hasSentNonNakResponse = true
+        if (isEapAuthenticationMethodResponse(response.type)) hasSentMethodResponse = true
         bridge.sslTerminal!!.send(ByteBuffer.wrap(bytes.copyOf()))
     }
 
@@ -143,7 +143,7 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
     }
 
     private suspend fun sendNak(serverRequest: EAPRequest) {
-        if (!canSendEapNak(hasSentNonNakResponse)) return
+        if (!canSendEapNak(hasSentMethodResponse)) return
         EAPResponse().also {
             it.id = serverRequest.id
             it.type = EAP_TYPE_NAK
