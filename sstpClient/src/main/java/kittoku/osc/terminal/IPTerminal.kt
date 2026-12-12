@@ -262,7 +262,13 @@ internal class IPTerminal(private val bridge: SharedBridge) {
         return count
     }
 
+    @Synchronized
     internal fun close() {
-        fd?.close()
+        // Detach first so repeated teardown paths are harmless.
+        val descriptor = fd
+        fd = null
+        inputStream = null
+        outputStream = null
+        descriptor?.close()
     }
 }
