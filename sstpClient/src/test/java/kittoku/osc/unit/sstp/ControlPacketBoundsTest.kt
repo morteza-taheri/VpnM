@@ -7,8 +7,8 @@ import org.junit.Test
 import java.nio.ByteBuffer
 
 class ControlPacketBoundsTest {
-    private fun control(type: Short, length: Int, attributes: Int = 0): ByteBuffer {
-        return ByteBuffer.allocate(maxOf(length, 8)).apply {
+    private fun control(type: Short, length: Int, attributes: Int = 0, actualLength: Int = length): ByteBuffer {
+        return ByteBuffer.allocate(maxOf(actualLength, 8)).apply {
             putShort(SSTP_PACKET_TYPE_CONTROL)
             putShort(length.toShort())
             putShort(type)
@@ -25,6 +25,9 @@ class ControlPacketBoundsTest {
 
         assertThrows(ParsingDataUnitException::class.java) {
             SstpEchoRequest().read(control(SSTP_MESSAGE_TYPE_ECHO_REQUEST, 7))
+        }
+        assertThrows(ParsingDataUnitException::class.java) {
+            SstpEchoRequest().read(control(SSTP_MESSAGE_TYPE_ECHO_REQUEST, 12, actualLength = 8))
         }
         assertThrows(ParsingDataUnitException::class.java) {
             SstpEchoRequest().read(control(SSTP_MESSAGE_TYPE_ECHO_REQUEST, 8, 1))
