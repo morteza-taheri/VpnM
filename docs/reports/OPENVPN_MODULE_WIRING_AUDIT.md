@@ -132,6 +132,18 @@ This is not an OpenVPN profile-download path and does not establish a current ex
 
 **Required correction:** prefer the shared fetch abstraction with a source-specific HTTPS-only redirect policy, or disable redirects and reject any response whose final URL authority/scheme differs from the configured DoH endpoint. Catch expected I/O/URL exceptions rather than `Throwable`; preserve coroutine cancellation if the helper is made suspending. Add tests for cross-authority redirects, HTTPS-to-HTTP downgrade, oversized/truncated JSON, malformed DNS answers, and fallback from Cloudflare to Google. Do not add a static allowlist for VPN Gate's rotating cleartext mirrors; this finding concerns the separate fixed DoH endpoints only.
 
+### OVN-13 — OpenVPN control-socket protection failure is acknowledged as success
+
+**Status: inherited upstream behavior; security/reliability risk confirmed by source trace; correction design required.**
+
+The OpenVPN Android management path receives the engine's ancillary socket descriptor for `PROTECTFD`. In `OpenVpnManagementThread.protectFileDescriptor()`, the result of `mOpenVPNService.protect(fdint)` is only logged when false. The method returns no success value. In `processNeedCommand()`, the `PROTECTFD` case leaves the default response status as `ok` and then sends `needok 'PROTECTFD' ok` even if protection failed or the descriptor was missing. Reflection failures are also logged without converting the request into a failed connection state.
+
+This is inherited from the upstream `schwabe/ics-openvpn v0.7.65` implementation, not introduced by VpnM. However, OpenVPN's Android documentation says this callback exists to exempt the remote socket from being routed into the VPN. The engine's `protect_fd_nonlocal()` calls `management_android_control(..., "PROTECTFD", ...)`; the management helper returns whether the answer was `ok`, but the current OpenVPN socket helper does not use that return value. Therefore, merely changing the UI reply to `cancel` may not be sufficient to stop an unprotected socket from being used.
+
+**Required correction:** design a fail-safe action at the Android management/service boundary when `protect(fd)` returns false, when the descriptor is absent, or when descriptor extraction fails. The action must prevent the current attempt from being treated as successfully protected; likely options include terminating the current OpenVPN process/attempt with a typed local failure, or a narrowly scoped reconnect only after the underlying network changes. Do not silently retry indefinitely. Add instrumentation/fault-injection tests for protect=true, protect=false, missing ancillary FD, reflection failure, and network handover. Verify on-device that no OpenVPN control socket is routed into its own TUN and that a protection failure cannot be recorded as a successful connection.
+
+Relevant reference implementation/docs: OpenVPN Android integration contract (`doc/android.txt`), socket callback (`src/openvpn/socket.c`), and management callback return semantics (`src/openvpn/manage.c`). See also the vendored Java implementation in `vpnLib/src/main/java/de/blinkt/openvpn/core/OpenVpnManagementThread.java`.
+
 ## Required trace matrix
 
 | Area | Required evidence |
