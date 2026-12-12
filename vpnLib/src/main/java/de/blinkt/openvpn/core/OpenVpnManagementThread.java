@@ -37,11 +37,11 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     private static final String TAG = "openvpn";
     private static final Vector<OpenVpnManagementThread> active = new Vector<>();
     private final Handler mResumeHandler;
-    private LocalSocket mSocket;
+    private volatile LocalSocket mSocket;
     private VpnProfile mProfile;
     private OpenVPNService mOpenVPNService;
     private LinkedList<FileDescriptor> mFDList = new LinkedList<>();
-    private LocalServerSocket mServerSocket;
+    private volatile LocalServerSocket mServerSocket;
     private boolean mWaitingForRelease = false;
     private long mLastHoldRelease = 0;
     private LocalSocket mServerSocketLocal;
@@ -49,7 +49,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
 
     private pauseReason lastPauseReason = pauseReason.noNetwork;
     private PausedStateCallback mPauseCallback;
-    private boolean mShuttingDown;
+    private volatile boolean mShuttingDown;
     private final Runnable mResumeHoldRunnable = () -> {
         if (shouldBeRunning()) {
             releaseHoldCmd();
@@ -102,20 +102,16 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
 
     }
 
-    private static boolean stopOpenVPN() {
-        synchronized (active) {
-            boolean sendCMD = false;
-            for (OpenVpnManagementThread mt : active) {
-                sendCMD = mt.managmentCommand("signal SIGINT\n");
-                // Closing the accepted socket stops a connected management reader.
-                mt.closeSocketQuietly(mt.mSocket);
-                // accept() blocks until a client connects. Closing the listening
-                // socket is required to release a management thread during startup
-                // cancellation, before mSocket has been assigned.
-                mt.closeServerSocketQuietly(mt.mServerSocket);
-            }
-            return sendCMD;
-        }
+    private boolean stopOpenVPN() {
+        // A management instance owns exactly one OpenVPN process. Never stop
+        // sockets belonging to another (possibly replacement) session.
+        boolean sendCMD = managmentCommand("signal SIGINT\\n");
+        // Closing the accepted socket stops this instance's management reader.
+        closeSocketQuietly(mSocket);
+        // accept() blocks until a client connects. Closing this listener releases
+        // this instance during startup cancellation, before mSocket is assigned.
+        closeServerSocketQuietly(mServerSocket);
+        return sendCMD;
     }
 
     public boolean openManagementInterface(@NonNull Context c) {
