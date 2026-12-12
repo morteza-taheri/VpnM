@@ -8,7 +8,7 @@ import org.junit.Test
 class PendingApplicationDataTest {
     @Test
     fun preservesBytesFollowingHttpHeaderInOriginalOrderAcrossReads() {
-        val httpHeader = "HTTP/1.1 200 OK\\r\\nContent-Length: 0\\r\\n\\r\\n"
+        val httpHeader = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"
             .toByteArray(Charsets.US_ASCII)
         val firstFrame = byteArrayOf(0x10, 0x11, 0x12, 0x13)
         val secondFrame = byteArrayOf(0x20, 0x21, 0x22)
