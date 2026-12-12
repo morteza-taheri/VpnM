@@ -98,6 +98,13 @@ internal abstract class OptionPack(private val givenLength: Int) : DataUnit() {
             val option = retrieveOption(buffer)
             val consumed = buffer.position() - optionStart
 
+            // Every known option type is singular within one Configure packet.
+            // Silently replacing a previously parsed option makes negotiation
+            // depend on wire order and can hide contradictory peer settings.
+            if (option !is UnknownOption && currentOrder.containsKey(option.type)) {
+                throw ParsingDataUnitException()
+            }
+
             // Every option must consume exactly its declared length. This also
             // prevents zero-progress loops and fixed-size option overreads.
             if (consumed <= 0 || consumed != option.declaredLength || consumed != option.length || consumed > remaining) {
