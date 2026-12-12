@@ -229,3 +229,7 @@ These are parser/request hardening changes only. They do not solve the architect
 ### MS-CHAPv2 parser hardening
 
 The MS-CHAPv2 implementation copied the received CHAP challenge into a fixed 16-byte buffer without first checking its length. A short challenge could leave zero-filled bytes in the challenge buffer, while an oversized value was silently truncated. Both CHAP-MSCHAPv2 and EAP-MSCHAPv2 paths now reject any server challenge that is not exactly 16 bytes and report a protocol parsing failure instead of deriving a response from malformed input. A JVM unit test covers 0, 15, 16 and 17-byte inputs.
+
+### Diagnostic log lifecycle fix
+
+The service previously replaced its LogWriter when starting a new session without closing the previous output stream. If the user disabled log saving between sessions, the previous writer could also remain attached and continue receiving reports. The service now closes and clears the previous writer on every new session, then creates a fresh writer only when log saving is enabled. Directory/provider failures are handled as a log I/O diagnostic rather than crashing service startup. LogWriter serializes direct writes and close so teardown cannot close the buffered stream in the middle of a write.
