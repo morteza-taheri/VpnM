@@ -388,3 +388,8 @@ A targeted review of the completed EAP-MSCHAPv2 authentication exchange found th
 **Change:** added a pure response builder that emits the complete four-byte inner Success packet and reuses the identifier from the matched MS-CHAPv2 challenge. Added a unit test asserting the exact wire bytes (03 07 00 04 for identifier 7).
 
 This fix is isolated to the EAP-MSCHAPv2 acknowledgement frame; it does not alter CHAP-MSCHAPv2 framing or the cryptographic derivation. CI run 1409 was triggered for the new head and must complete before this change is considered verified. Device/server interoperability remains outstanding.
+
+
+### CI follow-up: unsigned PPP protocol number assertion corrected
+
+CI run 1410 compiled the app and completed the app unit-test task successfully, then failed one SSTP JVM test: `LCPOptionPackValidationTest.acceptsValidChapAndUnknownOptions`. Inspection showed the parser correctly retained the CHAP protocol field as a Kotlin `Short`; the test compared it to the unsigned 16-bit literal `0xC223` using signed `Short.toInt()`, yielding a negative value. This was a test expectation bug, not a parser defect. The assertion now masks the promoted value with `0xFFFF` before comparing the unsigned PPP protocol number. No production parser behavior was changed. A fresh CI run is required to verify the correction and the EAP-MSCHAPv2 response framing change together.
