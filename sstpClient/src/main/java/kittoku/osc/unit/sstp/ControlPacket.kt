@@ -1,7 +1,6 @@
 package kittoku.osc.unit.sstp
 
 import kittoku.osc.debug.ParsingDataUnitException
-import kittoku.osc.debug.ParsingDataUnitException
 import kittoku.osc.extension.toIntAsUShort
 import kittoku.osc.unit.DataUnit
 import java.nio.ByteBuffer
@@ -100,7 +99,7 @@ internal class SstpCallConnectAck : ControlPacket() {
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
         if (givenLength != length) { throw ParsingDataUnitException() }
-        assertAlways(givenNumAttribute == numAttribute)
+        if (givenNumAttribute != numAttribute) { throw ParsingDataUnitException() }
 
         request.read(buffer)
         finishRead(buffer)
@@ -164,8 +163,7 @@ internal class SstpCallConnected : ControlPacket() {
 
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
-        assertAlways(givenLength == length)
-        assertAlways(givenNumAttribute == numAttribute)
+        if (givenLength != length || givenNumAttribute != numAttribute) { throw ParsingDataUnitException() }
 
         binding.read(buffer)
         finishRead(buffer)
