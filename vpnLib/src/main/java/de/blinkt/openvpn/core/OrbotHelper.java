@@ -73,7 +73,13 @@ public class OrbotHelper {
         public void onReceive(Context c, Intent intent) {
             if (TextUtils.equals(intent.getAction(),
                     OrbotHelper.ACTION_STATUS)) {
-                for (StatusCallback cb : statusCallbacks) {
+                // Callbacks may unregister themselves while being notified.
+                // Iterate over a snapshot to avoid mutating the HashSet iterator.
+                StatusCallback[] callbacks;
+                synchronized (OrbotHelper.this) {
+                    callbacks = statusCallbacks.toArray(new StatusCallback[0]);
+                }
+                for (StatusCallback cb : callbacks) {
                     cb.onStatus(intent);
                 }
 
@@ -83,11 +89,11 @@ public class OrbotHelper {
                     String socksHost = intent.getStringExtra(EXTRA_SOCKS_PROXY_HOST);
                     if (TextUtils.isEmpty(socksHost))
                         socksHost = "127.0.0.1";
-                    for (StatusCallback cb : statusCallbacks) {
+                    for (StatusCallback cb : callbacks) {
                         cb.onOrbotReady(intent, socksHost, socksPort);
                     }
                 } else if (TextUtils.equals(status, STATUS_STARTS_DISABLED)) {
-                    for (StatusCallback cb : statusCallbacks)
+                    for (StatusCallback cb : callbacks)
                         cb.onDisabled(intent);
                 }
 
@@ -155,9 +161,15 @@ public class OrbotHelper {
      * @return the singleton, for chaining
      */
     public synchronized void removeStatusCallback(StatusCallback cb) {
-        statusCallbacks.remove(cb);
-        if (statusCallbacks.size() == 0)
-            mContext.unregisterReceiver(orbotStatusReceiver);
+        // A timeout and an Orbot-ready broadcast can race to remove the same
+        // callback. Unregister only when this call actually removes the final one.
+        if (statusCallbacks.remove(cb) && statusCallbacks.isEmpty()) {
+            Context context = mContext;
+            mContext = null;
+            if (context != null) {
+                context.unregisterReceiver(orbotStatusReceiver);
+            }
+        }
     }
 
     public void sendOrbotStartAndStatusBroadcast() {
