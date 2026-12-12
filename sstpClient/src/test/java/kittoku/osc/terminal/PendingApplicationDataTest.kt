@@ -8,7 +8,7 @@ import org.junit.Test
 class PendingApplicationDataTest {
     @Test
     fun preservesBytesFollowingHttpHeaderInOriginalOrderAcrossReads() {
-        val httpHeader = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"
+        val httpHeader = "HTTP/1.1 200 OK\\r\\nContent-Length: 0\\r\\n\\r\\n"
             .toByteArray(Charsets.US_ASCII)
         val firstFrame = byteArrayOf(0x10, 0x11, 0x12, 0x13)
         val secondFrame = byteArrayOf(0x20, 0x21, 0x22)
@@ -38,6 +38,42 @@ class PendingApplicationDataTest {
 
         val emptyRead = ByteBuffer.allocate(4).also { it.limit(0) }
         assertEquals(0, pending.drainTo(emptyRead))
+    }
+
+    @Test
+    fun retainsRemainderWhenDestinationCanOnlyDrainPartOfPendingData() {
+        val pending = PendingApplicationData()
+        pending.store(ByteBuffer.wrap(byteArrayOf(1, 2, 3, 4, 5)))
+
+        val first = ByteBuffer.allocate(2).also { it.limit(0) }
+        assertEquals(2, pending.drainTo(first))
+        val firstBytes = ByteArray(first.remaining())
+        first.get(firstBytes)
+        assertArrayEquals(byteArrayOf(1, 2), firstBytes)
+
+        val second = ByteBuffer.allocate(3).also { it.limit(0) }
+        assertEquals(3, pending.drainTo(second))
+        val secondBytes = ByteArray(second.remaining())
+        second.get(secondBytes)
+        assertArrayEquals(byteArrayOf(3, 4, 5), secondBytes)
+
+        val empty = ByteBuffer.allocate(3).also { it.limit(0) }
+        assertEquals(0, pending.drainTo(empty))
+    }
+
+    @Test
+    fun appendsPendingBytesAfterExistingUnreadDestinationBytes() {
+        val pending = PendingApplicationData()
+        pending.store(ByteBuffer.wrap(byteArrayOf(3, 4)))
+
+        val destination = ByteBuffer.allocate(8)
+        destination.put(byteArrayOf(1, 2))
+        destination.flip()
+
+        assertEquals(2, pending.drainTo(destination))
+        val actual = ByteArray(destination.remaining())
+        destination.get(actual)
+        assertArrayEquals(byteArrayOf(1, 2, 3, 4), actual)
     }
 
     @Test
