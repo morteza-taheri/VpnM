@@ -23,6 +23,12 @@ import java.nio.ByteBuffer
 internal fun shouldConfigureIPv6(ipv6Enabled: Boolean, ipv6cpNegotiated: Boolean): Boolean =
     ipv6Enabled && ipv6cpNegotiated
 
+internal fun defaultDnsServers(ipv4Enabled: Boolean, ipv6Negotiated: Boolean): List<String> = when {
+    ipv4Enabled -> listOf("8.8.8.8", "8.8.4.4")
+    ipv6Negotiated -> listOf("2001:4860:4860::8888", "2001:4860:4860::8844")
+    else -> emptyList()
+}
+
 internal class IPTerminal(private val bridge: SharedBridge) {
     private var fd: ParcelFileDescriptor? = null
 
@@ -50,29 +56,25 @@ internal class IPTerminal(private val bridge: SharedBridge) {
                 bridge.builder.addAddress(it, 32)
             }
 
-            if (doUseCustomDNSServer) {
-                bridge.builder.addDnsServer(getStringPrefValue(OscPrefKey.DNS_CUSTOM_ADDRESS, bridge.prefs))
-
-                // Add secondary custom DNS if available
-                val secondaryDns = getStringPrefValue(OscPrefKey.DNS_CUSTOM_ADDRESS_SECONDARY, bridge.prefs)
-                if (secondaryDns.isNotEmpty()) {
-                    bridge.builder.addDnsServer(secondaryDns)
-                }
-            }
-
-            if (!bridge.currentProposedDNS.contentEquals(ByteArray(4))) {
-                InetAddress.getByAddress(bridge.currentProposedDNS).also {
-                    bridge.builder.addDnsServer(it)
-                }
-            }
-
-            // Fallback: if no DNS was configured at all, use public DNS to avoid DNS leaks
-            if (!doUseCustomDNSServer && bridge.currentProposedDNS.contentEquals(ByteArray(4))) {
-                bridge.builder.addDnsServer("8.8.8.8")
-                bridge.builder.addDnsServer("8.8.4.4")
-            }
-
             setIPv4BasedRouting()
+        }
+
+        // DNS selection is independent of IPv4: IPv6-only SSTP sessions
+        // still need a resolver. Prefer explicit user DNS, then the IPCP DNS
+        // assignment, and finally a family-compatible public fallback.
+        if (doUseCustomDNSServer) {
+            bridge.builder.addDnsServer(getStringPrefValue(OscPrefKey.DNS_CUSTOM_ADDRESS, bridge.prefs))
+            val secondaryDns = getStringPrefValue(OscPrefKey.DNS_CUSTOM_ADDRESS_SECONDARY, bridge.prefs)
+            if (secondaryDns.isNotEmpty()) bridge.builder.addDnsServer(secondaryDns)
+        } else if (bridge.PPP_IPv4_ENABLED &&
+            !bridge.currentProposedDNS.contentEquals(ByteArray(4))) {
+            InetAddress.getByAddress(bridge.currentProposedDNS).also {
+                bridge.builder.addDnsServer(it)
+            }
+        } else {
+            defaultDnsServers(bridge.PPP_IPv4_ENABLED, bridge.isIPv6Negotiated).forEach {
+                bridge.builder.addDnsServer(it)
+            }
         }
 
         // IPv6 is optional: if the server never negotiated an IPv6CP
