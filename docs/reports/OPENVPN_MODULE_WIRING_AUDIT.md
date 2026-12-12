@@ -161,6 +161,22 @@ The receiver forwards this boolean to `OpenVpnManagementThread.networkChange(sam
 **Required correction:** on supported Android versions, track the active `Network` identity with `ConnectivityManager.NetworkCallback` and compare network handles plus relevant capabilities/transports; retain a carefully bounded compatibility path for older Android versions. Ensure transient loss/availability events are debounced without suppressing real handovers. Test Wi-Fi→mobile, mobile→Wi-Fi, Wi-Fi AP roam with same SSID, same-SSID different AP/network, cellular handover, no-network interval, and rapid flapping on Android 8/10/13/14+. Verify both peer-id and non-peer-id profiles. Do not infer network identity from SSID alone.
 
 
+### OVN-15 — OpenVPN native runtime is shipped as prebuilt binaries without matching source/build provenance
+
+**Status: reproducibility and security-maintenance gap confirmed.**
+
+The repository contains only prebuilt OpenVPN native libraries under `vpnLib/src/main/jniLibs`; the recursive source tree contains no matching OpenVPN C source tree or NDK build recipe under `vpnLib`. The README identifies an upstream Android app baseline (`schwabe/ics-openvpn v0.7.65`) but does not identify the exact native OpenVPN core commit, compiler/NDK version, configure flags, patch set, or reproducible build procedure.
+
+The current package includes `libopenvpn.so`, `libovpnexec.so`, and `libovpnutil.so` for arm64-v8a, armeabi-v7a, x86, and x86_64. For `libopenvpn.so`, the Git blob identities/sizes are:
+- arm64-v8a: `fc6e8167cb07675286f8c14cb607c0f035f5f482` / 6,661,536 bytes
+- armeabi-v7a: `2901d2b1ccd1fdc21aaaf578bae747bb22ead1fe` / 4,423,804 bytes
+- x86: `1b7993eb9878df051ad6f00a6a9fec264e97ba0d` / 6,261,516 bytes
+- x86_64: `b376917332ae80690df65dc073af04341591fcd7` / 7,618,368 bytes
+
+These are Git object identities, not cryptographic attestations of compiler provenance or proof that binaries were built from the stated README baseline.
+
+**Required correction:** recover or reconstruct the exact native source and patch set, record the OpenVPN core commit, NDK/Clang versions, build flags, and reproducible build steps, then add a CI job that builds and packages each supported ABI and compares the produced artifact metadata. Until this is done, native-level fixes such as the OVN-13 PROTECTFD handling cannot be safely delivered or verified by modifying Java alone.
+
 ## Required trace matrix
 
 | Area | Required evidence |
