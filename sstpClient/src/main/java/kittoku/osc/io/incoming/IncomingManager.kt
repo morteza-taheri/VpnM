@@ -38,6 +38,7 @@ import kittoku.osc.unit.sstp.SSTP_PACKET_TYPE_CONTROL
 import kittoku.osc.unit.sstp.SSTP_PACKET_TYPE_DATA
 import kittoku.osc.unit.sstp.SstpEchoRequest
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -305,8 +306,18 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
         }
     }
 
-    internal fun cancel() {
+    internal suspend fun cancelAndJoin() {
         pppEchoTracker.clear()
-        jobMain?.cancel()
+        jobMain?.cancelAndJoin()
+
+        // No dispatcher coroutine can access these mailboxes after the join.
+        lcpMailbox = null
+        papMailbox = null
+        chapMailbox = null
+        eapMailbox = null
+        ipcpMailbox = null
+        ipv6cpMailbox = null
+        pppMailbox = null
+        sstpMailbox = null
     }
 }
