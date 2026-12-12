@@ -50,7 +50,9 @@ internal class AuthOption : Option() {
         protocol = buffer.getShort()
 
         val holderSize = givenLength - length
-        assertAlways(holderSize >= 0)
+        if (holderSize < 0) {
+            throw ParsingDataUnitException()
+        }
 
         if (holderSize > 0) {
             holder = ByteArray(holderSize).also { buffer.get(it) }
