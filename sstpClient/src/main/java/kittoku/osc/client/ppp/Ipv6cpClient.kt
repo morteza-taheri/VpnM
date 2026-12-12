@@ -93,6 +93,9 @@ internal class Ipv6cpClient(bridge: SharedBridge) : ConfigClient<Ipv6cpConfigure
             return createServerIdentifierNak(request, suggestion)
         }
 
+        // A peer that has started including the option is negotiating it;
+        // a later new Configure sequence may legitimately need the one-time prompt again.
+        peerOmittedIdentifierNakSent = false
         val samePeerRequest = !lastPeerRequestWasMissingIdentifier &&
             lastPeerRequestIdentifier?.contentEquals(peerIdentifier) == true
         if (isValidPppPeerInterfaceIdentifier(peerIdentifier, bridge.currentIPv6)) {
