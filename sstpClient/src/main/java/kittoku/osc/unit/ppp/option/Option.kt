@@ -41,6 +41,7 @@ internal class UnknownOption(unknownType: Byte) : Option() {
         get() = headerSize + holder.size
 
     internal var holder = ByteArray(0)
+    internal var orderIndex: Int = Int.MAX_VALUE
 
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
@@ -115,6 +116,7 @@ internal abstract class OptionPack(private val givenLength: Int) : DataUnit() {
             remaining -= consumed
 
             if (option is UnknownOption) {
+                option.orderIndex = i
                 currentUnknownOptions.add(option)
             }
             i++
@@ -126,6 +128,8 @@ internal abstract class OptionPack(private val givenLength: Int) : DataUnit() {
 
     override fun write(buffer: ByteBuffer) {
         ensureValidOrder()
-        allOptions.sortedBy { option -> order[option.type] }.forEach { it.write(buffer) }
+        allOptions.sortedBy { option ->
+            if (option is UnknownOption) option.orderIndex else order[option.type] ?: Int.MAX_VALUE
+        }.forEach { it.write(buffer) }
     }
 }
