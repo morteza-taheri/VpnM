@@ -281,3 +281,58 @@ This is an internal source cleanup based on the absence of in-repository callers
 Commits: 7c884efdee4c181250be4803cc4f256867595c82 (NativeUtils cleanup) and 97e89c86256e74ba3eb7116289017de4e0146af6 (regression test).
 
 Android CI for the regression-test commit was queued as run 48957370898 at the time of this report update; its final result must be checked before treating the patch as verified.
+
+
+### Corrected JNI regression test and CI verification (2026-12-12)
+
+The first CI run after adding the JNI surface regression test (run `48957441245`) completed with 1 failure among 1702 tests. The failure was in the new test's source-text assertion: it expected `public String getNativeAPI()`, while the actual required method is declared `public static String getNativeAPI()`. The optional-OpenSSL-API absence assertion passed; the failure did not indicate a JNI runtime or OpenVPN regression.
+
+The assertion was corrected to match the actual static signature in commit `62ded2a6fb8db38545cca5c9772430d49b3d9c4e` (`test(openvpn): assert static NativeUtils API signature`).
+
+Android CI run `48959055951`, built from that exact commit on `audit/openvpn-module-wiring`, completed successfully. All job steps completed successfully, including:
+- Unit tests
+- Split-routing and SoftEther unit tests
+- App Android instrumentation-test compilation
+- SoftEther Android instrumentation-test compilation
+- Pro Debug APK assembly and upload
+- ARM64-compatible Android 8+ Debug APK assembly and upload
+- Pro Release APK assembly
+- Signed ARM64-compatible Pro Release APK assembly
+- Unit-test report upload
+
+The workflow did not publish a GitHub Release or build per-ABI release APKs in this run; those steps were skipped by workflow configuration.
+
+### Fresh APK artifact inspection (run 48959055951)
+
+The artifacts were fetched from this exact workflow run and inspected as ZIP/APK files, rather than inferred from Gradle configuration.
+
+**Universal Pro Debug APK**:
+- Artifact: `vpnm-pro-debug-apk`, ID `16610776623`
+- APK entry: `app-pro-debug.apk`
+- SHA-256 of downloaded APK: `59fb5813b20f2d09dcee272dde89f87924fc3208d149e85d4586817005bdac11`
+- Contains the OpenVPN runtime libraries `libopenvpn.so`, `libovpnexec.so`, and `libovpnutil.so` for all four ABIs: `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`.
+- `libosslutil.so` and `libosslspeedtest.so` are absent, as expected after removal of the unused Java-side optional JNI API.
+
+**ARM64-compatible Android 8+ Pro Debug APK**:
+- Artifact: `vpnm-pro-arm64-android8-debug-apk`, ID `16610696996`
+- APK entry: `VpnM-debug-arm64-android8.apk`
+- SHA-256 of downloaded APK: `7a8f79d09df4a16f51bf14736745f5b2c2311368440f0b30721a1c82e3ec7c0b`
+- Contains `arm64-v8a` and `armeabi-v7a` native libraries, consistent with the workflow's ARM64 compatibility fallback packaging.
+
+For all four ABI variants of `libovpnutil.so` in the universal APK, ELF symbol inspection confirmed:
+- `JNI_OnLoad`
+- `Java_de_blinkt_openvpn_core_NativeUtils_getJNIAPI`
+
+The same four variants have direct ELF dependencies only on Android platform libraries (`liblog.so`, `libm.so`, `libdl.so`, and `libc.so`). No dependency on either removed optional OpenSSL JNI library was observed. The ARM64 and ARMv7 variants in the compatibility APK were independently checked and expose the same required JNI symbols and platform-only direct dependencies.
+
+**Verification boundary:** this validates the packaged JNI utility bridge and required symbols for all four ABIs in the universal Debug APK. It is not a device-level VPN connection test, and it does not replace runtime tests of OpenVPN tunnel establishment on physical devices. The release APK artifact was produced successfully by CI but was not separately downloaded and inspected in this pass.
+
+### Resource-reference sweep status
+
+The 27 Android XML resource files and all four AndroidManifest files were reviewed. No OpenSSL speed-test Activity is registered in the manifests. The legacy speed-test-related resource names (`title_activity_open_sslspeed`, `openssl_cipher_name`, `osslspeedtest`, `openssl_error`, and generic test labels) remain candidates for cleanup, but were deliberately not deleted in this pass because a complete resource-reference proof was not established. Security/certificate and legacy-provider strings, copyright text, and general OpenSSL descriptions are retained. Unreferenced resource entries are harmless at runtime; avoiding an uncertain deletion is preferable to removing a resource that may be used indirectly.
+
+### Current disposition
+
+The required OpenVPN JNI packaging path is now verified by a successful CI run and direct ELF inspection of the resulting universal Debug APK for all four ABIs. The optional OpenSSL JNI surface has been removed from the in-repository Java wrapper and protected by a passing unit test. No native binaries or OpenVPN runtime behavior were modified.
+
+All changes remain on `audit/openvpn-module-wiring`. No PR or merge was created, and neither `main` nor `feature/softether-native-engine` was changed.
