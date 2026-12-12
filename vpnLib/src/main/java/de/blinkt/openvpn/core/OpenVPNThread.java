@@ -61,7 +61,15 @@ public class OpenVPNThread implements Runnable {
     }
 
     public void stopProcess() {
-        mProcess.destroy();
+        destroyProcess(mProcess);
+    }
+
+    // Package-private seam keeps process-start failure handling testable without
+    // launching a real OpenVPN executable or requiring an Android device.
+    static void destroyProcess(Process process) {
+        if (process != null) {
+            process.destroy();
+        }
     }
 
     void setReplaceConnection()
