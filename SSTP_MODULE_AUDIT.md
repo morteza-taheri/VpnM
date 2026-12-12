@@ -313,3 +313,22 @@ This hardens the shared PPP control-frame boundary, but SSTP control-packet and 
 ### Fixed-size IPCP/IPv6CP option length checks
 
 A follow-up review of the shared option decoder found that fixed-size IPCP address and IPv6CP interface-identifier options also needed to compare their declared wire length with their fixed payload size. Both now reject a mismatched length before reading the payload. The shared option-pack boundary additionally requires the number of bytes consumed to equal both the declared option length and the decoded option's actual length. Added malformed-length tests for both option families.
+
+## Eighth-pass implementation: SSTP control, attribute and authentication-frame bounds
+
+The previous CI run exposed a compile error from one stale `assertAlways` reference in the LCP option decoder. That reference has been replaced with the module's normal parse exception, and the next parser layers were reviewed rather than stopping at the first green compile.
+
+Changes in this pass:
+- SSTP control packet headers now validate minimum header availability, packet type, declared length and expected message type. The decoder temporarily bounds the ByteBuffer limit to the declared control-packet end and verifies that each message parser consumes exactly that packet before restoring the caller's limit.
+- Fixed-size Call Connect Request/ACK/Connected messages and no-attribute messages validate exact lengths and attribute counts.
+- Terminate messages validate their optional Status Info count and exact aggregate length.
+- SSTP attribute headers validate reserved byte, ID, minimum length and payload availability. Fixed-size protocol-ID and crypto-binding attributes validate exact lengths; Status Info validates its allowed variable payload size. Reserved bytes in Status Info and crypto-binding attributes must be zero.
+- LCP data-holding, Protocol-Reject and Magic-Number frames reject missing fixed fields and invalid payload sizes without assertion-based parse failures.
+- PAP Authenticate-Request validates both length-prefixed credential fields and rejects trailing/missing bytes. PAP ACK/NAK validates its optional length-prefixed message.
+- CHAP value/name fields validate the value length and remaining name bytes. CHAP message fields require exact bounded payload length.
+- EAP Request/Response requires its type byte and exact type-data length; EAP Success/Failure rejects unexpected payload.
+- Added unit tests for malformed PAP, CHAP, EAP and SSTP control/attribute frames.
+
+The existing IncomingManager already confines each incoming frame to its declared frame boundary before dispatch. The new parsers now add their own internal length checks within that boundary; the SSTP control decoder adds a second packet-local limit so an attribute cannot consume bytes belonging to a following packet.
+
+CI run 1338 failed at compilation because the LCP decoder retained one removed import reference. This was identified from the exact compiler output and fixed. The eighth-pass changes are not considered verified until a fresh CI run completes successfully.
