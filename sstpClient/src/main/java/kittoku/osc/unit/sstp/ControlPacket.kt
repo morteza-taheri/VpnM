@@ -1,7 +1,7 @@
 package kittoku.osc.unit.sstp
 
 import kittoku.osc.debug.ParsingDataUnitException
-import kittoku.osc.debug.assertAlways
+import kittoku.osc.debug.ParsingDataUnitException
 import kittoku.osc.extension.toIntAsUShort
 import kittoku.osc.unit.DataUnit
 import java.nio.ByteBuffer
@@ -27,12 +27,37 @@ internal abstract class ControlPacket : DataUnit() {
 
     protected var givenLength = 0
     protected var givenNumAttribute = 0
+    private var originalLimit = 0
+    private var packetEnd = 0
 
     protected fun readHeader(buffer: ByteBuffer) {
-        assertAlways(buffer.short == SSTP_PACKET_TYPE_CONTROL)
+        if (buffer.remaining() < 8) {
+            throw ParsingDataUnitException()
+        }
+
+        val packetStart = buffer.position()
+        if (buffer.short != SSTP_PACKET_TYPE_CONTROL) {
+            throw ParsingDataUnitException()
+        }
         givenLength = buffer.short.toIntAsUShort()
-        assertAlways(buffer.short == type)
+        if (givenLength < 8 || givenLength - 8 > buffer.remaining()) {
+            throw ParsingDataUnitException()
+        }
+        if (buffer.short != type) {
+            throw ParsingDataUnitException()
+        }
         givenNumAttribute = buffer.short.toIntAsUShort()
+
+        originalLimit = buffer.limit()
+        packetEnd = packetStart + givenLength
+        buffer.limit(packetEnd)
+    }
+
+    protected fun finishRead(buffer: ByteBuffer) {
+        if (buffer.position() != packetEnd) {
+            throw ParsingDataUnitException()
+        }
+        buffer.limit(originalLimit)
     }
 
     protected fun writeHeader(buffer: ByteBuffer) {
@@ -52,10 +77,10 @@ internal class SstpCallConnectRequest : ControlPacket() {
 
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
-        assertAlways(givenLength == length)
-        assertAlways(givenNumAttribute == numAttribute)
+        if (givenLength != length || givenNumAttribute != numAttribute) { throw ParsingDataUnitException() }
 
         protocol.read(buffer)
+        finishRead(buffer)
     }
 
     override fun write(buffer: ByteBuffer) {
@@ -74,10 +99,11 @@ internal class SstpCallConnectAck : ControlPacket() {
 
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
-        assertAlways(givenLength == length)
+        if (givenLength != length) { throw ParsingDataUnitException() }
         assertAlways(givenNumAttribute == numAttribute)
 
         request.read(buffer)
+        finishRead(buffer)
     }
 
     override fun write(buffer: ByteBuffer) {
@@ -110,11 +136,12 @@ internal class SstpCallConnectNak : ControlPacket() {
         }
 
         val holderSize = givenLength - length
-        assertAlways(holderSize >= 0)
+        if (holderSize < 0) { throw ParsingDataUnitException() }
 
         if (holderSize > 0) {
             holder = ByteArray(holderSize).also { buffer.get(it) }
         }
+        finishRead(buffer)
     }
 
     override fun write(buffer: ByteBuffer) {
@@ -141,6 +168,7 @@ internal class SstpCallConnected : ControlPacket() {
         assertAlways(givenNumAttribute == numAttribute)
 
         binding.read(buffer)
+        finishRead(buffer)
     }
 
     override fun write(buffer: ByteBuffer) {
@@ -168,7 +196,8 @@ internal abstract class TerminatePacket : ControlPacket() {
             else -> throw ParsingDataUnitException()
         }
 
-        assertAlways(givenLength == length)
+        if (givenLength != length) { throw ParsingDataUnitException() }
+        finishRead(buffer)
     }
 
     override fun write(buffer: ByteBuffer) {
@@ -194,6 +223,10 @@ internal abstract class NoAttributePacket : ControlPacket() {
 
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
+        if (givenLength != length || givenNumAttribute != 0) {
+            throw ParsingDataUnitException()
+        }
+        finishRead(buffer)
     }
 
     override fun write(buffer: ByteBuffer) {
