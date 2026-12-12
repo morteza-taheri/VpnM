@@ -12,11 +12,13 @@ import java.util.Locale
 internal class LogWriter(logOutput: OutputStream) {
     private val mutex = Mutex()
     private val outputStream = BufferedOutputStream(logOutput)
+    private var closed = false
     private val currentTime: String
         get() = SimpleDateFormat("yyyy-MM-dd HH:mm:ss.SSS", Locale.getDefault()).format(Date())
 
     @Synchronized
     internal fun write(message: String) {
+        if (closed) return
         // use directly if it's cannot be race condition, like onCreate and onDestroy
         outputStream.write("[$currentTime] $message\n".toByteArray(Charsets.UTF_8))
     }
@@ -27,6 +29,8 @@ internal class LogWriter(logOutput: OutputStream) {
 
     @Synchronized
     internal fun close() {
+        if (closed) return
+        closed = true
         outputStream.flush()
         outputStream.close()
     }
