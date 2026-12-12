@@ -15,7 +15,8 @@ class HttpStatusLineTest {
 
     @Test
     fun rejectsStatusCodeMentionedOutsideTheStatusToken() {
-        assertNull(parseHttpStatusCode("HTTP/1.1 500 Error mentioning 200"))
+        // The status is 500; the "200" in the reason phrase must not override it.
+        assertEquals(500, parseHttpStatusCode("HTTP/1.1 500 Error mentioning 200"))
         assertNull(parseHttpStatusCode("HTTP/1.1 2000 OK"))
         assertNull(parseHttpStatusCode("not-http 200 OK"))
         assertNull(parseHttpStatusCode("HTTP/2 200 OK"))
