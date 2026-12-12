@@ -1,0 +1,45 @@
+package kittoku.osc.client.ppp.auth
+
+import kittoku.osc.unit.ppp.auth.EAP_CODE_RESPONSE
+import kittoku.osc.unit.ppp.auth.EAP_TYPE_NOTIFICATION
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class EapResponseCacheTest {
+    @Test
+    fun notificationRequestGetsEmptyNotificationResponse() {
+        val response = buildEapNotificationResponse(42)
+
+        assertEquals(EAP_CODE_RESPONSE, response.code)
+        assertEquals(42.toByte(), response.id)
+        assertEquals(EAP_TYPE_NOTIFICATION, response.type)
+        assertArrayEquals(ByteArray(0), response.typeData)
+    }
+
+    @Test
+    fun replaysOnlyTheExactMostRecentRequestResponsePair() {
+        val cache = EapResponseCache()
+        val request = byteArrayOf(1, 7, 0, 5, 2)
+        val response = byteArrayOf(2, 7, 0, 5, 2)
+
+        assertEquals(null, cache.beginRequest(request))
+        cache.storeResponse(response)
+        assertArrayEquals(response, cache.beginRequest(request))
+        assertEquals(null, cache.beginRequest(byteArrayOf(1, 8, 0, 5, 2)))
+        assertEquals(null, cache.beginRequest(byteArrayOf(1, 8, 0, 5, 2)))
+    }
+
+    @Test
+    fun cachedResponsesAreDefensiveCopies() {
+        val cache = EapResponseCache()
+        val request = byteArrayOf(1, 1)
+        val response = byteArrayOf(2, 1)
+
+        cache.beginRequest(request)
+        cache.storeResponse(response)
+        response[0] = 99
+
+        assertArrayEquals(byteArrayOf(2, 1), cache.beginRequest(request))
+    }
+}
