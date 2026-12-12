@@ -4,6 +4,7 @@ import kittoku.osc.ControlMessage
 import kittoku.osc.Result
 import kittoku.osc.SharedBridge
 import kittoku.osc.Where
+import kittoku.osc.normalizeRandomPppInterfaceIdentifier
 import kittoku.osc.unit.ppp.Ipv6cpConfigureAck
 import kittoku.osc.unit.ppp.Ipv6cpConfigureFrame
 import kittoku.osc.unit.ppp.Ipv6cpConfigureReject
