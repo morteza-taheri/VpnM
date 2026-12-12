@@ -82,11 +82,6 @@ static UINT AndroidWideToUtf8(char *dst, UINT size, wchar_t *src)
 	// For example, size == 3 can hold two ASCII bytes plus '\\0'.
 	// The per-code-point capacity check below reserves the terminator and
 	// prevents partial UTF-8 sequences, so no arbitrary minimum is needed.
-	if (size < 1)
-	{
-		return 0;
-	}
-
 	while (src[i] != 0)
 	{
 		UINT cp = (UINT)src[i];
