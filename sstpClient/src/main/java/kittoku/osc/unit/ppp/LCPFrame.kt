@@ -68,7 +68,7 @@ internal abstract class LCPDataHoldingFrame : LCPFrame() {
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
 
-        val holderSize = givenLength - length
+        val holderSize = givenLength - headerSize
         if (holderSize < 0) {
             throw ParsingDataUnitException()
         }
