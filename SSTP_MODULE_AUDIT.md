@@ -444,3 +444,43 @@ Added JVM tests for U/L-bit normalization, zero and duplicate identifier validat
 - The latest IPv6CP negotiation changes are on the audit branch and are awaiting Android CI run 1595.
 - RFC reference: RFC 5072 §4.1, Interface Identifier.
 - No live endpoint interoperability test has been performed for these IPv6CP edge cases.
+
+## Fourteenth-pass implementation: protocol state, IPv6 activation and PPP parser hardening
+
+### IPv6CP and IP-layer activation
+- Track IPv6CP Opened state explicitly. A random non-zero local IID no longer acts as a false signal that IPv6CP succeeded.
+- Build IPv6 interface addresses and routes only after successful IPv6CP negotiation.
+- If IPv6CP is skipped and IPv4 is disabled, fail the connection rather than establishing an empty tunnel.
+- Use IPv6-compatible fallback DNS resolvers for IPv6-only tunnels; custom DNS is applied independently of IPv4.
+- Classify LCP Protocol-Reject by the rejected PPP protocol. Only rejection of IPv6CP permits IPv4 fallback; unrelated protocol rejection remains fatal.
+- Ignore late IPv6CP messages only when IPv6CP was actually skipped. A late reject after successful IPv6CP is no longer silently swallowed.
+- Validate peer Configure-Nak suggestions against the local IID, previous suggestion and the peer's own IID. Reset the one-time omitted-option state when the peer later supplies an IID.
+
+### PPP option parsing and ordering
+- Reject duplicate instances of known singular PPP Configure options rather than silently overwriting parsed values.
+- Preserve the original wire order of repeated unknown options when constructing Configure-Reject packets.
+- Add tests for duplicate LCP MRU, IPCP address and IPv6CP identifier options, plus ordering of repeated unknown options.
+
+### EAP and CHAP retransmission/state handling
+- Cache the last EAP and CHAP response and replay it for an exact duplicate Request/Challenge, without re-running random challenge generation.
+- Reply to EAP Notification Requests with an empty Notification Response.
+- Validate EAP Success/Failure identifiers against the last Response and reject result packets while a new Request remains unanswered.
+- Accept EAP Failure for a matching in-progress exchange, but accept EAP Success only after MS-CHAPv2 mutual-authentication checks complete.
+- Permit legacy Nak only before the first authentication-method response; Identity and Notification exchanges do not prematurely close method negotiation.
+- Ignore Identity re-query after an authentication method has started.
+- Add tests for EAP/CHAP replay caches, Notification framing, result identifiers, Nak sequencing and outstanding-request gating.
+
+### Retry and observer lifecycle
+- Enforce the exact PPP Configure-Request budget: no extra request is sent after the configured count is exhausted.
+- Add a five-second reporting margin to PPP and SSTP request deadlines so the retry-exhaustion result can reach the controller before its timeout.
+- Guard NetworkObserver against querying an uninitialized or pre-handshake SSLEngine session.
+- Clear the last displayed connected IP when the observer starts or closes, preventing stale session data.
+
+### Verification status
+- CI run 1550 passed for the TLS coalesced-data fix and its tests.
+- CI run 1584 passed for the earlier IPv6CP implementation.
+- CI run 1591 passed on code commit `05545ebb302252d91682e63042823e0801fe7d43`; unit tests, dedicated split-routing/SSTP/SoftEther tests, Android instrumentation compilation and APK build steps completed successfully.
+- Latest code/test commit before this documentation update: `646d108fe1f31ece19867f0f39e1e707944ea7ee`.
+- CI run 1650 for that code/test commit was pending when this section was written. Earlier run 1639 was still executing the unit-test step; neither is treated as a pass for the latest code.
+- No live SSTP server/device interoperability test has been performed. TLS provider behavior, API 24–25 / 26–32 / 33+ device validation, proxy integration and malformed-frame fuzzing remain release gates.
+- No changes were made to `main` or the active VPN engine.
