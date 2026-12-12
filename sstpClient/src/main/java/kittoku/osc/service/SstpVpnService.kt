@@ -703,13 +703,20 @@ class SstpVpnService : VpnService() {
     }
 
     override fun onDestroy() {
-        logWriter?.write("Terminate VPN connection")
-        logWriter?.close()
-        logWriter = null
+        // Invalidate the current generation before teardown is requested. Any
+        // late callback from this Controller must not schedule a reconnect or
+        // stop a subsequently recreated service session.
+        beginSessionGeneration()
 
         controller?.kill(false, null)
         controller = null
 
+        logWriter?.write("Terminate VPN connection")
+        logWriter?.close()
+        logWriter = null
+
+        // Controller teardown runs in its own root IO job, not this scope.
+        // Cancel only the service's connection/reconnect workers here.
         scope.cancel()
 
         setRootState(false)
