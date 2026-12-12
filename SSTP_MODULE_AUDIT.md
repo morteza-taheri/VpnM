@@ -379,3 +379,12 @@ The authenticator-response parser also compares the 40 hexadecimal digits case-i
 ### RFC username/domain handling
 
 The RFC 2759 challenge-hash input now strips a Windows `DOMAIN\\Username` prefix and hashes only the username component, while the CHAP response Name field continues to carry the configured username as supplied. The RFC vector test also confirms that `DOMAIN\\User` and `User` produce the same ChallengeHash.
+
+
+## Eleventh-pass implementation: EAP-MSCHAPv2 Success response framing
+
+A targeted review of the completed EAP-MSCHAPv2 authentication exchange found that the client acknowledged a verified MS-CHAPv2 Success by sending only the one-byte Success opcode in the EAP type-data. EAP-MSCHAPv2 carries an embedded four-byte MS-CHAPv2 header even for this terminal response: opcode, MS-CHAPv2 identifier, and a two-byte length equal to four. Omitting the identifier and length produced a malformed response and could cause otherwise-correct EAP authentication to fail at the peer.
+
+**Change:** added a pure response builder that emits the complete four-byte inner Success packet and reuses the identifier from the matched MS-CHAPv2 challenge. Added a unit test asserting the exact wire bytes (03 07 00 04 for identifier 7).
+
+This fix is isolated to the EAP-MSCHAPv2 acknowledgement frame; it does not alter CHAP-MSCHAPv2 framing or the cryptographic derivation. CI run 1409 was triggered for the new head and must complete before this change is considered verified. Device/server interoperability remains outstanding.
