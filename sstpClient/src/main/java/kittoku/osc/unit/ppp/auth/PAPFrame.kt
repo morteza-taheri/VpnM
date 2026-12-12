@@ -1,7 +1,6 @@
 package kittoku.osc.unit.ppp.auth
 
 import kittoku.osc.debug.ParsingDataUnitException
-import kittoku.osc.debug.assertAlways
 import kittoku.osc.extension.toIntAsUByte
 import kittoku.osc.unit.ppp.Frame
 import kittoku.osc.unit.ppp.PPP_PROTOCOL_PAP
@@ -27,10 +26,20 @@ internal class PAPAuthenticateRequest : PAPFrame() {
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
 
+        if (buffer.remaining() < 2) {
+            throw ParsingDataUnitException()
+        }
+
         val idLength = buffer.get().toIntAsUByte()
+        if (buffer.remaining() < idLength + 1) {
+            throw ParsingDataUnitException()
+        }
         idFiled = ByteArray(idLength).also { buffer.get(it) }
 
         val passwordLength = buffer.get().toIntAsUByte()
+        if (buffer.remaining() != passwordLength) {
+            throw ParsingDataUnitException()
+        }
         passwordFiled = ByteArray(passwordLength).also { buffer.get(it) }
     }
 
@@ -53,16 +62,16 @@ internal abstract class PAPAuthenticateAcknowledgement : PAPFrame() {
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
 
-        when (val remaining = length - headerSize) {
-            0 -> {}
-            in 1..Int.MAX_VALUE -> {
-                val messageLength = buffer.get().toIntAsUByte()
-                assertAlways(messageLength == remaining - 1)
-                message = ByteArray(messageLength).also { buffer.get(it) }
-            }
-
-            else -> throw ParsingDataUnitException()
+        if (buffer.remaining() == 0) {
+            message = ByteArray(0)
+            return
         }
+
+        val messageLength = buffer.get().toIntAsUByte()
+        if (messageLength != buffer.remaining()) {
+            throw ParsingDataUnitException()
+        }
+        message = ByteArray(messageLength).also { buffer.get(it) }
     }
 
     override fun write(buffer: ByteBuffer) {
