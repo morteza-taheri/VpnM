@@ -51,6 +51,13 @@ class EapResponseCacheTest {
     }
 
     @Test
+    fun rejectsResultWhileANewRequestIsStillOutstanding() {
+        assertEquals(true, canAcceptEapResult(7, 7, null))
+        assertEquals(false, canAcceptEapResult(7, 7, 8))
+        assertEquals(false, canAcceptEapResult(8, 7, null))
+    }
+
+    @Test
     fun allowsNakOnlyBeforeAnyNonNakResponse() {
         assertEquals(true, canSendEapNak(false))
         assertEquals(false, canSendEapNak(true))
