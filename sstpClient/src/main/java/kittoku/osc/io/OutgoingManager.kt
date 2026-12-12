@@ -73,10 +73,6 @@ internal class OutgoingManager(private val bridge: SharedBridge) {
     private suspend fun load(packet: ByteBuffer): Boolean { // true if data protocol is enabled
         val payloadSize = packet.remaining()
         if (payloadSize == 0) return false
-        if (payloadSize < 1) {
-            bridge.controlMailbox.send(ControlMessage(Where.OUTGOING, Result.ERR_INVALID_PACKET_SIZE))
-            return false
-        }
 
         val firstByte = packet.get(packet.position()).toInt() and 0xFF
         val protocol = when (firstByte ushr 4) {
