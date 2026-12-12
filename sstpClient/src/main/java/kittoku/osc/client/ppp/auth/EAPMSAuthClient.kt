@@ -4,8 +4,6 @@ import kittoku.osc.ControlMessage
 import kittoku.osc.Result
 import kittoku.osc.SharedBridge
 import kittoku.osc.Where
-import kittoku.osc.debug.assertAlways
-import kittoku.osc.extension.toIntAsUShort
 import kittoku.osc.unit.ppp.PPP_HEADER_SIZE
 import kittoku.osc.unit.ppp.auth.CHAP_CODE_CHALLENGE
 import kittoku.osc.unit.ppp.auth.CHAP_CODE_FAILURE
@@ -18,38 +16,62 @@ import kittoku.osc.unit.ppp.auth.EAPResponse
 import kittoku.osc.unit.ppp.auth.EAP_TYPE_MS_AUTH
 import java.nio.ByteBuffer
 
+internal data class EAPMSCHAPV2Message(
+    val opcode: Byte,
+    val identifier: Byte,
+    val payload: ByteArray
+)
+
+/**
+ * Parses the inner MS-CHAPv2 packet carried by an EAP-MSCHAPv2 type-data field.
+ * Its embedded length includes the four-byte MS-CHAPv2 header.
+ */
+internal fun parseEAPMSCHAPV2Message(typeData: ByteArray): EAPMSCHAPV2Message? {
+    if (typeData.size < PPP_HEADER_SIZE) return null
+
+    val declaredLength = ((typeData[2].toInt() and 0xFF) shl 8) or
+        (typeData[3].toInt() and 0xFF)
+    if (declaredLength < PPP_HEADER_SIZE || declaredLength != typeData.size) return null
+
+    return EAPMSCHAPV2Message(
+        opcode = typeData[0],
+        identifier = typeData[1],
+        payload = typeData.copyOfRange(PPP_HEADER_SIZE, typeData.size)
+    )
+}
+
 internal class EAPMSAuthClient(bridge: SharedBridge) : EAPClient(bridge) {
     override val algorithm = EAP_TYPE_MS_AUTH
     private var challengeID: Byte = 0
     private val authClient = MSCHAPV2Client(bridge)
 
     override suspend fun responseRequest(request: EAPRequest) {
-        val wrapped = ByteBuffer.wrap(request.typeData)
+        val message = parseEAPMSCHAPV2Message(request.typeData)
+        if (message == null) {
+            bridge.controlMailbox.send(
+                ControlMessage(Where.MSCHAPV2, Result.ERR_PARSING_FAILED)
+            )
+            return
+        }
 
-        val opCode = wrapped.get()
-        val givenInnerID = wrapped.get()
-        val fieldLength = wrapped.getShort().toIntAsUShort() - PPP_HEADER_SIZE
-        assertAlways(fieldLength == wrapped.remaining())
-
-        when (opCode) {
+        when (message.opcode) {
             CHAP_CODE_CHALLENGE -> {
-                isResultAcceptable = false // ensure this for (re)starting authentication
-                challengeID = givenInnerID
+                isResultAcceptable = false
+                challengeID = message.identifier
 
-                val response = ChapValueNameFiled().let {
-                    it.givenLength = fieldLength
-                    it.read(wrapped)
-
-                    if (!isValidMSCHAPV2ServerChallenge(it.value)) {
-                        bridge.controlMailbox.send(
-                            ControlMessage(Where.MSCHAPV2, Result.ERR_PARSING_FAILED)
-                        )
-                        return
-                    }
-
-                    authClient.processChallenge(it)
+                val challenge = ChapValueNameFiled().let {
+                    it.givenLength = message.payload.size
+                    it.read(ByteBuffer.wrap(message.payload))
+                    it
+                }
+                if (!isValidMSCHAPV2ServerChallenge(challenge.value)) {
+                    bridge.controlMailbox.send(
+                        ControlMessage(Where.MSCHAPV2, Result.ERR_PARSING_FAILED)
+                    )
+                    return
                 }
 
+                val response = authClient.processChallenge(challenge)
                 EAPResponse().also {
                     it.id = request.id
                     it.type = EAP_TYPE_MS_AUTH
@@ -60,20 +82,24 @@ internal class EAPMSAuthClient(bridge: SharedBridge) : EAPClient(bridge) {
                     header.putShort((PPP_HEADER_SIZE + response.length).toShort())
 
                     it.typeData = header.array() + response.toByteBuffer().array()
-
                     bridge.sslTerminal!!.send(it.toByteBuffer())
                 }
             }
 
             CHAP_CODE_SUCCESS -> {
-                assertAlways(givenInnerID == challengeID)
-
-                val message = ChapMessageField().also {
-                    it.givenLength = fieldLength
-                    it.read(wrapped)
+                if (message.identifier != challengeID) {
+                    bridge.controlMailbox.send(
+                        ControlMessage(Where.MSCHAPV2, Result.ERR_PARSING_FAILED)
+                    )
+                    return
                 }
 
-                if (authClient.verifyAuthenticator(message)) {
+                val success = ChapMessageField().also {
+                    it.givenLength = message.payload.size
+                    it.read(ByteBuffer.wrap(message.payload))
+                }
+
+                if (authClient.verifyAuthenticator(success)) {
                     isResultAcceptable = true
                     authClient.prepareHlak()
 
@@ -81,7 +107,6 @@ internal class EAPMSAuthClient(bridge: SharedBridge) : EAPClient(bridge) {
                         it.id = request.id
                         it.type = EAP_TYPE_MS_AUTH
                         it.typeData = ByteArray(1) { CHAP_CODE_SUCCESS }
-
                         bridge.sslTerminal!!.send(it.toByteBuffer())
                     }
                 } else {
@@ -92,10 +117,21 @@ internal class EAPMSAuthClient(bridge: SharedBridge) : EAPClient(bridge) {
             }
 
             CHAP_CODE_FAILURE -> {
-                assertAlways(givenInnerID == challengeID)
+                if (message.identifier != challengeID) {
+                    bridge.controlMailbox.send(
+                        ControlMessage(Where.MSCHAPV2, Result.ERR_PARSING_FAILED)
+                    )
+                    return
+                }
 
                 bridge.controlMailbox.send(
                     ControlMessage(Where.MSCHAPV2, Result.ERR_AUTHENTICATION_FAILED)
+                )
+            }
+
+            else -> {
+                bridge.controlMailbox.send(
+                    ControlMessage(Where.MSCHAPV2, Result.ERR_UNKNOWN_TYPE)
                 )
             }
         }
