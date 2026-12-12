@@ -54,6 +54,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             releaseHoldCmd();
         }
     };
+    private final Runnable mDeferredHoldReleaseRunnable = this::sendHoldReleaseCommands;
     private final Runnable orbotStatusTimeOutRunnable = new Runnable() {
         @Override
         public void run() {
@@ -110,6 +111,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         // timeout tasks may race with session replacement.
         mShuttingDown = true;
         mResumeHandler.removeCallbacks(mResumeHoldRunnable);
+        mResumeHandler.removeCallbacks(mDeferredHoldReleaseRunnable);
         mResumeHandler.removeCallbacks(orbotStatusTimeOutRunnable);
         OrbotHelper.get(mOpenVPNService).removeStatusCallback(statusCallback);
         // A management instance owns exactly one OpenVPN process. Never stop
@@ -479,19 +481,26 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             return;
         }
         mResumeHandler.removeCallbacks(mResumeHoldRunnable);
+        mResumeHandler.removeCallbacks(mDeferredHoldReleaseRunnable);
         if ((System.currentTimeMillis() - mLastHoldRelease) < 5000) {
-            try {
-                Thread.sleep(3000);
-            } catch (InterruptedException ignored) {
-            }
+            // This Handler uses the main looper. Never sleep here: defer the
+            // management writes instead of blocking the UI thread.
+            mResumeHandler.postDelayed(mDeferredHoldReleaseRunnable, 3000);
+            return;
+        }
+        sendHoldReleaseCommands();
+    }
 
+    private void sendHoldReleaseCommands() {
+        if (mShuttingDown) {
+            return;
         }
         mWaitingForRelease = false;
         mLastHoldRelease = System.currentTimeMillis();
-        managmentCommand("hold release\n");
-        managmentCommand("bytecount " + mBytecountInterval + "\n");
-        managmentCommand("state on\n");
-        //managmentCommand("log on all\n");
+        managmentCommand("hold release\\n");
+        managmentCommand("bytecount " + mBytecountInterval + "\\n");
+        managmentCommand("state on\\n");
+        //managmentCommand("log on all\\n");
     }
 
     public void releaseHold() {
@@ -871,6 +880,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
 
     public void signalusr1() {
         mResumeHandler.removeCallbacks(mResumeHoldRunnable);
+        mResumeHandler.removeCallbacks(mDeferredHoldReleaseRunnable);
         if (!mWaitingForRelease)
             managmentCommand("signal SIGUSR1\n");
         else
