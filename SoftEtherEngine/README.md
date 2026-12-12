@@ -158,3 +158,8 @@ Host tests cover the patch's state guards, partial Mayaqua-only cleanup, reverse
 4. Two further complete Init → Release cycles.
 
 The instrumentation APK is built and uploaded by the official JNI POC workflow for both API 24 and API 29. A successful build or host patch test is not device-runtime evidence: the matrix still needs to be executed on an Android device/emulator and checked for crashes, native alerts and thread growth. No Session, TCP/TLS socket, VPN permission or TUN descriptor is created by these tests. The existing production SoftEther backend and `main` remain unchanged.
+
+
+A follow-up Kotlin facade audit found that `runCfgSmokeTest()` previously armed its `finally` cleanup only after `nativeCreateCedar()` completed. This skipped the release call if Mayaqua or Cedar initialization failed partway through. The facade now sets `releaseRequired` immediately before entering the first native initializer and calls `nativeRelease()` from `finally` whenever initialization was attempted. A host-side CI guard verifies the cleanup flag is armed before `nativeInitMayaqua()` and consumed in the `finally` block.
+
+The latest API 24/API 29 artifacts were also inspected: each contains a consumer APK and an Android instrumentation APK; the instrumentation DEX includes `SoftEtherHeadlessRuntimeTest` and all four lifecycle case markers. These checks prove packaging and test inclusion only. They do not mean the instrumentation matrix has been executed on a device.
