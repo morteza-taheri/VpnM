@@ -87,7 +87,7 @@ internal class Ipv6cpClient(bridge: SharedBridge) : ConfigClient<Ipv6cpConfigure
 
     override suspend fun tryAcceptClientNak(nak: Ipv6cpConfigureFrame) {
         nak.options.identifierOption?.also {
-            if (!isValidPppPeerInterfaceIdentifier(it.identifier, ByteArray(8))) {
+            if (!isValidPppPeerInterfaceIdentifier(it.identifier, bridge.currentIPv6)) {
                 bridge.controlMailbox.send(
                     ControlMessage(Where.IPV6CP_IDENTIFIER, Result.ERR_OPTION_REJECTED)
                 )
