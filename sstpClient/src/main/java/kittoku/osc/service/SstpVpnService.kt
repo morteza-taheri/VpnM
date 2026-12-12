@@ -316,16 +316,15 @@ class SstpVpnService : VpnService() {
         beForegrounded()
         return when (intent?.action) {
             ACTION_VPN_CONNECT -> {
-                // SEC-F14: a scheduled reconnect must not survive an explicit
-                // user CONNECT. Without this, its delay elapses and calls
-                // initializeClient() with a fresh generation, replacing the
-                // controller this connect is about to install.
+                // Invalidate the previous session BEFORE waiting for its
+                // reconnect job. Otherwise a teardown can schedule a new retry
+                // in the gap between cancelAndJoin() and the generation bump.
+                // The synchronized generation transition also prevents a
+                // delayed retry from racing the new user-requested connection.
+                val generation = beginSessionGeneration()
                 runBlocking { jobReconnect?.cancelAndJoin() }
                 jobReconnect = null
-                // BLOCK v1.0.78: bump FIRST, so the teardown started on the next
-                // line is already stale and can never stop the service we are
-                // about to use for this connect.
-                val generation = beginSessionGeneration()
+                cancelNotification(NOTIFICATION_RECONNECT_ID)
                 controller?.kill(false, null)
                 mWasConnected = false
                 currentConnectedIp = ""
