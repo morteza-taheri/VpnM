@@ -169,6 +169,9 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     private boolean mWasConnected = false;
     private long mConnecttime;
     private volatile OpenVPNManagement mManagement;
+    // Once Android revokes VPN consent, queued or later start requests must not
+    // resurrect a tunnel in this service instance.
+    private volatile boolean mVpnPermissionRevoked = false;
     /* Just use a static member as long as this is stateless */
     private DPC1Protocol accReceiver = new DPC1Protocol();
     private final IBinder mBinder = new IOpenVPNServiceInternal.Stub() {
@@ -320,11 +323,13 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     @Override
     public void onRevoke() {
         VpnStatus.logError(R.string.permission_revoked);
-        final OpenVPNManagement management = mManagement;
-        // Serialize revocation with start/stop work. Ending the service before
-        // this callback runs could clear the active runner while it is still
-        // shutting down, or let a queued start race with permission revocation.
+        // Publish revocation before queueing cleanup so a start already queued
+        // behind this callback cannot resurrect the VPN after consent is lost.
+        mVpnPermissionRevoked = true;
+        // Read management on the command thread: a start may still be completing
+        // when onRevoke() is called and may replace mManagement before cleanup runs.
         mCommandHandler.post(() -> {
+            OpenVPNManagement management = mManagement;
             if (management != null) {
                 management.stopVPN(false);
             }
@@ -761,6 +766,12 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
 
 
     private void startOpenVPN(Intent intent, int startId) {
+        if (mVpnPermissionRevoked) {
+            VpnStatus.logWarning("Ignoring VPN start request after permission revocation");
+            stopSelf(startId);
+            return;
+        }
+
         VpnProfile vp = fetchVPNProfile(intent);
         if (vp == null) {
             stopSelf(startId);
@@ -808,6 +819,13 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         stopOldOpenVPNProcess(mManagement, mOpenVPNThread);
         // An old running VPN should now be exited
         mStarting = false;
+
+        // Revocation may arrive while this command is replacing the old session.
+        // Do not create a new management socket or process after consent is lost.
+        if (mVpnPermissionRevoked) {
+            endVpnService();
+            return;
+        }
 
         // Start a new session by creating a new thread.
         boolean useOpenVPN3 = VpnProfile.doUseOpenVPN3(this);
