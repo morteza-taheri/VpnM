@@ -18,10 +18,6 @@ import java.nio.ByteBuffer
 
 private const val PREFIX_SIZE = 8
 
-private const val IPv4_VERSION_HEADER: Int = (0x4).shl(4 + 3 * Byte.SIZE_BITS)
-private const val IPv6_VERSION_HEADER: Int = (0x6).shl(4 + 3 * Byte.SIZE_BITS)
-private const val IP_VERSION_MASK: Int = (0xF).shl(4 + 3 * Byte.SIZE_BITS)
-
 internal class OutgoingManager(private val bridge: SharedBridge) {
     private var jobMain: Job? = null
     private var jobRetrieve: Job? = null
@@ -76,6 +72,7 @@ internal class OutgoingManager(private val bridge: SharedBridge) {
 
     private suspend fun load(packet: ByteBuffer): Boolean { // true if data protocol is enabled
         val payloadSize = packet.remaining()
+        if (payloadSize == 0) return false
         if (payloadSize < 1) {
             bridge.controlMailbox.send(ControlMessage(Where.OUTGOING, Result.ERR_INVALID_PACKET_SIZE))
             return false
