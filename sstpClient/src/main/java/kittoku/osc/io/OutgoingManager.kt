@@ -58,12 +58,18 @@ internal class OutgoingManager(private val bridge: SharedBridge) {
 
             while (isActive) {
                 isBlockingAlpha = if (isBlockingAlpha) {
-                    bridge.ipTerminal!!.readPacket(bufferAlpha)
-                    channel.send(bufferAlpha)
+                    when (bridge.ipTerminal!!.readPacket(bufferAlpha)) {
+                        -1 -> return@launch
+                        0 -> continue
+                        else -> channel.send(bufferAlpha)
+                    }
                     false
                 } else {
-                    bridge.ipTerminal!!.readPacket(bufferBeta)
-                    channel.send(bufferBeta)
+                    when (bridge.ipTerminal!!.readPacket(bufferBeta)) {
+                        -1 -> return@launch
+                        0 -> continue
+                        else -> channel.send(bufferBeta)
+                    }
                     true
                 }
             }
