@@ -24,10 +24,12 @@ internal fun isValidPppPeerInterfaceIdentifier(identifier: ByteArray, localIdent
 internal fun shouldAdoptIpv6cpNakSuggestion(
     suggested: ByteArray,
     currentIdentifier: ByteArray,
-    previousSuggestion: ByteArray?
+    previousSuggestion: ByteArray?,
+    peerIdentifier: ByteArray? = null
 ): Boolean =
     isValidPppPeerInterfaceIdentifier(suggested, currentIdentifier) &&
-        (previousSuggestion == null || !suggested.contentEquals(previousSuggestion))
+        (previousSuggestion == null || !suggested.contentEquals(previousSuggestion)) &&
+        (peerIdentifier == null || !suggested.contentEquals(peerIdentifier))
 
 internal class Ipv6cpClient(bridge: SharedBridge) : ConfigClient<Ipv6cpConfigureFrame>(Where.IPV6CP, bridge) {
     private val random = SecureRandom()
@@ -147,7 +149,12 @@ internal class Ipv6cpClient(bridge: SharedBridge) : ConfigClient<Ipv6cpConfigure
             return
         }
         val previousSuggestion = lastPeerNakSuggestion
-        if (shouldAdoptIpv6cpNakSuggestion(suggested, bridge.currentIPv6, previousSuggestion)) {
+        if (shouldAdoptIpv6cpNakSuggestion(
+                suggested,
+                bridge.currentIPv6,
+                previousSuggestion,
+                lastPeerRequestIdentifier
+            )) {
             suggested.copyInto(bridge.currentIPv6)
         } else {
             // RFC 5072 §4.1: a repeated suggestion requires a newly chosen IID.
