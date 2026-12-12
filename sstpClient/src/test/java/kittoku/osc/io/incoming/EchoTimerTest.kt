@@ -7,6 +7,11 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class EchoTimerTest {
+    @Test(expected = IllegalArgumentException::class)
+    fun rejectsNonPositiveInterval() {
+        EchoTimer(0L) { }
+    }
+
     @Test
     fun sendsEchoOnlyOnceWhileWaitingForReply() = runBlocking {
         var now = 100L
