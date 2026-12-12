@@ -30,6 +30,9 @@ internal fun buildEapNotificationResponse(identifier: Byte): EAPResponse =
 internal fun matchesEapResultIdentifier(resultIdentifier: Byte, lastResponseIdentifier: Byte?): Boolean =
     lastResponseIdentifier != null && resultIdentifier == lastResponseIdentifier
 
+internal fun canSendEapNak(hasSentNonNakResponse: Boolean): Boolean =
+    !hasSentNonNakResponse
+
 internal class EapResponseCache {
     private var lastRequest: ByteArray? = null
     private var lastResponse: ByteArray? = null
@@ -55,6 +58,7 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
     protected var isResultAcceptable = false
     private val responseCache = EapResponseCache()
     private var lastResponseIdentifier: Byte? = null
+    private var hasSentNonNakResponse = false
     private var jobAuth: Job? = null
 
     internal fun launchJobAuth() {
@@ -109,6 +113,7 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
         val bytes = response.toByteBuffer().array()
         responseCache.storeResponse(bytes)
         lastResponseIdentifier = response.id
+        if (response.type != EAP_TYPE_NAK) hasSentNonNakResponse = true
         bridge.sslTerminal!!.send(ByteBuffer.wrap(bytes.copyOf()))
     }
 
@@ -126,6 +131,7 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
     }
 
     private suspend fun sendNak(serverRequest: EAPRequest) {
+        if (!canSendEapNak(hasSentNonNakResponse)) return
         EAPResponse().also {
             it.id = serverRequest.id
             it.type = EAP_TYPE_NAK
