@@ -25,6 +25,8 @@ import kotlin.math.max
 import kotlin.math.min
 
 
+internal fun isValidChapAlgorithmField(holder: ByteArray): Boolean = holder.size == 1
+
 internal class LCPClient(bridge: SharedBridge) : ConfigClient<LCPConfigureFrame>(Where.LCP, bridge) {
     private var isMruRejected = false
 
@@ -34,6 +36,12 @@ internal class LCPClient(bridge: SharedBridge) : ConfigClient<LCPConfigureFrame>
         if (request.options.unknownOptions.isNotEmpty()) {
             reject.unknownOptions = request.options.unknownOptions
         }
+
+        // CHAP requires exactly one algorithm octet. Reject malformed peer
+        // options as protocol input instead of throwing NotImplementedError.
+        request.options.authOption?.takeIf {
+            it.protocol == PPP_PROTOCOL_CHAP && !isValidChapAlgorithmField(it.holder)
+        }?.also { reject.authOption = it }
 
         return if (reject.allOptions.isNotEmpty()) {
             LCPConfigureReject().also {
@@ -65,11 +73,9 @@ internal class LCPClient(bridge: SharedBridge) : ConfigClient<LCPConfigureFrame>
             }
 
             PPP_PROTOCOL_CHAP -> {
-                if (serverAuth.holder.size != 1) {
-                    throw NotImplementedError(serverAuth.holder.size.toString())
-                }
-
-                if (serverAuth.holder[0] == CHAP_ALGORITHM_MSCHAPv2 && bridge.isEnabled(AUTH_PROTOCOL_MSCHAPv2)) {
+                // Invalid CHAP fields are handled by Configure-Reject above.
+                if (isValidChapAlgorithmField(serverAuth.holder) &&
+                    serverAuth.holder[0] == CHAP_ALGORITHM_MSCHAPv2 && bridge.isEnabled(AUTH_PROTOCOL_MSCHAPv2)) {
                     bridge.currentAuth = AUTH_PROTOCOL_MSCHAPv2
                     isAuthAcknowledged = true
                 }
