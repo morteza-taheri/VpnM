@@ -1,5 +1,6 @@
 package kittoku.osc.unit.ppp.option
 
+import kittoku.osc.debug.ParsingDataUnitException
 import kittoku.osc.extension.probeByte
 import java.nio.ByteBuffer
 
@@ -13,6 +14,9 @@ internal class Ipv6cpIdentifierOption : Option() {
 
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
+        if (givenLength != length) {
+            throw ParsingDataUnitException()
+        }
 
         buffer.get(identifier)
     }
