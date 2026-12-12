@@ -194,3 +194,24 @@ The Verify Hostname preference now displays an in-place security warning when th
 - Add instrumented TLS tests using a local test server for trusted CA, untrusted CA, hostname mismatch, expired certificate, custom CA, proxy CONNECT and TLS provider NEED_TASK.
 - Add PPP/SSTP golden-vector tests for MS-CHAPv2 challenge/response, authenticator response and MPPE key derivation. The existing implementation uses the expected MS-CHAPv2 SHA-1/MD4/DES construction, but interoperability still requires known test vectors and a real endpoint.
 - Audit remaining state-machine edges and data-plane close semantics under cancellation, socket EOF, renegotiation and network handover.
+
+## Fourth-pass resolver and CI follow-up (2026-12-12)
+
+### CI finding: status-parser test expectation corrected
+
+The first CI run after adding the HTTP status parser failed one unit test. The parser correctly returned 500 for `HTTP/1.1 500 Error mentioning 200`; the test had incorrectly expected null. The assertion now explicitly expects 500, ensuring that an incidental 200 in the reason phrase cannot turn a 500 response into a successful CONNECT.
+
+### Resolver hardening: cancellation and strict A-record parsing
+
+- DNS-over-HTTPS lookup now rethrows coroutine CancellationException instead of swallowing cancellation as a generic network failure.
+- DoH A-record data is now parsed as strict dotted-decimal IPv4 without calling InetAddress.getByName on untrusted response text. This avoids triggering a second system DNS lookup while parsing a DoH response.
+- IPv4 literals must contain exactly four decimal octets in the 0..255 range; malformed dotted values are not treated as address literals.
+- Added tests for malformed literals, hostname-looking A-record data, out-of-range octets and poisoned answers.
+
+### Still open: resolver execution boundary
+
+The resolver still lives in the app layer and is called by manual connect and Auto Mode before the SSTP service starts. The Quick Settings Tile and service restart path do not share it. System DNS is synchronous and has no strict cancellation deadline, and the DoH requests are blocking HttpURLConnection calls with per-operation timeouts. Moving the policy to the SSTP service boundary remains the preferred architecture, but must account for VpnService.protect(), the active underlying network and avoiding DNS/DoH traffic through an existing VPN. Do not move it blindly into SSLTerminal without designing that routing boundary.
+
+### CI status note
+
+Run 1286 failed because of the incorrect test expectation described above; the app's ProDebug unit-test task completed successfully, while the dedicated SSTP test task failed that one assertion. The assertion was corrected in commit e76957067d7db743c58b194a4d45fb69df434d10. Follow-up CI runs were started for the corrected test and the additional resolver tests; their results must be checked before calling the branch green.
