@@ -22,6 +22,7 @@ import java.util.Date;
 import java.util.LinkedList;
 import java.util.Locale;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -212,7 +213,19 @@ public class OpenVPNThread implements Runnable {
         return lbpath;
     }
 
+    static OutputStream awaitOpenVPNStdin(Future<OutputStream> streamFuture)
+            throws ExecutionException, InterruptedException {
+        try {
+            return streamFuture.get();
+        } catch (CancellationException cancelled) {
+            // Process startup can fail before the stdin FutureTask is completed.
+            // Surface that as the checked startup failure handled by OpenVPNService
+            // instead of letting CancellationException escape its command thread.
+            throw new ExecutionException("OpenVPN process ended before stdin became available", cancelled);
+        }
+    }
+
     public OutputStream getOpenVPNStdin() throws ExecutionException, InterruptedException {
-        return mStreamFuture.get();
+        return awaitOpenVPNStdin(mStreamFuture);
     }
 }

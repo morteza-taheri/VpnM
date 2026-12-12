@@ -6,8 +6,12 @@ import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.util.concurrent.CancellationException;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.FutureTask;
 
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 
 public class OpenVPNThreadStopProcessTest {
 
@@ -23,6 +27,22 @@ public class OpenVPNThreadStopProcessTest {
         OpenVPNThread.destroyProcess(process);
 
         assertTrue(process.destroyCalled);
+    }
+
+    @Test
+    public void cancelledStdinFutureIsReportedAsExecutionFailure() {
+        FutureTask<OutputStream> future = new FutureTask<>(ByteArrayOutputStream::new);
+        future.cancel(true);
+
+        try {
+            OpenVPNThread.awaitOpenVPNStdin(future);
+            fail("Expected a checked startup failure");
+        } catch (ExecutionException expected) {
+            assertTrue(expected.getCause() instanceof CancellationException);
+        } catch (InterruptedException unexpected) {
+            Thread.currentThread().interrupt();
+            fail("Unexpected interruption");
+        }
     }
 
     private static final class TrackingProcess extends Process {

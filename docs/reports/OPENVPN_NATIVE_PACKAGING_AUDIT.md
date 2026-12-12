@@ -689,3 +689,37 @@ A follow-up review preserved the prior HOLD semantics: signalusr1() cancels the 
 
 Follow-up change:
 - 5c59d9c47f7223d0d0c2e1b355857595d8825c6d — preserve deferred HOLD release across signal handling.
+
+
+### Atomic TUN descriptor handoff and failed-startup Future handling (2026-12-12)
+
+A further management-channel review found that LocalSocket ancillary descriptors are
+attached to the next socket write. The previous TUN handoff configured the descriptor
+and then called the shared management writer without holding one lock across both
+operations. A concurrent management command could therefore consume the pending
+descriptor instead of the intended OPENTUN response. The handoff is now serialized
+on the management instance for the complete descriptor-attach/write/reset sequence.
+Its cleanup path clears the one-shot ancillary descriptor and closes the
+ParcelFileDescriptor even when descriptor setup or the write fails.
+
+The same review found that OpenVPNThread cancels its stdin FutureTask when process
+startup fails. FutureTask.get() then throws CancellationException, which was not in
+OpenVPNService's checked startup-failure catch list. The stdin accessor now translates
+that cancellation into ExecutionException so the existing partial-session cleanup
+path stops the management listener/process and ends the failed start normally. A unit
+test covers the cancelled-future translation.
+
+Changes:
+- 6f8fc92793ac6776911a79a6d30f3ebde643a0a8 — serialize TUN descriptor handoff,
+  always reset ancillary-send state, close the TUN descriptor on failure, and
+  suppress raw management-line logging.
+- This commit — translate cancelled OpenVPN stdin futures and test the failure
+  mapping.
+
+Validation boundary:
+- Android CI for the TUN handoff commit is queued behind an earlier workflow run
+  whose Unit tests step is still in progress. The FutureTask regression test is
+  included in this commit and has not yet run in CI.
+- Device validation remains required for a real OPENTUN handoff, concurrent
+  management command traffic, descriptor cleanup after socket write failure, and
+  an induced OpenVPN executable startup failure.
