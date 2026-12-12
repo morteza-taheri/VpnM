@@ -17,6 +17,14 @@ class EAPMSCHAPV2MessageParsingTest {
     }
 
     @Test
+    fun buildsCompleteSuccessResponseWithMatchingIdentifierAndLength() {
+        assertArrayEquals(
+            byteArrayOf(3, 7, 0, 4),
+            buildEAPMSCHAPV2SuccessResponse(7)
+        )
+    }
+
+    @Test
     fun rejectsTruncatedHeaderAndInvalidEmbeddedLengths() {
         assertNull(parseEAPMSCHAPV2Message(byteArrayOf()))
         assertNull(parseEAPMSCHAPV2Message(byteArrayOf(1, 2, 3)))
