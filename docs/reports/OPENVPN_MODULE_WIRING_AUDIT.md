@@ -43,25 +43,25 @@ Both manual `DetailActivity` and Auto Mode inspect `VpnProfile.mServerIdentityWa
 
 ### OVN-03 — Native library inventory has an unresolved `osslutil` reference
 
-**Status: investigate before release.**
+**Status: closed on the audit branch; the unresolved optional-library reference was removed.**
 
-`vpnLib/src/main/java/de/blinkt/openvpn/core/NativeUtils.java` calls `System.loadLibrary("osslutil")` lazily from `getOpenSSLVersion()`. The recursive repository tree currently contains no `libosslutil.so`; only `libopenvpn.so`, `libovpnexec.so` and `libovpnutil.so` are present in each of four ABIs. Establish whether the symbol is unused, supplied transitively by another packaged dependency, or an upstream packaging omission. Add a runtime test for the method if it is intended to be callable.
+The current `NativeUtils.java` no longer declares or calls `getOpenSSLVersion()` / `loadOsslUtil()`; its static initializer loads only the packaged `ovpnutil` library. The recursive tree contains no `libosslutil.so`, and the optional `osslutil` JNI surface was removed rather than left as a latent `UnsatisfiedLinkError` path. Re-open this finding only if an OpenSSL-version Java API is reintroduced.
 
 ### OVN-04 — OpenVPN module provenance is not yet reproducible
 
-**Status: audit gap.**
+**Status: partially resolved; embedded native identity and ABI contents are verified, but reproducible rebuilding remains open.**
 
-The README states upstream tag `v0.7.65`, but does not record the exact upstream commit, a source archive checksum, the native binary build toolchain/NDK, OpenVPN/OpenSSL version strings per ABI, or a maintained local patch series. Without this, native and Java source drift cannot be reliably detected.
+The four shipped `libopenvpn.so` artifacts were extracted from CI APKs and matched byte-for-byte to the tracked Git blobs. Their embedded build identity is `icsopenvpn/v0.7.65-0-g566ebc9f2`; ELF metadata identifies Android NDK r30-beta1 and Android Clang 21. This narrows the native core revision and toolchain identity beyond the README tag alone. The matching OpenVPN C source tree, exact configure/build inputs, complete patch series and reproducible build recipe are still absent from VpnM, so these embedded strings are not a reproducible-build attestation.
 
-**Required correction:** pin the exact upstream commit; document local patches and their rationale; record native compiler/NDK/OpenSSL/OpenVPN versions and SHA-256 hashes; add CI checks that compare the expected ABI/library inventory and fail if a required binary is absent.
+**Remaining correction:** recover or reconstruct the exact native source and patch set, record configure flags and OpenSSL build inputs, and add a CI job that rebuilds each supported ABI and compares the produced artifact metadata.
 
 ### OVN-05 — Existing OpenVPN-specific unit coverage is uneven
 
-**Status: test gap.**
+**Status: partially improved; focused regression tests were added, while broader dependency-injected coverage remains open.**
 
-Existing tests cover profile transport transforms, VPN Gate auth defaults, downloader behavior, and Auto Mode profile eligibility. `OpenVpnProfileManagerTest` currently exercises only the pure `canDownloadOnDemand()` predicate; it does not exercise the manager's mutex coordination, concurrent row-vs-batch requests, cancellation, Room write failure, stale cache handling or progress accounting. The audit branch now adds source-shape regression checks for OpenVPN preparation exception propagation, cancellation preservation, manual runtime-storage containment, and the no-redownload guard. These are guard tests, not substitutes for dependency-injected fault tests of parser, encrypted storage and service-start boundaries.
+In addition to the existing profile/download/Auto Mode tests, the audit branch now has OpenVPN-specific regression coverage for null-safe process termination, cancelled stdin-future translation, complete hexadecimal process-log flag parsing, and management-command log redaction. Source-shape checks also cover Auto Mode preparation exception propagation, cancellation preservation, manual runtime-storage containment, and the no-redownload guard. These tests do not replace deterministic fake-DAO/repository tests for profile-manager mutex/cancellation/storage behavior or injected service-start/management-socket fault tests.
 
-**Required correction:** add deterministic coroutine tests with fake DAO/repository, and adapter tests with injected parser/profile launcher/service boundary. Add regression tests for every fix, not just compilation.
+**Remaining correction:** add deterministic coroutine tests with fake DAO/repository, and adapter tests with injected parser/profile launcher/service boundary. Add instrumentation coverage for management sockets, ancillary descriptors, Orbot races, and service replacement.
 
 ### OVN-06 — Cleartext transport policy deserves an end-to-end threat review
 
@@ -134,7 +134,7 @@ This is not an OpenVPN profile-download path and does not establish a current ex
 
 ### OVN-13 — OpenVPN control-socket protection failure is acknowledged as success
 
-**Status: inherited upstream behavior; security/reliability risk confirmed by source trace; correction design required.**
+**Status: Java descriptor transport/lifecycle hardened; protect-failure semantics remain blocked on the missing native source.**
 
 The OpenVPN Android management path receives the engine's ancillary socket descriptor for `PROTECTFD`. In `OpenVpnManagementThread.protectFileDescriptor()`, the result of `mOpenVPNService.protect(fdint)` is only logged when false. The method returns no success value. In `processNeedCommand()`, the `PROTECTFD` case leaves the default response status as `ok` and then sends `needok 'PROTECTFD' ok` even if protection failed or the descriptor was missing. Reflection failures are also logged without converting the request into a failed connection state.
 
@@ -163,7 +163,7 @@ The receiver forwards this boolean to `OpenVpnManagementThread.networkChange(sam
 
 ### OVN-15 — OpenVPN native runtime is shipped as prebuilt binaries without matching source/build provenance
 
-**Status: reproducibility and security-maintenance gap confirmed.**
+**Status: partially resolved at binary-identity level; reproducible native source/build provenance remains a release-maintenance gap.**
 
 The repository contains only prebuilt OpenVPN native libraries under `vpnLib/src/main/jniLibs`; the recursive source tree contains no matching OpenVPN C source tree or NDK build recipe under `vpnLib`. The README identifies an upstream Android app baseline (`schwabe/ics-openvpn v0.7.65`) but does not identify the exact native OpenVPN core commit, compiler/NDK version, configure flags, patch set, or reproducible build procedure.
 
@@ -173,7 +173,7 @@ The current package includes `libopenvpn.so`, `libovpnexec.so`, and `libovpnutil
 - x86: `1b7993eb9878df051ad6f00a6a9fec264e97ba0d` / 6,261,516 bytes
 - x86_64: `b376917332ae80690df65dc073af04341591fcd7` / 7,618,368 bytes
 
-These are Git object identities, not cryptographic attestations of compiler provenance or proof that binaries were built from the stated README baseline.
+These are Git object identities, not cryptographic attestations of compiler provenance or proof that binaries were built from the stated README baseline. Subsequent APK inspection confirmed that each ABI's embedded OpenVPN identity is `icsopenvpn/v0.7.65-0-g566ebc9f2`; ARM ELF metadata identifies NDK r30-beta1 / Android Clang 21. This materially improves revision/toolchain attribution, but the source tree and reproducible build inputs are still missing.
 
 **Required correction:** recover or reconstruct the exact native source and patch set, record the OpenVPN core commit, NDK/Clang versions, build flags, and reproducible build steps, then add a CI job that builds and packages each supported ABI and compares the produced artifact metadata. Until this is done, native-level fixes such as the OVN-13 PROTECTFD handling cannot be safely delivered or verified by modifying Java alone.
 
@@ -311,7 +311,7 @@ This confirms a two-layer failure-propagation defect: the Android layer can fals
 4. In native `protect_fd_nonlocal()`, return and propagate failure at both TCP pre-connect and UDP/data-socket setup call sites. Ensure failure cannot be misclassified as a remote endpoint failure or used to penalize server ranking.
 5. Add JVM tests for descriptor missing, reflection failure, protect true/false, Binder exception, and guaranteed close; add native tests for management ok/cancel/interruption and TCP/UDP/SOCKS paths.
 
-The Java/Kotlin management source is present in VpnM, but the corresponding pinned C sources are not currently vendored as editable source in this repository (the shipped native libraries are prebuilt). Therefore the coordinated fix is intentionally not committed as a Java-only partial change. No behavior change or APK claim is made from this finding.
+The Java/Kotlin management source is present in VpnM, but the corresponding pinned C sources are not currently vendored as editable source in this repository (the shipped native libraries are prebuilt). The audit branch has since hardened the Java side: received ancillary descriptors are closed on all paths; TUN descriptor attachment and the matching management write are serialized as one operation; pending ancillary state is reset in a finally block; and buffered management events are ignored after session shutdown. These changes close Java-side ownership and stale-session hazards, but do not change the inherited false-success behavior of `VpnService.protect(fd)`: the Java helper still cannot safely propagate a failed protection result through the shipped native caller. The coordinated native fix remains blocked.
 
 Relevant VpnM source files at the audited HEAD:
 - `vpnLib/src/main/java/de/blinkt/openvpn/core/OpenVpnManagementThread.java` (blob `77c80b14d38e04e1f04510acce43ec5d5aad9529`)
@@ -386,3 +386,14 @@ The end-to-end Auto Mode consumer was traced to avoid choosing a native signal t
 Consequently neither generic native connection-failure nor current timeout behavior is an acceptable representation of a local `VpnService.protect()` failure. It must be a dedicated local attempt outcome, with an explicit path from the Java management thread/service to the app's armed watcher and controller. The app-side outcome must record a neutral local reason (for example, `PROTECTFD_FAILED` / `LOCAL_SOCKET_PROTECTION_FAILED`), must not call `recordWedge(server, ...)`, and must not set `sawEndpointRejection`. This is now a mandatory acceptance criterion for OVN-13, alongside socket teardown and descriptor cleanup.
 
 **Do not implement** by mapping PROTECTFD failure to `LEVEL_AUTH_FAILED` or by reusing `SIGUSR1 connection-failed`: the former currently becomes a durable server rejection; the latter does not have a dedicated early-failure mapping in the watcher and can become a timeout/wedge. A safe implementation needs coordinated changes to the native management result, Android management response, `TunnelStateWatcher`, adapter outcome model, Auto Mode history reason/handling, and unit tests. No production code change is made in this audit commit.
+
+
+### OVN-16 — DeviceStateReceiver shares screen state and traffic-window data across threads
+
+**Status: correction applied on audit branch; CI/device verification pending.**
+
+`VpnStatus.updateByteCount()` dispatches listeners on the caller's thread. For OpenVPN 2, byte-count updates arrive from the management reader thread, while screen and connectivity broadcasts arrive on Android's main thread. `DeviceStateReceiver` previously read and wrote its `network`, `screen`, and `userpause` state without cross-thread visibility guarantees, and the screen-off traffic sliding window was a mutable `LinkedList` accessed from both callback paths.
+
+The audit branch marks the three connection-state fields volatile and protects screen transitions plus traffic-window access with a dedicated lock. The traffic-window pruning path also handles an empty window explicitly. A low-traffic pause is posted back to the main looper and re-checks the screen state before sending the management pause command, preventing a stale pause from racing after a screen-on resume.
+
+**Remaining verification:** run screen-off traffic-threshold tests while byte-count updates are active; exercise simultaneous screen-on/network-loss events and rapid transitions on Android 8/10/13/14+. The source change is not a substitute for those runtime checks.

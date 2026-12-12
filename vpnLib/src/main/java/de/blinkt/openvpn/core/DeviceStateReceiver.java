@@ -119,7 +119,14 @@ public class DeviceStateReceiver extends BroadcastReceiver implements ByteCountL
 
         if (shouldPause) {
             VpnStatus.logInfo(R.string.screenoff_pause, "64 kB", TRAFFIC_WINDOW);
-            mManagement.pause(getPauseReason());
+            // Byte-count callbacks run on the management reader thread, but
+            // screen broadcasts run on the main looper. Re-check the state on
+            // that looper so a concurrent screen-on/resume cannot be followed
+            // by a stale pause command.
+            mDisconnectHandler.post(() -> {
+                if (screen == connectState.DISCONNECTED)
+                    mManagement.pause(getPauseReason());
+            });
         }
     }
 

@@ -810,3 +810,23 @@ traffic-data monitor. The pruning loop also explicitly handles an empty window.
 Validation boundary: the source change awaits Android CI. Runtime verification is
 still required for screen-off traffic threshold behavior, simultaneous network loss,
 screen-on resume, and rapid screen/network transitions.
+
+
+### CI correction and final lifecycle pass (2026-12-12)
+
+The first CI compile attempt for the TUN descriptor handoff found that
+`LocalSocket.setFileDescriptorsForSend()` does not declare `IOException` in the
+Android API used by this project. The checked-exception alternatives were
+removed from those two catch clauses in commit
+`330bc3003869946e054e7c77d7b26e330561a81b`. The failed run is retained as a
+real compile failure, not classified as an environment issue. A subsequent
+workflow for the corrected branch head is required before the TUN handoff and
+follow-up changes can be marked build-verified.
+
+The latest source pass also adds shutdown command-dispatch guards, serializes
+HOLD release state, hardens Orbot callback context/extras handling, redacts
+management command echoes even on the generic process-log fallback path, and
+synchronizes DeviceStateReceiver's cross-thread traffic window. The screen-off
+pause command is posted to the main looper and re-checks state so it cannot
+overtake a screen-on resume. All these changes await the final queued CI run;
+Android device validation remains outstanding.
