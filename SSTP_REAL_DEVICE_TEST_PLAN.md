@@ -1,0 +1,206 @@
+# SSTP Real-Device Interoperability Test Plan
+
+Date: 2026-12-12  
+Repository: `morteza-taheri/VpnM`  
+Branch: `audit/sstp-module-wiring`  
+Scope: live MS-SSTP interoperability and Android device validation only.
+
+## 1. Current qualification status
+
+- Static audit and repository CI are complete.
+- CI run 1663 passed for commit `0ed71aee58bcce0b884045a8cbeb9063af28d93a`: https://github.com/morteza-taheri/VpnM/actions/runs/49017658738
+- CI compiled Android instrumentation tests; it did not execute a live SSTP session on a physical device.
+- No live endpoint, credentials, packet capture, or device-run log is included in this repository evidence. Do not mark any live test PASS until its evidence is attached.
+
+## 2. Required test environment
+
+### Android device
+Record:
+- Manufacturer/model:
+- Android version/API level:
+- ABI:
+- App version / Git commit:
+- Build variant and APK SHA-256:
+- Network under test (Wi-Fi or mobile; carrier/router details as appropriate):
+- Battery optimization state:
+- Existing VPN applications/state:
+
+Minimum first device: a physical Android 13 / API 33 device. Follow-up compatibility devices should cover API 24-25, API 26-32 and API 34+ where available. Do not infer compatibility on untested API levels from compilation alone.
+
+### Known-good SSTP endpoint
+Use an administrator-controlled or otherwise trusted server with:
+- MS-SSTP over TCP (normally 443; record the actual port).
+- A valid server certificate whose chain is trusted by Android, and a DNS hostname present in the certificate SAN.
+- A supported PPP authentication method and a dedicated test account.
+- IPv4 connectivity; dual-stack IPv6 is a separate test.
+- Server-side connection/authentication logs and a way to confirm assigned PPP addresses/routes.
+- Permission to run repeated connect/disconnect and throughput tests.
+
+Record hostname, port, server software/version, certificate issuer/expiry/SAN (never private key), authentication method, and server-side address allocation. Never put passwords, private keys, MS-CHAP challenge material, or reusable tokens in test reports.
+
+A random public VPNGate entry is not a substitute for a controlled known-good endpoint: server availability, protocol implementation, credentials, certificate and server logs may be unknown.
+
+## 3. Build provenance and installation
+
+Use the CI artifacts from run 1663:
+- `vpnm-pro-arm64-android8-debug-apk`
+- `vpnm-pro-debug-apk`
+- `unit-test-reports`
+
+Actions run: https://github.com/morteza-taheri/VpnM/actions/runs/49017658738
+
+Download the ARM64 Android 8+ debug APK for an ARM64 device where applicable. Record the downloaded file's SHA-256 and compare it with the artifact contents/build output; do not rely on the artifact display name alone. Install as a test build, retain the existing production app/data where package/signature rules permit, and do not overwrite the production installation merely to run this audit.
+
+Example host-side commands (replace paths/package only after verifying the actual artifact and installed package):
+```bash
+sha256sum app-debug.apk
+adb devices
+adb install -r app-debug.apk
+adb shell dumpsys package vn.unlimit.vpngatepro
+```
+
+If the package/signing identity prevents safe side-by-side installation, stop and use a dedicated test device or a separately signed test build. Do not uninstall the production app as a workaround.
+
+## 4. Test execution order
+
+For each case, capture UTC start/end time, device/API, app commit, APK SHA-256, server profile identifier (not password), result, app diagnostics and corresponding server log correlation ID.
+
+### A. Baseline and TLS identity
+1. Confirm device internet access with VPN disconnected.
+2. Connect manually to the known-good hostname and SSTP port with default certificate validation and hostname verification enabled.
+3. Confirm the TCP peer, TLS handshake, negotiated TLS protocol/cipher, certificate chain and hostname identity in diagnostics without logging secrets.
+4. Confirm the service reaches CONNECTED only after TUN establishment.
+5. Disconnect normally; verify foreground notification, service state and TUN are cleared.
+
+Negative TLS cases, on a controlled test endpoint:
+- Untrusted certificate must fail.
+- Hostname mismatch must fail.
+- Expired certificate must fail.
+- Valid custom CA must succeed only when explicitly selected and correctly configured.
+- Revoked custom-CA directory permission / malformed CA file must fail closed with a useful diagnostic.
+Never disable verification to turn a failing test green.
+
+### B. PPP authentication and address negotiation
+1. Verify the configured authentication method against server policy.
+2. Confirm successful authentication and assigned IPv4 address.
+3. Confirm IPCP DNS and routes match the negotiated configuration.
+4. Use a deliberately invalid test password once; expect a bounded authentication failure, no CONNECTED state, and complete teardown.
+5. If the server supports IPv6CP, repeat with IPv6 enabled and verify a negotiated nonzero interface identifier, IPv6 address/route and IPv6 reachability.
+6. If the server rejects IPv6CP, verify IPv4 can still connect when enabled; if IPv4 is disabled too, connection must fail rather than create an empty tunnel.
+
+### C. Data plane and DNS
+With the tunnel connected:
+- Load at least one HTTPS site and transfer a known test file.
+- Verify traffic counters increase in both directions.
+- Test DNS resolution and confirm the selected DNS policy is followed.
+- Test IPv4 reachability; test IPv6 only when negotiated and enabled.
+- Verify no traffic is routed through the tunnel before CONNECTED or after disconnect.
+- Where possible, compare device-side and server-side byte counters.
+
+Do not use only a browser page-load as proof of routing. Capture route/DNS state and test explicit IPv4/IPv6 destinations.
+
+### D. Routing policy
+1. Full-tunnel mode: verify ordinary application traffic traverses SSTP.
+2. Excluded-app mode: verify selected excluded application uses the underlying network while a non-excluded application uses SSTP.
+3. Included-app mode (if exposed): verify only selected applications use SSTP.
+4. Verify the VpnM app's own management traffic is not accidentally blocked.
+5. Verify split CIDR routes and bypass routes against the selected profile.
+6. Repeat on API 33+ and at least one API 24-32 device before claiming compatibility across both routing implementations.
+
+Use a controlled IP-echo endpoint or server logs; do not rely solely on Android UI labels.
+
+### E. Entry paths and competing VPN
+Test separately:
+- Manual DetailScreen connect/disconnect.
+- Auto Mode candidate selection, retry, cancellation and disconnect.
+- Quick Settings Tile connect/disconnect and reconnect after Wi-Fi/mobile network changes.
+- Start SSTP while another VPN is active, then switch back; verify the SSTP transport socket is protected before connect and no unintended routing loop occurs.
+
+Record differences between entry paths. Tile DNS behavior is a known special case: it does not run the app-side DoH resolver itself and currently relies on saved resolved IP/system DNS.
+
+### F. Failure, recovery and stability
+- Server unreachable / TCP refused.
+- Server accepts TCP but does not complete TLS.
+- TLS handshake timeout.
+- SSTP/PPP negotiation timeout.
+- Authentication rejected.
+- Network loss during an established session.
+- Wi-Fi to mobile and mobile to Wi-Fi handover.
+- Screen off/on and app backgrounding.
+- Repeated connect/disconnect cycles (minimum 20).
+- Continuous traffic soak (minimum 30 minutes initially; target 2 hours before release qualification).
+
+For every failure verify: bounded completion time, meaningful error, no stale CONNECTED state, no leaked TUN/socket, no stale IP/counters, and a subsequent fresh connection can succeed.
+
+## 5. Evidence collection
+
+Start a log capture immediately before each test:
+```bash
+adb logcat -c
+adb logcat -v threadtime > sstp-device-log.txt
+```
+Stop capture after the test with Ctrl+C. If supported by the app, export its sanitized SSTP diagnostics too.
+
+Useful state snapshots:
+```bash
+adb shell dumpsys connectivity > connectivity.txt
+adb shell dumpsys vpn > vpn.txt
+adb shell dumpsys activity services > services.txt
+adb shell dumpsys package vn.unlimit.vpngatepro > package.txt
+```
+
+Before sharing logs:
+- Redact account names, public/private IPs if sensitive, hostnames if sensitive, tokens, passwords, certificate private data and any authentication response.
+- Keep timestamps, exception class/message, protocol state transitions, API level and non-secret correlation IDs.
+- Do not share a raw bugreport without reviewing it for personal/device identifiers.
+
+Attach only sanitized evidence to the audit branch. Record SHA-256 for each evidence file.
+
+## 6. Pass/fail criteria
+
+A test case is PASS only when its expected behavior is observed on the physical device and supported by device-side evidence; for protocol/data-plane cases, correlate with server-side evidence where available.
+
+Overall live-interoperability PASS requires:
+- Valid TLS identity checks pass; all negative certificate tests fail closed.
+- PPP authentication and address negotiation succeed with the supported server configuration.
+- TUN routes and DNS behave as configured.
+- Bidirectional traffic passes and counters advance.
+- Disconnect and every tested failure path clean up resources.
+- Reconnect and the defined stability run complete without crash, hang, stale session or traffic leak.
+
+A skipped case is NOT TESTED, not PASS. A single successful connect is not sufficient for release qualification.
+
+## 7. Results worksheet
+
+Copy this table into the run report and fill one row per execution.
+
+| ID | Scenario | Device/API | Expected result | Actual result | Evidence / server correlation | Status |
+|---|---|---|---|---|---|---|
+| TLS-01 | Trusted certificate + matching hostname | | Connect | | | NOT TESTED |
+| TLS-02 | Untrusted certificate | | Fail closed | | | NOT TESTED |
+| TLS-03 | Hostname mismatch | | Fail closed | | | NOT TESTED |
+| TLS-04 | Expired certificate | | Fail closed | | | NOT TESTED |
+| PPP-01 | Valid credentials + IPv4 IPCP | | Connect/address | | | NOT TESTED |
+| PPP-02 | Invalid credentials | | Authentication failure | | | NOT TESTED |
+| IP-01 | IPv4 bidirectional traffic | | Pass | | | NOT TESTED |
+| IP-02 | IPv6CP + IPv6 traffic | | Pass when supported | | | NOT TESTED |
+| DNS-01 | DNS through configured tunnel policy | | Pass/no leak | | | NOT TESTED |
+| ROUTE-01 | Full tunnel | | Pass | | | NOT TESTED |
+| ROUTE-02 | Excluded application | | Bypass only selected app | | | NOT TESTED |
+| ENTRY-01 | Manual connect/disconnect | | Pass | | | NOT TESTED |
+| ENTRY-02 | Auto Mode retry/cancel | | Pass/clean teardown | | | NOT TESTED |
+| ENTRY-03 | Quick Settings Tile | | Pass or documented limitation | | | NOT TESTED |
+| NET-01 | Wi-Fi/mobile handover | | Recover or bounded reconnect | | | NOT TESTED |
+| LIFE-01 | 20 connect/disconnect cycles | | No leak/crash | | | NOT TESTED |
+| SOAK-01 | 30-minute traffic soak | | Stable | | | NOT TESTED |
+
+## 8. Information needed to start the live run
+
+The live run cannot be executed from CI alone. The test operator must have:
+1. A reachable, known-good MS-SSTP hostname and TCP port.
+2. A dedicated test username/password entered locally into the app (do not send credentials in chat or commit them).
+3. Server certificate trust details (public CA or test CA certificate) and confirmation that the hostname matches the certificate.
+4. Physical Android device connected to ADB, or a way for the operator to install the artifact and return sanitized logs.
+5. Confirmation that the endpoint owner authorizes these tests.
+
+Until these are available, all live test rows remain NOT TESTED. Do not change the production VPN engine or merge this audit branch as part of test preparation.
