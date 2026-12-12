@@ -81,6 +81,10 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
     private val engineLock = Any()
 
     private var socket: Socket? = null
+    // close() can race setup before the TCP socket is assigned. Once closed,
+    // setup must never publish a newly-created socket that teardown cannot see.
+    @Volatile
+    private var closed = false
     private lateinit var socketInputStream: InputStream
     private lateinit var socketOutputStream: OutputStream
     private lateinit var inboundBuffer: ByteBuffer
@@ -119,11 +123,26 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
     }
 
     private fun closeSocketOnFailure() {
+        val transportSocket = synchronized(this) {
+            socket.also { socket = null }
+        }
         try {
-            socket?.close()
+            transportSocket?.close()
         } catch (_: Exception) {
             // best-effort: the deadline has already expired
         }
+    }
+
+    /**
+     * Publish a socket only while this terminal is live. If teardown won the
+     * race before socket creation completed, close the candidate immediately
+     * instead of leaving an untracked transport behind.
+     */
+    @Synchronized
+    private fun registerSocket(candidate: Socket): Boolean {
+        if (closed) return false
+        socket = candidate
+        return true
     }
 
     private suspend fun createTrustManagers(): Array<TrustManager>? {
@@ -256,11 +275,16 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
         // Protect the transport socket BEFORE connect(). If another VPN is
         // already routing traffic, protecting it after the TCP handshake is too
         // late: the SSTP control connection itself may enter that tunnel.
-        socket = Socket()
-        val transportSocket = socket!!
+        val transportSocket = Socket()
+        if (!registerSocket(transportSocket)) {
+            runCatching { transportSocket.close() }
+            throw kotlinx.coroutines.CancellationException("TLS terminal was closed before socket setup")
+        }
         if (!bridge.service.protect(transportSocket)) {
+            synchronized(this) {
+                if (socket === transportSocket) socket = null
+            }
             transportSocket.close()
-            socket = null
             throw java.io.IOException("VpnService.protect() rejected the SSTP transport socket")
         }
         // BLOCK v1.0.78: bounded connect, and a read timeout BEFORE the
@@ -599,6 +623,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
 
     @Synchronized
     internal fun close() {
+        closed = true
         jobInitialize?.cancel()
         val transportSocket = socket
         socket = null
