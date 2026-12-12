@@ -8,8 +8,8 @@ package kittoku.osc.io.incoming
  */
 internal class EchoTimer(
     private val interval: Long,
-    private val echoFunction: suspend () -> Unit,
-    private val clockMillis: () -> Long = { System.nanoTime() / 1_000_000L }
+    private val clockMillis: () -> Long = { System.nanoTime() / 1_000_000L },
+    private val echoFunction: suspend () -> Unit
 ) {
     private var lastTicked = 0L
     private var echoSentAt = 0L
