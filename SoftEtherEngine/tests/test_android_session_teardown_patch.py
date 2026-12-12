@@ -37,7 +37,7 @@ class SessionTeardownPatchTest(unittest.TestCase):
 
 \tVLanAndroidFree(v);
 }"""
-        patched = MODULE.patch_source(fixture)
+        patched = MODULE.patch_disconnect(fixture)
         stop = patched.index("StopSession(session)")
         vlan_free = patched.index("VLanAndroidFree(v)", stop)
         release = patched.index("ReleaseSession(session)", vlan_free)
@@ -58,7 +58,7 @@ class SessionTeardownPatchTest(unittest.TestCase):
 
 \t\tVLanAndroidFree(v);
 }"""
-        patched = MODULE.patch_source(fixture)
+        patched = MODULE.patch_connect_failure(fixture)
         stop = patched.index("StopSession(s)")
         vlan_free = patched.index("VLanAndroidFree(v)", stop)
         release = patched.index("ReleaseSession(s)", vlan_free)
