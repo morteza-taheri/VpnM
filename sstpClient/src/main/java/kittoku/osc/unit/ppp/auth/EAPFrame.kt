@@ -1,5 +1,6 @@
 package kittoku.osc.unit.ppp.auth
 
+import kittoku.osc.debug.ParsingDataUnitException
 import kittoku.osc.unit.ppp.Frame
 import kittoku.osc.unit.ppp.PPP_PROTOCOL_EAP
 import java.nio.ByteBuffer
@@ -29,8 +30,15 @@ internal abstract class EAPDataFrame : EAPFrame() {
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
 
+        if (givenLength < headerSize + 1) {
+            throw ParsingDataUnitException()
+        }
         type = buffer.get()
-        typeData = ByteArray(givenLength - length)
+        val typeDataLength = givenLength - headerSize - 1
+        if (buffer.remaining() != typeDataLength) {
+            throw ParsingDataUnitException()
+        }
+        typeData = ByteArray(typeDataLength)
         buffer.get(typeData)
     }
 
@@ -55,6 +63,9 @@ internal abstract class EAPResultFrame : EAPFrame() {
 
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
+        if (givenLength != length) {
+            throw ParsingDataUnitException()
+        }
     }
 
     override fun write(buffer: ByteBuffer) {
