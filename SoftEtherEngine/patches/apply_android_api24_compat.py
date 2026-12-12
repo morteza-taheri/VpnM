@@ -220,21 +220,30 @@ replace_once(
 
 
 def validate_preprocessor_balance(path: Path) -> None:
+    # Upstream SoftEther uses both spaces and tabs between '#' and the
+    # directive (for example, "#ifdef\tOS_WIN32"). Parse the directive token
+    # independently of that whitespace; startswith("#ifdef ") misses tabs and
+    # incorrectly reports a later, perfectly valid #else/#endif as orphaned.
+    import re
+
     stack = []
+    directive_re = re.compile(r"^#\\s*(if|ifdef|ifndef|elif|else|endif)\\b(.*)$")
     for line_number, line in enumerate(path.read_text(encoding="utf-8").splitlines(), 1):
-        stripped = line.lstrip()
-        if stripped.startswith("#if " ) or stripped.startswith("#ifdef ") or stripped.startswith("#ifndef "):
-            stack.append((line_number, stripped))
-        elif stripped.startswith("#endif"):
+        match = directive_re.match(line.lstrip())
+        if match is None:
+            continue
+        directive, tail = match.groups()
+        if directive in ("if", "ifdef", "ifndef"):
+            stack.append((line_number, directive + tail))
+        elif directive == "endif":
             if not stack:
-                raise SystemExit(f"{path}:{line_number}: unmatched #endif: {stripped}")
+                raise SystemExit(f"{path}:{line_number}: unmatched #endif")
             stack.pop()
-        elif stripped.startswith("#else") or stripped.startswith("#elif"):
-            if not stack:
-                raise SystemExit(f"{path}:{line_number}: {stripped.split()[0]} without matching #if")
+        elif not stack:
+            raise SystemExit(f"{path}:{line_number}: #{directive} without matching #if")
     if stack:
         line_number, directive = stack[-1]
-        raise SystemExit(f"{path}:{line_number}: unclosed conditional directive: {directive}")
+        raise SystemExit(f"{path}:{line_number}: unclosed conditional directive: #{directive}")
 
 
 validate_preprocessor_balance(c)
