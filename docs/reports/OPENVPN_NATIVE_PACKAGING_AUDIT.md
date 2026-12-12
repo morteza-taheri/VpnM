@@ -3,7 +3,7 @@
 Date: 2026-12-12
 Repository: `morteza-taheri/VpnM`
 Audit branch: `audit/openvpn-module-wiring`
-Artifact inspected: Pro Debug APK from Android CI run `48942115477` (built from commit `93eac729d9e160b8ee2603e313bea53f7e324270`).
+Artifact inspected: Pro Debug APK from Android CI run `48939725053` (built from commit `9cf340817bae6769b5cf2790f1a3ada084831eb2`; artifact `vpnm-pro-debug-apk`, ID `16602795187`).
 Scope: APK native-library inventory and Java/JNI linkage. No native code or binaries changed.
 
 ## Executive summary
