@@ -890,7 +890,6 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
 
     public void signalusr1() {
         mResumeHandler.removeCallbacks(mResumeHoldRunnable);
-        mResumeHandler.removeCallbacks(mDeferredHoldReleaseRunnable);
         if (!mWaitingForRelease)
             managmentCommand("signal SIGUSR1\n");
         else
