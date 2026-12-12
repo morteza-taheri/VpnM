@@ -129,6 +129,9 @@ internal class SstpCallConnectNak : ControlPacket() {
 
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
+        if (givenNumAttribute < 1 || givenNumAttribute > buffer.remaining() / 12) {
+            throw ParsingDataUnitException()
+        }
 
         repeat(givenNumAttribute) {
             StatusInfo().also {
