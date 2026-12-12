@@ -47,7 +47,8 @@ new_end = """\tif (dst != NULL && dst_chars >= 1)
 \t}
 \treturn o;
 }
-#endif\t// __ANDROID__"""
+
+// Convert Android's UTF-32 wchar_t values to UTF-8"""
 if src.count(old_end) != 1:
     raise SystemExit(f"AndroidUtf8ToWide terminator anchor count: {src.count(old_end)}")
 src = src.replace(old_end, new_end, 1)
