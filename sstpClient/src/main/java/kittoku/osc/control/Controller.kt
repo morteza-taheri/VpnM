@@ -211,7 +211,7 @@ internal class Controller(
                             it.cancel()
                             incomingManager!!.unregisterMailbox(it)
                             if (!canContinueAfterIpv6cpSkip(bridge.PPP_IPv4_ENABLED)) {
-                                bridge.controlMailbox.send(
+                                failConnection(
                                     ControlMessage(
                                         Where.IPv6,
                                         Result.ERR_INVALID_ADDRESS,
