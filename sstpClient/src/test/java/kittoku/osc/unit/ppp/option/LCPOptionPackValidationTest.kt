@@ -48,7 +48,7 @@ class LCPOptionPackValidationTest {
     @Test
     fun acceptsValidChapAndUnknownOptions() {
         val parsed = parse(byteArrayOf(3, 5, 0xC2.toByte(), 0x23, 0x81.toByte(), 99, 2))
-        assertEquals(0xC223, parsed.authOption?.protocol?.toInt())
+        assertEquals(0xC223, parsed.authOption?.protocol?.toInt()?.and(0xFFFF))
         assertEquals(1, parsed.authOption?.holder?.size)
         assertEquals(1, parsed.unknownOptions.size)
         assertEquals(99.toByte(), parsed.unknownOptions.single().type)
