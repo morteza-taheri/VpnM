@@ -11,6 +11,8 @@ internal abstract class Option : DataUnit() {
 
     protected val headerSize = 2
     protected var givenLength = 0
+    internal val declaredLength: Int
+        get() = givenLength
 
     protected open fun readHeader(buffer: ByteBuffer) {
         if (buffer.remaining() < headerSize) {
@@ -98,7 +100,7 @@ internal abstract class OptionPack(private val givenLength: Int) : DataUnit() {
 
             // Every option must consume exactly its declared length. This also
             // prevents zero-progress loops and fixed-size option overreads.
-            if (consumed <= 0 || consumed != option.length || consumed > remaining) {
+            if (consumed <= 0 || consumed != option.declaredLength || consumed != option.length || consumed > remaining) {
                 throw ParsingDataUnitException()
             }
 
