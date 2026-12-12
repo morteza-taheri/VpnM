@@ -26,6 +26,13 @@ internal data class EAPMSCHAPV2Message(
  * Parses the inner MS-CHAPv2 packet carried by an EAP-MSCHAPv2 type-data field.
  * Its embedded length includes the four-byte MS-CHAPv2 header.
  */
+internal fun buildEAPMSCHAPV2SuccessResponse(identifier: Byte): ByteArray = byteArrayOf(
+    CHAP_CODE_SUCCESS,
+    identifier,
+    0,
+    PPP_HEADER_SIZE.toByte()
+)
+
 internal fun parseEAPMSCHAPV2Message(typeData: ByteArray): EAPMSCHAPV2Message? {
     if (typeData.size < PPP_HEADER_SIZE) return null
 
@@ -109,7 +116,7 @@ internal class EAPMSAuthClient(bridge: SharedBridge) : EAPClient(bridge) {
                     EAPResponse().also {
                         it.id = request.id
                         it.type = EAP_TYPE_MS_AUTH
-                        it.typeData = ByteArray(1) { CHAP_CODE_SUCCESS }
+                        it.typeData = buildEAPMSCHAPV2SuccessResponse(challengeID)
                         bridge.sslTerminal!!.send(it.toByteBuffer())
                     }
                 } else {
