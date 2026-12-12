@@ -20,6 +20,9 @@ import java.net.InetAddress
 import java.nio.ByteBuffer
 
 
+internal fun shouldConfigureIPv6(ipv6Enabled: Boolean, ipv6cpNegotiated: Boolean): Boolean =
+    ipv6Enabled && ipv6cpNegotiated
+
 internal class IPTerminal(private val bridge: SharedBridge) {
     private var fd: ParcelFileDescriptor? = null
 
@@ -74,7 +77,7 @@ internal class IPTerminal(private val bridge: SharedBridge) {
 
         // IPv6 is optional: if the server never negotiated an IPv6CP
         // interface identifier, keep the connection IPv4-only instead of aborting.
-        if (bridge.PPP_IPv6_ENABLED && !bridge.currentIPv6.contentEquals(ByteArray(8))) {
+        if (shouldConfigureIPv6(bridge.PPP_IPv6_ENABLED, bridge.isIPv6Negotiated)) {
             ByteArray(16).also { // for link local addresses
                 "FE80".toHexByteArray().copyInto(it)
                 ByteArray(6).copyInto(it, destinationOffset = 2)
