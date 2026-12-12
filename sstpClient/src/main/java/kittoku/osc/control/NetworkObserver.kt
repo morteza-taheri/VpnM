@@ -139,6 +139,7 @@ internal class NetworkObserver(val bridge: SharedBridge) {
 
     private fun wipeStatus() {
         setStringPrefValue("", OscPrefKey.HOME_STATUS, bridge.prefs)
+        setStringPrefValue("", OscPrefKey.HOME_CONNECTED_IP, bridge.prefs)
     }
 
     @Synchronized
