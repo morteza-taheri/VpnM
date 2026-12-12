@@ -20,6 +20,9 @@ import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.currentCoroutineContext
+import kotlinx.coroutines.isActive
+import kotlinx.coroutines.joinAll
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.yield
@@ -74,6 +77,9 @@ internal const val SSL_REQUEST_INTERVAL = 10_000L
 
 internal class SSLTerminal(private val bridge: SharedBridge) {
     private val mutex = Mutex()
+    // SSLEngine is not thread-safe: serialize wrap/unwrap, but never hold this
+    // monitor while waiting for socket input.
+    private val engineLock = Any()
 
     private var socket: Socket? = null
     private lateinit var socketInputStream: InputStream
@@ -105,6 +111,10 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
             } catch (_: TimeoutCancellationException) {
                 closeSocketOnFailure()
                 bridge.controlMailbox.send(ControlMessage(Where.SSL, Result.ERR_TIMEOUT))
+            } catch (exception: Exception) {
+                // close() deliberately interrupts blocking socket I/O. Do not
+                // report that expected shutdown as a second connection failure.
+                if (currentCoroutineContext().isActive) throw exception
             }
         }
     }
@@ -502,7 +512,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
             buffer.position(buffer.limit())
             buffer.limit(buffer.capacity())
 
-            result = engine.unwrap(inboundBuffer, buffer)
+            result = synchronized(engineLock) { engine.unwrap(inboundBuffer, buffer) }
 
             when (result.status) {
                 SSLEngineResult.Status.OK -> {
@@ -566,7 +576,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
             while (true) {
                 outboundBuffer.clear()
 
-                result = engine.wrap(buffer, outboundBuffer)
+                result = synchronized(engineLock) { engine.wrap(buffer, outboundBuffer) }
                 if (result.status != SSLEngineResult.Status.OK) {
                     throw NotImplementedError(result.status.name)
                 }
@@ -588,8 +598,20 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
         }
     }
 
+    @Synchronized
     internal fun close() {
         jobInitialize?.cancel()
-        socket?.close()
+        val transportSocket = socket
+        socket = null
+        runCatching { transportSocket?.close() }
+    }
+
+    /**
+     * Cancel setup and wait until its coroutine has observed socket closure.
+     * Controller invokes this after stopping the data-plane workers.
+     */
+    internal suspend fun closeAndJoin() {
+        close()
+        jobInitialize?.join()
     }
 }
