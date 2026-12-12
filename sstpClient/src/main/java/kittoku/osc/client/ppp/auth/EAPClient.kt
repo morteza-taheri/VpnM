@@ -36,6 +36,9 @@ internal fun canSendEapNak(hasSentNonNakResponse: Boolean): Boolean =
 internal fun isEapAuthenticationMethodResponse(type: Byte): Boolean =
     (type.toInt() and 0xFF) >= 4
 
+internal fun canRespondToEapIdentity(hasSentMethodResponse: Boolean): Boolean =
+    !hasSentMethodResponse
+
 internal class EapResponseCache {
     private var lastRequest: ByteArray? = null
     private var lastResponse: ByteArray? = null
@@ -77,7 +80,11 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
                         }
 
                         when (received.type) {
-                            EAP_TYPE_IDENTITY -> sendIdentity(received)
+                            EAP_TYPE_IDENTITY -> {
+                                if (canRespondToEapIdentity(hasSentNonNakResponse)) {
+                                    sendIdentity(received)
+                                }
+                            }
                             EAP_TYPE_NOTIFICATION -> sendNotificationResponse(received)
                             EAP_TYPE_NAK -> {}
                             algorithm -> responseRequest(received)
