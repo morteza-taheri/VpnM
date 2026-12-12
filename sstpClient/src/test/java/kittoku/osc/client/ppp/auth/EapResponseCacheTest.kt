@@ -49,4 +49,10 @@ class EapResponseCacheTest {
         assertEquals(false, matchesEapResultIdentifier(8, 7))
         assertEquals(false, matchesEapResultIdentifier(7, null))
     }
+
+    @Test
+    fun allowsNakOnlyBeforeAnyNonNakResponse() {
+        assertEquals(true, canSendEapNak(false))
+        assertEquals(false, canSendEapNak(true))
+    }
 }
