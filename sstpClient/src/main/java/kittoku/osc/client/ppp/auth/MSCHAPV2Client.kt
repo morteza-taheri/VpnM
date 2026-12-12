@@ -18,7 +18,16 @@ internal fun isValidMSCHAPV2ServerChallenge(value: ByteArray): Boolean = value.s
 
 internal fun isValidMSCHAPV2SuccessMessage(message: ByteArray, expected: ByteArray): Boolean {
     if (expected.size != 42 || message.size < expected.size) return false
-    if (!message.copyOfRange(0, expected.size).contentEquals(expected)) return false
+    if (message[0] != 'S'.code.toByte() || message[1] != '='.code.toByte()) return false
+
+    for (index in 2 until expected.size) {
+        val actual = message[index].toInt() and 0xFF
+        val normalized = if (actual in 'a'.code..'f'.code) actual - 32 else actual
+        if (normalized != (expected[index].toInt() and 0xFF)) return false
+        if (actual !in '0'.code..'9'.code && actual !in 'A'.code..'F'.code && actual !in 'a'.code..'f'.code) {
+            return false
+        }
+    }
     if (message.size == expected.size) return true
     if (message.size <= expected.size + 3) return false
 
