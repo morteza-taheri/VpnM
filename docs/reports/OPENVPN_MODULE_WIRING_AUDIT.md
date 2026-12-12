@@ -37,9 +37,9 @@ Scope includes the vendored OpenVPN-for-Android implementation in `vpnLib/` (REA
 
 **Status: security policy review required.**
 
-Both manual `DetailActivity` and Auto Mode inspect `VpnProfile.mServerIdentityWarning`, but the current behavior logs a warning (and manual UI displays a toast) and proceeds to connect. This may be a deliberate compatibility trade-off for VPN Gate profiles, but it means the user can establish a TLS tunnel without a server-role/name identity check when the parsed profile lacks those directives.
+Both manual `DetailActivity` and Auto Mode inspect `VpnProfile.mServerIdentityWarning`, but the current behavior logs a warning (and manual UI displays a toast) and proceeds to connect. Source trace confirms the parser maps `remote-cert-tls server` to `mExpectTLSCert`, `verify-x509-name` / `tls-remote` to name-check fields, and `peer-fingerprint` to fingerprint pinning. The warning is raised when a non-static-key TLS profile has none of those server identity checks. This does **not** by itself prove CA-chain validation is disabled; it means a certificate chaining to the configured CA may be accepted without checking that it represents a VPN server or the intended server identity. Manual flow displays a warning toast and continues; Auto Mode only logs and continues.
 
-**Required correction:** classify profile trust states explicitly; verify what VPN Gate actually publishes and whether CA validation remains enforced; decide which profiles may connect with a warning, which require explicit user acknowledgement, and which must fail closed. Do not silently disable CA checks or fabricate a hostname match. Add parser/profile security fixtures for each state.
+**Disposition:** keep this as a security-policy decision, not an automatic parser rewrite. Before enforcing a gate, capture real VPN Gate TCP/UDP profiles and test whether they carry CA material and server-role/name constraints. Define explicit trust states (CA+server role, CA+name, fingerprint-pinned, CA-only, and no-CA/invalid), then decide which may connect, require acknowledgement, or fail closed. Never fabricate a hostname or disable CA validation to make a profile pass. Add parser fixtures and manual/Auto Mode tests for every state.
 
 ### OVN-03 — Native library inventory has an unresolved `osslutil` reference
 
@@ -67,7 +67,9 @@ Existing tests cover profile transport transforms, VPN Gate auth defaults, downl
 
 **Status: architecture review required.**
 
-`app/src/main/res/xml/network_security_config.xml` permits cleartext at the platform base-config level. The comments state that collector clients enforce a mirror allowlist in code and the `HttpFetcher` raw-socket path validates discovered mirrors. `OpenVpnProfileDownloader` defaults to `OkHttpFetcher`, so it shares this transport architecture. Verify every caller and redirect hop, especially profile-download URLs, and prove no untrusted host can use the permissive platform setting outside the guarded collector path. Preserve HTTP mirror compatibility only where required and keep credentials/configuration protected from downgrade or redirect leakage.
+`app/src/main/res/xml/network_security_config.xml` permits cleartext at the platform base-config level. The collector path is more constrained than the XML suggests: `collectorClientBuilder()` installs `CleartextMirrorInterceptor`, disables automatic redirects, and `HttpFetcher.execute()` checks each redirect; the raw-socket exception is entered only when `SourceUrl.forMirror(...)` validates a discovered mirror, and its redirect path requires HTTP and the exact same host and port. `OpenVpnProfileDownloader` defaults to `OkHttpFetcher` and supplies the source-specific `RedirectPolicy`; it validates the final URL again before accepting a downloaded profile. This materially reduces the risk inside the known collector path.
+
+**Residual risk:** Android's base-config remains globally permissive for every other app HTTP stack that does not use these guarded classes. The raw-socket mirror path also intentionally bypasses OkHttp interceptors; its safety depends on `SourceUrl` validation and same-authority redirect checks remaining intact. Complete a repository-wide inventory of URLConnection/OkHttp/third-party clients and add a test proving profile URLs cannot escape their source-specific redirect authority. Do not replace the rotating-mirror exception with a static host allowlist that breaks mirror discovery.
 
 
 ### OVN-07 — `.gitmodules` declares `vpnLib` as a submodule, but the current tree vendors it as a normal directory
@@ -99,7 +101,7 @@ Important local changes must be preserved during any upstream refresh: `ConfigPa
 
 Commit: `ed37ffd155edc6c380ea71be3c3565aa0d845902`.
 
-**Verification still required:** Android CI/build, Android 12+ background keepalive test, and a foreground/manual start regression test proving normal connection startup is unchanged. No CI run was returned for this push commit at audit time.
+**Verification:** Android CI/build passed for commit `e38a763bfff3e918e42a7358fa69ae5ba5e13aec` (run [48891186951](https://github.com/morteza-taheri/VpnM/actions/runs/48891186951)); unit tests, instrumentation-test compilation, Pro Debug APK, ARM64-compatible Pro Debug APK, Pro Release APK, signed ARM64-compatible Pro APK and native build steps all succeeded. The later `0aa7176952f8be05efed7c396d821a47de920db9` commit only cleans report formatting and has a separate CI run pending at the time of this update. Android 12+ background keepalive and foreground/manual start behavior still require device testing.
 
 
 
