@@ -70,7 +70,7 @@ private const val MAX_HTTP_HEADER_BYTES = 16 * 1024
  * stretching setup forever. 45s leaves room for the 10s connect, the 10s
  * handshake and a few HTTP round-trips on a slow mobile link.
  */
-private const val SETUP_DEADLINE_MS = 45_000L
+internal const val SETUP_DEADLINE_MS = 45_000L
 
 /** Fail closed instead of issuing a zero-length socket read or retrying an
  * unwrap forever when a TLS record cannot fit in the provider-sized buffer. */
@@ -86,6 +86,16 @@ internal fun requireTlsReadCapacity(buffer: ByteBuffer): Int {
 
 internal fun isSetupDeadlineExceeded(deadlineNanos: Long, nowNanos: Long): Boolean =
     deadlineNanos > 0L && nowNanos >= deadlineNanos
+
+internal fun setupReadTimeoutMillis(deadlineNanos: Long, nowNanos: Long): Int? {
+    if (deadlineNanos <= 0L) return null
+    val remainingNanos = deadlineNanos - nowNanos
+    if (remainingNanos <= 0L) {
+        throw SocketTimeoutException("SSTP setup exceeded its absolute deadline")
+    }
+    val remainingMillis = (remainingNanos - 1L) / 1_000_000L + 1L
+    return remainingMillis.coerceAtMost(HANDSHAKE_TIMEOUT_MS.toLong()).toInt()
+}
 
 
 /**
@@ -131,7 +141,7 @@ internal class PendingApplicationData {
     }
 }
 
-internal const val SSL_REQUEST_INTERVAL = 10_000L
+internal const val SSL_REQUEST_INTERVAL = SETUP_DEADLINE_MS + 5_000L
 
 internal class SSLTerminal(private val bridge: SharedBridge) {
     private val mutex = Mutex()
@@ -157,9 +167,8 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
     private var setupDeadlineNanos: Long = 0L
 
     private fun checkSetupDeadline() {
-        if (isSetupDeadlineExceeded(setupDeadlineNanos, System.nanoTime())) {
-            throw SocketTimeoutException("SSTP setup exceeded its absolute deadline")
-        }
+        val timeout = setupReadTimeoutMillis(setupDeadlineNanos, System.nanoTime()) ?: return
+        socket?.soTimeout = timeout
     }
 
     private val doUseProxy = getBooleanPrefValue(OscPrefKey.PROXY_DO_USE_PROXY, bridge.prefs)
@@ -683,6 +692,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
 
                     inboundBuffer.slide()
                     val readCapacity = requireTlsReadCapacity(inboundBuffer)
+                    checkSetupDeadline()
 
                     try {
                         val readSize = socketInputStream.read(
@@ -700,6 +710,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
                                 "peer closed the connection during the TLS read",
                             )
                         }
+                        checkSetupDeadline()
                         inboundBuffer.limit(inboundBuffer.limit() + readSize)
                     } catch (_: SocketTimeoutException) {
                         // Preserve the partial encrypted record and return
