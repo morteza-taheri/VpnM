@@ -280,3 +280,17 @@ Implemented on `audit/sstp-module-wiring`:
 - Added `LCPChapOptionValidationTest` for zero-, one- and two-octet fields.
 
 This is a targeted hardening change. It does not yet establish full LCP parser safety: malformed option lengths and truncated option payloads must also be fuzzed at the frame/option parser boundary, because those are decoded before LCPClient policy handling.
+
+## Seventh-pass implementation: bounded PPP/LCP option parsing
+
+The previous LCP CHAP validation ran after option decoding, leaving malformed option headers and lengths able to fail earlier in the parser. This pass hardens that lower boundary:
+
+- Option headers now require two available bytes, the expected option type, a declared length of at least two bytes, and a payload fully contained in the current bounded frame.
+- Option packs reject negative/oversized declared lengths, truncated one-byte tails, and options that make no forward progress or consume a different number of bytes than their declared/decoded length.
+- Unknown options remain supported when their declared payload is complete.
+- LCP MRU options must have their exact four-byte wire length; LCP authentication options must include the complete two-byte protocol field before any read.
+- Malformed wire input now raises the module's ordinary `ParsingDataUnitException`, allowing the existing incoming parser error path to report a protocol parsing failure instead of relying on `AssertionError`.
+
+Added JVM coverage for empty option lists, zero/one-byte option lengths, oversized and truncated options, malformed MRU/authentication options, and a valid CHAP option followed by a valid unknown option.
+
+This pass deliberately does not yet claim every PPP frame parser is hardened. The common PPP frame header and the individual PAP/CHAP/EAP/IPCP/IPv6CP option decoders still need the same bounded-length review. The current CI run must pass before this parser change is considered verified.
