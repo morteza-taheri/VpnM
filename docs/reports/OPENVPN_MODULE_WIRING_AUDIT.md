@@ -511,3 +511,62 @@ child process is explicitly terminated so stdout closure can release the reader.
 connect; stop while stdout is idle; replace an active session; confirm process
 PID disappearance, reader-thread termination, and no stale completion callback
 tearing down the replacement session.
+
+
+---
+
+## وضعیت تجمیعی ممیزی و CI — 2026-12-12
+
+**آخرین شاخه ممیزی:** `audit/openvpn-module-wiring`  
+**آخرین commit بررسی‌شده:** `e670506e0e53d5edeaa5f935e14d1033a87bb95b`  
+**وضعیت CI:** موفق — اجرای #1662، شناسه `49012842314`  
+**اجرای قبلی:** #1652، شناسه `49011974230` نیز موفق است.
+
+### شواهد CI روی آخرین commit
+
+اجرای #1662 دقیقاً روی SHA بالا انجام شده و نتیجه workflow برابر `success` است. Job اصلی `build-pro` نیز موفق شده است. مراحل زیر با موفقیت خاتمه یافته‌اند:
+
+- Unit tests
+- Split-routing and SoftEther unit tests
+- Compile app Android instrumentation tests
+- Compile SoftEther Android instrumentation tests
+- Assemble installable Pro Debug APK
+- Build ARM64-compatible Pro Debug APK for Android 8+
+- Assemble Pro Release APK
+- Build signed ARM64-compatible Pro Release APK
+- Upload Pro APK و artifactهای مربوط
+
+مراحل انتشار Release و ساخت AAB در این workflow طبق تنظیمات فعلی Skip شده‌اند؛ این موارد شکست محسوب نمی‌شوند.
+
+### اصلاحات اخیر که اکنون از CI عبور کرده‌اند
+
+- **OVN-17:** انتظار برای خاتمه Thread دیگر در حالی که `mProcessLock` قفل است انجام نمی‌شود؛ Thread و Runner ابتدا snapshot می‌شوند و انتظار خارج از قفل صورت می‌گیرد.
+- **OVN-18:** callback وضعیت Orbot در برابر Intent یا Extras تهی ایمن شده است.
+- **OVN-19:** ثبت Receiver در Main Looper در برابر پایان نشست و لغو مجوز با قفل مشترک هماهنگ شده است؛ teardown همان Receiver را به‌صورت idempotent حذف می‌کند.
+- **OVN-20:** callbackهای دیررس پاسخ Challenge و پیام Custom Control از یک snapshot از Management استفاده می‌کنند و پس از بازنشسته شدن آن، ارسال انجام نمی‌دهند.
+- **OVN-21:** توقف اجباری OpenVPN 2 علاوه بر توقف Thread جاوا، پردازش فرزند را از طریق `stopProcess()` خاتمه می‌دهد. انتظار برای خروج پردازش/بسته‌شدن stdout پیش از interrupt کردن Reader انجام می‌شود؛ مسیر Runnerهای دیگر نیز انتظار محدود دارد. هیچ انتظار یا destroy پردازشی زیر `mProcessLock` انجام نمی‌شود.
+
+**اصلاح توضیح OVN-21:** ترتیب نهایی پیاده‌سازی این است که برای OpenVPN 2 ابتدا `stopProcess()` اجرا می‌شود، سپس به Thread فرصت خروج طبیعی داده می‌شود و فقط در صورت زنده ماندن، interrupt و انتظار کوتاه دوم اعمال می‌شود. بنابراین توصیف قدیمی‌تر OVN-21 که از interrupt فوری Reader صحبت می‌کند، با کد نهایی جایگزین می‌شود.
+
+### مواردی که CI نمی‌تواند تأیید کند
+
+موارد زیر همچنان به بررسی سیاست محصول، منبع native یا اجرای واقعی روی دستگاه نیاز دارند و نباید به‌عنوان PASS اعلام شوند:
+
+1. **PROTECTFD و طبقه‌بندی شکست محلی در Auto Mode:** نتیجه شکست `VpnService.protect()` باید از ردشدن سرور تفکیک شود؛ مسیر کامل native-to-controller و آزمون عدم ثبت server rejection / wedge هنوز نیازمند تکمیل است.
+2. **سیاست اعتماد به گواهی و هویت سرور:** تصمیم امنیتی محصول لازم است؛ تغییر خودکار رفتار می‌تواند سازگاری با سرورهای فعلی را بشکند.
+3. **Cleartext HTTP و Network Security Config:** باید دامنه‌ها و نیازهای واقعی منابع دریافت پروفایل، از جمله mirrorهای VPN Gate، پیش از محدودسازی بررسی شوند.
+4. **منبع و زنجیره ساخت native:** باینری‌های OpenVPN در APK با نسخه pin شده و blobهای مخزن تطبیق داده شده‌اند؛ این تطبیق به‌تنهایی بازتولیدپذیری کامل build را ثابت نمی‌کند.
+5. **PROTECTFD native و مدیریت descriptor:** رفتار کامل native بدون سورس و ابزار ساخت متناظر قابل اثبات نیست.
+6. **IPv6، مسیرهای exclude و نشت ترافیک:** نیازمند تست روی دستگاه و شبکه واقعی است.
+7. **OpenVPN 3:** پیاده‌سازی قابل استفاده در این درخت سورس موجود/فعال نیست؛ `VpnProfile.doUseOpenVPN3()` مقدار false می‌دهد. پشتیبانی OpenVPN 3 تأیید نشده است.
+8. **Receiver و lifecycle:** تست‌های instrumentation در CI کامپایل شده‌اند، اما raceهای ثبت/حذف Receiver، قطع سریع، لغو مجوز و جایگزینی نشست هنوز باید روی Android واقعی اجرا شوند.
+
+### نتیجه ممیزی
+
+- **Static/source audit و اصلاحات Java انجام‌شده:** تکمیل‌شده در محدوده موارد ثبت‌شده.
+- **CI/build/test خودکار روی آخرین commit:** PASS.
+- **تأیید runtime روی دستگاه:** باز؛ انجام‌نشده در این ممیزی.
+- **تأیید سیاست امنیتی، native provenance کامل و PROTECTFD end-to-end:** باز و نیازمند شواهد/تصمیم جداگانه.
+- **آمادگی برای جایگزینی موتور فعال یا ادعای تأیید کامل OpenVPN:** تأیید نمی‌شود تا موارد باز بالا بسته و تست دستگاه ثبت شوند.
+
+این ممیزی فقط روی شاخه `audit/openvpn-module-wiring` انجام شده است؛ هیچ merge به `main`، تغییری در شاخه `feature/softether-native-engine` یا جایگزینی موتور فعال انجام نشده است.
