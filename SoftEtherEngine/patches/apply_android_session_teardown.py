@@ -21,10 +21,10 @@ def replace_exactly_once(source: str, old: str, new: str, label: str) -> str:
     return source.replace(old, new, 1)
 
 
-def patch_source(source: str) -> str:
+def patch_connect_failure(source: str) -> str:
     # Startup failure after VLanAndroidStart() partially created its worker:
     # keep SESSION/PacketAdapter alive until VLanAndroidFree() joins that worker.
-    source = replace_exactly_once(
+    return replace_exactly_once(
         source,
         """\t\tStopSession(s);
 \t\tReleaseSession(s);
@@ -41,10 +41,12 @@ def patch_source(source: str) -> str:
         "nativeConnect VLan-start failure teardown",
     )
 
+
+def patch_disconnect(source: str) -> str:
     # Normal disconnect uses the same dependency order. Keep g_lock held as in
     # upstream so getters cannot observe a half-destroyed bridge; g_v is cleared
     # before teardown, making duplicate disconnect calls harmless.
-    source = replace_exactly_once(
+    return replace_exactly_once(
         source,
         """\t// Wake a pending DHCP wait in the pump thread before touching the session
 \tVLanAndroidAbortDhcp(v);
@@ -95,7 +97,10 @@ def patch_source(source: str) -> str:
 \t}""",
         "nativeDisconnect VLan/SESSION teardown",
     )
-    return source
+
+
+def patch_source(source: str) -> str:
+    return patch_disconnect(patch_connect_failure(source))
 
 
 def main() -> int:
