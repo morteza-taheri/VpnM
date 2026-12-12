@@ -54,6 +54,18 @@ class ControlPacketBoundsTest {
         }
     }
 
+
+    @Test
+    fun statusInfoRequiresZeroReservedBytes() {
+        val valid = byteArrayOf(0, 2, 0, 12, 0, 0, 0, 0, 0, 0, 0, 0)
+        StatusInfo().read(ByteBuffer.wrap(valid))
+
+        val invalid = valid.copyOf().also { it[4] = 1 }
+        assertThrows(ParsingDataUnitException::class.java) {
+            StatusInfo().read(ByteBuffer.wrap(invalid))
+        }
+    }
+
     @Test
     fun rejectsStatusInfoOutsidePermittedLength() {
         assertThrows(ParsingDataUnitException::class.java) {
