@@ -286,8 +286,7 @@ internal class Controller(
 
     private fun isStaleIpv6cpLeftover(received: ControlMessage): Boolean {
         return received.from == Where.IPV6CP ||
-            received.from == Where.IPV6CP_IDENTIFIER ||
-            (received.from == Where.PPP && received.result == Result.ERR_PROTOCOL_REJECTED)
+            received.from == Where.IPV6CP_IDENTIFIER
     }
 
     private enum class Ipv6cpOutcome {
@@ -313,9 +312,10 @@ internal class Controller(
         }
 
         val isIpv6cpFailure =
-            (received.from == Where.IPV6CP && received.result == Result.ERR_COUNT_EXHAUSTED) ||
-                (received.from == Where.IPV6CP_IDENTIFIER && received.result == Result.ERR_OPTION_REJECTED) ||
-                (received.from == Where.PPP && received.result == Result.ERR_PROTOCOL_REJECTED)
+            (received.from == Where.IPV6CP &&
+                (received.result == Result.ERR_COUNT_EXHAUSTED ||
+                    received.result == Result.ERR_PROTOCOL_REJECTED)) ||
+                (received.from == Where.IPV6CP_IDENTIFIER && received.result == Result.ERR_OPTION_REJECTED)
 
         if (isIpv6cpFailure) {
             return Ipv6cpOutcome.SKIPPED
