@@ -268,3 +268,15 @@ The existing MS-CHAPv2 unit test validates only that the server challenge has ex
 ### Status
 
 This pass adds findings and test requirements to the audit report only. It does not alter production behavior. The last verified CI run for commit `bbef7d3240b7d96f5aae31f31498056be4de58a1` completed successfully. The next implementation pass should prioritize deterministic RFC 2759 tests and controlled handling of malformed LCP authentication options, then add packet-parser property tests.
+
+
+## Sixth-pass implementation: malformed LCP CHAP algorithm option
+
+Implemented on `audit/sstp-module-wiring`:
+
+- Added `isValidChapAlgorithmField()`, requiring exactly one algorithm octet for CHAP authentication options.
+- `LCPClient.tryCreateServerReject()` now includes a malformed CHAP authentication option in Configure-Reject, preserving the original option order.
+- Removed the `NotImplementedError` path for malformed CHAP algorithm field lengths. Valid but unsupported algorithms continue through the existing authentication fallback/Configure-Nak negotiation path.
+- Added `LCPChapOptionValidationTest` for zero-, one- and two-octet fields.
+
+This is a targeted hardening change. It does not yet establish full LCP parser safety: malformed option lengths and truncated option payloads must also be fuzzed at the frame/option parser boundary, because those are decoded before LCPClient policy handling.
