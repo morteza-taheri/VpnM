@@ -220,11 +220,37 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                 pendingInput = processInput(pendingInput);
             }
         } catch (IOException e) {
-            if (!e.getMessage().equals("socket closed") && !e.getMessage().equals("Connection reset by peer"))
+            String message = e.getMessage();
+            if (!"socket closed".equals(message) && !"Connection reset by peer".equals(message))
                 VpnStatus.logException(e);
+        } finally {
+            // EOF, socket errors, and normal stop must all unregister this exact
+            // management session. Ancillary descriptors retain their existing owner.
+            synchronized (active) {
+                active.remove(this);
+            }
+            closeSocketQuietly(mSocket);
+            closeServerSocketQuietly(mServerSocket);
         }
-        synchronized (active) {
-            active.remove(this);
+    }
+
+    private void closeSocketQuietly(LocalSocket socket) {
+        if (socket == null)
+            return;
+        try {
+            socket.close();
+        } catch (IOException ignored) {
+            // The peer or stop path may already have closed it.
+        }
+    }
+
+    private void closeServerSocketQuietly(LocalServerSocket socket) {
+        if (socket == null)
+            return;
+        try {
+            socket.close();
+        } catch (IOException ignored) {
+            // The listener may already have been closed after accept().
         }
     }
 
