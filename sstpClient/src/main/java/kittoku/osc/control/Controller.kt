@@ -404,8 +404,12 @@ internal class Controller(
         pppClient?.cancel()
     }
 
-    private fun closeTerminals() {
-        bridge.sslTerminal?.close()
-        bridge.ipTerminal?.close()
+    private suspend fun closeTerminals() {
+        // Attempt both releases independently; one descriptor failure must not
+        // prevent the other terminal from being closed.
+        runCatching { bridge.sslTerminal?.closeAndJoin() }
+            .onFailure { Log.w("SSTPController", "Failed to close TLS terminal", it) }
+        runCatching { bridge.ipTerminal?.close() }
+            .onFailure { Log.w("SSTPController", "Failed to close TUN terminal", it) }
     }
 }
