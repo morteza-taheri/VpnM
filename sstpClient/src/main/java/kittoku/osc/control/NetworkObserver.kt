@@ -20,6 +20,11 @@ import java.net.InetAddress
 internal class NetworkObserver(val bridge: SharedBridge) {
     private val manager = bridge.service.getSystemService(ConnectivityManager::class.java)
     private val callback: ConnectivityManager.NetworkCallback
+    // Callbacks already queued on callbackThread may run while the controller
+    // is tearing down. Serialize publication with close() so an old VPN's
+    // summary can never overwrite the cleared state of a newer/disconnected one.
+    @Volatile
+    private var closed = false
     private val callbackThread = HandlerThread("network-callback").apply { start() }
     private val callbackHandler = Handler(callbackThread.looper)
 
@@ -62,7 +67,10 @@ internal class NetworkObserver(val bridge: SharedBridge) {
         }
     }
 
+    @Synchronized
     private fun updateSummary(properties: LinkProperties) {
+        if (closed) return
+
         val summary = mutableListOf<String>()
 
         // A VPN network callback can race controller startup/teardown.
@@ -133,7 +141,13 @@ internal class NetworkObserver(val bridge: SharedBridge) {
         setStringPrefValue("", OscPrefKey.HOME_STATUS, bridge.prefs)
     }
 
+    @Synchronized
     internal fun close() {
+        if (closed) return
+        // Mark closed while holding the same monitor as updateSummary().
+        // Already-posted callback work checks this flag before publishing.
+        closed = true
+
         try {
             manager.unregisterNetworkCallback(callback)
         } catch (_: IllegalArgumentException) {} // already unregistered
