@@ -294,3 +294,18 @@ The previous LCP CHAP validation ran after option decoding, leaving malformed op
 Added JVM coverage for empty option lists, zero/one-byte option lengths, oversized and truncated options, malformed MRU/authentication options, and a valid CHAP option followed by a valid unknown option.
 
 This pass deliberately does not yet claim every PPP frame parser is hardened. The common PPP frame header and the individual PAP/CHAP/EAP/IPCP/IPv6CP option decoders still need the same bounded-length review. The current CI run must pass before this parser change is considered verified.
+
+### Additional PPP frame-header validation
+
+The same exception-path issue existed one level below the option parser: the common PPP frame header used `assertAlways` for the SSTP DATA type, PPP HDLC/protocol fields and both declared lengths. Because `AssertionError` is not caught by the incoming parser's `catch (Exception)`, malformed control frames could bypass the intended `ERR_PARSING_FAILED` reporting path.
+
+The common PPP frame decoder now validates:
+- the complete fixed header is available;
+- the outer packet is SSTP DATA;
+- the declared SSTP frame length is at least the full PPP control header and exactly matches the bounded frame bytes;
+- the PPP HDLC header and expected protocol/code match;
+- the embedded PPP length equals the SSTP frame length minus the eight-byte SSTP/HDLC/protocol prefix.
+
+Invalid values raise `ParsingDataUnitException`. Added tests for a valid minimal LCP frame, truncated header, wrong SSTP packet type, too-short outer length and inconsistent embedded PPP length.
+
+This hardens the shared PPP control-frame boundary, but SSTP control-packet and attribute decoders still contain assertion-based validation and remain a separate follow-up. CI must pass on the latest branch head before this pass is marked verified.
