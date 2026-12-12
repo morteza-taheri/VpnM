@@ -23,6 +23,9 @@ The asynchronous legacy `PROTECTFD:` command branch has no response channel. The
 
 ### 2. Service status transport
 
+`VpnProfile.doUseOpenVPN3(Context)` in the audited source returns `false` unconditionally (comment: `Never use OpenVPN3`). Consequently the current app path always selects the classic OpenVPN 2 process and its `OpenVpnManagementThread`; the OpenVPN 3 management branch is not the active path for these profiles. The PROTECTFD findings therefore apply to the shipped/selected runtime path, not merely to a dormant compatibility branch.
+
+
 `OpenVPNService` starts a dedicated `OpenVpnManagementThread` for the classic OpenVPN core and registers itself as a `VpnStatus.StateListener`. `VpnStatus.updateStateString()` synchronously updates its process-wide last-state snapshot and invokes every registered state listener. This is a general connection-state channel, not an appropriate typed local-failure API: inserting a fabricated state string would alter global UI/service state and could be overwritten by the next native state message.
 
 ### 3. Auto Mode watcher and adapter
