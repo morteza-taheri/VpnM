@@ -72,6 +72,50 @@ private const val MAX_HTTP_HEADER_BYTES = 16 * 1024
  */
 private const val SETUP_DEADLINE_MS = 45_000L
 
+
+/**
+ * Holds TLS application bytes received after the SSTP HTTP response header.
+ * The HTTP parser and the SSTP frame parser share one ordered TLS stream; bytes
+ * beyond the header must be replayed before the next SSLEngine.unwrap().
+ */
+internal class PendingApplicationData {
+    private var pending: ByteBuffer? = null
+
+    fun store(source: ByteBuffer) {
+        if (!source.hasRemaining()) return
+        check(pending == null || pending?.hasRemaining() == false) {
+            "Unconsumed TLS application data would be overwritten"
+        }
+        pending = ByteBuffer.allocate(source.remaining()).also {
+            it.put(source)
+            it.flip()
+        }
+    }
+
+    /** Appends pending bytes to [destination] using receive()'s output contract. */
+    fun drainTo(destination: ByteBuffer): Int {
+        val source = pending ?: return 0
+        if (!source.hasRemaining()) {
+            pending = null
+            return 0
+        }
+
+        val start = destination.position()
+        destination.position(destination.limit())
+        destination.limit(destination.capacity())
+        val count = minOf(source.remaining(), destination.remaining())
+        val sourceLimit = source.limit()
+        source.limit(source.position() + count)
+        destination.put(source)
+        source.limit(sourceLimit)
+        destination.limit(destination.position())
+        destination.position(start)
+
+        if (!source.hasRemaining()) pending = null
+        return count
+    }
+}
+
 internal const val SSL_REQUEST_INTERVAL = 10_000L
 
 internal class SSLTerminal(private val bridge: SharedBridge) {
@@ -89,6 +133,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
     private lateinit var socketOutputStream: OutputStream
     private lateinit var inboundBuffer: ByteBuffer
     private lateinit var outboundBuffer: ByteBuffer
+    private val pendingApplicationData = PendingApplicationData()
 
     private lateinit var engine: SSLEngine
 
@@ -487,6 +532,9 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
         }
 
 
+        // Preserve any SSTP frame bytes coalesced with the HTTP response.
+        pendingApplicationData.store(buffer)
+
         socket!!.soTimeout = 1_000
         return true
     }
@@ -535,6 +583,18 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
     }
 
     internal fun receive(buffer: ByteBuffer): SSLEngineResult? {
+        // HTTP setup may already have decrypted the first SSTP frame(s).
+        // Replay those bytes before asking SSLEngine for more network data.
+        val pendingCount = pendingApplicationData.drainTo(buffer)
+        if (pendingCount > 0) {
+            return SSLEngineResult(
+                SSLEngineResult.Status.OK,
+                engine.handshakeStatus,
+                0,
+                pendingCount
+            )
+        }
+
         var startPayload: Int
         var result: SSLEngineResult
 
