@@ -142,3 +142,19 @@ Latest validation on commit `392dd6928b903a38ec6d97c86bc3719ccdaee36d`:
 - [Official API 29 arm64 sample probe](https://github.com/morteza-taheri/VpnM/actions/runs/48524336105): passed.
 
 These are build and isolated-test results only. They do not prove official JNI inclusion in VpnM, device loading, or end-to-end VPN connectivity.
+
+
+## Split native runtime initialization cleanup (2026-12-12)
+
+The CFG probe initializes the official runtime through three separate JNI boundaries: Mayaqua, Cedar, and the Cedar instance. A source audit found that the original release function returned immediately when the Cedar instance pointer was null. That left a partial-initialization gap: if startup stopped after Mayaqua initialization but before creating the Cedar instance, the release path did not call `FreeMayaqua()`.
+
+The disposable-upstream patch `patches/apply_android_runtime_lifecycle.py` now tracks successful Mayaqua and Cedar initialization independently. Release first destroys a created Cedar instance, then conditionally frees Cedar and Mayaqua in reverse initialization order, resetting each state flag. Repeated init/release calls are guarded. The patch is applied after the existing split-init JNI patch and fails closed if the pinned upstream anchors change.
+
+Host tests cover the patch's state guards, partial Mayaqua-only cleanup, reverse-order release and fail-closed source matching. The headless Android instrumentation matrix now exercises, in one process and without opening a network connection:
+
+1. Release without prior initialization.
+2. Complete Init → CFG smoke test → Release.
+3. Deliberate stop after Mayaqua initialization but before Cedar initialization, followed by Release.
+4. Two further complete Init → Release cycles.
+
+The instrumentation APK is built and uploaded by the official JNI POC workflow for both API 24 and API 29. A successful build or host patch test is not device-runtime evidence: the matrix still needs to be executed on an Android device/emulator and checked for crashes, native alerts and thread growth. No Session, TCP/TLS socket, VPN permission or TUN descriptor is created by these tests. The existing production SoftEther backend and `main` remain unchanged.
