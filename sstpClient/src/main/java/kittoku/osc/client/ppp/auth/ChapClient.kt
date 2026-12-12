@@ -4,15 +4,36 @@ import kittoku.osc.SharedBridge
 import kittoku.osc.unit.ppp.auth.ChapChallenge
 import kittoku.osc.unit.ppp.auth.ChapFrame
 import kittoku.osc.unit.ppp.auth.ChapMessageFrame
+import kittoku.osc.unit.ppp.auth.ChapResponse
+import java.nio.ByteBuffer
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 
+internal class ChapResponseCache {
+    private var lastChallenge: ByteArray? = null
+    private var lastResponse: ByteArray? = null
+
+    fun beginChallenge(challenge: ByteArray): ByteArray? {
+        if (lastChallenge?.contentEquals(challenge) == true) {
+            return lastResponse?.copyOf()
+        }
+        lastChallenge = challenge.copyOf()
+        lastResponse = null
+        return null
+    }
+
+    fun storeResponse(response: ByteArray) {
+        if (lastChallenge != null) lastResponse = response.copyOf()
+    }
+}
+
 internal abstract class ChapClient(protected val bridge: SharedBridge) {
     internal val mailbox = Channel<ChapFrame>(Channel.BUFFERED)
     protected var challengeID: Byte = 0
+    private val responseCache = ChapResponseCache()
     private var jobAuth: Job? = null
 
     internal fun launchJobAuth() {
@@ -20,8 +41,13 @@ internal abstract class ChapClient(protected val bridge: SharedBridge) {
             while (isActive) {
                 when(val received = mailbox.receive()) {
                     is ChapChallenge -> {
+                        val challengeBytes = received.toByteBuffer().array()
+                        val cachedResponse = responseCache.beginChallenge(challengeBytes)
+                        if (cachedResponse != null) {
+                            bridge.sslTerminal!!.send(ByteBuffer.wrap(cachedResponse))
+                            continue
+                        }
                         challengeID = received.id
-
                         responseChallenge(received)
                     }
 
@@ -35,7 +61,13 @@ internal abstract class ChapClient(protected val bridge: SharedBridge) {
         }
     }
 
-    protected abstract suspend fun responseChallenge(challenge: ChapChallenge)
+    protected suspend fun sendResponse(response: ChapResponse) {
+        val bytes = response.toByteBuffer().array()
+        responseCache.storeResponse(bytes)
+        bridge.sslTerminal!!.send(ByteBuffer.wrap(bytes.copyOf()))
+    }
+
+        protected abstract suspend fun responseChallenge(challenge: ChapChallenge)
 
     protected abstract suspend fun processResult(result: ChapMessageFrame)
 
