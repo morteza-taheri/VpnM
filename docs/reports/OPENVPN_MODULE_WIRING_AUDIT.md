@@ -144,6 +144,17 @@ This is inherited from the upstream `schwabe/ics-openvpn v0.7.65` implementation
 
 Relevant reference implementation/docs: OpenVPN Android integration contract (`doc/android.txt`), socket callback (`src/openvpn/socket.c`), and management callback return semantics (`src/openvpn/manage.c`). See also the vendored Java implementation in `vpnLib/src/main/java/de/blinkt/openvpn/core/OpenVpnManagementThread.java`.
 
+### OVN-14 — Underlying-network change detection uses a coarse legacy identity
+
+**Status: inherited upstream behavior; network-handover reliability risk; device verification required.**
+
+`vpnLib/src/main/java/de/blinkt/openvpn/core/DeviceStateReceiver.java` listens for `ConnectivityManager.CONNECTIVITY_ACTION` and obtains the active network through deprecated `getActiveNetworkInfo()`. It classifies a newly connected network as the same network when only `NetworkInfo.getType()` and `NetworkInfo.getExtraInfo()` match the previous values. It does not compare Android `Network` handles or validated transport/capability identity. The source even contains a disabled block that would have appended Wi-Fi BSSID/network ID, but that logic is commented out.
+
+The receiver forwards this boolean to `OpenVpnManagementThread.networkChange(sameNetwork)`. That method sends either `network-change samenetwork` or `network-change` to the OpenVPN engine. Per OpenVPN's Android integration notes, the distinction matters: without peer-id, a changed network causes a USR1 reconnect, while a same-network event primarily re-protects sockets. Two distinct underlying networks that reuse the same type and extra-info (e.g. same SSID/APN identity) can therefore be misclassified as unchanged and delay or prevent the expected reconnect.
+
+**Required correction:** on supported Android versions, track the active `Network` identity with `ConnectivityManager.NetworkCallback` and compare network handles plus relevant capabilities/transports; retain a carefully bounded compatibility path for older Android versions. Ensure transient loss/availability events are debounced without suppressing real handovers. Test Wi-Fi→mobile, mobile→Wi-Fi, Wi-Fi AP roam with same SSID, same-SSID different AP/network, cellular handover, no-network interval, and rapid flapping on Android 8/10/13/14+. Verify both peer-id and non-peer-id profiles. Do not infer network identity from SSID alone.
+
+
 ## Required trace matrix
 
 | Area | Required evidence |
