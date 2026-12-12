@@ -69,7 +69,7 @@ private fun addDESParity(bytes: ByteArray): ByteArray {
 }
 
 internal fun normalizeMSCHAPV2ChallengeUsername(username: String): String =
-    username.substringAfterLast('\\\\')
+    username.substringAfterLast(92.toChar())
 
 internal fun calculateMSCHAPV2ChallengeHash(
     peerChallenge: ByteArray,
