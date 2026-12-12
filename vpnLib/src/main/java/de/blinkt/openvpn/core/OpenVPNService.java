@@ -168,7 +168,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     private boolean mIsUserDisconnect = false;
     private boolean mWasConnected = false;
     private long mConnecttime;
-    private OpenVPNManagement mManagement;
+    private volatile OpenVPNManagement mManagement;
     /* Just use a static member as long as this is stateless */
     private DPC1Protocol accReceiver = new DPC1Protocol();
     private final IBinder mBinder = new IOpenVPNServiceInternal.Stub() {
@@ -320,13 +320,16 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     @Override
     public void onRevoke() {
         VpnStatus.logError(R.string.permission_revoked);
-        final OpenVPNManagement managment = mManagement;
-        // onRevoke can arrive before the management channel is initialised.
-        if (managment != null) {
-            mCommandHandler.post(() -> managment.stopVPN(false));
-        }
-
-        endVpnService();
+        final OpenVPNManagement management = mManagement;
+        // Serialize revocation with start/stop work. Ending the service before
+        // this callback runs could clear the active runner while it is still
+        // shutting down, or let a queued start race with permission revocation.
+        mCommandHandler.post(() -> {
+            if (management != null) {
+                management.stopVPN(false);
+            }
+            endVpnService();
+        });
     }
 
     // Compatibility callback for management implementations that do not expose
@@ -926,7 +929,10 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     public void onDestroy() {
         synchronized (mProcessLock) {
             if (mProcessThread != null) {
-                mManagement.stopVPN(true);
+                OpenVPNManagement management = mManagement;
+                if (management != null) {
+                    management.stopVPN(true);
+                }
             }
         }
 
