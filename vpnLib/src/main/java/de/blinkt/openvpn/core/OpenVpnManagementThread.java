@@ -57,9 +57,11 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     private final Runnable orbotStatusTimeOutRunnable = new Runnable() {
         @Override
         public void run() {
-            sendProxyCMD(Connection.ProxyType.SOCKS5, "127.0.0.1", Integer.toString(OrbotHelper.SOCKS_PROXY_PORT_DEFAULT), false);
             OrbotHelper.get(mOpenVPNService).removeStatusCallback(statusCallback);
-
+            if (!mShuttingDown) {
+                sendProxyCMD(Connection.ProxyType.SOCKS5, "127.0.0.1",
+                        Integer.toString(OrbotHelper.SOCKS_PROXY_PORT_DEFAULT), false);
+            }
         }
     };
     private OrbotHelper.StatusCallback statusCallback = new OrbotHelper.StatusCallback() {
@@ -83,8 +85,10 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         @Override
         public void onOrbotReady(Intent intent, String socksHost, int socksPort) {
             mResumeHandler.removeCallbacks(orbotStatusTimeOutRunnable);
-            sendProxyCMD(Connection.ProxyType.SOCKS5, socksHost, Integer.toString(socksPort), false);
             OrbotHelper.get(mOpenVPNService).removeStatusCallback(this);
+            if (!mShuttingDown) {
+                sendProxyCMD(Connection.ProxyType.SOCKS5, socksHost, Integer.toString(socksPort), false);
+            }
         }
 
         @Override
