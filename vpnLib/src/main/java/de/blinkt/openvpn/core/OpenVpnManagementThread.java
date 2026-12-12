@@ -41,13 +41,13 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     private OpenVPNService mOpenVPNService;
     private LinkedList<FileDescriptor> mFDList = new LinkedList<>();
     private volatile LocalServerSocket mServerSocket;
-    private boolean mWaitingForRelease = false;
+    private volatile boolean mWaitingForRelease = false;
     private long mLastHoldRelease = 0;
     private LocalSocket mServerSocketLocal;
     private int maxAccMessageSize = 1200;
 
-    private pauseReason lastPauseReason = pauseReason.noNetwork;
-    private PausedStateCallback mPauseCallback;
+    private volatile pauseReason lastPauseReason = pauseReason.noNetwork;
+    private volatile PausedStateCallback mPauseCallback;
     private volatile boolean mShuttingDown;
     private final Runnable mResumeHoldRunnable = () -> {
         if (!mShuttingDown && shouldBeRunning()) {
@@ -193,11 +193,13 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
      * @param cmd command to write to management socket
      * @return true if command have been sent
      */
-    public boolean managmentCommand(String cmd) {
+    public synchronized boolean managmentCommand(String cmd) {
         try {
-            if (mSocket != null && mSocket.getOutputStream() != null) {
-                mSocket.getOutputStream().write(cmd.getBytes());
-                mSocket.getOutputStream().flush();
+            LocalSocket socket = mSocket;
+            if (socket != null) {
+                java.io.OutputStream outputStream = socket.getOutputStream();
+                outputStream.write(cmd.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                outputStream.flush();
                 return true;
             }
         } catch (IOException e) {
