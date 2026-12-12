@@ -336,3 +336,30 @@ The 27 Android XML resource files and all four AndroidManifest files were review
 The required OpenVPN JNI packaging path is now verified by a successful CI run and direct ELF inspection of the resulting universal Debug APK for all four ABIs. The optional OpenSSL JNI surface has been removed from the in-repository Java wrapper and protected by a passing unit test. No native binaries or OpenVPN runtime behavior were modified.
 
 All changes remain on `audit/openvpn-module-wiring`. No PR or merge was created, and neither `main` nor `feature/softether-native-engine` was changed.
+
+
+### OpenVPN 2 runtime execution-path audit (2026-12-12)
+
+A source-level trace was started across `VPNLaunchHelper`, `LaunchVPN`, `OpenVPNService`, `OpenVPNThread`, and `OpenVpnManagementThread`. This section records findings for follow-up; it does not claim device-level reproduction.
+
+#### High-priority lifecycle finding: replacement-process marker is not wired
+
+In `OpenVPNService`, the field `mOpenVPNThread` is declared as a `Runnable` and is passed to `stopOldOpenVPNProcess(mManagement, mOpenVPNThread)` during a new connection start. A complete source scan of this class finds assignments only to `null` (field declaration and service teardown); the newly created `processThread` is not assigned to `mOpenVPNThread`. Consequently, the `setReplaceConnection()` call inside `stopOldOpenVPNProcess` is not reached for the previous process thread. In `OpenVPNThread.run()`, `mNoProcessExitStatus` therefore remains false and the old process thread can call `mService.openvpnStopped()` from its finally block while a replacement session is being started. This is a credible service-lifecycle race during server switching and should be fixed with a carefully synchronized ownership/identity model, not by a blind field assignment.
+
+#### Process-stop null-safety finding
+
+In `OpenVPNThread.startOpenVPNThreadArgs`, an `IOException` from `ProcessBuilder.start()` is caught and the catch block calls `stopProcess()`. `stopProcess()` unconditionally calls `mProcess.destroy()`, although `mProcess` is still null if process creation failed. This can replace the original launch error with a `NullPointerException`. The same method is also called after stream-read errors, where the process may already have exited. Add null-safe, idempotent process termination and preserve the original failure as the primary diagnostic.
+
+#### Management-thread cleanup finding
+
+In `OpenVpnManagementThread.run()`, the EOF branch returns directly from inside the try block, while removal from the static `active` vector occurs after the try/catch rather than in a `finally` block. The EOF path therefore skips removal and can leave a stale management-thread entry. The IOException handler also dereferences `e.getMessage()` without a null check. Cleanup should be moved to `finally`, closing owned socket resources and removing the instance exactly once; exception classification should be null-safe.
+
+#### Follow-up verification required before code changes
+
+- Trace and test rapid profile/server replacement, including old-process exit racing with new-session initialization.
+- Test executable-launch failure (missing/unexecutable binary) and verify the original IOException is retained without a secondary NPE.
+- Test management-socket EOF, peer reset, and null-message IOException; verify no stale entries remain in the active registry.
+- Review management protocol framing and ancillary FD ownership before changing socket handling.
+- Add deterministic JVM tests around extracted lifecycle/cleanup helpers where feasible; reserve actual VPN/TUN and descriptor-passing validation for Android instrumentation or physical devices.
+
+These findings are isolated to the OpenVPN 2 runtime lifecycle and management path. No runtime code was changed as part of this source-audit pass.
