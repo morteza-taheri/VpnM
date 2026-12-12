@@ -374,6 +374,7 @@ internal class Controller(
             // Join it before closing those mailboxes to prevent sends racing
             // with Channel.close() during disconnect/reconnect.
             incomingManager?.cancelAndJoin()
+            outgoingManager?.cancelAndJoin()
             cancelClients()
 
             closeTerminals()
@@ -404,7 +405,6 @@ internal class Controller(
         ipv6cpClient?.cancel()
         sstpClient?.cancel()
         pppClient?.cancel()
-        outgoingManager?.cancel()
     }
 
     private fun closeTerminals() {
