@@ -117,9 +117,8 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         // Could take a while to open connection
         int tries = 8;
 
-        String socketName = (c.getCacheDir().getAbsolutePath() + "/" + "mgmtsocket");
-        // The mServerSocketLocal is transferred to the LocalServerSocket, ignore warning
-
+        String socketName = c.getCacheDir().getAbsolutePath() + "/mgmtsocket";
+        // On success, ownership of this descriptor is transferred to LocalServerSocket.
         mServerSocketLocal = new LocalSocket();
 
         while (tries > 0 && !mServerSocketLocal.isBound()) {
@@ -127,25 +126,55 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                 mServerSocketLocal.bind(new LocalSocketAddress(socketName,
                         LocalSocketAddress.Namespace.FILESYSTEM));
             } catch (IOException e) {
-                // wait 300 ms before retrying
+                tries--;
+                if (tries == 0) {
+                    VpnStatus.logException("Could not bind management socket after retries", e);
+                    closeUntransferredManagementSocket();
+                    return false;
+                }
+
                 try {
                     //noinspection BusyWait
                     Thread.sleep(300);
-                } catch (InterruptedException ignored) {
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    closeUntransferredManagementSocket();
+                    return false;
                 }
-
             }
-            tries--;
+        }
+
+        // Never construct a server socket from an unbound/invalid descriptor.
+        if (!mServerSocketLocal.isBound()) {
+            VpnStatus.logError("Could not bind OpenVPN management socket");
+            closeUntransferredManagementSocket();
+            return false;
         }
 
         try {
-
             mServerSocket = new LocalServerSocket(mServerSocketLocal.getFileDescriptor());
             return true;
         } catch (IOException e) {
             VpnStatus.logException(e);
+            closeUntransferredManagementSocket();
+            return false;
         }
-        return false;
+    }
+
+    /**
+     * Closes the LocalSocket only while its descriptor has not been transferred
+     * to a LocalServerSocket.
+     */
+    private void closeUntransferredManagementSocket() {
+        LocalSocket socket = mServerSocketLocal;
+        mServerSocketLocal = null;
+        if (socket != null) {
+            try {
+                socket.close();
+            } catch (IOException ignored) {
+                // Best-effort cleanup after a failed bind/server-socket setup.
+            }
+        }
     }
 
     /**
