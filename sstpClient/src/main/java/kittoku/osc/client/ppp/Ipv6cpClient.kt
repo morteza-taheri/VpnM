@@ -33,6 +33,7 @@ internal class Ipv6cpClient(bridge: SharedBridge) : ConfigClient<Ipv6cpConfigure
     private val random = SecureRandom()
     private var lastPeerNakSuggestion: ByteArray? = null
     private var lastPeerRequestIdentifier: ByteArray? = null
+    private var lastPeerRequestId: Byte? = null
     private var lastPeerRequestWasMissingIdentifier = false
     private var lastPeerRequestNakSuggestion: ByteArray? = null
     private var peerOmittedIdentifierNakSent = false
@@ -80,9 +81,10 @@ internal class Ipv6cpClient(bridge: SharedBridge) : ConfigClient<Ipv6cpConfigure
         if (peerIdentifier == null) {
             // RFC 5072 §4.1: suggest an IID once when the peer omits the option.
             // If its next Configure-Request still omits it, assume no support.
-            if (peerOmittedIdentifierNakSent) return null
+            if (peerOmittedIdentifierNakSent && request.id != lastPeerRequestId) return null
             peerOmittedIdentifierNakSent = true
             lastPeerRequestIdentifier = null
+            lastPeerRequestId = request.id
             lastPeerRequestWasMissingIdentifier = true
             val suggestion = lastPeerRequestNakSuggestion
                 ?: createFreshLocalIdentifier(listOf(bridge.currentIPv6)).also {
@@ -95,6 +97,7 @@ internal class Ipv6cpClient(bridge: SharedBridge) : ConfigClient<Ipv6cpConfigure
             lastPeerRequestIdentifier?.contentEquals(peerIdentifier) == true
         if (isValidPppPeerInterfaceIdentifier(peerIdentifier, bridge.currentIPv6)) {
             lastPeerRequestIdentifier = peerIdentifier.copyOf()
+            lastPeerRequestId = request.id
             lastPeerRequestWasMissingIdentifier = false
             lastPeerRequestNakSuggestion = null
             return null
@@ -108,6 +111,7 @@ internal class Ipv6cpClient(bridge: SharedBridge) : ConfigClient<Ipv6cpConfigure
             listOf(bridge.currentIPv6, peerIdentifier)
         ).also {
             lastPeerRequestIdentifier = peerIdentifier.copyOf()
+            lastPeerRequestId = request.id
             lastPeerRequestWasMissingIdentifier = false
             lastPeerRequestNakSuggestion = it.copyOf()
         }
