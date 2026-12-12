@@ -551,8 +551,12 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
                 }
 
                 SSLEngineResult.Status.CLOSED -> {
-                    // A peer's TLS close_notify is an orderly end of the
-                    // encrypted stream, not an unsupported engine condition.
+                    // Conscrypt may return the final application bytes together
+                    // with close_notify. Deliver those bytes first; the next
+                    // receive() observes CLOSED with no payload and ends cleanly.
+                    if (result.bytesProduced() > 0) {
+                        break
+                    }
                     throw java.io.EOFException("peer closed the TLS session")
                 }
 
