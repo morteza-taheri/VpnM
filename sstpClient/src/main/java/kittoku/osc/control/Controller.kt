@@ -121,6 +121,7 @@ internal class Controller(
 
 
             LCPClient(bridge).also {
+                lcpClient = it
                 incomingManager!!.registerMailbox(it)
                 it.launchJobNegotiation()
 
@@ -135,6 +136,7 @@ internal class Controller(
             val authTimeout = getIntPrefValue(OscPrefKey.PPP_AUTH_TIMEOUT, bridge.prefs) * 1000L
             when (bridge.currentAuth) {
                 AUTH_PROTOCOl_PAP -> PAPClient(bridge).also {
+                    papClient = it
                     incomingManager!!.registerMailbox(it)
                     it.launchJobAuth()
 
@@ -174,6 +176,7 @@ internal class Controller(
 
             if (bridge.PPP_IPv4_ENABLED) {
                 IpcpClient(bridge).also {
+                    ipcpClient = it
                     incomingManager!!.registerMailbox(it)
                     it.launchJobNegotiation()
 
@@ -188,6 +191,7 @@ internal class Controller(
 
             if (bridge.PPP_IPv6_ENABLED) {
                 Ipv6cpClient(bridge).also {
+                    ipv6cpClient = it
                     incomingManager!!.registerMailbox(it)
                     it.launchJobNegotiation()
 
