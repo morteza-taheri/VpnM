@@ -239,22 +239,27 @@ internal class IPTerminal(private val bridge: SharedBridge) {
         outputStream?.write(buffer.array(), start, size)
     }
 
-    internal fun readPacket(buffer: ByteBuffer) {
+    internal fun readPacket(buffer: ByteBuffer): Int {
         buffer.clear()
         val stream = inputStream
         if (stream == null) {
             buffer.limit(0)
-            return
+            return -1
         }
 
         val count = stream.read(buffer.array(), 0, bridge.PPP_MTU)
-        if (count <= 0) {
+        if (count < 0) {
             buffer.limit(0)
-            return
+            return -1
+        }
+        if (count == 0) {
+            buffer.limit(0)
+            return 0
         }
 
         buffer.position(count)
         buffer.flip()
+        return count
     }
 
     internal fun close() {
