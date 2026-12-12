@@ -233,3 +233,38 @@ The MS-CHAPv2 implementation copied the received CHAP challenge into a fixed 16-
 ### Diagnostic log lifecycle fix
 
 The service previously replaced its LogWriter when starting a new session without closing the previous output stream. If the user disabled log saving between sessions, the previous writer could also remain attached and continue receiving reports. The service now closes and clears the previous writer on every new session, then creates a fresh writer only when log saving is enabled. Directory/provider failures are handled as a log I/O diagnostic rather than crashing service startup. LogWriter serializes direct writes and close, makes close idempotent, ignores late reports after closure, and treats storage I/O errors as best-effort logging failures rather than allowing them to crash the VPN service. JVM tests verify repeated close, post-close writes and a failing storage stream.
+
+
+## Fifth-pass PPP/authentication and data-plane review (2026-12-12)
+
+### Confirmed coverage gap: MS-CHAPv2 is not yet proven against RFC 2759 vectors
+
+The existing MS-CHAPv2 unit test validates only that the server challenge has exactly 16 bytes. Source review confirms the implementation performs the expected broad sequence (SHA-1 challenge hash, MD4 password hash, DES response, authenticator response and MPPE master/session-key derivation), but there are no known-answer tests proving the byte-level results.
+
+**Required before declaring crypto interoperability:** add RFC 2759 known-answer tests for the canonical User/clientPass vector, including ChallengeHash, NT-Response, AuthenticatorResponse and the derived MPPE key material. Refactor the calculations into deterministic internal functions that accept fixed peer/server challenges; retain SecureRandom only at the production challenge-generation boundary. Also test username/domain handling explicitly: RFC challenge hashing uses the username without the Windows domain prefix, so inputs such as `DOMAIN\\User` must be normalized consistently with the credential UI and server expectations. Do not change credential normalization until the app's accepted username formats are traced end-to-end.
+
+### Robustness finding: malformed CHAP algorithm option takes an exception path
+
+`LCPClient.tryCreateServerNak()` throws `NotImplementedError` when a peer sends a CHAP authentication option whose algorithm field is not exactly one byte. This is not an app crash escaping the service's coroutine exception handler, but it turns a malformed/unsupported peer option into the generic unexpected-error teardown rather than a controlled PPP negotiation rejection.
+
+**Recommended correction:** validate the CHAP option length and algorithm as protocol input, return an appropriate Configure-Reject/Configure-Nak or a typed negotiation failure, and add tests for empty, truncated, oversized and unsupported CHAP algorithm values. Avoid throwing `NotImplementedError` for untrusted network input.
+
+### Authentication response parsing notes
+
+- MS-CHAPv2 server challenge length is now checked on both CHAP and EAP-MSCHAPv2 paths before fixed-buffer copying.
+- The authenticator response verifier currently rejects messages shorter than the expected 42-byte `S=<40 hex chars>` value and compares the first 42 bytes. It should receive explicit tests for malformed prefix, wrong hex case/length, appended RFC extension text and a correct RFC vector before any parser tightening; RFC success messages may carry additional text after the authenticator response.
+- EAP-MSCHAPv2 request parsing relies on a frame-length assertion before reading opcode/identifier/length. Add malformed EAP length tests and ensure malformed peer frames produce a protocol error rather than relying on debug assertions.
+- PAP credential transmission remains protected by the TLS tunnel, but credential/log hygiene should be verified with automated log-capture tests rather than source inspection alone.
+
+### Data-plane review: current positive findings and remaining tests
+
+- Outgoing packet framing selects PPP IPv4/IPv6 protocol from the IP version nibble and counts payload bytes only after a packet has been accepted for framing.
+- Incoming parsing now confines each parser to the declared SSTP frame boundary and rejects undersized DATA/control frames before reading their inner headers. This is an important defense against cross-frame parser desynchronization.
+- The incoming DATA path still needs fuzz/property tests for declared lengths at boundaries, truncated PPP headers, unknown protocol IDs, malformed IPv4/IPv6 payload lengths and concatenated valid+invalid frames.
+- The outgoing path assumes the TUN descriptor supplies a packet with at least a complete IP header and that the negotiated MTU fits the TLS application buffer. Add explicit invariants/tests for minimum packet length, IPv4 IHL/total length, IPv6 payload length, and buffer capacity so a future MTU or provider change cannot turn malformed input into a buffer exception.
+- The PPP Echo Request currently uses a fixed ASCII payload. This is not a confidentiality issue, but interoperability tests should verify Echo-Reply matching, identifier handling, peer silence timeout and timer cancellation on teardown.
+- IPv6CP timeout is intentionally treated as IPv4-only fallback. Validate this with servers that silently ignore IPv6CP, explicitly reject it, and negotiate a valid interface identifier; ensure an IPv6CP response arriving after fallback cannot affect the established IPv4 session.
+
+### Status
+
+This pass adds findings and test requirements to the audit report only. It does not alter production behavior. The last verified CI run for commit `bbef7d3240b7d96f5aae31f31498056be4de58a1` completed successfully. The next implementation pass should prioritize deterministic RFC 2759 tests and controlled handling of malformed LCP authentication options, then add packet-parser property tests.
