@@ -102,6 +102,12 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     }
 
     private boolean stopOpenVPN() {
+        // Mark shutdown before releasing callbacks: Orbot broadcasts and
+        // timeout tasks may race with session replacement.
+        mShuttingDown = true;
+        mResumeHandler.removeCallbacks(mResumeHoldRunnable);
+        mResumeHandler.removeCallbacks(orbotStatusTimeOutRunnable);
+        OrbotHelper.get(mOpenVPNService).removeStatusCallback(statusCallback);
         // A management instance owns exactly one OpenVPN process. Never stop
         // sockets belonging to another (possibly replacement) session.
         boolean sendCMD = managmentCommand("signal SIGINT\n");
@@ -920,12 +926,7 @@ closeSocketQuietly(mSocket);
 
     @Override
     public boolean stopVPN(boolean replaceConnection) {
-        boolean stopSucceed = stopOpenVPN();
-        if (stopSucceed) {
-            mShuttingDown = true;
-
-        }
-        return stopSucceed;
+        return stopOpenVPN();
     }
 
 }
