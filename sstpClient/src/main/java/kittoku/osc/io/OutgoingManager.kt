@@ -34,7 +34,8 @@ internal class OutgoingManager(private val bridge: SharedBridge) {
             while (isActive) {
                 mainBuffer.clear()
 
-                if (!load(channel.receive())) continue
+                val firstPacket = channel.receiveCatching().getOrNull() ?: return@launch
+                if (!load(firstPacket)) continue
 
                 while (isActive) {
                     channel.tryReceive().getOrNull()?.also {
@@ -59,7 +60,10 @@ internal class OutgoingManager(private val bridge: SharedBridge) {
             while (isActive) {
                 isBlockingAlpha = if (isBlockingAlpha) {
                     when (bridge.ipTerminal!!.readPacket(bufferAlpha)) {
-                        -1 -> return@launch
+                        -1 -> {
+                            channel.close()
+                            return@launch
+                        }
                         0 -> continue
                         else -> channel.send(bufferAlpha)
                     }
