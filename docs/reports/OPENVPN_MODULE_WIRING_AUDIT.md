@@ -122,6 +122,16 @@ Commit: `ed37ffd155edc6c380ea71be3c3565aa0d845902`.
 **Change made (commits `69688c3403976f2e5242caa286fb4cf4d8f35481` and `d17501a9c64ca9ab91c3cf22e3b7d26a90e6d3c4`):** manual profile loading now catches runtime preparation/storage failures and returns a controlled failure without weakening ProfileManager's fail-closed encryption. A per-load flag prevents `prepareVpn()` from mistaking a local storage failure for a missing profile and starting an unnecessary network download; it shows the existing recoverable profile error instead. A source-shape regression check covers the catch and no-redownload guard. Fault-injection verification of the encrypted-storage failure remains pending.
 
 
+### OVN-12 — SSTP DNS-over-HTTPS helper uses an independent redirect-following HTTP stack
+
+**Status: contained to fixed HTTPS bootstrap endpoints; redirect authority is not explicitly verified.**
+
+A broader app-network inventory found `app/src/main/java/vn/unlimit/vpngate/network/SstpHostResolver.kt` as a separate `HttpURLConnection` client. It queries only two hard-coded HTTPS DoH endpoints (`https://1.1.1.1/dns-query` and `https://dns.google/resolve`) and requests JSON A records. Unlike the collector's `OkHttpFetcher`, this helper does not disable automatic redirects, does not inspect the final URL/redirect chain, and does not explicitly pin the response to the original endpoint authority. It also catches `Throwable` and returns null, which can obscure serious runtime failures (including cancellation if called from a cancellable context).
+
+This is not an OpenVPN profile-download path and does not establish a current exploit. It is nevertheless relevant to OVN-06 because the app-wide Network Security Config permits cleartext globally, and this helper is an independent network stack. Its fixed HTTPS starting URLs reduce exposure, but explicit redirect confinement and bounded response-size handling should be added before treating it as equivalent to the guarded collector transport.
+
+**Required correction:** prefer the shared fetch abstraction with a source-specific HTTPS-only redirect policy, or disable redirects and reject any response whose final URL authority/scheme differs from the configured DoH endpoint. Catch expected I/O/URL exceptions rather than `Throwable`; preserve coroutine cancellation if the helper is made suspending. Add tests for cross-authority redirects, HTTPS-to-HTTP downgrade, oversized/truncated JSON, malformed DNS answers, and fallback from Cloudflare to Google. Do not add a static allowlist for VPN Gate's rotating cleartext mirrors; this finding concerns the separate fixed DoH endpoints only.
+
 ## Required trace matrix
 
 | Area | Required evidence |
@@ -163,3 +173,7 @@ Each trace-matrix row and finding must have concrete source references and a dis
 ## Initial limitations
 
 Repository source and metadata were inspected through GitHub. No local Android SDK/device session was available in this audit step, so actual APK extraction, native ELF inspection, on-device tunnel/leak testing, and measured performance remain outstanding.
+
+### CI status at HEAD `51ef47859bba968d352bca6a3f069f9a296c57cb`
+
+The Android CI run `48931492973` (run 1296, push event) was still **pending** when checked on 2026-12-12. GitHub had not yet created any jobs for that run, so no conclusion can be drawn from it. The earlier successful run `48891186951` remains evidence for the earlier code commit only, not for this latest HEAD. Check the current run again before marking the branch build-verified.
