@@ -433,3 +433,25 @@ Commits:
 - `a3b4e265b6e6c9f9f4a420a0708a38d9d77a6e67` — safely publish active runner identity.
 
 All changes remain on `audit/openvpn-module-wiring`. No PR or merge was created; `main` and `feature/softether-native-engine` remain untouched.
+
+
+### Management listener cancellation hardening
+
+A further lifecycle review found that the management worker can block in
+`LocalServerSocket.accept()` before OpenVPN has connected to its management
+interface. Closing only the accepted `mSocket` does not release that worker
+because `mSocket` is still null in this state.
+
+The stop path now closes both the accepted management socket (when present)
+and the listening `LocalServerSocket`. Closing the listener releases a
+pending `accept()`, allowing the worker to reach its `finally` cleanup and
+remove itself from the active registry. The existing ownership comment is
+preserved: `mServerSocketLocal` is transferred to `LocalServerSocket`, so
+the cleanup deliberately does not independently close that wrapper and risk
+double-closing the transferred file descriptor.
+
+Validation:
+- Change: `148bbc2a6c2af25239c8bea1ae5f8eaa41123fbc`.
+- Android CI run `48968442309` was pending at the time of this update.
+- Device-level validation is still required to confirm that closing the
+  listener interrupts `accept()` on the supported Android API levels.
