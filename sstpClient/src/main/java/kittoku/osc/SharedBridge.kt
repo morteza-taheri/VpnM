@@ -19,6 +19,16 @@ import kotlinx.coroutines.sync.withLock
 import java.util.UUID
 
 
+/** RFC 5072 §4.1: a randomly generated PPP interface identifier must
+ * have its universal/local (U/L) bit (bit 6) cleared. */
+internal fun normalizeRandomPppInterfaceIdentifier(identifier: ByteArray): ByteArray {
+    require(identifier.size == 8) { "PPP IPv6 interface identifier must be 64 bits" }
+    return identifier.copyOf().also { value ->
+        value[0] = (value[0].toInt() and 0xFD).toByte()
+        if (value.all { it == 0.toByte() }) value[7] = 1
+    }
+}
+
 internal enum class Where {
     CERT,
     CERT_PATH,
@@ -115,12 +125,11 @@ internal class SharedBridge(internal val service: SstpVpnService) {
     internal var currentMRU = PPP_MRU
     internal var currentAuth = ""
     internal val currentIPv4 = ByteArray(4)
-    // RFC 5072 requires a non-zero interface-identifier; some servers reject
-    // (rather than NAK) an all-zero IID, so seed it before IPv6CP negotiation.
-    internal val currentIPv6 = ByteArray(8).also { bytes ->
-        SecureRandom().nextBytes(bytes)
-        bytes[0] = (bytes[0].toInt() or 0x01).toByte()
-    }
+    // RFC 5072 §4.1: use a random non-zero IID and clear its U/L bit.
+    // Some servers reject (rather than NAK) an all-zero identifier.
+    internal val currentIPv6 = normalizeRandomPppInterfaceIdentifier(
+        ByteArray(8).also { SecureRandom().nextBytes(it) }
+    )
     internal val currentProposedDNS = ByteArray(4)
 
     internal val selectedApps: List<AppString> = mutableListOf<AppString>().also {
