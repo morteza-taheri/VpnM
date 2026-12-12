@@ -326,7 +326,15 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
 
         while (pendingInput.contains("\n")) {
             String[] tokens = pendingInput.split("\\r?\n", 2);
-            processCommand(tokens[0]);
+            try {
+                processCommand(tokens[0]);
+            } catch (RuntimeException malformedCommand) {
+                // A malformed or unexpected management line must not kill the
+                // reader thread and strand the process/socket lifecycle.
+                // Do not include the raw line: PASSWORD/credential messages may
+                // contain sensitive material.
+                VpnStatus.logException("Failed to process OpenVPN management command", malformedCommand);
+            }
             if (tokens.length == 1)
                 // No second part, newline was at the end
                 pendingInput = "";
