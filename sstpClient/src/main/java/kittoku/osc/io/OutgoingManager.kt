@@ -70,7 +70,10 @@ internal class OutgoingManager(private val bridge: SharedBridge) {
                     false
                 } else {
                     when (bridge.ipTerminal!!.readPacket(bufferBeta)) {
-                        -1 -> return@launch
+                        -1 -> {
+                            channel.close()
+                            return@launch
+                        }
                         0 -> continue
                         else -> channel.send(bufferBeta)
                     }
