@@ -290,10 +290,17 @@ class AutoModeNextServerIdentityTest {
         c.onButtonPressed()
         c.awaitTerminal()
 
+        val observed = adapter.timeouts.take(2)
+        assertEquals("both attempts must reach the tunnel wait", 2, observed.size)
+        // The controller passes a remaining timeout budget, so scheduling and
+        // coroutine dispatch can consume a few milliseconds before awaitTunnel.
+        // The second value is recorded immediately after the setting changes.
+        assertTrue("first attempt should use the initial 2s budget: $observed",
+            observed[0] in 1_900L..2_000L)
         assertEquals(
-            "each attempt must read the provider; a frozen field would repeat the first value",
-            listOf(2_000L, 4_000L),
-            adapter.timeouts.take(2),
+            "the second attempt must re-read the provider instead of freezing the first value",
+            4_000L,
+            observed[1],
         )
     }
 
