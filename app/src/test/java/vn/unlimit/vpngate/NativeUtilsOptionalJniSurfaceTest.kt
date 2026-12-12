@@ -30,7 +30,7 @@ class NativeUtilsOptionalJniSurfaceTest {
     @Test
     fun requiredOpenVpnUtilityJniApiRemainsAvailable() {
         val source = nativeUtilsSource()
-        assertTrue(source.contains("public String getNativeAPI()"))
+        assertTrue(source.contains("public static String getNativeAPI()"))
         assertTrue(source.contains("getJNIAPI()"))
         assertTrue(source.contains("System.loadLibrary(\"ovpnutil\")"))
     }
