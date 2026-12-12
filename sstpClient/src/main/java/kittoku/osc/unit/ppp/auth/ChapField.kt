@@ -1,5 +1,6 @@
 package kittoku.osc.unit.ppp.auth
 
+import kittoku.osc.debug.ParsingDataUnitException
 import kittoku.osc.extension.toIntAsUByte
 import kittoku.osc.unit.DataUnit
 import java.nio.ByteBuffer
@@ -13,10 +14,19 @@ internal class ChapValueNameFiled : DataUnit() {
         get() = 1 + value.size + name.size
 
     override fun read(buffer: ByteBuffer) {
-        value = ByteArray(buffer.get().toIntAsUByte())
+        if (givenLength < 1 || buffer.remaining() != givenLength) {
+            throw ParsingDataUnitException()
+        }
+
+        val valueLength = buffer.get().toIntAsUByte()
+        if (valueLength > givenLength - 1) {
+            throw ParsingDataUnitException()
+        }
+        value = ByteArray(valueLength)
         buffer.get(value)
 
-        name = ByteArray(givenLength - length)
+        val nameLength = givenLength - 1 - valueLength
+        name = ByteArray(nameLength)
         buffer.get(name)
     }
 
@@ -34,6 +44,9 @@ internal class ChapMessageField : DataUnit() {
         get() = message.size
 
     override fun read(buffer: ByteBuffer) {
+        if (givenLength < 0 || buffer.remaining() != givenLength) {
+            throw ParsingDataUnitException()
+        }
         message = ByteArray(givenLength)
         buffer.get(message)
     }
