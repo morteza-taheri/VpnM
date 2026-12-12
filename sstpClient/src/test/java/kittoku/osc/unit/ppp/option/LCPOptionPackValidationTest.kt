@@ -2,6 +2,7 @@ package kittoku.osc.unit.ppp.option
 
 import kittoku.osc.debug.ParsingDataUnitException
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.Assert.assertThrows
@@ -60,5 +61,27 @@ class LCPOptionPackValidationTest {
         assertThrows(ParsingDataUnitException::class.java) {
             LCPOptionPack(duplicateMru.size).read(ByteBuffer.wrap(duplicateMru))
         }
+    }
+
+    @Test
+    fun preservesOriginalOrderOfRepeatedUnknownOptionsInReject() {
+        val bytes = byteArrayOf(
+            99, 2,
+            1, 4, 0x05, 0xDC.toByte(),
+            100, 2,
+            99, 2
+        )
+        val parsed = parse(bytes)
+        val reject = LCPOptionPack().also {
+            it.unknownOptions = parsed.unknownOptions
+            it.order = parsed.order.toMutableMap()
+        }
+        val output = ByteBuffer.allocate(reject.length)
+        reject.write(output)
+
+        assertArrayEquals(
+            byteArrayOf(99, 2, 100, 2, 99, 2),
+            output.array()
+        )
     }
 }
