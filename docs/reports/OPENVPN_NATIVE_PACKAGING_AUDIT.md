@@ -80,6 +80,40 @@ There is also a small state-management defect in `loadOsslUtil()`: it sets `ossl
 
 **Disposition:** keep this as an unresolved optional-API/package mismatch until all call sites and UI reachability are proven. Do not add a guessed or empty `libosslutil.so`; either restore the correct source-built library for all ABIs, or remove/guard the dead API only after confirming no external or reflective caller depends on it. Add an instrumentation test for the intended public API if it is meant to be supported.
 
+## Upstream build graph cross-check (pinned v0.7.65)
+
+A direct inspection of the official `schwabe/ics-openvpn` tag `v0.7.65` (tag commit `ee574f6ff65703e09c1a1f6c2d9243d7940f3f8d`) resolves the origin of both Java native methods:
+
+- `main/src/main/cpp/CMakeLists.txt` defines `add_library(ovpnutil SHARED ovpnutil/jniglue.c)`.
+- The same CMake file separately defines `add_library(osslutil SHARED ovpnutil/osslutil.cpp)`.
+- It also defines `add_library(osslspeedtest SHARED ovpnutil/sslspeed.c)`.
+- `ovpnutil/jniglue.c` exports the JNI API/ABI and OpenVPN 2/3 version methods.
+- `ovpnutil/osslutil.cpp` exports `NativeUtils_getOpenSSLVersionString`.
+- `ovpnutil/sslspeed.c` exports `NativeUtils_getOpenSSLSpeed`.
+
+This means the APK is missing **two distinct optional JNI artifacts**, not one:
+1. `libosslutil.so` — required by `getOpenSSLVersion()`, which explicitly calls `System.loadLibrary("osslutil")`.
+2. `libosslspeedtest.so` — required by `getOpenSSLSpeed()`; the Java declaration has no explicit loader for it in `NativeUtils`, so unless another code path loads it, invoking the method will also fail with `UnsatisfiedLinkError`.
+
+The shipped `libovpnutil.so` is not a substitute: its source and exports are only the JNI glue methods listed above.
+
+### Why CI does not catch this today
+
+The current VpnM `vpnLib/build.gradle` contains no `externalNativeBuild` CMake configuration. Its native files are supplied from `vpnLib/src/main/jniLibs/<abi>/`, and those directories contain only `libopenvpn.so`, `libovpnexec.so`, and `libovpnutil.so` for each ABI. There is no `vpnLib/src/main/cpp/CMakeLists.txt` in the checked tree.
+
+The Android CI checks out submodules recursively, but its native build steps are for the separate SoftEther/HEV module and OpenSSL headers used there. It does not invoke the pinned ics-openvpn CMake build. Consequently, a successful VpnM Android CI run does not validate or regenerate `osslutil` / `osslspeedtest`, and there is no task that asserts those optional libraries are packaged.
+
+The root `.gitmodules` still declares `vpnLib` as a submodule, while the audited branch's Git tree contains `vpnLib` as an ordinary directory rather than a gitlink. This is another reason to avoid assuming the current CI checkout reconstructs the upstream native source graph.
+
+### Corrective direction
+
+Do not immediately add two binaries from an arbitrary upstream build. First establish whether these optional APIs are used by any production code, reflection, or external API. Then choose one of two safe outcomes:
+
+- If supported: restore the exact pinned native source and its OpenSSL submodule at the revisions recorded by v0.7.65; build `osslutil` and `osslspeedtest` for all four shipped ABIs using the matching NDK/toolchain; load each library deliberately; verify JNI symbols and package contents; add instrumentation tests.
+- If dead code: remove or safely deprecate the unused Java declarations/methods and their UI/API exposure only after call-site and compatibility review. Do not leave a public method that predictably throws at runtime.
+
+The `osslutilloaded` flag ordering defect remains: set the loaded flag only after `System.loadLibrary("osslutil")` returns successfully. This should be covered by a retry-after-load-failure test if the API is retained.
+
 ## Provenance limits
 
 - The APK inspection proves the contents of the selected CI artifact, not an independently reproducible native build.
