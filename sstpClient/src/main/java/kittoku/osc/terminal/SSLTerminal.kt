@@ -337,15 +337,21 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
         while (true) {
             yield()
 
-            when (engine.handshakeStatus) {
-                SSLEngineResult.HandshakeStatus.NEED_WRAP -> {
+            // Compare enum names rather than referencing NEED_UNWRAP_AGAIN
+            // directly: that status was added after older Android releases,
+            // while this library still supports API 24.
+            when (engine.handshakeStatus.name) {
+                "NEED_WRAP" -> {
                     val result = send(tempBuffer)
                     if (result.handshakeStatus == SSLEngineResult.HandshakeStatus.FINISHED) {
                         break
                     }
                 }
 
-                SSLEngineResult.HandshakeStatus.NEED_UNWRAP -> {
+                "NEED_UNWRAP", "NEED_UNWRAP_AGAIN" -> {
+                    // NEED_UNWRAP_AGAIN asks the engine to consume already
+                    // buffered TLS bytes before another network read. receive()
+                    // first attempts unwrap and reads only on BUFFER_UNDERFLOW.
                     val result = receive(tempBuffer) ?: continue
                     if (result.handshakeStatus == SSLEngineResult.HandshakeStatus.FINISHED) {
                         break
@@ -356,7 +362,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
                 // provider work through NEED_TASK. Ignoring this state makes
                 // otherwise valid TLS handshakes fail on providers/API levels
                 // that require delegated work (notably Android Conscrypt).
-                SSLEngineResult.HandshakeStatus.NEED_TASK -> {
+                "NEED_TASK" -> {
                     var task = engine.delegatedTask
                     if (task == null) {
                         throw javax.net.ssl.SSLException("TLS engine requested a delegated task but supplied none")
@@ -368,7 +374,9 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
                 }
 
                 else -> {
-                    throw NotImplementedError(engine.handshakeStatus.name)
+                    throw javax.net.ssl.SSLException(
+                        "Unsupported TLS handshake state: " + engine.handshakeStatus.name
+                    )
                 }
             }
         }
