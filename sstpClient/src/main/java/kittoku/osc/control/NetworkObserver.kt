@@ -75,7 +75,7 @@ internal class NetworkObserver(val bridge: SharedBridge) {
 
         // A VPN network callback can race controller startup/teardown.
         // Never crash the observer because the TLS terminal is not attached yet.
-        val sslSession = bridge.sslTerminal?.getSession() ?: return
+        val sslSession = bridge.sslTerminal?.getSessionOrNull() ?: return
         if (!sslSession.isValid) return
         summary.add("[SSL/TLS Parameters]")
         summary.add("PROTOCOL: ${sslSession.protocol}")
