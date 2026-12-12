@@ -136,6 +136,7 @@ internal suspend fun IncomingManager.processLcpFrame(code: Byte, buffer: ByteBuf
         }
 
         lcpMailbox?.send(configureFrame)
+        markPppActivity()
         return true
     }
 
