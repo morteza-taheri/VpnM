@@ -622,3 +622,15 @@ Changes:
 - 264f3ac303b4518dc5229ff3f54649420bcffab5 — prevent delayed hold release after shutdown.
 
 Validation: CI for these follow-up changes is pending. Device/instrumentation checks remain required for concurrent helper initialization and stop-vs-HOLD callback races.
+
+
+### Management ancillary file-descriptor ownership (2026-12-12)
+
+The management socket receives file descriptors through Android LocalSocket ancillary data (SCM_RIGHTS). The reader queues them in mFDList and consumes one when OpenVPN emits PROTECTFD. A review found that descriptors still queued when the management stream ended were not explicitly closed. In addition, protectFileDescriptor() closed the descriptor only on the successful reflection/protect path; if obtaining the integer descriptor failed, the received descriptor could leak.
+
+The management reader now drains and closes every unconsumed descriptor in its finally block. protectFileDescriptor() now closes its owned descriptor in a finally block, regardless of whether reflection or VpnService.protect() succeeds. The existing queue ownership remains confined to the management reader thread.
+
+Change:
+- dac8da4f9f541ebc8cd6f8cb8c0a79854d13276a — close unconsumed management file descriptors.
+
+Validation: CI has been triggered for this change. Runtime validation should include normal PROTECTFD handling, descriptor-protection failure, peer disconnect with queued ancillary descriptors, and management shutdown with pending descriptors. These require Android instrumentation/device coverage; no device result is claimed here.
