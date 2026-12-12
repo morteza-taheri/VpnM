@@ -7,8 +7,6 @@ package de.blinkt.openvpn.core;
 
 import android.os.Build;
 
-import java.security.InvalidKeyException;
-
 public class NativeUtils {
     public static native String[] getIfconfig() throws IllegalArgumentException;
 
@@ -26,28 +24,6 @@ public class NativeUtils {
     public static native String getOpenVPN2GitVersion();
 
     public static native String getOpenVPN3GitVersion();
-
-    private static native String getOpenSSLVersionString();
-
-    public static String getOpenSSLVersion() {
-        loadOsslUtil();
-        return getOpenSSLVersionString();
-    }
-
-    static boolean osslutilloaded = false;
-
-    private static void loadOsslUtil() {
-        if (!osslutilloaded) {
-            osslutilloaded = true;
-            System.loadLibrary("osslutil");
-        }
-    }
-
-    public final static int[] openSSLlengths = {
-        16, 64, 256, 1024, 1500, 8 * 1024, 16 * 1024
-    };
-
-    public static native double[] getOpenSSLSpeed(String algorithm, int testnum);
 
     static {
         if (!isRoboUnitTest()) {
