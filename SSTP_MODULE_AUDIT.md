@@ -480,7 +480,9 @@ Added JVM tests for U/L-bit normalization, zero and duplicate identifier validat
 - CI run 1550 passed for the TLS coalesced-data fix and its tests.
 - CI run 1584 passed for the earlier IPv6CP implementation.
 - CI run 1591 passed on code commit `05545ebb302252d91682e63042823e0801fe7d43`; unit tests, dedicated split-routing/SSTP/SoftEther tests, Android instrumentation compilation and APK build steps completed successfully.
-- Latest code/test commit before this documentation update: `646d108fe1f31ece19867f0f39e1e707944ea7ee`.
-- CI run 1650 for that code/test commit was pending when this section was written. Earlier run 1639 was still executing the unit-test step; neither is treated as a pass for the latest code.
+- Latest code/test commit before the documentation-only commits: `646d108fe1f31ece19867f0f39e1e707944ea7ee`.
+- CI run 1650 for that code/test commit was superseded and cancelled when the audit documentation was committed.
+- Current branch head after the documentation update: `527cd02df2b8a57c40073a85e42086b1d71cac28`; CI run 1651 was pending at the time of this verification refresh.
+- Earlier run 1639 was still executing the unit-test step on a prior EAP revision. Neither run is treated as a pass for the latest code.
 - No live SSTP server/device interoperability test has been performed. TLS provider behavior, API 24–25 / 26–32 / 33+ device validation, proxy integration and malformed-frame fuzzing remain release gates.
 - No changes were made to `main` or the active VPN engine.
