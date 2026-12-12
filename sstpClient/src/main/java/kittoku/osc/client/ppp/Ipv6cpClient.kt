@@ -33,6 +33,8 @@ internal class Ipv6cpClient(bridge: SharedBridge) : ConfigClient<Ipv6cpConfigure
     private val random = SecureRandom()
     private var lastPeerNakSuggestion: ByteArray? = null
     private var lastPeerRequestIdentifier: ByteArray? = null
+    private var lastPeerRequestWasMissingIdentifier = false
+    private var lastPeerRequestNakSuggestion: ByteArray? = null
     private var peerOmittedIdentifierNakSent = false
 
     private fun createFreshLocalIdentifier(excluding: List<ByteArray?>): ByteArray {
@@ -80,20 +82,36 @@ internal class Ipv6cpClient(bridge: SharedBridge) : ConfigClient<Ipv6cpConfigure
             // If its next Configure-Request still omits it, assume no support.
             if (peerOmittedIdentifierNakSent) return null
             peerOmittedIdentifierNakSent = true
-            return createServerIdentifierNak(
-                request,
-                createFreshLocalIdentifier(listOf(bridge.currentIPv6))
-            )
+            lastPeerRequestIdentifier = null
+            lastPeerRequestWasMissingIdentifier = true
+            val suggestion = lastPeerRequestNakSuggestion
+                ?: createFreshLocalIdentifier(listOf(bridge.currentIPv6)).also {
+                    lastPeerRequestNakSuggestion = it.copyOf()
+                }
+            return createServerIdentifierNak(request, suggestion)
         }
 
-        lastPeerRequestIdentifier = peerIdentifier.copyOf()
-        if (isValidPppPeerInterfaceIdentifier(peerIdentifier, bridge.currentIPv6)) return null
+        val samePeerRequest = !lastPeerRequestWasMissingIdentifier &&
+            lastPeerRequestIdentifier?.contentEquals(peerIdentifier) == true
+        if (isValidPppPeerInterfaceIdentifier(peerIdentifier, bridge.currentIPv6)) {
+            lastPeerRequestIdentifier = peerIdentifier.copyOf()
+            lastPeerRequestWasMissingIdentifier = false
+            lastPeerRequestNakSuggestion = null
+            return null
+        }
 
-        // A zero or duplicate peer IID must be replaced by a distinct non-zero value.
-        return createServerIdentifierNak(
-            request,
-            createFreshLocalIdentifier(listOf(bridge.currentIPv6, peerIdentifier))
-        )
+        // Reuse a stable suggestion for retransmissions of the same Configure-Request.
+        val suggestion = if (samePeerRequest) {
+            lastPeerRequestNakSuggestion
+        } else null
+        val selected = suggestion ?: createFreshLocalIdentifier(
+            listOf(bridge.currentIPv6, peerIdentifier)
+        ).also {
+            lastPeerRequestIdentifier = peerIdentifier.copyOf()
+            lastPeerRequestWasMissingIdentifier = false
+            lastPeerRequestNakSuggestion = it.copyOf()
+        }
+        return createServerIdentifierNak(request, selected)
     }
 
     override fun createServerAck(request: Ipv6cpConfigureFrame): Ipv6cpConfigureFrame {
