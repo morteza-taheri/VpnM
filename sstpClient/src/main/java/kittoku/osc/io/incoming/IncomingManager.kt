@@ -84,12 +84,27 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
         }
     }
 
+    private val pppEchoTracker = PppEchoTracker()
+
     private val pppTimer = EchoTimer(PPP_ECHO_INTERVAL) {
         LCPEchoRequest().also {
             it.id = bridge.allocateNewFrameID()
             it.holder = "Abura Mashi Mashi".toByteArray(Charsets.US_ASCII)
+            // Register before writing: a fast peer may reply as soon as send() completes.
+            pppEchoTracker.markSent(it.id)
             bridge.sslTerminal!!.send(it.toByteBuffer())
         }
+    }
+
+    internal fun markPppActivity() {
+        pppEchoTracker.clear()
+        pppTimer.tick()
+    }
+
+    internal fun acceptPppEchoReply(identifier: Byte): Boolean {
+        if (!pppEchoTracker.acceptReply(identifier)) return false
+        pppTimer.tick()
+        return true
     }
 
     internal fun <T> registerMailbox(client: T) {
@@ -125,7 +140,7 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
             val buffer = ByteBuffer.allocate(bufferSize).also { it.limit(0) }
 
             sstpTimer.tick()
-            pppTimer.tick()
+            markPppActivity()
 
             while (isActive) {
                 if (!sstpTimer.checkAlive()) {
@@ -199,9 +214,7 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
                             return@launch
                         }
 
-                        pppTimer.tick()
-
-                        val protocol = buffer.probeShort(6)
+                                val protocol = buffer.probeShort(6)
 
 
                         // DATA
