@@ -1,6 +1,6 @@
 package kittoku.osc.unit.ppp.option
 
-import kittoku.osc.debug.assertAlways
+import kittoku.osc.debug.ParsingDataUnitException
 import kittoku.osc.extension.probeByte
 import kittoku.osc.extension.toIntAsUShort
 import java.nio.ByteBuffer
@@ -20,6 +20,9 @@ internal class MRUOption : Option() {
 
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
+        if (givenLength != length) {
+            throw ParsingDataUnitException()
+        }
 
         unitSize = buffer.short.toIntAsUShort()
     }
@@ -40,6 +43,9 @@ internal class AuthOption : Option() {
 
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
+        if (givenLength < headerSize + Short.SIZE_BYTES) {
+            throw ParsingDataUnitException()
+        }
 
         protocol = buffer.getShort()
 
