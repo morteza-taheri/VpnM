@@ -10,6 +10,7 @@ import kittoku.osc.unit.ppp.PPP_PROTOCOL_IP
 import kittoku.osc.unit.ppp.PPP_PROTOCOL_IPv6
 import kittoku.osc.unit.sstp.SSTP_PACKET_TYPE_DATA
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -123,9 +124,26 @@ internal class OutgoingManager(private val bridge: SharedBridge) {
         return true
     }
 
-    internal fun cancel() {
+    /**
+     * Stop both data-plane coroutines and release the blocking resources they
+     * may be waiting on. TUN reads and socket writes are blocking Java I/O, so
+     * coroutine cancellation alone cannot guarantee either job will finish.
+     *
+     * Controller calls this only after the incoming dispatcher has stopped and
+     * the final SSTP control packet has been sent.
+     */
+    internal suspend fun cancelAndJoin() {
+        channel.close()
         jobMain?.cancel()
         jobRetrieve?.cancel()
-        channel.close()
+
+        // Closing the descriptors unblocks FileInputStream.read() and socket
+        // OutputStream.write() respectively. SSLTerminal.close() is safe here:
+        // the final control packet has already been sent by Controller.
+        bridge.ipTerminal?.close()
+        bridge.sslTerminal?.close()
+
+        jobMain?.cancelAndJoin()
+        jobRetrieve?.cancelAndJoin()
     }
 }
