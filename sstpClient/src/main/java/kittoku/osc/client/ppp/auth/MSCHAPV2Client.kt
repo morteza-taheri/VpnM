@@ -218,22 +218,20 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
             "F2F2F2F2F2F2F2F2"
         ).toHexByteArray()
 
-        bridge.hlak = MessageDigest.getInstance("SHA-1").let {
-            val sendKey = MessageDigest.getInstance("SHA-1").let { digest ->
-                digest.update(masterKey)
-                digest.update(pad1)
-                digest.update(magic2)
-                digest.update(pad2)
-                digest.digest().copyOfRange(0, 16)
-            }
-            val receiveKey = MessageDigest.getInstance("SHA-1").let { digest ->
-                digest.update(masterKey)
-                digest.update(pad1)
-                digest.update(magic3)
-                digest.update(pad2)
-                digest.digest().copyOfRange(0, 16)
-            }
-            sendKey + receiveKey
+        val sendKey = MessageDigest.getInstance("SHA-1").let { digest ->
+            digest.update(masterKey)
+            digest.update(pad1)
+            digest.update(magic2)
+            digest.update(pad2)
+            digest.digest().copyOfRange(0, 16)
         }
+        val receiveKey = MessageDigest.getInstance("SHA-1").let { digest ->
+            digest.update(masterKey)
+            digest.update(pad1)
+            digest.update(magic3)
+            digest.update(pad2)
+            digest.digest().copyOfRange(0, 16)
+        }
+        bridge.hlak = sendKey + receiveKey
     }
 }
