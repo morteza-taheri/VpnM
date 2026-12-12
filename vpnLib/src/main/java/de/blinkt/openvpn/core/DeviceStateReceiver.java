@@ -98,7 +98,7 @@ public class DeviceStateReceiver extends BroadcastReceiver implements ByteCountL
             // VpnStatus dispatches byte-count callbacks on the caller's thread
             // (normally the OpenVPN management reader), while screen broadcasts
             // arrive on the main thread. Protect the shared sliding window.
-            if (screen != connectState.PENDINGDISCONNECT)
+            if (mShutdown || screen != connectState.PENDINGDISCONNECT)
                 return;
 
             long total = diffIn + diffOut;

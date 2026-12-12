@@ -604,3 +604,6 @@ A further lifecycle review found that unregistering `DeviceStateReceiver` did no
 The receiver now has an idempotent shutdown state. Shutdown cancels the delayed disconnect runnable, clears its traffic window, detaches itself from the management pause callback, and makes incoming broadcasts, network changes, user-pause calls, byte-count updates, and queued pause work no-ops. `unregisterDeviceStateReceiver()` retires the receiver before unregistering it and removing its byte-count listener.
 
 This is a source-level lifecycle correction. Actual Android main-looper ordering and network/screen broadcast behavior still require device validation.
+
+
+**OVN-24 follow-up:** The shutdown flag is also rechecked after acquiring the traffic-window lock in `updateByteCount()`. This closes the small interleaving where a callback passed its initial check, shutdown cleared the window, and the callback then repopulated it.
