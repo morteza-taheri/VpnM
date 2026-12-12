@@ -313,7 +313,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
                 }
 
                 SSLEngineResult.HandshakeStatus.NEED_UNWRAP -> {
-                    val result = receive(tempBuffer)
+                    val result = receive(tempBuffer) ?: continue
                     if (result.handshakeStatus == SSLEngineResult.HandshakeStatus.FINISHED) {
                         break
                     }
@@ -420,7 +420,10 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
 
         var response = ""
         outer@ while (true) {
-            receive(buffer)
+            // A socket read timeout is a poll boundary, not a TLS failure.
+            // Keep the partial TLS record in inboundBuffer and retry until the
+            // enclosing setup deadline expires.
+            if (receive(buffer) == null) continue
 
             for (i in 0 until buffer.remaining()) {
                 response += buffer.get().toIntAsUByte().toChar()
@@ -490,7 +493,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
         return engine.session.applicationBufferSize
     }
 
-    internal fun receive(buffer: ByteBuffer): SSLEngineResult {
+    internal fun receive(buffer: ByteBuffer): SSLEngineResult? {
         var startPayload: Int
         var result: SSLEngineResult
 
@@ -536,7 +539,12 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
                             )
                         }
                         inboundBuffer.limit(inboundBuffer.limit() + readSize)
-                    } catch (_: SocketTimeoutException) { }
+                    } catch (_: SocketTimeoutException) {
+                        // Preserve the partial encrypted record and return
+                        // control to the caller so PPP/SSTP liveness checks and
+                        // the absolute TLS setup deadline can run.
+                        return null
+                    }
                 }
 
                 else -> {
