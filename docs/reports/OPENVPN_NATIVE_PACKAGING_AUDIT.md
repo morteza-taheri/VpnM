@@ -557,3 +557,35 @@ Validation:
 - Runtime replacement under delayed process shutdown still needs device or
   instrumentation validation. In particular, test that stopping session A
   cannot interrupt session B while A's management thread is still exiting.
+
+
+### Management listener bind failure and interruption handling (2026-12-12)
+
+Review of `openManagementInterface()` found two startup failure-path defects:
+- After all bind attempts failed, the method still tried to construct a
+  `LocalServerSocket` from the unbound local socket's descriptor.
+- An interrupted retry sleep was silently ignored, allowing startup retries
+  to continue despite cancellation.
+
+The method now stops after the final bind failure, restores the thread's
+interrupted status and aborts when interrupted, and closes the local socket
+when descriptor ownership has not transferred. It explicitly checks
+`isBound()` before constructing the server socket. Once construction
+succeeds, the descriptor remains owned by `LocalServerSocket` and the
+cleanup helper is not used on that success path.
+
+Changes:
+- `364d4c21607fec4a665f88547fd5733c2ac40e74` — remove stale global
+  management registry references left after instance-scoped shutdown.
+- `c81de47f56550e73eb801b99579ce8e865aa80bc` — handle management socket
+  bind failures and interruption.
+
+Validation:
+- CI run 1529 passed unit tests, Split-routing/SoftEther unit tests,
+  Android instrumentation-test compilation, and Debug APK assembly. At the
+  time of this report update, Release packaging was still running.
+- CI run 1530 for the bind-failure/interruption change is pending; this
+  change is not yet build-verified.
+- Device validation is still required for bind contention, cancellation
+  during retry sleep, listener accept cancellation, and replacement-session
+  isolation.
