@@ -78,7 +78,11 @@ static UINT AndroidWideToUtf8(char *dst, UINT size, wchar_t *src)
 		size = 0x7fffffff;
 	}
 
-	if (size < 5)
+	// Small buffers are valid: size includes the trailing NUL byte.
+	// For example, size == 3 can hold two ASCII bytes plus '\\0'.
+	// The per-code-point capacity check below reserves the terminator and
+	// prevents partial UTF-8 sequences, so no arbitrary minimum is needed.
+	if (size < 1)
 	{
 		return 0;
 	}
