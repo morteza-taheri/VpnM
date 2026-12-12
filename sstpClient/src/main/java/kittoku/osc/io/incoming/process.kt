@@ -117,6 +117,7 @@ internal suspend fun IncomingManager.processControlPacket(type: Short, buffer: B
     }
 
     sstpMailbox?.send(packet)
+    sstpTimer.tick()
 
     return true
 }
@@ -136,6 +137,7 @@ internal suspend fun IncomingManager.processLcpFrame(code: Byte, buffer: ByteBuf
         }
 
         lcpMailbox?.send(configureFrame)
+        sstpTimer.tick()
         markPppActivity()
         return true
     }
@@ -157,6 +159,7 @@ internal suspend fun IncomingManager.processLcpFrame(code: Byte, buffer: ByteBuf
         }
 
         pppMailbox?.send(frame)
+        sstpTimer.tick()
         if (frame is LCPEchoReply) {
             // A stale or unrelated reply is not proof that our probe succeeded.
             acceptPppEchoReply(frame.id)
@@ -192,6 +195,7 @@ internal suspend fun IncomingManager.processPAPFrame(code: Byte, buffer: ByteBuf
     }
 
     papMailbox?.send(frame)
+    sstpTimer.tick()
     markPppActivity()
     return true
 }
@@ -216,6 +220,7 @@ internal suspend fun IncomingManager.processChapFrame(code: Byte, buffer: ByteBu
     }
 
     chapMailbox?.send(frame)
+    sstpTimer.tick()
     markPppActivity()
     return true
 }
@@ -240,6 +245,7 @@ internal suspend fun IncomingManager.processEAPFrame(code: Byte, buffer: ByteBuf
     }
 
     eapMailbox?.send(frame)
+    sstpTimer.tick()
     markPppActivity()
     return true
 }
@@ -264,6 +270,7 @@ internal suspend fun IncomingManager.processIpcpFrame(code: Byte, buffer: ByteBu
     }
 
     ipcpMailbox?.send(frame)
+    sstpTimer.tick()
     markPppActivity()
     return true
 }
@@ -288,6 +295,7 @@ internal suspend fun IncomingManager.processIpv6cpFrame(code: Byte, buffer: Byte
     }
 
     ipv6cpMailbox?.send(frame)
+    sstpTimer.tick()
     markPppActivity()
     return true
 }
@@ -304,6 +312,7 @@ internal suspend fun IncomingManager.processUnknownProtocol(protocol: Short, pac
     }
 
     buffer.move(packetSize)
+    sstpTimer.tick()
     markPppActivity()
 
     return true
@@ -330,6 +339,7 @@ internal suspend fun IncomingManager.processIPPacket(
     }
 
     buffer.move(packetSize)
+    sstpTimer.tick()
     markPppActivity()
     return true
 }
