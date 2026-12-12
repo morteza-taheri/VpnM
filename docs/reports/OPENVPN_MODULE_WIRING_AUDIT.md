@@ -291,3 +291,28 @@ This narrows the native patch design: preserve the established TCP teardown sema
 GitHub Actions run `48938243528` is now **completed / success** for exact branch HEAD `31824f265217503996e0bec167ef86c6ab8b3e8d`. Its `build-pro` job completed successfully, including unit tests, split-routing/SoftEther tests, app and SoftEther instrumentation compilation, Debug APK assembly, ARM64-compatible Debug APK assembly, Release APK assembly, signed ARM64-compatible Pro Release APK, and Pro APK upload. The AAB and per-ABI release APK steps were skipped by workflow conditions. This is a build/CI result only; it is not native PROTECTFD runtime validation or an on-device VPN/leak test.
 
 The earlier pending status recorded for run `48938243528` is superseded by this result. No changes were made to `main` or `feature/softether-native-engine`; no PR or merge was created.
+
+
+## OVN-13 Android management response trace — confirmed Java-side defect (2026-12-12)
+
+The Android response path has now been traced in the exact VpnM audit-branch sources, closing an important gap in the earlier native-only analysis:
+
+- `OpenVpnManagementThread.processNeedCommand()` initializes `status = "ok"`. In its `PROTECTFD` case it dequeues a descriptor and calls `protectFileDescriptor(fdtoprotect)`, but it never changes `status` based on the result. It then unconditionally sends `needok 'PROTECTFD' ok`.
+- `protectFileDescriptor()` currently returns `void`. It calls `mOpenVPNService.protect(fdint)`; when Android returns false it only logs `Could not protect VPN socket`, closes the transferred descriptor, and returns. Reflection/descriptor errors are also logged without communicating failure to the management response.
+- The `PROTECTFD` branch does not null-check the dequeued descriptor before passing it to the helper. The helper catches a resulting `NullPointerException`, logs it, and the caller still reports `ok`.
+- The legacy asynchronous `PROTECTFD: ` command branch also calls the void helper and has no response channel; the pinned native `management_android_control(..., GET_USER_PASS_NEED_OK, ...)` path uses the synchronous `NEED-OK` command path above.
+
+This confirms a two-layer failure-propagation defect: the Android layer can falsely acknowledge protection, and the native layer independently discards the boolean returned by `management_android_control()`. Both sides must be corrected together. A Java-only change that sends `cancel` is insufficient until native `socket.c` checks the returned boolean; conversely, a native-only check cannot detect the real Android protect failure while Java always answers `ok`.
+
+**Required coordinated correction (not yet applied):**
+1. Change the Android descriptor-protection helper to return a structured success/failure result. Return failure for a missing descriptor, descriptor extraction/reflection failure, Binder/RemoteException, or `VpnService.protect(fd) == false`; close the transferred descriptor in a guaranteed cleanup path.
+2. In `processNeedCommand()`, set response to `ok` only on confirmed success; otherwise respond `cancel`. Do not swallow a protect failure as a warning-only event.
+3. In native `management_android_control()`, explicitly check `management_query_user_pass()` and return false on interruption/cancel; then check the actual response token.
+4. In native `protect_fd_nonlocal()`, return and propagate failure at both TCP pre-connect and UDP/data-socket setup call sites. Ensure failure cannot be misclassified as a remote endpoint failure or used to penalize server ranking.
+5. Add JVM tests for descriptor missing, reflection failure, protect true/false, Binder exception, and guaranteed close; add native tests for management ok/cancel/interruption and TCP/UDP/SOCKS paths.
+
+The Java/Kotlin management source is present in VpnM, but the corresponding pinned C sources are not currently vendored as editable source in this repository (the shipped native libraries are prebuilt). Therefore the coordinated fix is intentionally not committed as a Java-only partial change. No behavior change or APK claim is made from this finding.
+
+Relevant VpnM source files at the audited HEAD:
+- `vpnLib/src/main/java/de/blinkt/openvpn/core/OpenVpnManagementThread.java` (blob `77c80b14d38e04e1f04510acce43ec5d5aad9529`)
+- `vpnLib/src/main/java/de/blinkt/openvpn/core/OpenVPNService.java` (blob `c7a10bd8e114e80518f5583ce0916e74f22e39d9`)
