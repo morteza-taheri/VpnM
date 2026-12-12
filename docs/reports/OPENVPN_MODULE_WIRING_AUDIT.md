@@ -372,3 +372,17 @@ The ELF also exports `openvpn_connect` and `link_socket_init_phase2`. The native
 - The Pro Debug APK artifact contained all four ABIs and was used for the complete four-ABI comparison.
 - The signed ARM64 Android 8+ Release APK is a separate CI artifact; this ELF comparison used the Pro Debug APK because it carries all four ABIs.
 - These are inspection results of the CI artifacts, not an on-device PROTECTFD test. No source or binary changes were made.
+
+
+## OVN-13 Auto Mode outcome propagation — local-failure classification requirement (2026-12-12)
+
+The end-to-end Auto Mode consumer was traced to avoid choosing a native signal that would silently poison server health:
+
+- `TunnelStateWatcher.updateState()` completes the armed OpenVPN attempt-failure callback only for `ConnectionStatus.LEVEL_AUTH_FAILED`. `LEVEL_NOTCONNECTED` only reports a loss when `connectedStack == OPENVPN`; before a tunnel is established, that guard normally does not complete the armed attempt.
+- `AndroidConnectionAdapter.awaitArmedOutcome()` maps that callback to `AttemptOutcome.NATIVE_ERROR`; if no callback arrives before the attempt deadline, it returns `TIMED_OUT`.
+- `AutoModeController` treats `NATIVE_ERROR` as `HistoryOutcome.FAILURE / SERVER_REJECTED` and marks endpoint rejection evidence. It treats `TIMED_OUT` as `HistoryOutcome.NEUTRAL / TIMEOUT_UNATTRIBUTED`, but still records a session wedge against that server and excludes/reorders it under the wedge policy.
+- A generic thrown exception from the synchronous adapter connect stage is already handled as `CONNECT_THREW / NEUTRAL`, but PROTECTFD occurs asynchronously inside the native service after `VPNLaunchHelper.startOpenVpn()` returns; it does not naturally enter that synchronous exception path.
+
+Consequently neither generic native connection-failure nor current timeout behavior is an acceptable representation of a local `VpnService.protect()` failure. It must be a dedicated local attempt outcome, with an explicit path from the Java management thread/service to the app's armed watcher and controller. The app-side outcome must record a neutral local reason (for example, `PROTECTFD_FAILED` / `LOCAL_SOCKET_PROTECTION_FAILED`), must not call `recordWedge(server, ...)`, and must not set `sawEndpointRejection`. This is now a mandatory acceptance criterion for OVN-13, alongside socket teardown and descriptor cleanup.
+
+**Do not implement** by mapping PROTECTFD failure to `LEVEL_AUTH_FAILED` or by reusing `SIGUSR1 connection-failed`: the former currently becomes a durable server rejection; the latter does not have a dedicated early-failure mapping in the watcher and can become a timeout/wedge. A safe implementation needs coordinated changes to the native management result, Android management response, `TunnelStateWatcher`, adapter outcome model, Auto Mode history reason/handling, and unit tests. No production code change is made in this audit commit.
