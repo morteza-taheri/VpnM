@@ -50,7 +50,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     private PausedStateCallback mPauseCallback;
     private volatile boolean mShuttingDown;
     private final Runnable mResumeHoldRunnable = () -> {
-        if (shouldBeRunning()) {
+        if (!mShuttingDown && shouldBeRunning()) {
             releaseHoldCmd();
         }
     };
@@ -469,6 +469,9 @@ closeSocketQuietly(mSocket);
     }
 
     private void releaseHoldCmd() {
+        if (mShuttingDown) {
+            return;
+        }
         mResumeHandler.removeCallbacks(mResumeHoldRunnable);
         if ((System.currentTimeMillis() - mLastHoldRelease) < 5000) {
             try {
