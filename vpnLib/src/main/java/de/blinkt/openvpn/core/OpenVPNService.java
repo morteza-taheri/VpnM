@@ -382,8 +382,14 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             mOpenVPNThread = null;
         }
         VpnStatus.removeByteCountListener(this);
-        unregisterDeviceStateReceiver(mDeviceStateReceiver);
+        final DeviceStateReceiver receiverToUnregister = mDeviceStateReceiver;
         mDeviceStateReceiver = null;
+        // Retire the management instance as well. A receiver registration
+        // already queued on the main looper must not resurrect a finished session.
+        mManagement = null;
+        if (receiverToUnregister != null) {
+            guiHandler.post(() -> unregisterDeviceStateReceiver(receiverToUnregister));
+        }
         ProfileManager.setConntectedVpnProfileDisconnected(this);
         if (!mStarting) {
             stopForeground(!mNotificationAlwaysVisible);
@@ -597,16 +603,15 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     }
 
     synchronized void unregisterDeviceStateReceiver(DeviceStateReceiver deviceStateReceiver) {
-        if (mDeviceStateReceiver != null)
-            try {
-                VpnStatus.removeByteCountListener(deviceStateReceiver);
-                this.unregisterReceiver(deviceStateReceiver);
-            } catch (IllegalArgumentException iae) {
-                // I don't know why  this happens:
-                // java.lang.IllegalArgumentException: Receiver not registered: de.blinkt.openvpn.NetworkSateReceiver@41a61a10
-                // Ignore for now ...
-                iae.printStackTrace();
-            }
+        if (deviceStateReceiver == null)
+            return;
+        try {
+            VpnStatus.removeByteCountListener(deviceStateReceiver);
+            this.unregisterReceiver(deviceStateReceiver);
+        } catch (IllegalArgumentException alreadyUnregistered) {
+            // A pending session teardown or replacement may already have removed it.
+            VpnStatus.logDebug("Device state receiver was already unregistered");
+        }
     }
 
     public void userPause(boolean shouldBePaused) {
@@ -882,9 +887,16 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         }
 
         final DeviceStateReceiver oldDeviceStateReceiver = mDeviceStateReceiver;
-        final DeviceStateReceiver newDeviceStateReceiver = new DeviceStateReceiver(mManagement);
+        final OpenVPNManagement newManagement = mManagement;
+        final DeviceStateReceiver newDeviceStateReceiver = new DeviceStateReceiver(newManagement);
 
         guiHandler.post(() -> {
+            // startOpenVPN() runs on the command handler, while receiver
+            // registration runs on the main looper. The process may finish or
+            // permission may be revoked before this queued registration executes.
+            if (mVpnPermissionRevoked || newManagement == null || mManagement != newManagement)
+                return;
+
             if (oldDeviceStateReceiver != null)
                 unregisterDeviceStateReceiver(oldDeviceStateReceiver);
 

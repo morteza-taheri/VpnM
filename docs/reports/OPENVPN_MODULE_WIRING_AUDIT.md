@@ -429,3 +429,32 @@ callback removal; OVN-18 protects inbound status parsing.
 **Runtime verification:** deliver status broadcasts with null Intent, null
 extras, empty extras, and normal extras while the session is both active and
 shutting down.
+
+
+### OVN-19 — Queued DeviceStateReceiver registration can outlive its VPN session
+
+**Status: correction applied on audit branch; CI pending.**
+
+The service creates a `DeviceStateReceiver` on the command-handler thread but
+posts its actual registration to the main looper. If the OpenVPN process exits
+or permission is revoked before that queued callback runs, the callback could
+register a receiver for a session that has already ended. The service teardown
+also used the global `mDeviceStateReceiver` field as the condition for
+unregistering the receiver argument; a stale receiver could therefore be left
+registered when the field had already been cleared or replaced.
+
+The queued registration now captures its exact management instance and checks
+that it is still the active instance and permission has not been revoked before
+registering. Teardown clears the active management reference, captures and
+clears the exact receiver reference, and posts its removal to the main looper.
+The unregister helper now checks the receiver argument itself, removes its
+byte-count listener, and treats an already-unregistered receiver as an
+idempotent teardown rather than printing a stack trace.
+
+The preceding branch head `8509285ae872711f29a39e77a5beaac88233a507` passed
+CI runs #1588 and #1590. This OVN-19 change is newer and awaits its own CI.
+
+**Runtime verification:** rapid connect/disconnect before the main-looper
+registration runs; permission revocation during that window; immediate
+replacement with a second profile; confirm exactly one receiver and one
+byte-count listener remain for the active session and none remain after stop.
