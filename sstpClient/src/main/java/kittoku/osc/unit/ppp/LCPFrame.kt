@@ -1,6 +1,6 @@
 package kittoku.osc.unit.ppp
 
-import kittoku.osc.debug.assertAlways
+import kittoku.osc.debug.ParsingDataUnitException
 import kittoku.osc.unit.ppp.option.LCPOptionPack
 import java.nio.ByteBuffer
 
@@ -69,7 +69,9 @@ internal abstract class LCPDataHoldingFrame : LCPFrame() {
         readHeader(buffer)
 
         val holderSize = givenLength - length
-        assertAlways(holderSize >= 0)
+        if (holderSize < 0) {
+            throw ParsingDataUnitException()
+        }
 
         if (holderSize > 0) {
             holder = ByteArray(holderSize).also { buffer.get(it) }
@@ -107,6 +109,9 @@ internal class LCPProtocolReject : LCPFrame() {
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
 
+        if (givenLength < headerSize + Short.SIZE_BYTES) {
+            throw ParsingDataUnitException()
+        }
         rejectedProtocol = buffer.short
 
         val holderSize = givenLength - length
@@ -137,6 +142,9 @@ internal abstract class LCPMagicNumberFrame : LCPFrame() {
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
 
+        if (givenLength < headerSize + Int.SIZE_BYTES) {
+            throw ParsingDataUnitException()
+        }
         magicNumber = buffer.int
 
         val holderSize = givenLength - length
