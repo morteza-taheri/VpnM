@@ -35,22 +35,27 @@ public class DeviceStateReceiver extends BroadcastReceiver implements ByteCountL
     // Time to wait after network disconnect to pause the VPN
     private final int DISCONNECT_WAIT = 20;
 
-    connectState network = connectState.DISCONNECTED;
-    connectState screen = connectState.SHOULDBECONNECTED;
-    connectState userpause = connectState.SHOULDBECONNECTED;
+    private volatile connectState network = connectState.DISCONNECTED;
+    private volatile connectState screen = connectState.SHOULDBECONNECTED;
+    private volatile connectState userpause = connectState.SHOULDBECONNECTED;
+    private final Object trafficDataLock = new Object();
 
     private String lastStateMsg = null;
     private final java.lang.Runnable mDelayDisconnectRunnable = new Runnable() {
         @Override
         public void run() {
-            if (!(network == connectState.PENDINGDISCONNECT))
-                return;
+            synchronized (trafficDataLock) {
+                if (network != connectState.PENDINGDISCONNECT)
+                    return;
 
-            network = connectState.DISCONNECTED;
+                network = connectState.DISCONNECTED;
 
-            // Set screen state to be disconnected if disconnect pending
-            if (screen == connectState.PENDINGDISCONNECT)
-                screen = connectState.DISCONNECTED;
+                // Set screen state to be disconnected if disconnect pending.
+                synchronized (trafficDataLock) {
+                    if (screen == connectState.PENDINGDISCONNECT)
+                        screen = connectState.DISCONNECTED;
+                }
+            }
 
             mManagement.pause(getPauseReason());
         }
@@ -86,22 +91,34 @@ public class DeviceStateReceiver extends BroadcastReceiver implements ByteCountL
         if (screen != connectState.PENDINGDISCONNECT)
             return;
 
-        long total = diffIn + diffOut;
-        trafficdata.add(new Datapoint(System.currentTimeMillis(), total));
+        boolean shouldPause = false;
+        synchronized (trafficDataLock) {
+            // VpnStatus dispatches byte-count callbacks on the caller's thread
+            // (normally the OpenVPN management reader), while screen broadcasts
+            // arrive on the main thread. Protect the shared sliding window.
+            if (screen != connectState.PENDINGDISCONNECT)
+                return;
 
-        while (trafficdata.getFirst().timestamp <= (System.currentTimeMillis() - TRAFFIC_WINDOW * 1000)) {
-            trafficdata.removeFirst();
+            long total = diffIn + diffOut;
+            long now = System.currentTimeMillis();
+            trafficdata.add(new Datapoint(now, total));
+
+            long windowStart = now - TRAFFIC_WINDOW * 1000L;
+            while (!trafficdata.isEmpty() && trafficdata.getFirst().timestamp <= windowStart)
+                trafficdata.removeFirst();
+
+            long windowTraffic = 0;
+            for (Datapoint datapoint : trafficdata)
+                windowTraffic += datapoint.data;
+
+            if (windowTraffic < TRAFFIC_LIMIT && screen == connectState.PENDINGDISCONNECT) {
+                screen = connectState.DISCONNECTED;
+                shouldPause = true;
+            }
         }
 
-        long windowtraffic = 0;
-        for (Datapoint dp : trafficdata)
-            windowtraffic += dp.data;
-
-        if (windowtraffic < TRAFFIC_LIMIT) {
-            screen = connectState.DISCONNECTED;
-            VpnStatus.logInfo(R.string.screenoff_pause,
-                    "64 kB", TRAFFIC_WINDOW);
-
+        if (shouldPause) {
+            VpnStatus.logInfo(R.string.screenoff_pause, "64 kB", TRAFFIC_WINDOW);
             mManagement.pause(getPauseReason());
         }
     }
@@ -145,15 +162,19 @@ public class DeviceStateReceiver extends BroadcastReceiver implements ByteCountL
                 if (ProfileManager.getLastConnectedVpn() != null && !ProfileManager.getLastConnectedVpn().mPersistTun)
                     VpnStatus.logError(R.string.screen_nopersistenttun);
 
-                screen = connectState.PENDINGDISCONNECT;
-                fillTrafficData();
-                if (network == connectState.DISCONNECTED || userpause == connectState.DISCONNECTED)
-                    screen = connectState.DISCONNECTED;
+                synchronized (trafficDataLock) {
+                    screen = connectState.PENDINGDISCONNECT;
+                    fillTrafficData();
+                    if (network == connectState.DISCONNECTED || userpause == connectState.DISCONNECTED)
+                        screen = connectState.DISCONNECTED;
+                }
             }
         } else if (Intent.ACTION_SCREEN_ON.equals(intent.getAction())) {
             // Network was disabled because screen off
             boolean connected = shouldBeConnected();
-            screen = connectState.SHOULDBECONNECTED;
+            synchronized (trafficDataLock) {
+                screen = connectState.SHOULDBECONNECTED;
+            }
 
             /* We should connect now, cancel any outstanding disconnect timer */
             mDisconnectHandler.removeCallbacks(mDelayDisconnectRunnable);
@@ -168,7 +189,9 @@ public class DeviceStateReceiver extends BroadcastReceiver implements ByteCountL
     }
 
     private void fillTrafficData() {
-        trafficdata.add(new Datapoint(System.currentTimeMillis(), TRAFFIC_LIMIT));
+        synchronized (trafficDataLock) {
+            trafficdata.add(new Datapoint(System.currentTimeMillis(), TRAFFIC_LIMIT));
+        }
     }
 
     public static boolean equalsObj(Object a, Object b) {

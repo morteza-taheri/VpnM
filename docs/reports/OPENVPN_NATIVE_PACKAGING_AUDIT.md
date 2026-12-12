@@ -792,3 +792,21 @@ Change:
 - This commit — ignore buffered commands after shutdown, serialize HOLD release
   state, guard Orbot context/extras races, and redact command echoes in fallback
   stdout logging.
+
+
+### DeviceStateReceiver cross-thread state and screen-off traffic window (2026-12-12)
+
+The OpenVPN management reader dispatches byte-count callbacks on its own thread,
+while screen/network broadcasts are delivered on the main thread. DeviceStateReceiver
+shared its screen/network/pause state without cross-thread visibility guarantees and
+mutated a LinkedList traffic window from both callback paths. This could produce
+stale pause decisions or concurrent list access during screen-off traffic monitoring.
+
+The three connection-state fields are now volatile. A dedicated lock protects the
+screen transition and the sliding traffic-window list; the pause command is sent
+after releasing that lock so management I/O is not performed while holding the
+traffic-data monitor. The pruning loop also explicitly handles an empty window.
+
+Validation boundary: the source change awaits Android CI. Runtime verification is
+still required for screen-off traffic threshold behavior, simultaneous network loss,
+screen-on resume, and rapid screen/network transitions.
