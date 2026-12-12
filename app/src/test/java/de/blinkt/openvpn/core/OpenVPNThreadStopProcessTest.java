@@ -50,13 +50,13 @@ public class OpenVPNThreadStopProcessTest {
     @Test
     public void logPatternCapturesAllHexFlagsAndRequiresDecimalTimestampSeparator() {
         java.util.regex.Matcher matcher = OpenVPNThread.LOG_PATTERN.matcher(
-                "1380308330.240114 18000002 Send to HTTP proxy");
+                "1380308330.240114 F8000002 Send to HTTP proxy");
         assertTrue(matcher.matches());
-        assertEquals("18000002", matcher.group(3));
-        assertEquals(0x18000002, Integer.parseInt(matcher.group(3), 16));
+        assertEquals("F8000002", matcher.group(3));
+        assertEquals(0xF8000002L, OpenVPNThread.parseLogFlags(matcher.group(3)));
 
         assertFalse(OpenVPNThread.LOG_PATTERN.matcher(
-                "1380308330x240114 18000002 Send to HTTP proxy").matches());
+                "1380308330x240114 F8000002 Send to HTTP proxy").matches());
     }
 
     private static final class TrackingProcess extends Process {

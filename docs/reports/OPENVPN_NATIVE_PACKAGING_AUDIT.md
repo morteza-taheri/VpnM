@@ -743,3 +743,10 @@ Validation:
 - Regression test is committed but awaits the queued Android CI run. The
   parser test validates Java regex behaviour; actual process-log integration
   still needs a runtime log capture from an OpenVPN 2 process.
+
+
+The process-log flag parser was also hardened for the full unsigned 32-bit
+hexadecimal range. The flags field is now parsed as a long before applying the
+low-bit verbosity and severity masks, avoiding signed-int overflow when the
+high bit is set. Uppercase hexadecimal output is accepted as well. Regression
+coverage uses the high-bit value `F8000002`.

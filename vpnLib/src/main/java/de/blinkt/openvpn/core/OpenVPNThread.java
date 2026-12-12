@@ -37,7 +37,7 @@ public class OpenVPNThread implements Runnable {
     @SuppressLint("SdCardPath")
     private static final String TAG = "OpenVPN";
     // 1380308330.240114 18000002 Send to HTTP proxy: 'X-Online-Host: bla.blabla.com'
-    static final Pattern LOG_PATTERN = Pattern.compile("(\\d+)\\.(\\d+) ([0-9a-f]+) (.*)");
+    static final Pattern LOG_PATTERN = Pattern.compile("(\\d+)\\.(\\d+) ([0-9a-fA-F]+) (.*)");
     public static final int M_FATAL = (1 << 4);
     public static final int M_NONFATAL = (1 << 5);
     public static final int M_WARN = (1 << 6);
@@ -160,9 +160,9 @@ public class OpenVPNThread implements Runnable {
 
                 Matcher m = LOG_PATTERN.matcher(logline);
                 if (m.matches()) {
-                    int flags = Integer.parseInt(m.group(3), 16);
+                    long flags = parseLogFlags(m.group(3));
                     String msg = m.group(4);
-                    int logLevel = flags & 0x0F;
+                    int logLevel = (int) (flags & 0x0F);
 
                     VpnStatus.LogLevel logStatus = VpnStatus.LogLevel.INFO;
 
@@ -211,6 +211,10 @@ public class OpenVPNThread implements Runnable {
             lbpath = mNativeDir + ":" + lbpath;
         }
         return lbpath;
+    }
+
+    static long parseLogFlags(String hexFlags) {
+        return Long.parseLong(hexFlags, 16);
     }
 
     static OutputStream awaitOpenVPNStdin(Future<OutputStream> streamFuture)
