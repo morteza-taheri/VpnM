@@ -105,7 +105,7 @@ public class OrbotHelper {
 
     }
 
-    public static OrbotHelper get(OpenVPNService mOpenVPNService) {
+    public static synchronized OrbotHelper get(OpenVPNService mOpenVPNService) {
         if (mInstance == null)
             mInstance = new OrbotHelper();
         return mInstance;
