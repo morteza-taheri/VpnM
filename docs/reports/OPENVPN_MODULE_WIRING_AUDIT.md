@@ -458,3 +458,26 @@ CI runs #1588 and #1590. This OVN-19 change is newer and awaits its own CI.
 registration runs; permission revocation during that window; immediate
 replacement with a second profile; confirm exactly one receiver and one
 byte-count listener remain for the active session and none remain after stop.
+
+
+### OVN-20 — Late management callbacks can dereference a retired service management instance
+
+**Status: correction applied on audit branch; CI pending.**
+
+OVN-19 retires `mManagement` during service teardown so queued receiver
+registration cannot attach to an ended session. A source-wide call-site review
+then identified two service callbacks that checked and used the volatile field
+in separate reads, and one custom-control response path that dereferenced it
+without a null check. A teardown between the check and use could therefore
+produce a NullPointerException; a late custom-control message could also arrive
+after the management instance had been retired.
+
+The challenge-response and custom-control response paths now snapshot the
+management reference once and send only when that snapshot is non-null.
+Challenge-response encoding uses the standard UTF-8 charset constant and
+ignores a null response defensively. This keeps late callbacks harmless after
+session teardown.
+
+**Runtime verification:** deliver a challenge response and custom-control
+message concurrently with disconnect/replacement; verify no crash and no
+command is written to a retired management socket.

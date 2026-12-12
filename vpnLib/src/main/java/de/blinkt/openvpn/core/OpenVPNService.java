@@ -304,9 +304,10 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
 
     @Override
     public void challengeResponse(String response) throws RemoteException {
-        if (mManagement != null) {
-            String b64response = Base64.encodeToString(response.getBytes(Charset.forName("UTF-8")), Base64.NO_WRAP);
-            mManagement.sendCRResponse(b64response);
+        OpenVPNManagement management = mManagement;
+        if (management != null && response != null) {
+            String b64response = Base64.encodeToString(response.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP);
+            management.sendCRResponse(b64response);
         }
     }
 
@@ -1866,8 +1867,9 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         }
 
         AccMessage response = accReceiver.processMessage(accMessage);
-        if (response != null){
-            mManagement.sendAccMessage(response);
+        OpenVPNManagement management = mManagement;
+        if (response != null && management != null) {
+            management.sendAccMessage(response);
         }
     }
 }
