@@ -206,3 +206,17 @@ The documentation commit `0f4366a552e5367ae097db6a4ba7765ce6792ab0` completed An
 The inspected `NativeUtils.java` static initializer loads only `ovpnutil`; `loadOsslUtil()` loads only `osslutil`. There is no corresponding `System.loadLibrary("osslspeedtest")` in this class, despite the declaration of native `getOpenSSLSpeed(String, int)`. The APK also lacks `libosslspeedtest.so` for all inspected ABIs. Therefore simply adding that shared object to `jniLibs` would not, by itself, guarantee that its JNI symbols become available: the library must be explicitly loaded (or its JNI code intentionally linked/loaded through another verified mechanism) before invoking the native method.
 
 This is a second independent integration requirement beyond compiling the target. Before any fix, the repository-wide caller search must establish whether the speed-test method is used at all. If retained, the implementation should add a deterministic loader with the same success-only state handling and thread-safety as the `osslutil` loader, then test both JNI methods on every supported ABI. If truly unused and not part of a supported public API, deprecation/removal can be evaluated separately after compatibility review.
+
+
+### ABI packaging review (2026-12-12)
+
+The application packaging configuration was checked to determine whether the absent optional OpenVPN JNI libraries could be explained by ABI filtering:
+
+- The default app variant does not declare an ndk.abiFilters restriction.
+- The opt-in abiSplits configuration explicitly includes armeabi-v7a, arm64-v8a, x86, and x86_64, and retains a universal APK.
+- The opt-in arm64Fallback configuration intentionally packages both arm64-v8a and armeabi-v7a; it is a release compatibility fallback, not the default configuration.
+- vpnLib/build.gradle has no externalNativeBuild configuration and no custom JNI source-set mapping. The native payload continues to come from the checked-in src/main/jniLibs/<abi>/ directories.
+
+**Conclusion:** ABI selection does not account for the missing libosslutil.so and libosslspeedtest.so. Those libraries are absent from each ABI's checked-in native payload, so they cannot appear in universal, split, or ARM fallback APKs unless the source payload or build pipeline is corrected. This is independent of the earlier finding that the current CI does not build the pinned ics-openvpn CMake targets.
+
+This review does not establish that every ABI split artifact was independently inspected in this pass; the conclusion follows from the Gradle configuration and the previously inspected per-ABI jniLibs tree.
