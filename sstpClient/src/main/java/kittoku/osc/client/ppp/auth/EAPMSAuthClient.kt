@@ -104,9 +104,16 @@ internal class EAPMSAuthClient(bridge: SharedBridge) : EAPClient(bridge) {
                     return
                 }
 
-                val success = ChapMessageField().also {
-                    it.givenLength = message.payload.size
-                    it.read(ByteBuffer.wrap(message.payload))
+                val success = try {
+                    ChapMessageField().also {
+                        it.givenLength = message.payload.size
+                        it.read(ByteBuffer.wrap(message.payload))
+                    }
+                } catch (_: Exception) {
+                    bridge.controlMailbox.send(
+                        ControlMessage(Where.MSCHAPV2, Result.ERR_PARSING_FAILED)
+                    )
+                    return
                 }
 
                 if (authClient.verifyAuthenticator(success)) {
