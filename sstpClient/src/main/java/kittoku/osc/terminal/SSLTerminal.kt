@@ -72,6 +72,18 @@ private const val MAX_HTTP_HEADER_BYTES = 16 * 1024
  */
 private const val SETUP_DEADLINE_MS = 45_000L
 
+/** Fail closed instead of issuing a zero-length socket read or retrying an
+ * unwrap forever when a TLS record cannot fit in the provider-sized buffer. */
+internal fun requireTlsReadCapacity(buffer: ByteBuffer): Int {
+    val available = buffer.capacityAfterLimit
+    if (available <= 0) {
+        throw javax.net.ssl.SSLException(
+            "TLS buffer is full and cannot accept more bytes"
+        )
+    }
+    return available
+}
+
 
 /**
  * Holds TLS application bytes received after the SSTP HTTP response header.
@@ -375,7 +387,13 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
     }
 
     private suspend fun startSSLHandshake() {
-        val tempBuffer = ByteBuffer.allocate(0)
+        // Keep application data produced by the final handshake unwrap. A
+        // zero-capacity destination can turn a coalesced Finished + app-data
+        // record into BUFFER_OVERFLOW on some SSLEngine providers.
+        val tempBuffer = ByteBuffer.allocate(engine.session.applicationBufferSize).also {
+            it.limit(0)
+        }
+        val emptyBuffer = ByteBuffer.allocate(0)
 
         engine.beginHandshake()
 
@@ -387,7 +405,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
             // while this library still supports API 24.
             when (engine.handshakeStatus.name) {
                 "NEED_WRAP" -> {
-                    val result = send(tempBuffer)
+                    val result = send(emptyBuffer)
                     if (result.handshakeStatus == SSLEngineResult.HandshakeStatus.FINISHED) {
                         break
                     }
@@ -425,6 +443,11 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
                 }
             }
         }
+
+        // The HTTP/SSTP layer must see any application bytes that arrived in
+        // the same TLS record as the handshake completion, before another
+        // network unwrap is attempted.
+        pendingApplicationData.store(tempBuffer)
     }
 
     private suspend fun establishProxy(): Boolean {
@@ -625,6 +648,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
                     buffer.position(startPayload)
 
                     buffer.slide()
+                    requireTlsReadCapacity(buffer)
                 }
 
                 SSLEngineResult.Status.BUFFER_UNDERFLOW -> {
@@ -632,12 +656,13 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
                     buffer.position(startPayload)
 
                     inboundBuffer.slide()
+                    val readCapacity = requireTlsReadCapacity(inboundBuffer)
 
                     try {
                         val readSize = socketInputStream.read(
                             inboundBuffer.array(),
                             inboundBuffer.limit(),
-                            inboundBuffer.capacityAfterLimit
+                            readCapacity
                         )
 
                         // BLOCK v1.0.78: read() == -1 is EOF. The old line did
