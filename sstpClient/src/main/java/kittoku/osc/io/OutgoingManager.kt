@@ -28,58 +28,70 @@ internal class OutgoingManager(private val bridge: SharedBridge) {
 
     internal fun launchJobMain() {
         jobMain = bridge.service.scope.launch(bridge.handler) {
-            launchJobRetrieve()
+            try {
+                launchJobRetrieve()
 
-            val minCapacity = PREFIX_SIZE + bridge.PPP_MTU
-
-            while (isActive) {
-                mainBuffer.clear()
-
-                val firstPacket = channel.receiveCatching().getOrNull() ?: return@launch
-                if (!load(firstPacket)) continue
+                val minCapacity = PREFIX_SIZE + bridge.PPP_MTU
 
                 while (isActive) {
-                    channel.tryReceive().getOrNull()?.also {
-                        load(it)
-                    } ?: break
+                    mainBuffer.clear()
 
-                    if (mainBuffer.remaining() < minCapacity) break
+                    val firstPacket = channel.receiveCatching().getOrNull() ?: return@launch
+                    if (!load(firstPacket)) continue
+
+                    while (isActive) {
+                        channel.tryReceive().getOrNull()?.also {
+                            load(it)
+                        } ?: break
+
+                        if (mainBuffer.remaining() < minCapacity) break
+                    }
+
+                    mainBuffer.flip()
+                    bridge.sslTerminal!!.send(mainBuffer)
                 }
-
-                mainBuffer.flip()
-                bridge.sslTerminal!!.send(mainBuffer)
+            } catch (exception: Exception) {
+                // Closing the socket to interrupt a blocking write is part of
+                // normal teardown. Suppress only failures observed after this
+                // worker has already been cancelled.
+                if (isActive) throw exception
             }
         }
     }
 
     private fun launchJobRetrieve() {
         jobRetrieve = bridge.service.scope.launch(bridge.handler) {
-            val bufferAlpha = ByteBuffer.allocate(bridge.PPP_MTU)
-            val bufferBeta = ByteBuffer.allocate(bridge.PPP_MTU)
-            var isBlockingAlpha = true
+            try {
+                val bufferAlpha = ByteBuffer.allocate(bridge.PPP_MTU)
+                val bufferBeta = ByteBuffer.allocate(bridge.PPP_MTU)
+                var isBlockingAlpha = true
 
-            while (isActive) {
-                isBlockingAlpha = if (isBlockingAlpha) {
-                    when (bridge.ipTerminal!!.readPacket(bufferAlpha)) {
-                        -1 -> {
-                            channel.close()
-                            return@launch
+                while (isActive) {
+                    isBlockingAlpha = if (isBlockingAlpha) {
+                        when (bridge.ipTerminal!!.readPacket(bufferAlpha)) {
+                            -1 -> {
+                                channel.close()
+                                return@launch
+                            }
+                            0 -> continue
+                            else -> channel.send(bufferAlpha)
                         }
-                        0 -> continue
-                        else -> channel.send(bufferAlpha)
-                    }
-                    false
-                } else {
-                    when (bridge.ipTerminal!!.readPacket(bufferBeta)) {
-                        -1 -> {
-                            channel.close()
-                            return@launch
+                        false
+                    } else {
+                        when (bridge.ipTerminal!!.readPacket(bufferBeta)) {
+                            -1 -> {
+                                channel.close()
+                                return@launch
+                            }
+                            0 -> continue
+                            else -> channel.send(bufferBeta)
                         }
-                        0 -> continue
-                        else -> channel.send(bufferBeta)
+                        true
                     }
-                    true
                 }
+            } catch (exception: Exception) {
+                // Closing the TUN descriptor interrupts FileInputStream.read().
+                if (isActive) throw exception
             }
         }
     }
