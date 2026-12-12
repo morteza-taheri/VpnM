@@ -29,7 +29,7 @@ class IPv6CPInterfaceIdentifierTest {
         val source = byteArrayOf(0x02, 0, 0, 0, 0, 0, 0, 0)
         val normalized = normalizeRandomPppInterfaceIdentifier(source)
 
-        assertArrayEquals(ByteArray(8), normalized)
+        assertArrayEquals(byteArrayOf(0, 0, 0, 0, 0, 0, 0, 1), normalized)
     }
 
     @Test(expected = IllegalArgumentException::class)
