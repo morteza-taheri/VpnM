@@ -44,7 +44,7 @@ private fun isEvenBits(value: Int): Boolean {
     var count = 0
     var holder = value
     repeat(8) {
-        count += holder and 1
+        count += (holder and 1)
         holder = holder ushr 1
     }
     return count % 2 == 0
