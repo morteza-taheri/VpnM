@@ -273,3 +273,21 @@ Source files inspected:
 - Run `48935821261`, commit `d0b521fc2a6287ce8f1e1a992797ca5292da981b`: **success** (`build-pro`).
 - Run `48935835595`, commit `d76b335e1ca781bc70cb57e1cc5a6951db8fd056` (current branch HEAD at the time of check): **in progress** (`build-pro`).
 - The successful `d0b521f` run verifies that commit only; it does not yet verify the later report-only commit `d76b335`.
+
+
+## OVN-13 call-graph refinement and CI verification — 2026-12-12
+
+The earlier two-call-site summary is refined by tracing the surrounding callers in the pinned OpenVPN 2 revision:
+
+- In `phase2_tcp_client()`, `socket_connect()` invokes `openvpn_connect()`. A nonzero connect/protection status causes `socket_connect()` to close the descriptor, set it to `SOCKET_UNDEFINED`, and register `SIGUSR1` with reason `connection-failed`. `phase2_tcp_client()` then returns when it sees the signal. Consequently, if protection failure is represented as a nonzero status from `openvpn_connect()`, the existing caller already tears down the TCP socket—but the current implementation never does this because `protect_fd_nonlocal()` is void and discards the management result.
+- `link_socket_init_phase2()` makes a second protection attempt only when `sock->sd != -1`, after the TCP/UDP/SOCKS setup helper returns. For a TCP client, this can be a second attempt on the already-connected descriptor; it is not a substitute for protecting before `connect()`. For UDP, this is the main protection point after socket creation. The current code still ignores its result and then proceeds to `phase2_set_socket_flags()` and address publication.
+- In UDP-over-SOCKS, the TCP control connection is protected by the `openvpn_connect()` path; the UDP data socket is handled by the later phase-2 protection call. Both descriptors therefore need explicit, independently checked protection outcomes.
+- `management_query_user_pass()` returns false when its standalone management wait/event loop is interrupted by a signal. `management_android_control()` currently ignores that boolean and relies on the cleared response password failing the later `strcmp("ok", ...)`. The safer explicit contract is: if the query returns false, return false immediately; otherwise compare the response token.
+
+This narrows the native patch design: preserve the established TCP teardown semantics by translating a failed protect operation into a nonzero local setup result before the native `connect()`; do not label it as a remote-server failure or feed it into server bad-ranking. For the later UDP/data-socket protection point, use a local fatal/setup-abort path that prevents the descriptor from reaching the ready state. The exact signal severity and whether to use a dedicated local error classification must be verified against the Android service adapter before implementation. No native code has been changed yet.
+
+### Latest CI verification
+
+GitHub Actions run `48938243528` is now **completed / success** for exact branch HEAD `31824f265217503996e0bec167ef86c6ab8b3e8d`. Its `build-pro` job completed successfully, including unit tests, split-routing/SoftEther tests, app and SoftEther instrumentation compilation, Debug APK assembly, ARM64-compatible Debug APK assembly, Release APK assembly, signed ARM64-compatible Pro Release APK, and Pro APK upload. The AAB and per-ABI release APK steps were skipped by workflow conditions. This is a build/CI result only; it is not native PROTECTFD runtime validation or an on-device VPN/leak test.
+
+The earlier pending status recorded for run `48938243528` is superseded by this result. No changes were made to `main` or `feature/softether-native-engine`; no PR or merge was created.
