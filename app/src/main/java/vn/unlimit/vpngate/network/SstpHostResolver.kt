@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
 import java.net.HttpURLConnection
 import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.URL
 import java.util.concurrent.atomic.AtomicBoolean
@@ -71,8 +72,21 @@ object SstpHostResolver {
     }
 
     /** True for a literal address, which must not be re-resolved. */
-    fun isIpLiteral(value: String): Boolean =
-        value.matches(Regex("^\\d{1,3}(\\.\\d{1,3}){3}$")) || value.contains(':')
+    fun isIpLiteral(value: String): Boolean {
+        if (parseIpv4Literal(value) != null) return true
+        if (!value.contains(':')) return false
+        return runCatching { InetAddress.getByName(value) is Inet6Address }.getOrDefault(false)
+    }
+
+    /** Parse dotted-decimal IPv4 without allowing getByName() to perform DNS. */
+    private fun parseIpv4Literal(value: String): Inet4Address? {
+        val parts = value.split('.')
+        if (parts.size != 4 || parts.any { it.isEmpty() || it.length > 3 || it.any { ch -> ch !in '0'..'9' } }) {
+            return null
+        }
+        val octets = parts.map { it.toIntOrNull()?.takeIf { number -> number in 0..255 } ?: return null }
+        return InetAddress.getByAddress(octets.map { it.toByte() }.toByteArray()) as Inet4Address
+    }
 
     /**
      * A usable public IPv4 address: not loopback, link-local, site-local,
@@ -130,7 +144,9 @@ object SstpHostResolver {
             if (type != 1) continue
             val data = Regex("\"data\"\\s*:\\s*\"([^\"]+)\"").find(entry)?.groupValues?.get(1)
             val candidate = data?.trim() ?: continue
-            val parsed = runCatching { InetAddress.getByName(candidate) }.getOrNull() ?: continue
+            // DNS JSON A records must be IPv4 literals. Never pass untrusted
+            // response text to getByName(), which may itself perform a DNS lookup.
+            val parsed = parseIpv4Literal(candidate) ?: continue
             if (isGlobalAddress(parsed)) return parsed.hostAddress
         }
         return null
