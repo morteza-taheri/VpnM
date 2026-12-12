@@ -542,6 +542,12 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
                     break
                 }
 
+                SSLEngineResult.Status.CLOSED -> {
+                    // A peer's TLS close_notify is an orderly end of the
+                    // encrypted stream, not an unsupported engine condition.
+                    throw java.io.EOFException("peer closed the TLS session")
+                }
+
                 SSLEngineResult.Status.BUFFER_OVERFLOW -> {
                     buffer.limit(buffer.position())
                     buffer.position(startPayload)
@@ -600,8 +606,13 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
                 outboundBuffer.clear()
 
                 result = synchronized(engineLock) { engine.wrap(buffer, outboundBuffer) }
-                if (result.status != SSLEngineResult.Status.OK) {
-                    throw NotImplementedError(result.status.name)
+                when (result.status) {
+                    SSLEngineResult.Status.OK -> Unit
+                    SSLEngineResult.Status.CLOSED ->
+                        throw java.io.EOFException("TLS session is closed; encrypted data cannot be sent")
+                    else -> throw javax.net.ssl.SSLException(
+                        "TLS engine could not wrap outgoing data"
+                    )
                 }
 
                 socketOutputStream.write(
