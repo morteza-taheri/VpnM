@@ -334,9 +334,9 @@ class SstpVpnService : VpnService() {
 
                 cancelNotification(NOTIFICATION_ERROR_ID)
                 resetReconnectionLife(prefs)
-                if (getBooleanPrefValue(OscPrefKey.LOG_DO_SAVE_LOG, prefs)) {
-                    prepareLogWriter()
-                }
+                // A new session must not inherit the previous session's log
+                // stream. Close it even when logging has just been disabled.
+                resetLogWriterForNewSession()
 
                 logWriter?.write("Establish VPN connection")
 
@@ -399,35 +399,51 @@ class SstpVpnService : VpnService() {
         }
     }
 
+    private fun resetLogWriterForNewSession() {
+        val previous = logWriter
+        logWriter = null
+        runCatching { previous?.close() }
+
+        if (getBooleanPrefValue(OscPrefKey.LOG_DO_SAVE_LOG, prefs)) {
+            prepareLogWriter()
+        }
+    }
+
     private fun prepareLogWriter() {
-        val currentDateTime = SimpleDateFormat("yyyyMMddHHmmss", Locale.getDefault()).format(Date())
-        val filename = "log_osc_${currentDateTime}.txt"
+        try {
+            val currentDateTime = SimpleDateFormat("yyyyMMddHHmmss", Locale.getDefault()).format(Date())
+            val filename = "log_osc_${currentDateTime}.txt"
 
-        val prefURI = getURIPrefValue(OscPrefKey.LOG_DIR, prefs)
-        if (prefURI == null) {
-            notifyError("LOG: ERR_NULL_PREFERENCE")
-            return
+            val prefURI = getURIPrefValue(OscPrefKey.LOG_DIR, prefs)
+            if (prefURI == null) {
+                notifyError("LOG: ERR_NULL_PREFERENCE")
+                return
+            }
+
+            val dirURI = DocumentFile.fromTreeUri(this, prefURI)
+            if (dirURI == null || !dirURI.isDirectory) {
+                notifyError("LOG: ERR_NULL_DIRECTORY")
+                return
+            }
+
+            val fileURI = dirURI.createFile("text/plain", filename)
+            if (fileURI == null) {
+                notifyError("LOG: ERR_NULL_FILE")
+                return
+            }
+
+            val stream = contentResolver.openOutputStream(fileURI.uri, "wa")
+            if (stream == null) {
+                notifyError("LOG: ERR_NULL_STREAM")
+                return
+            }
+
+            logWriter = LogWriter(stream)
+        } catch (e: Exception) {
+            logWriter = null
+            Log.w("SstpVpnService", "Unable to initialize SSTP diagnostic log", e)
+            notifyError("LOG: ERR_IO")
         }
-
-        val dirURI = DocumentFile.fromTreeUri(this, prefURI)
-        if (dirURI == null) {
-            notifyError("LOG: ERR_NULL_DIRECTORY")
-            return
-        }
-
-        val fileURI = dirURI.createFile("text/plain", filename)
-        if (fileURI == null) {
-            notifyError("LOG: ERR_NULL_FILE")
-            return
-        }
-
-        val stream = contentResolver.openOutputStream(fileURI.uri, "wa")
-        if (stream == null) {
-            notifyError("LOG: ERR_NULL_STREAM")
-            return
-        }
-
-        logWriter = LogWriter(stream)
     }
 
     internal fun launchJobReconnect() {
