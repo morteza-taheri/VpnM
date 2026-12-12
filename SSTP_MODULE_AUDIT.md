@@ -345,3 +345,9 @@ Added `isValidIPDataFrame` and wired it into the incoming IPv4/IPv6 path before 
 - Added tests for minimal valid IPv4/IPv6 packets, bad IP versions, IPv4 IHL/Total Length errors, truncated IPv6 and payload-length mismatch.
 
 This intentionally validates structural framing only; it does not attempt to validate IPv4 header checksums or transport-layer checksums. Those checks are not required for safe TUN framing and are generally handled by the IP stack.
+
+### Bidirectional IP framing and TUN EOF handling
+
+The same datagram validator is now shared by both directions. Outgoing packets read from Android's TUN are checked for IPv4/IPv6 version and internal length consistency before SSTP encapsulation; malformed packets are not sent or counted as outbound traffic. Empty TUN reads are ignored safely.
+
+`IPTerminal.readPacket` now handles a missing stream and EOF without attempting to set a ByteBuffer position to -1. It returns an explicit byte count, and the retrieval coroutine exits on EOF rather than publishing an invalid packet buffer. This is a defensive lifecycle fix; device-level shutdown ordering still needs runtime validation.
