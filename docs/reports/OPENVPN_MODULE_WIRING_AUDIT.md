@@ -105,6 +105,14 @@ Commit: `ed37ffd155edc6c380ea71be3c3565aa0d845902`.
 
 
 
+### OVN-11 — OpenVPN address-family and split-routing controls (source review)
+
+**Status: no default IPv6-family bypass defect identified in source; device leak testing remains required.**
+
+`VpnProfile.mBlockUnusedAddressFamilies` defaults to `true`. In `OpenVPNService.openTun()`, `allowFamily(AF_INET/AF_INET6)` is called only when that block flag is false. This is an important safety default: a profile that does not configure an address family does not automatically ask Android to let that family bypass the VPN. IPv4 and IPv6 route sets are installed separately; Android 13+ uses the native include/exclude route representation, while older releases use the positive-route planner. The local split-routing bypass CIDRs are applied before installation. The service also skips excluding the app's own package from the tunnel, and `allowBypass()` remains controlled by the profile's explicit `mAllowAppVpnBypass` flag (false by default).
+
+**Remaining verification:** test real VPN Gate profiles that negotiate IPv4 only, IPv6 only, and dual stack on Android 8/10/13/14+; inspect effective routes and DNS after connection; verify IPv6 does not escape when the server supplies no IPv6 tunnel route; and verify split-routing exclusions do not accidentally broaden beyond the user-configured CIDRs. A successful build or unit test cannot establish packet-level leak freedom.
+
 ### OVN-10 — Manual profile preparation does not catch the encrypted-storage failure path
 
 **Status: correction applied on audit branch; CI/device verification pending.**
