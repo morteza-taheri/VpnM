@@ -81,6 +81,12 @@ class SstpHostResolverTest {
     }
 
     @Test
+    fun `nonzero doh status is rejected even if an answer array is present`() {
+        val json = """{"Status":3,"Answer":[{"type":1,"data":"219.100.37.222"}]}"""
+        assertNull(SstpHostResolver.parseDnsJson(json))
+    }
+
+    @Test
     fun `a poisoned doh answer is not used`() {
         val json = """
             {"Answer":[{"name":"a.opengw.net.","type":1,"data":"10.0.0.1"}]}
