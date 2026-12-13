@@ -38,9 +38,6 @@ public class ProfileManager {
     private static VpnProfile mLastConnectedVpn = null;
     private static VpnProfile tmpprofile = null;
     private HashMap<String, VpnProfile> profiles = new HashMap<>();
-    /* We got an error trying to save profiles, do not try encryption anymore */
-    private static boolean encryptionBroken = false;
-
     private ProfileManager() {
     }
 
@@ -109,11 +106,30 @@ public class ProfileManager {
         return mLastConnectedVpn != null && mLastConnectedVpn == tmpprofile;
     }
 
+    /**
+     * Enforce the profile-storage preference without silently downgrading
+     * sensitive credentials and private keys to plaintext.
+     *
+     * Package-private for deterministic policy tests.
+     */
+    static boolean requireEncryptionAvailability(boolean preferEncryption,
+                                                  boolean encryptionAvailable) {
+        if (preferEncryption && !encryptionAvailable) {
+            throw new IllegalStateException(
+                    "Profile encryption is enabled but the Android Keystore is unavailable");
+        }
+        return preferEncryption;
+    }
+
     public static void saveProfile(Context context, VpnProfile profile) {
         SharedPreferences prefs = Preferences.getDefaultSharedPreferences(context);
         boolean preferEncryption = prefs.getBoolean("preferencryption", true);
-        if (encryptionBroken)
-            preferEncryption = false;
+        // SEC-F16: a requested encrypted save must never become plaintext
+        // merely because the Android Keystore is unavailable or a previous
+        // encrypted write failed. Plaintext is permitted only when the user
+        // explicitly disabled profile encryption in preferences.
+        boolean useEncryption = requireEncryptionAvailability(
+                preferEncryption, ProfileEncryption.encryptionEnabled());
 
         profile.mVersion += 1;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
@@ -137,7 +153,7 @@ public class ProfileManager {
         String deleteIfExists;
         try {
             FileOutputStream vpnFileOut;
-            if (preferEncryption && ProfileEncryption.encryptionEnabled()) {
+            if (useEncryption) {
                 File encryptedFile = context.getFileStreamPath(filename + ".cp");
 
                 if (encryptedFile.exists())
@@ -166,7 +182,6 @@ public class ProfileManager {
                      */
                     VpnStatus.logException(VpnStatus.LogLevel.ERROR,
                             "Encrypted profile write failed; refusing plaintext fallback", ioe);
-                    encryptionBroken = true;
                     if (encryptedFileOld.exists()) {
                         File current = context.getFileStreamPath(filename + ".cp");
                         if (!current.exists()) {
