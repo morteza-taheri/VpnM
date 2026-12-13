@@ -655,3 +655,14 @@ A JVM classification test verifies that `LOCAL_ERROR` cannot map to `ENDPOINT_RE
 
 
 **OVN-28 UI-state follow-up:** The synthetic local-failure status uses the existing `state_disconnected` resource rather than resource ID zero, so the normal status UI always receives a valid localized state resource while the diagnostic message retains the precise local failure.
+
+
+### OVN-29 — Close the management listener when the OpenVPN child exits early
+
+**Status: correction applied; CI pending.**
+
+A final startup-failure review found that `endVpnService()` cleared `mManagement` without stopping the captured management implementation. If the native OpenVPN child exited before connecting to the local management socket, `OpenVpnManagementThread.run()` could remain blocked in `LocalServerSocket.accept()`. The service then dropped its only reference, and `onDestroy()` could no longer close that listener.
+
+Teardown now snapshots and clears the exact management instance together with the device-state receiver, then calls its idempotent `stopVPN(false)` outside the receiver lock. This closes the listener/accepted socket and cancels Orbot callbacks even when no native management client ever connected. Runtime exceptions are contained so receiver cleanup and the remaining service teardown still proceed.
+
+This is a source-level lifecycle fix; CI validates build/tests, while actual early-start failure and thread termination remain part of device validation.

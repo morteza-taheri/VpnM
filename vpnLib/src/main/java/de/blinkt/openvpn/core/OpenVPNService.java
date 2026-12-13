@@ -414,14 +414,27 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         }
         VpnStatus.removeByteCountListener(this);
         final DeviceStateReceiver receiverToUnregister;
+        final OpenVPNManagement managementToStop;
         // Serialize teardown with the main-looper registration transaction.
         // Otherwise shutdown could observe a null receiver between a queued
         // callback's active-session check and its registerReceiver() call.
         synchronized (mDeviceStateReceiverLock) {
             receiverToUnregister = mDeviceStateReceiver;
             mDeviceStateReceiver = null;
-            // Retire the management instance atomically with receiver removal.
+            // Retire and capture the exact management instance atomically with
+            // receiver removal. In particular, close its listening socket if
+            // the OpenVPN child exited before it ever connected to management.
+            managementToStop = mManagement;
             mManagement = null;
+        }
+        if (managementToStop != null) {
+            try {
+                // Idempotent when a caller already requested stop. This also
+                // releases accept() during early child-process startup failure.
+                managementToStop.stopVPN(false);
+            } catch (RuntimeException stopFailure) {
+                VpnStatus.logException("Failed to close retired OpenVPN management session", stopFailure);
+            }
         }
         if (receiverToUnregister != null) {
             guiHandler.post(() -> unregisterDeviceStateReceiver(receiverToUnregister));
