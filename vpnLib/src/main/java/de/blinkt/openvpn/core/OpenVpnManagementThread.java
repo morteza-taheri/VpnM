@@ -305,6 +305,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     private boolean protectFileDescriptor(FileDescriptor fd) {
         if (fd == null) {
             VpnStatus.logError("OpenVPN requested PROTECTFD without an ancillary descriptor");
+            mOpenVPNService.onProtectFdFailure(this);
             return false;
         }
         try {
@@ -314,11 +315,14 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             // You can even get more evil by parsing toString() and extract the int from that :)
 
             boolean protectedSocket = mOpenVPNService.protect(fdint);
-            if (!protectedSocket)
+            if (!protectedSocket) {
                 VpnStatus.logError("Android VpnService.protect() rejected an OpenVPN socket");
+                mOpenVPNService.onProtectFdFailure(this);
+            }
             return protectedSocket;
         } catch (NoSuchMethodException | InvocationTargetException | IllegalAccessException | RuntimeException e) {
             VpnStatus.logException("Failed to protect OpenVPN socket descriptor (" + fd + ")", e);
+            mOpenVPNService.onProtectFdFailure(this);
             return false;
         } finally {
             // The received descriptor is ours even if reflection or protect() fails.

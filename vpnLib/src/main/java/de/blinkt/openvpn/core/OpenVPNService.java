@@ -340,6 +340,29 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         });
     }
 
+    /**
+     * Fail closed when Android cannot exempt an OpenVPN transport socket from
+     * the VPN routes. The native management implementation must not be assumed
+     * to propagate a NEED-OK cancellation all the way to every socket setup path.
+     * Bind the failure to the exact management instance so a late callback from
+     * a retired session cannot stop its replacement.
+     */
+    public void onProtectFdFailure(OpenVPNManagement failedManagement) {
+        mCommandHandler.post(() -> {
+            synchronized (mDeviceStateReceiverLock) {
+                if (mManagement != failedManagement) {
+                    VpnStatus.logDebug("Ignoring PROTECTFD failure from a retired OpenVPN session");
+                    return;
+                }
+            }
+
+            VpnStatus.logError("Stopping OpenVPN: Android could not protect the transport socket");
+            failedManagement.stopVPN(false);
+            forceStopOpenVpnProcess();
+            endVpnService();
+        });
+    }
+
     // Compatibility callback for management implementations that do not expose
     // their runner identity (currently the optional OpenVPN 3 path).
     public void openvpnStopped() {

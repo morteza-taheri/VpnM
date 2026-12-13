@@ -627,3 +627,14 @@ The previous `onDestroy()` path sent a best-effort management SIGINT but did not
 The service now publishes its no-more-starts state while holding `mProcessLock`, snapshots management, stops management outside the lock, and then calls `forceStopOpenVpnProcess()` to destroy the exact OpenVPN 2 child and perform the bounded thread join. Process startup publication uses the same lock and checks the revocation/destruction flag: either startup publishes the runner before teardown snapshots it, or startup is rejected and its management listener is stopped. This closes the start-vs-destroy interleaving without waiting or socket I/O under `mProcessLock`.
 
 Device process-lifecycle behavior remains subject to real Android validation; CI can validate compilation and unit tests but cannot prove the OS-level child-process behavior.
+
+
+### OVN-27 — Enforce fail-closed teardown when PROTECTFD cannot be honored
+
+**Status: correction applied; CI pending.**
+
+OVN-25 corrects the Java management acknowledgement, but the pinned OpenVPN executable is distributed as native binaries and the matching native source/build chain is not present in this repository. Therefore the audit cannot prove that every native socket-setup path propagates a management `cancel` response and aborts before using an unprotected socket.
+
+To avoid relying on that unverified native behavior, the Java layer now independently fails closed: a missing ancillary descriptor, `VpnService.protect(fd) == false`, or descriptor extraction/protection exception reports the failure to `OpenVPNService`. The service queues teardown on its command handler, verifies that the callback belongs to the current management instance (so a stale session cannot kill a replacement), sends a best-effort management stop, destroys/joins the exact OpenVPN 2 process, and ends that VPN session. The management acknowledgement remains `cancel` on failure.
+
+This is a defensive Java-side stop path, not proof of native error propagation. CI can validate compilation/unit tests; device validation must confirm the process exits, no replacement session is affected, and no traffic escapes during the failure window.
