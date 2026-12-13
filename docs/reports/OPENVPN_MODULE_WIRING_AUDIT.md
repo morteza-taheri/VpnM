@@ -1026,3 +1026,54 @@ This addendum supersedes the previous branch-integration counts and records veri
 - No merge, rebase, cherry-pick, or production-engine replacement was performed. This branch remains isolated from `main` and `feature/softether-native-engine`.
 
 **Final scope statement:** source review and configured CI are complete for the audited OpenVPN wiring and hardening changes through OVN-51. Physical-device/instrumentation acceptance, network packet-capture validation, native binary provenance/reproducibility, and explicitly listed policy/adjacent-module follow-ups remain outside what repository CI can prove. They are not silently marked as passed.
+
+
+## Physical acceptance report addendum — 2026-12-13
+
+The following results were supplied in the physical acceptance report for the release APK. They are recorded as tester-reported evidence; the repository audit process did not independently operate the device.
+
+**Tested artifact**
+- Branch/commit: `audit/openvpn-module-wiring @ 99c5786ace626ad8c4b6060e82a25e9872be4c6c`
+- CI: run `49095204061`, build-pro 35/35 successful.
+- Package: `vn.unlimit.vpngatepro`, versionCode 166 / versionName 2.4.32.
+- Installed APK SHA-256: `3c0929925a3acbcdd5310de07d9d0c74f261d2ecca1c3da63575f21cb169631a`; tester reports exact match with the reference artifact.
+- Device: Xiaomi Redmi Note 10 (2201117TG), Android 13 / API 33, arm64-v8a.
+
+### Physical test disposition
+
+| Test | Reported result | Evidence / limitation |
+|---|---|---|
+| Cold install, hash and launch | PASS | Installed base APK hash matched; no crash/ANR. |
+| Manual OpenVPN UDP | PASS | TUN address `10.211.1.9/30`; stable tunnel counters and tunneled egress observed. |
+| Manual OpenVPN TCP | FAIL | TCP socket reached ESTABLISHED to `219.100.37.122:443`, but no protocol output for 70+ seconds; `libovpnexec.so` reportedly remained with one thread and 0% CPU. Teardown via UI succeeded. Root cause is unknown. |
+| Connect/disconnect/reconnect | PASS (3/3) | Auto Mode reported `TUNNEL_UP` for OpenVPN UDP on all three cycles. |
+| Wi-Fi/mobile handover | PARTIAL — leak observed | Automatic reconnect succeeded, but during the gap after old TUN teardown and before replacement tunnel establishment, the carrier public IP `89.198.224.118` was observable. This is a confirmed reported traffic-exposure window, not a harmless reconnect delay. |
+| DNS / IPv4 / IPv6 | PARTIAL | Tunnel DNS and IPv4 behavior were observed. No global IPv6 was available on the tested network, so IPv6 leak freedom is unproven. |
+| Local profile parser | PARTIAL — local harness | Fourteen local harness assertions reportedly matched, including rejection of a 70 KB line and parser limits. The application has no local .ovpn import UI, so no in-app physical import test was completed. |
+| Server identity warning | PASS — warning-only policy | SEC-F5 warning/toast appeared, then connection continued as currently designed. This is not a security gate. |
+| Credential/log redaction | PASS — bounded device scan | PID-filtered scan reported zero password/private-key/auth-user-pass matches; server identifier only. Scope is limited to captured logs and tested session. |
+| Management socket / native stdout over-limit lifecycle | BLOCKED / NOT TESTED | No local socket/child-process harness was run. Actual native process termination is not established. |
+| Physical API 24 | BLOCKED / NOT TESTED | No API 24 device available. |
+| 30-minute stability | PARTIAL | Healthy tunnel observed until USB disconnect; full uninterrupted observation not completed. |
+| Crash / ANR / tombstone | PASS — observed window | None reported in captured interval. |
+
+### Required follow-up — release blockers
+
+1. **TCP connection hang (high priority):** reproduce on at least two known-good TCP OpenVPN endpoints and compare against the exact same profile on a reference OpenVPN client. Capture sanitized OpenVPN stdout, management events, child PID/thread state, socket state and timestamps. Determine whether the child is blocked before TLS, during TLS, or waiting for management/config input. Do not classify this as a server-only issue until controlled comparisons isolate it.
+2. **Network handover traffic exposure (high priority):** specify the product's intended security policy. If no traffic may leave outside the tunnel, keep a fail-closed state during handover (for example, Android Always-on VPN lockdown or an explicitly validated equivalent), rather than relying on fast reconnect. Test both Wi-Fi→cellular and cellular→Wi-Fi with packet capture on the physical interface. Do not claim zero leakage based only on the new tunnel's egress IP after reconnect.
+3. **Native stdout termination (high priority):** add a deterministic local child-process harness that emits a line exceeding 64 Ki characters, then assert process exit/termination within a bounded deadline, Java reader completion, management teardown and absence of a replacement-session teardown race. Run on API 24 and API 33+ where possible.
+4. **Management socket overflow and split CRLF:** use a local Android instrumentation harness to feed exact-limit, one-over-limit, and split-CRLF frames through the real LocalSocket accept/read/stop lifecycle; assert session shutdown and descriptor cleanup.
+5. **IPv6:** repeat on a network with a real global IPv6 route and use packet capture or an independent IPv6 egress endpoint. Test IPv4-only, IPv6-only and dual-stack profile cases.
+6. **API 24:** run the install, UDP/TCP, reconnect, DNS/routes, handover and process-termination subset on a physical API 24 ARM64 device.
+7. **Stability:** repeat at least 30 minutes without USB/debugger dependency, including idle periods and traffic load.
+
+### Security and interpretation notes
+
+- The observed public carrier IP during handover means the current automatic reconnect behavior does not provide continuous tunnel confinement. Whether this is a defect depends on the explicitly chosen kill-switch policy; absent such a policy, the observed behavior must be disclosed.
+- The TCP result is a genuine acceptance failure, but current evidence does not identify whether the fault is profile-, endpoint-, transport-, TLS-, or process-side.
+- The local ConfigParser harness establishes parser-boundary behavior only. It does not establish that an APK import UI exists, nor does it validate management socket or native stdout termination.
+- A successful UDP tunnel does not validate TCP transport.
+- No API 24 result and no global-IPv6 leak result are available.
+- No source change, merge, rebase, cherry-pick, or production engine change was made as part of this physical test report.
+
+**Acceptance status:** NOT APPROVED for final OpenVPN module acceptance. UDP and the basic lifecycle passed on one API 33 device, but TCP is failed, handover exposure was observed, and native process termination / management socket lifecycle / IPv6 / API 24 remain unverified.
