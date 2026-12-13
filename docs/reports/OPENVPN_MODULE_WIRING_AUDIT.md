@@ -905,3 +905,22 @@ The current credential-handling paths were traced through `VpnProfile`, `Passwor
 **Residual lifecycle question:** the transient cache is cleared when a password is consumed, or replaced when a different profile UUID is requested. There is no explicit profile-scoped clear operation for the case where a cached password is never consumed (for example, cancellation before OpenVPN issues the corresponding `PASSWORD` request). A safe cleanup change must be tied to the exact session/profile identity so that teardown of an old session cannot erase credentials prepared for a replacement session of the same profile. This is recorded as a follow-up rather than applying an unsafe global clear.
 
 **Verification boundary:** this is source review plus existing JVM redaction coverage. It does not establish that every OEM/native logging path is free of secrets; device logcat and minidump inspection remain required.
+
+
+### OVN-49 — Bound OpenVPN management-socket input lines
+
+**Status: implementation and boundary tests committed; CI pending.**
+
+The management reader accumulated socket chunks into `pendingInput` until a newline arrived, with no maximum line size. A malformed or peer-controlled unterminated management/log/info line could therefore grow the Java string without bound. Complete oversized lines were also passed directly to command parsing.
+
+**Change made:**
+- Added a 64 Ki-character maximum for each management protocol line.
+- Both unterminated partial input and complete lines are checked before command parsing.
+- An over-limit line is not logged (avoiding accidental disclosure of its contents); the affected management session is stopped fail-closed.
+- Normal CRLF input is accepted by excluding the trailing CR from the measured line length.
+
+Implementation commits: `ebd95941fbe3ec4e4788f314df26cfdacd0419c0` and `a700d04305dc08cf89f9150e1ce5bab8cd879a60`.
+
+Regression tests cover the exact configured boundary, one character over the limit, and invalid negative lengths. Test commit: `4aeb41cfc164751f0113a9517116c309d465f04f`.
+
+**Verification boundary:** the boundary predicate has JVM regression coverage; the actual socket-level over-limit shutdown path still needs an Android instrumentation/device test. The complete branch CI must pass before this change is marked CI-verified.
