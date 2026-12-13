@@ -116,6 +116,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
         SoftEtherVpnService.removeNativeBusyListener(this)
         SoftEtherVpnService.removeTeardownListener(this)
         VpnStatus.removeStateListener(this)
+        endAttempt()
         onTunnelLost = null
         // BLOCK v1.0.81: a detached watcher must not remember a connected stack
         // either, or a re-attach would filter the next session against a stale
