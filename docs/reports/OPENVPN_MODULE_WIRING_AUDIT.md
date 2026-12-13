@@ -1,6 +1,6 @@
 # OpenVPN module and integration audit
 
-Date: 2026-12-12
+Date: 2026-12-13
 Repository: `morteza-taheri/VpnM`
 Audit branch: `audit/openvpn-module-wiring`
 Base: `main`
@@ -984,3 +984,31 @@ The source-level OpenVPN module wiring audit is complete for the reviewed code p
 - End-to-end Auto Mode/UI validation for the server-identity warning and local-error attribution.
 
 These are explicitly classified as device/integration acceptance tests, not as uncompleted source audit items. No claim of device validation is made.
+
+
+## Final verification addendum — 2026-12-13
+
+This addendum supersedes all earlier statements in this report that describe CI for intermediate commits as pending or that identify run 1805 as the newest verification.
+
+**Latest branch verification: PASS**
+- Branch: `audit/openvpn-module-wiring`
+- Verified HEAD: `dcf21ae702d1aeffa2eb7a441704a3531f065853`
+- GitHub Actions run: [49091006939](https://github.com/morteza-taheri/VpnM/actions/runs/49091006939)
+- The run's `head_sha` exactly matches the branch HEAD.
+- The `build-pro` job completed successfully: **35/35 steps**, zero failed steps.
+- This run includes the final OVN-51 split-CRLF boundary correction. Accordingly, the earlier OVN-51 "CI pending" status and the older run-1805-only baseline are superseded. OVN-49/50/51 source and JVM regression changes are included in the latest green build.
+
+**CI disposition for the audit branch:** all committed changes through OVN-51 compile and pass the configured build/test workflow on the exact HEAD above. This does not mean that device-only acceptance tests have passed.
+
+**Mitigation and residual-risk distinctions**
+- OVN-13: the Java-side handling now fails the affected session closed when Android socket protection fails; local failure is not treated as a healthy server result. This is the runtime mitigation even though the shipped native binary's original PROTECTFD caller cannot be rebuilt from matching vendored C source in this repository. Reproducible native-source remediation remains a release-maintenance item, not a reason to claim the Java mitigation is absent.
+- OVN-02, OVN-04/15, OVN-05/06/07/08, OVN-12, OVN-14, OVN-30/31 and OVN-48 retain policy, provenance, repository-maintenance, adjacent-module, or environment-dependent follow-ups documented in their individual findings. They must not be represented as fully resolved merely because CI is green.
+- OVN-12 concerns the separate SSTP DoH resolver and is outside the OpenVPN module correction set. It remains explicitly tracked for the SSTP/networking audit rather than being silently changed as part of this OpenVPN branch.
+- Device/instrumentation acceptance remains open for: actual child-process termination on API 24 and current Android/OEM versions; management socket over-limit and split-CRLF lifecycle; credential redaction in device logcat/minidumps; cancellation before cached-password consumption; IPv4/IPv6/DNS packet-capture and Wi-Fi/cellular handover; and Auto Mode warning/error UI behavior.
+
+**Branch integration status**
+- Comparing `main` with `audit/openvpn-module-wiring` reports the audit branch as diverged: 208 commits ahead and 2 commits behind at the time of this check.
+- No merge, rebase, cherry-pick into `main`, or production-engine replacement was performed. The two newer `main` commits must be reviewed and reconciled before any integration decision.
+- The audit branch remains isolated from `main` and `feature/softether-native-engine`.
+
+**Final conclusion:** the source audit and configured CI verification are complete for the reviewed OpenVPN integration paths through OVN-51. Remaining items are explicitly bounded as device acceptance, security-policy decisions, provenance/reproducibility work, repository maintenance, or adjacent SSTP follow-up. No claim of physical-device VPN validation is made.
