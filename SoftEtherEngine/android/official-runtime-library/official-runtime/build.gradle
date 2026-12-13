@@ -23,7 +23,9 @@ android {
                         '**/OfficialSoftEtherAccountCfgMapper.kt',
                         '**/OfficialSoftEtherAccountCfgFactory.kt',
                         '**/OfficialSoftEtherSocketProtector.kt',
-                        '**/OfficialSoftEtherDnsResolver.kt'
+                        '**/OfficialSoftEtherDnsResolver.kt',
+                        '**/NetworkScopedDnsResolver.kt',
+                        '**/ScopedDnsNetworkState.kt'
             }
             jniLibs.srcDirs = ['src/main/jniLibs']
         }
