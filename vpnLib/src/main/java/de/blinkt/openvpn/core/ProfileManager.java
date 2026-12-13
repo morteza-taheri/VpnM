@@ -478,8 +478,14 @@ public class ProfileManager {
             profile = reader.read(legacyPath, false);
         }
 
-        if (profile == null && loadFailure != null)
-            throw loadFailure;
+        if (profile == null && loadFailure != null) {
+            if (loadFailure instanceof IOException)
+                throw (IOException) loadFailure;
+            if (loadFailure instanceof ClassNotFoundException)
+                throw (ClassNotFoundException) loadFailure;
+            if (loadFailure instanceof GeneralSecurityException)
+                throw (GeneralSecurityException) loadFailure;
+        }
         return profile;
     }
 
