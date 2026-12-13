@@ -78,7 +78,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
                 // consumes it.
                 val error = prefs?.getString(key, null)
                 val activeGeneration = prefs?.getInt(SstpVpnService.PREF_SESSION_GENERATION, 0) ?: 0
-                val errorGeneration = prefs?.getInt(SstpVpnService.PREF_LAST_CONNECTION_ERROR_GENERATION, -1) ?: -1
+                val errorGeneration = prefs?.getInt(SstpVpnService.PREF_LAST_CONNECTION_FAILURE_GENERATION, -1) ?: -1
                 if (shouldReportSstpAttemptFailure(watching, error, sstpGenerationAtArm, activeGeneration, errorGeneration)) {
                     onAttemptFailed?.invoke()
                 }
