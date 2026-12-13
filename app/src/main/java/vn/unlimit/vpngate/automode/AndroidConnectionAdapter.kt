@@ -604,10 +604,9 @@ class AndroidConnectionAdapter(
         }
         val outcome = when {
             up -> AutoModeController.AttemptOutcome.TUNNEL_UP
-            // AUTOCONNECT-AUDIT D-4: the stack reported a terminal failure while this
-            // attempt was armed. That is a verdict about the endpoint, not an expired
-            // budget, and it is checked before the slot because a finished operation
-            // cannot still own it.
+            // SSTP's service reported a terminal error, but its generic message
+            // cannot safely attribute the cause to the endpoint. It is checked before
+            // the native-slot result because SSTP never acquires the SoftEther slot.
             lastArmedSstpFailure -> AutoModeController.AttemptOutcome.UNATTRIBUTED_ERROR
             lastArmedFailure -> AutoModeController.AttemptOutcome.NATIVE_ERROR
             // v1.0.37 (AUTOCONNECT-FIX-7, Fix-1): classify on whether the REFUSAL fired,
