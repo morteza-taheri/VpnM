@@ -17,8 +17,9 @@ import vn.unlimit.softether.engine.OfficialSoftEtherSocketProtector
 import java.io.File
 
 /**
- * Runs native lifecycle cases without an Activity, network socket, Session,
- * VPN permission, or TUN descriptor. Invoke with adb shell am instrument -w.
+ * Runs isolated native lifecycle cases without an Activity, external network,
+ * VPN permission, or TUN descriptor. The Session case uses loopback only.
+ * Invoke with adb shell am instrument -w.
  */
 @RunWith(AndroidJUnit4::class)
 class SoftEtherHeadlessRuntimeTest {
