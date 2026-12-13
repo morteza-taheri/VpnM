@@ -6,6 +6,7 @@ import androidx.preference.PreferenceManager
 import de.blinkt.openvpn.core.ConnectionStatus
 import de.blinkt.openvpn.core.VpnStatus
 import kittoku.osc.preference.OscPrefKey
+import kittoku.osc.service.SstpVpnService
 import vn.unlimit.softether.SoftEtherVpnService
 import vn.unlimit.softether.TeardownCompletion
 
@@ -14,7 +15,7 @@ import vn.unlimit.softether.TeardownCompletion
  * signals (§14) into a single suspend wait used by Auto Mode:
  * - SoftEther: [SoftEtherVpnService.StateListener] STATE_CONNECTED
  * - OpenVPN:   [VpnStatus.StateListener] LEVEL_CONNECTED
- * - SSTP:      kittoku OSC ROOT_STATE pref flip
+ * - SSTP:      kittoku OSC ROOT_STATE pref flip + last-connection-error pref
  *
  * Register/unregister with [attach]/[detach] from an app-scoped
  * context (not an Activity).
@@ -65,6 +66,16 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
                     onTunnelUp?.invoke(AutoModeProtocol.MS_SSTP)
                 } else if (!isUp && connectedStack == Stack.SSTP) {
                     reportLost(Stack.SSTP)
+                }
+            } else if (key == SstpVpnService.PREF_LAST_CONNECTION_ERROR) {
+                // ROOT_STATE remains false when SSTP fails before TUN establishment,
+                // so its listener cannot report that terminal attempt failure. The
+                // service clears this key at the start of each connect and writes a
+                // non-empty value from notifyError(); only the armed SSTP attempt
+                // consumes it.
+                val error = prefs?.getString(key, null)
+                if (shouldReportSstpAttemptFailure(watching, error)) {
+                    onAttemptFailed?.invoke()
                 }
             }
         }
@@ -488,3 +499,9 @@ internal fun shouldReplayConnectedOnArm(
     currentState: String?,
 ): Boolean = isSoftEtherProtocol(protocol) &&
     currentState == SoftEtherVpnService.STATE_CONNECTED
+
+/** A non-empty SSTP service error is terminal only for the currently armed SSTP attempt. */
+internal fun shouldReportSstpAttemptFailure(
+    protocol: AutoModeProtocol?,
+    errorMessage: String?,
+): Boolean = protocol == AutoModeProtocol.MS_SSTP && !errorMessage.isNullOrBlank()
