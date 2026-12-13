@@ -27,7 +27,7 @@ assert install_socket < init_mayaqua and install_dns < init_mayaqua, (
     "socket and DNS callback gates must be installed before Mayaqua/Cedar initialization"
 )
 assert "context.checkSelfPermission(Manifest.permission.INTERNET)" in test
-assert '"127.0.0.1:1"' in test or '"127.0.0.1"' in test
+assert '127.0.0.1:1' in test
 
 jni = jni_path.read_text(encoding="utf-8")
 assert "Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpLoopbackProbe" in jni
