@@ -945,3 +945,25 @@ Test commit: 260675f04a7b291dc199cc55b37dea3858fd4c08.
 **CI finding and correction:** CI run 1805 exposed a compile-time checked-exception omission in the embedded-key branch of OVN-47: the shared streaming scanner declares IOException, but the StringReader call was outside a catch. The embedded branch now catches that exception and preserves the existing fail-closed/non-password-required behavior. Correction commit: c5bdf4f6096a761cdcac0f2691922d2d41053683.
 
 **Verification boundary:** the reader helper has JVM tests committed, but the new branch head must pass CI. The process-stop consequence of an oversized stdout line is covered by control-flow inspection, not yet by a real child-process/device test.
+
+
+### OVN-51 — Split-CRLF management line boundary
+
+**Status: correction and focused regression tests committed; latest CI run pending.**
+
+A boundary condition remained in OVN-49: if a management line contained exactly the configured maximum number of characters and the trailing CR of a CRLF delimiter arrived in a separate socket read, the incomplete-input check counted that CR as content and stopped the session before the LF arrived.
+
+**Correction:**
+- Partial management input may temporarily contain exactly one extra character only when that character is a trailing CR.
+- Once the next byte/character arrives, the normal complete-line check strips CR only when it is immediately followed by LF; any extra content remains rejected.
+- The allowance is narrow: an additional non-CR character, or more than one character beyond the configured limit, is still rejected.
+- Added focused JVM tests for exact-limit partial input, split CRLF, non-CR overflow, and overflow followed by CR.
+
+Implementation commit: 8c2a1d892e1e6375aef5f252f8b1f6493563bf0d.
+Test commits: 1fbe59ab98f6331a8c4e1c06f1c8a39c01d62bb0 and 1a0d2e1186835d249f2bc0d169947cf54d2a5c6e.
+
+**Verification boundary:** the helper's boundary logic is JVM-tested. The complete management socket receive/stop lifecycle still needs an Android instrumentation test.
+
+### OVN-50 verification update
+
+CI run 1805, run ID 49087875800, completed successfully on commit 68ec15fa9172e748ce11dced8970dcac57db7b3d. The build-pro job completed all 35 steps successfully, including unit tests. This verifies that exact commit only; subsequent OVN-51 changes require their own CI run.
