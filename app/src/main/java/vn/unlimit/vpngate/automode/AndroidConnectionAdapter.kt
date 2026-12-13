@@ -620,12 +620,12 @@ class AndroidConnectionAdapter(
      * [AutoConnectAttemptClass.ENDPOINT_REJECTED]: a refused TCP connect, a rejected
      * TLS handshake, a non-SoftEther reply to the VPNCONNECT watermark, and an auth
      * rejection all arrive here as [AutoModeController.AttemptOutcome.NATIVE_ERROR],
-     * because `TunnelStateWatcher` maps SoftEther `STATE_ERROR` and OpenVPN
-     * `LEVEL_AUTH_FAILED` to the same `onAttemptFailed` callback and does not forward
-     * the stack's `logmessage`. Separating them needs a `TunnelStateWatcher` change,
-     * which is outside this phase's authorized file set — so the log names the one
-     * honest fact and lists the possibilities it stands for, instead of inventing a
-     * distinction the data does not support.
+     * because `TunnelStateWatcher` maps SoftEther `STATE_ERROR`, OpenVPN
+     * `LEVEL_AUTH_FAILED`, and generation-tagged SSTP service failures to the same
+     * `onAttemptFailed` callback and does not forward the stack's detailed error reason.
+     * Separating them requires carrying protocol-specific failure metadata through the
+     * watcher and adapter, so this log names the one honest fact and lists the
+     * possibilities it stands for instead of inventing a distinction the data does not support.
      *
      * Likewise [AutoConnectAttemptClass.WRONG_DATA_SUSPECT] is never emitted here: it
      * is a property of the server record (a port with no config, an SSTP flag with no
