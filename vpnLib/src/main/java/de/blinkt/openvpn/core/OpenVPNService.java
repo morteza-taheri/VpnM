@@ -360,7 +360,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             VpnStatus.updateStateString(
                     "LOCAL_PROTECTFD_FAILED",
                     "Android could not protect the OpenVPN transport socket",
-                    0,
+                    R.string.state_disconnected,
                     ConnectionStatus.LEVEL_NOTCONNECTED);
             failedManagement.stopVPN(false);
             forceStopOpenVpnProcess();

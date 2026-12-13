@@ -652,3 +652,6 @@ A JVM classification test verifies that `LOCAL_ERROR` cannot map to `ENDPOINT_RE
 
 
 **OVN-27/28 follow-up:** The asynchronous `PROTECTFD:` event form has no NEED-OK response. Its missing-descriptor branch now invokes the same session-identity-checked fail-closed callback as the synchronous `NEED-OK: PROTECTFD` path, rather than only logging the error.
+
+
+**OVN-28 UI-state follow-up:** The synthetic local-failure status uses the existing `state_disconnected` resource rather than resource ID zero, so the normal status UI always receives a valid localized state resource while the diagnostic message retains the precise local failure.
