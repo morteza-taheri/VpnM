@@ -64,7 +64,7 @@ The SSTP-to-Auto-Mode failure path was then corrected in these commits:
 - `f3c2e1cf32b791bca65bb4bee8a81011f5cad391` — publish all watcher attempt state before exposing the new volatile protocol marker, avoiding a narrow callback race.
 
 
-This is a source-level concurrency correction; its Android build and unit-test status must be taken from the CI run for the final branch head. It does not by itself prove that it caused the observed early SSTP termination.
+This is a source-level concurrency correction. The final integration source was build- and unit-test-validated by CI run `49082312526` (PASS). It does not by itself prove that it caused the observed early SSTP termination.
 
 ## SSTP-to-Auto-Mode terminal failure wiring
 
@@ -96,7 +96,11 @@ The unclassified path was deliberately separated from the existing endpoint-reje
 
 - Previous audit CI at `bc44f09478ef046db1ebcb9a5b67f4bd9f9c001d`: PASS.
 - CI Run `49080140611` for commit `5b428704d573c137ba46cdfa8dc39f9761d86db2`: PASS; all 29 reported build/test/artifact steps succeeded. This run includes the diagnostic logging and Controller teardown-publication fix, but predates the final SSTP-to-Auto-Mode callback and unattributed-outcome changes.
-- CI Run `49082312526` for the then-current final branch head: PENDING at the time this report was updated. It must pass before the latest integration changes are considered build-verified.
+- CI Run `49082312526` for code commit `f525773950f457be76bfcedbe519241199efcffd`: PASS (completed successfully; all 32 workflow steps completed, with no failed steps). The branch head is now `45a59596ac754a6e4e7057b7f8dc57ae5ea2831f`; the two commits after the CI-tested code commit change only these audit documents, not source code.
+- Unit-test report artifact: `16662619853`; aggregated XML: 1,705 tests, 0 failures, 0 errors, 1 skipped.
+- ARM64 Android 8+ diagnostic Debug APK artifact: `16662908805`; extracted APK SHA-256: `5787117d11a4afb02cf6c76cd02bdf09c9786fdc921b1aaa91ea294205c62742`.
+- Signed ARM64 Android 8+ Release APK artifact: `16663172280` (artifact archive digest: `sha256:6ebf9ec4b9ed702cf2ee049e8f176b878f3e0c8aef9ebf347d2b0a2c024ce6f6`).
+- Real-device retest of the diagnostic/integration build: NOT YET RUN.
 - Real-device retest of the diagnostic/integration build: NOT YET RUN.
 - SSTP TLS, SSTP control negotiation, PPP authentication, IP assignment, data plane, split routing, reconnect and soak tests: NOT TESTED / BLOCKED pending a new device run and an authorized MS-SSTP endpoint.
 
