@@ -764,3 +764,11 @@ OVN-36 cleanup removes a stale encrypted backup after a successful plaintext sav
 **Change made (commit 6bfac0bff41a4962726afa4377b05a33325b75c6):** subsequent `checkInstance()` calls retry MasterKey initialization while encryption remains unavailable. On the first successful retry, the manager loads only profile entries missing from the in-memory map and loads the temporary profile only if it is absent. This avoids resetting the profile map and discarding already-loaded in-memory state.
 
 **Verification boundary:** source review confirms the retry and missing-entry reload path. CI is pending; a physical-device test that starts before first unlock and retries after unlock is still required.
+
+### OVN-39 — Profile-list loading mutated the SharedPreferences-owned set
+
+**Status: source correction applied; CI verification pending.**
+
+`loadVPNList()` obtained the persisted `vpnlist` set from SharedPreferences and added the temporary-profile sentinel directly to that returned set. Android's SharedPreferences contract says callers must not mutate the returned set; doing so can cause inconsistent persisted state or implementation-dependent behavior.
+
+**Change made (commit 9f5b8b5c75d6fc616d60be0a3bb7b802deb7cf0e):** the loader now copies the stored set into a new `HashSet` before adding the temporary-profile sentinel. The persisted preference value is left untouched.
