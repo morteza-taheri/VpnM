@@ -241,3 +241,13 @@ These CI artifacts verify compilation and automated tests only. They do not chan
 - CI artifacts: Debug ARM64 Android 8+ `16667521467`; signed Release ARM64 Android 8+ `16667636464`; unit-test reports `16666573813`.
 - GitHub's listed digests are ZIP archive digests, not extracted APK SHA-256 values; do not present them as APK hashes.
 - This result supersedes the earlier pending documentation-run status. It is build/test evidence only; all physical-device TLS/SSTP/PPP/data-plane worksheet rows remain **NOT TESTED**.
+
+
+## Final documentation-head CI confirmation (2026-12-13, verified)
+
+- Exact documentation branch-head commit: `2830aabfbc88b23ee4b8833a662ebe3a4ca1f536`.
+- Android CI run `49094426292` (run #1841) completed with conclusion **SUCCESS** for this exact commit.
+- Unit tests, dedicated split-routing/SSTP/SoftEther tests, Android instrumentation-test compilation, Debug/Release APK builds, and artifact uploads all completed successfully.
+- Artifacts: ARM64 Android 8+ Debug APK `16668287407`; signed ARM64 Android 8+ Release APK `16668272984`; unit-test reports `16668043096`; general Pro Debug APK `16667878595`.
+- GitHub artifact digests identify ZIP archives, not extracted APK SHA-256 values.
+- This is a documentation-only commit after the previously tested source commit; the preceding source commit `8a10c1936e8d67fc161a8af5e886629a557d936d` also passed CI run `49091368633`. Physical-device TLS/SSTP/PPP/data-plane tests remain **NOT TESTED** and are the remaining validation gate.
