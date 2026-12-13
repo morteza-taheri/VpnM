@@ -323,10 +323,12 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
     }
 
     private suspend fun establishSSL(): Boolean {
-        setupPhase = "TLS_CONTEXT"
+        setupPhase = "TLS_CONTEXT_INIT"
         val sslContext = if (getBooleanPrefValue(OscPrefKey.SSL_DO_SPECIFY_CERT, bridge.prefs)) {
+            setupPhase = "CUSTOM_CERTIFICATE_LOADING"
             val managers = createTrustManagers() ?: return false
 
+            setupPhase = "TLS_CONTEXT_INIT"
             SSLContext.getInstance(selectedVersion).also {
                 it.init(null, managers, null)
             }
@@ -334,14 +336,17 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
             SSLContext.getDefault()
         }
 
+        setupPhase = "TLS_ENGINE_CREATE"
         engine = sslContext.createSSLEngine(sslHostname, sslPort)
         engine.useClientMode = true
 
         if (selectedVersion != "DEFAULT") {
+            setupPhase = "TLS_PROTOCOL_CONFIG"
             engine.enabledProtocols = arrayOf(selectedVersion)
         }
 
         if (getBooleanPrefValue(OscPrefKey.SSL_DO_SELECT_SUITES, bridge.prefs)) {
+            setupPhase = "TLS_CIPHER_SUITE_CONFIG"
             val sortedSuites = engine.supportedCipherSuites.filter {
                 enabledSuites.contains(it)
             }
@@ -350,6 +355,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
         }
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N && getBooleanPrefValue(OscPrefKey.SSL_DO_USE_CUSTOM_SNI, bridge.prefs)) {
+            setupPhase = "TLS_SNI_CONFIG"
             engine.sslParameters = engine.sslParameters.also {
                 it.serverNames = listOf(SNIHostName(getStringPrefValue(OscPrefKey.SSL_CUSTOM_SNI, bridge.prefs)))
             }
@@ -376,8 +382,9 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
         // Protect the transport socket BEFORE connect(). If another VPN is
         // already routing traffic, protecting it after the TCP handshake is too
         // late: the SSTP control connection itself may enter that tunnel.
-        setupPhase = "SOCKET_CREATE_AND_REGISTER"
+        setupPhase = "SOCKET_CREATE"
         val transportSocket = Socket()
+        setupPhase = "SOCKET_REGISTER"
         if (!registerSocket(transportSocket)) {
             runCatching { transportSocket.close() }
             throw kotlinx.coroutines.CancellationException("TLS terminal was closed before socket setup")
@@ -396,6 +403,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
         // silent blocked this thread indefinitely).
         setupPhase = "TCP_CONNECT"
         transportSocket.connect(java.net.InetSocketAddress(socketHostname, socketPort), CONNECT_TIMEOUT_MS)
+        setupPhase = "TCP_STREAM_SETUP"
         transportSocket.soTimeout = HANDSHAKE_TIMEOUT_MS
         socketInputStream = transportSocket.getInputStream()
         socketOutputStream = transportSocket.getOutputStream()
