@@ -84,7 +84,7 @@ public class ProfileManagerEncryptionPolicyTest {
         File legacy = new File(temporaryFolder.getRoot(), "profile.vp");
         List<String> attempted = new ArrayList<>();
 
-        VpnProfile loaded = ProfileManager.readProfileWithBackup(primary, backup, legacy,
+        VpnProfile loaded = ProfileManager.readProfileWithBackup(primary, backup, legacy, true,
                 (file, encrypted) -> {
                     attempted.add(file.getName());
                     if (file.equals(primary))
@@ -107,7 +107,7 @@ public class ProfileManagerEncryptionPolicyTest {
         List<String> attempted = new ArrayList<>();
 
         try {
-            ProfileManager.readProfileWithBackup(primary, backup, legacy, (file, encrypted) -> {
+            ProfileManager.readProfileWithBackup(primary, backup, legacy, true, (file, encrypted) -> {
                 attempted.add(file.getName());
                 throw new java.io.IOException("simulated unreadable profile");
             });
@@ -124,7 +124,7 @@ public class ProfileManagerEncryptionPolicyTest {
         File backup = new File(temporaryFolder.getRoot(), "missing.cpold");
         File legacy = temporaryFolder.newFile("profile.vp");
 
-        VpnProfile loaded = ProfileManager.readProfileWithBackup(primary, backup, legacy,
+        VpnProfile loaded = ProfileManager.readProfileWithBackup(primary, backup, legacy, true,
                 (file, encrypted) -> {
                     assertEquals(legacy, file);
                     assertFalse(encrypted);
@@ -178,5 +178,21 @@ public class ProfileManagerEncryptionPolicyTest {
             assertTrue(current.exists());
             assertTrue(backup.exists());
         }
+    }
+
+    @Test
+    public void explicitPlaintextPreferenceWinsOverEncryptedBackupAfterCrash() throws Exception {
+        File primary = temporaryFolder.newFile("profile.cp");
+        File backup = temporaryFolder.newFile("profile.cpold");
+        File legacy = temporaryFolder.newFile("profile.vp");
+
+        VpnProfile loaded = ProfileManager.readProfileWithBackup(primary, backup, legacy, false,
+                (file, encrypted) -> {
+                    assertEquals(legacy, file);
+                    assertFalse(encrypted);
+                    return new VpnProfile("new plaintext profile");
+                });
+
+        assertEquals("new plaintext profile", loaded.getName());
     }
 }
