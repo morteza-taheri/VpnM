@@ -4001,8 +4001,9 @@ enum class AttemptOutcome {
                 // most 2×T here — the attempt plus a wait that cannot outlast it — instead
                 // of the 6×T the uncapped 30 s figure allowed with T=5 s.
                 //
-                // NATIVE_ERROR short-circuits the wait entirely (no slot was ever
-                // acquired), so the cap only affects the outcomes that really hold the slot.
+                // NATIVE_ERROR and UNATTRIBUTED_ERROR short-circuit the wait entirely
+                // (neither path acquires the SoftEther native slot), so the cap only
+                // affects outcomes that can still hold that slot.
                 val postWaitBudget = minOf(nativeSlotAwaitMs(), remainingProtocolBudgetMs())
                 val slotReleased =
                     outcome == AttemptOutcome.NATIVE_ERROR ||
