@@ -34,7 +34,7 @@ Therefore, SoftEther teardown reporting is a separate lifecycle concern worth tr
 
 ## Changes made on this audit branch
 
-Two focused diagnostic changes were committed:
+The following diagnostic, lifecycle, and integration changes were committed:
 
 - `e1791e6b01dfe78ecb0639b58037049d1c7f9a58` — add a credential-free setup phase marker in `SSLTerminal`.
 - `ddc79de3ec1bb12e10edcaa324f1805e879326a9` — add unexpected-failure diagnostics in `Controller`'s coroutine exception handler.
@@ -57,6 +57,18 @@ Commit `22509a6f82f54586428a1b47fb749609fd1ee3f6` fixes this by creating the cle
 
 This is a source-level concurrency correction; its Android build and unit-test status must be taken from the CI run for the final branch head. It does not by itself prove that it caused the observed early SSTP termination.
 
+## SSTP-to-Auto-Mode terminal failure wiring
+
+The final integration trace identified why Auto Mode consumed its full 8-second budget after the SSTP controller had already failed:
+
+- `SstpVpnService.notifyError()` writes a non-empty `PREF_LAST_CONNECTION_ERROR` value.
+- Before this correction, `TunnelStateWatcher` observed only `ROOT_STATE` for SSTP. The service sets `ROOT_STATE=false` at the beginning of a connection attempt, so a failure before TUN establishment writes `false` again and produces no state-change event.
+- Unlike SoftEther and OpenVPN, the SSTP path therefore never completed the already-existing `onAttemptFailed` deferred. Auto Mode waited until its per-protocol timeout, despite the controller having exited.
+
+The fix now listens for `PREF_LAST_CONNECTION_ERROR` while an SSTP attempt is armed and completes `onAttemptFailed` on a non-empty error. To prevent a delayed error from an older service session from failing a newer attempt, the service persists a monotonically advancing session generation and tags each error with the generation that emitted it. The watcher accepts an error only when its generation matches the active session and differs from the generation captured when the attempt was armed. Controller-originated error notifications are also rejected if their controller generation is stale.
+
+A focused unit test covers current SSTP errors, blank/no error values, protocol isolation, and stale-generation rejection. This fixes Auto Mode's failure-detection/wait behavior; it does **not** fix or identify the underlying TLS/TCP exception itself.
+
 ## Validation status
 
 - Previous audit CI at `bc44f09478ef046db1ebcb9a5b67f4bd9f9c001d`: PASS.
@@ -77,4 +89,4 @@ The decisive line is `SSTP setup failed; phase=...` followed by its exception st
 
 ## Conclusion
 
-The original device run conclusively demonstrates an SSTP failure before any observed TCP connection, but it does not identify the thrown exception. The diagnostic gap has now been closed in code by writing the phase and full stack trace to logcat. The SoftEther native-unresolved messages are correlated with the adapter's all-stack teardown and are not proven to block SSTP. The root transport failure remains open until the new diagnostic build yields its stack trace and a subsequent device test verifies a fix.
+The original device run conclusively demonstrates an SSTP failure before any observed TCP connection, but it does not identify the thrown exception. The diagnostic gap has been narrowed in code by logging the exact setup phase and exception stack frames to Logcat without exception messages. The SoftEther native-unresolved messages are correlated with the adapter's all-stack teardown and are not proven to block SSTP. The root transport failure remains open until the new diagnostic build yields its stack trace and a subsequent device test verifies a fix.
