@@ -33,6 +33,8 @@ import org.spongycastle.util.io.pem.PemWriter;
 import java.io.File;
 import java.io.FileNotFoundException;
 import java.io.FileReader;
+import java.io.Reader;
+import java.io.StringReader;
 import java.io.IOException;
 import java.io.OutputStream;
 import java.io.OutputStreamWriter;
@@ -1181,34 +1183,40 @@ public class VpnProfile implements Serializable, Cloneable {
         if (TextUtils.isEmpty(mClientKeyFilename))
             return false;
 
-        String data = "";
-        if (isEmbedded(mClientKeyFilename))
-            data = mClientKeyFilename;
-        else {
-            char[] buf = new char[2048];
-            FileReader fr;
-            try {
-                fr = new FileReader(mClientKeyFilename);
-                int len = fr.read(buf);
-                while (len > 0) {
-                    data += new String(buf, 0, len);
-                    len = fr.read(buf);
-                }
-                fr.close();
-            } catch (FileNotFoundException e) {
-                return false;
-            } catch (IOException e) {
-                return false;
-            }
-
+        if (isEmbedded(mClientKeyFilename)) {
+            return containsEncryptedPrivateKeyMarker(new StringReader(mClientKeyFilename));
         }
 
-        if (data.contains("Proc-Type: 4,ENCRYPTED"))
-            return true;
-        else if (data.contains("-----BEGIN ENCRYPTED PRIVATE KEY-----"))
-            return true;
-        else
+        try (FileReader reader = new FileReader(mClientKeyFilename)) {
+            return containsEncryptedPrivateKeyMarker(reader);
+        } catch (FileNotFoundException e) {
             return false;
+        } catch (IOException e) {
+            return false;
+        }
+    }
+
+    /**
+     * Scans a private-key file without materializing the entire file in memory.
+     * Only a short overlap is retained so markers split across read buffers
+     * are still detected.
+     */
+    static boolean containsEncryptedPrivateKeyMarker(Reader reader) throws IOException {
+        final String legacyMarker = "Proc-Type: 4,ENCRYPTED";
+        final String pkcs8Marker = "-----BEGIN ENCRYPTED PRIVATE KEY-----";
+        final int overlap = Math.max(legacyMarker.length(), pkcs8Marker.length()) - 1;
+        char[] buffer = new char[4096];
+        StringBuilder window = new StringBuilder();
+
+        int length;
+        while ((length = reader.read(buffer)) != -1) {
+            window.append(buffer, 0, length);
+            if (window.indexOf(legacyMarker) >= 0 || window.indexOf(pkcs8Marker) >= 0)
+                return true;
+            if (window.length() > overlap)
+                window.delete(0, window.length() - overlap);
+        }
+        return false;
     }
 
     public int needUserPWInput(String transientCertOrPkcs12PW, String mTransientAuthPW) {
