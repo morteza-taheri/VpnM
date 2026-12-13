@@ -49,7 +49,11 @@ object SeNative {
      * This serializes all calls made through this facade, including init/release.
      */
     @Synchronized
-    fun runCfgSmokeTest(context: Context, onStage: (String) -> Unit = {}): String {
+    fun runCfgSmokeTest(
+        context: Context,
+        onStage: (String) -> Unit = {},
+        afterMayaquaInitialized: () -> Unit = {}
+    ): String {
         var releaseRequired = false
         fun stage(message: String) {
             // UI/logging callbacks must never prevent native cleanup.
@@ -93,6 +97,9 @@ object SeNative {
             releaseRequired = true
             stage("Initializing Mayaqua native subsystem…")
             nativeInitMayaqua()
+            // Instrumentation can inject a managed failure at this exact boundary.
+            // The finally block must release Mayaqua even though Cedar was not started.
+            afterMayaquaInitialized()
 
             stage("Initializing Cedar native subsystem…")
             nativeInitCedar()
@@ -225,6 +232,7 @@ object SeNative {
             if (releaseRequired) {
                 stage("Releasing official Cedar/Mayaqua runtime…")
                 nativeRelease()
+                stage("Native runtime release completed.")
             }
         }
     }
