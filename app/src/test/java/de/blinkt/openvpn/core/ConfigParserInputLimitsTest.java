@@ -17,13 +17,13 @@ public class ConfigParserInputLimitsTest {
 
     @Test
     public void rejectsAnOverlongInlineLineBeforeBuildingTheWholeLine() throws Exception {
-        String input = "<ca>\\n" + repeat("x", 70_000) + "\\n</ca>\\n";
+        String input = "<ca>\n" + repeat("x", 70_000) + "\n</ca>\n";
         assertRejected(input, "line exceeds");
     }
 
     @Test
     public void acceptsLfCrLfAndCrLineEndings() throws Exception {
-        new ConfigParser().parseConfig(new StringReader("# one\\r# two\\r\\n# three\\n"));
+        new ConfigParser().parseConfig(new StringReader("# one\r# two\r\n# three\n"));
     }
 
     @Test
