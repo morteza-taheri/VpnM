@@ -82,6 +82,9 @@ internal class Controller(
 
     private fun attachHandler() {
         bridge.handler = CoroutineExceptionHandler { _, throwable ->
+            // Keep the complete failure on logcat as well as the optional in-app
+            // log file; the latter may be disabled or unavailable during startup.
+            Log.e("SSTPController", "OSC: ERR_UNEXPECTED", throwable)
             kill(isReconnectionEnabled) {
                 val header = "OSC: ERR_UNEXPECTED"
                 bridge.service.logWriter?.report(header + "\n" + throwable.stackTraceToString())
