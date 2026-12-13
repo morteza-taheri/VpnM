@@ -936,7 +936,14 @@ class AndroidConnectionAdapter(
             cp.parseConfig(InputStreamReader(ByteArrayInputStream(data.toByteArray())))
             val profile = cp.convertProfile()
             if (profile.mServerIdentityWarning) {
-                Log.w(TAG, "SEC-F5: OpenVPN profile has no server identity verification")
+                val warning =
+                    "SECURITY WARNING: this OpenVPN profile has no server identity check " +
+                        "(remote-cert-tls server / verify-x509-name). Its CA may validate " +
+                        "a certificate that belongs to a different server."
+                Log.w(TAG, warning)
+                // Also expose the warning in Auto Mode's in-app log. Android logcat
+                // alone is not visible to users who connect through the normal UI.
+                log(warning)
             }
             profile.mName = conn.getName(useUdp)
             // v1.0.88: same repair as the manual path in DetailActivity — a
