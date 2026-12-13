@@ -205,7 +205,7 @@ public class ProfileManager {
      * Restore the previous encrypted profile after an interrupted replacement.
      * If no previous file existed, remove the incomplete new ciphertext.
      */
-    private static void restoreEncryptedProfileBackup(File encryptedFile, File encryptedFileOld) {
+    static void restoreEncryptedProfileBackup(File encryptedFile, File encryptedFileOld) {
         if (encryptedFile == null)
             return;
         if (encryptedFileOld.exists()) {
