@@ -243,12 +243,12 @@ public class OpenVPNThread implements Runnable {
             if (next == -1)
                 return sawCharacter ? line.toString() : null;
             sawCharacter = true;
-            if (next == '\\n')
+            if (next == '\n')
                 return line.toString();
-            if (next == '\\r') {
+            if (next == '\r') {
                 reader.mark(1);
                 int following = reader.read();
-                if (following != '\\n' && following != -1)
+                if (following != '\n' && following != -1)
                     reader.reset();
                 return line.toString();
             }
