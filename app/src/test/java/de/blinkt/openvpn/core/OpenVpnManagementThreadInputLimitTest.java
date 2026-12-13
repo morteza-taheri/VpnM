@@ -19,6 +19,38 @@ public class OpenVpnManagementThreadInputLimitTest {
                 OpenVpnManagementThread.MAX_MANAGEMENT_LINE_LENGTH + 1));
     }
 
+
+    @Test
+    public void acceptsTrailingCrWhenCrlfIsSplitAtExactLimit() {
+        String partial = repeat('x', OpenVpnManagementThread.MAX_MANAGEMENT_LINE_LENGTH) + "\\r";
+        assertTrue(OpenVpnManagementThread.isManagementPartialLineLengthAllowed(partial));
+    }
+
+    @Test
+    public void rejectsNonCrCharacterBeyondManagementLineLimit() {
+        String partial = repeat('x', OpenVpnManagementThread.MAX_MANAGEMENT_LINE_LENGTH) + "x";
+        assertFalse(OpenVpnManagementThread.isManagementPartialLineLengthAllowed(partial));
+    }
+
+    @Test
+    public void rejectsMoreThanOneCharacterBeyondLimitEvenWhenEndingInCr() {
+        String partial = repeat('x', OpenVpnManagementThread.MAX_MANAGEMENT_LINE_LENGTH) + "x\\r";
+        assertFalse(OpenVpnManagementThread.isManagementPartialLineLengthAllowed(partial));
+    }
+
+    @Test
+    public void acceptsPartialInputAtConfiguredLimit() {
+        String partial = repeat('x', OpenVpnManagementThread.MAX_MANAGEMENT_LINE_LENGTH);
+        assertTrue(OpenVpnManagementThread.isManagementPartialLineLengthAllowed(partial));
+    }
+
+    private static String repeat(char value, int count) {
+        StringBuilder result = new StringBuilder(count);
+        for (int i = 0; i < count; i++)
+            result.append(value);
+        return result.toString();
+    }
+
     @Test
     public void rejectsNegativeLength() {
         assertFalse(OpenVpnManagementThread.isManagementLineLengthAllowed(-1));
