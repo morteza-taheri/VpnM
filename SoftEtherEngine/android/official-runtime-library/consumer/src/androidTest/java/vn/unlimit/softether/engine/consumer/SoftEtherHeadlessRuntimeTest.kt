@@ -27,9 +27,7 @@ import java.io.File
  */
 @RunWith(AndroidJUnit4::class)
 class SoftEtherHeadlessRuntimeTest {
-    @Test
-    fun offlineRuntimeLifecycleMatrix() {
-        val context = InstrumentationRegistry.getInstrumentation().targetContext
+    private fun runOfflineRuntimeLifecycleMatrix(context: Context) {
         SeNative.loadNativeLibrary()
 
         // Release must be idempotent even when no initialization has occurred.
@@ -127,11 +125,6 @@ class SoftEtherHeadlessRuntimeTest {
         )
         Log.i(TAG, "LIFECYCLE_CASE_6_INTERNET_PERMISSION_PASS")
 
-        // Ensure the official hamcore asset is present and validate the CFG JNI
-        // setup before entering the real Session lifecycle.
-        val smoke = SeNative.runCfgSmokeTest(context)
-        assertTrue("CFG prerequisite failed: $smoke", smoke.startsWith("PASS:"))
-
         val connected = java.util.concurrent.CountDownLatch(1)
         var probeService: NativeSessionProbeService? = null
         val connection = object : ServiceConnection {
@@ -186,6 +179,12 @@ class SoftEtherHeadlessRuntimeTest {
             assertTrue("Native DNS callback installation failed", dnsResolver.install())
             dnsInstalled = true
             Log.i(TAG, "LIFECYCLE_CASE_6_CALLBACKS_INSTALLED_BEFORE_NATIVE_INIT")
+
+            // Run every lifecycle/CFG smoke initialization only after the
+            // socket and DNS callback gates are installed. Keep this matrix
+            // inside the same test so JUnit method ordering cannot initialize
+            // Mayaqua before the process-global protection hooks exist.
+            runOfflineRuntimeLifecycleMatrix(context)
 
             SeNative.nativeSetPaths(hamcore.absolutePath, context.cacheDir.absolutePath)
             // Arm cleanup before entering any process-global native initializer.
