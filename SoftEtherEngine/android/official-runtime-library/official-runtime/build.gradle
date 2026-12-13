@@ -17,13 +17,19 @@ android {
             // runtime module so the device probe exercises production-intended
             // mapping code rather than a hand-written imitation.
             java {
-                srcDirs = ['src/main/java', '../../kotlin-core']
+                srcDirs = ['src/main/java', '../../kotlin-core', '../../kotlin']
                 include '**/MainActivity.kt',
                         '**/SeNative.kt',
                         '**/OfficialSoftEtherAccountCfgMapper.kt',
-                        '**/OfficialSoftEtherAccountCfgFactory.kt'
+                        '**/OfficialSoftEtherAccountCfgFactory.kt',
+                        '**/OfficialSoftEtherSocketProtector.kt'
             }
             jniLibs.srcDirs = ['src/main/jniLibs']
         }
     }
+}
+
+
+dependencies {
+    implementation 'androidx.annotation:annotation:1.9.1'
 }
