@@ -36,6 +36,27 @@ public class ConfigParserInputLimitsTest {
     }
 
     @Test
+    public void totalConfigBudgetCountsBothBytesOfCrLfTerminators() throws Exception {
+        StringBuilder input = new StringBuilder();
+        for (int i = 0; i < 34; i++) {
+            int lineLength = i == 33 ? 61_678 : 61_680;
+            input.append("#").append(repeat("x", lineLength - 1)).append("\r\n");
+        }
+        assertRejected(input.toString(), "Config exceeds");
+    }
+
+    @Test
+    public void inlineBlockBudgetCountsBothBytesOfCrLfTerminators() throws Exception {
+        StringBuilder input = new StringBuilder("<ca>\r\n");
+        for (int i = 0; i < 17; i++) {
+            int lineLength = i == 16 ? 61_679 : 61_680;
+            input.append(repeat("x", lineLength)).append("\r\n");
+        }
+        input.append("</ca>\r\n");
+        assertRejected(input.toString(), "Inline block exceeds");
+    }
+
+    @Test
     public void inlineBlockBudgetCountsUtf8Bytes() throws Exception {
         StringBuilder input = new StringBuilder("<ca>\n");
         String payload = repeat("界", 40_000);
