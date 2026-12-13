@@ -869,3 +869,22 @@ The parser regression suite now also covers:
 Test commits: `fd62bdfed8655ec995bed057a913e3a6c9b59d3c` and `374f73243cc47f72569525d357fa3550cf351b1c`.
 
 **Verification boundary:** source review confirms the parser no longer performs repeated immutable-string concatenation for token construction. The complete updated test suite still requires CI on the final branch HEAD.
+
+
+### OVN-47 — Stream encrypted private-key detection instead of materializing key files
+
+**Status: implementation and regression tests committed; CI pending.**
+
+The credential lifecycle review found that `VpnProfile.requireTLSKeyPassword()` read an entire external private-key file into a growing immutable `String` using repeated concatenation. This had two problems: memory usage scaled with the entire key file (including files larger than the profile import limit), and repeated concatenation could cause quadratic copying. The manually managed `FileReader` was also closed only on the normal path.
+
+**Change made:**
+- External private-key files are now scanned through a bounded 4 KiB character buffer. The scanner retains only the short overlap required to detect either supported encrypted-key marker across buffer boundaries.
+- Embedded key material is scanned through the same helper using a `StringReader`.
+- External readers use try-with-resources, including early return and I/O failure paths.
+- Marker semantics are unchanged: legacy PEM `Proc-Type: 4,ENCRYPTED` and PKCS#8 `BEGIN ENCRYPTED PRIVATE KEY` remain recognized; ordinary unencrypted private keys remain unclassified as encrypted.
+
+Implementation commit: `61aed29c69cfb039810daa087dde5edb4fa34d49`.
+
+Regression tests cover legacy PEM, a marker split across buffer boundaries, unencrypted PEM, and a multi-megabyte input. Test commit: `d3a59e50e669df03b1427cb416c1aac0223b4d02`.
+
+**Verification boundary:** the change is source-reviewed; CI on the updated branch HEAD is required. No actual encrypted-key import/unlock test on an Android device has been performed.
