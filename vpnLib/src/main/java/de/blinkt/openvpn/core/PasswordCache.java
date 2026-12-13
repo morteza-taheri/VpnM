@@ -23,14 +23,14 @@ public class PasswordCache {
         mUuid = uuid;
     }
 
-    public static PasswordCache getInstance(UUID uuid) {
+    public static synchronized PasswordCache getInstance(UUID uuid) {
         if (mInstance == null || !mInstance.mUuid.equals(uuid)) {
             mInstance = new PasswordCache(uuid);
         }
         return mInstance;
     }
 
-    public static String getPKCS12orCertificatePassword(UUID uuid, boolean resetPw) {
+    public static synchronized String getPKCS12orCertificatePassword(UUID uuid, boolean resetPw) {
         String pwcopy = getInstance(uuid).mKeyOrPkcs12Password;
         if (resetPw)
             getInstance(uuid).mKeyOrPkcs12Password = null;
@@ -38,14 +38,14 @@ public class PasswordCache {
     }
 
 
-    public static String getAuthPassword(UUID uuid, boolean resetPW) {
+    public static synchronized String getAuthPassword(UUID uuid, boolean resetPW) {
         String pwcopy = getInstance(uuid).mAuthPassword;
         if (resetPW)
             getInstance(uuid).mAuthPassword = null;
         return pwcopy;
     }
 
-    public static void setCachedPassword(String uuid, int type, String password) {
+    public static synchronized void setCachedPassword(String uuid, int type, String password) {
         PasswordCache instance = getInstance(UUID.fromString(uuid));
         switch (type) {
             case PCKS12ORCERTPASSWORD:
