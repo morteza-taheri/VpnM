@@ -149,17 +149,11 @@ public class ProfileManager {
                 ? context.getFileStreamPath(filename + ".cp") : null;
         File encryptedFileOld = context.getFileStreamPath(filename + ".cpold");
 
-        // Recover a backup left by a process death before starting a new
-        // write. If both files exist, the current file is the committed copy;
-        // remove the stale backup before attempting to rotate it again.
-        if (useEncryption && encryptedFileOld.exists()) {
-            if (encryptedFile.exists()) {
-                if (!encryptedFileOld.delete() && encryptedFileOld.exists()) {
-                    throw new IllegalStateException("Cannot remove stale encrypted profile backup");
-                }
-            } else if (!encryptedFileOld.renameTo(encryptedFile)) {
-                throw new IllegalStateException("Cannot restore encrypted profile backup");
-            }
+        // Resolve an interrupted replacement by validating the primary file
+        // before deciding whether the backup is stale or is the only good copy.
+        if (useEncryption) {
+            recoverEncryptedProfileFiles(encryptedFile, encryptedFileOld,
+                    (file, encrypted) -> instance.readProfileFile(context, file, encrypted));
         }
 
         String deleteIfExists;
@@ -367,6 +361,42 @@ public class ProfileManager {
     interface ProfileFileReader {
         VpnProfile read(File file, boolean encrypted)
                 throws IOException, ClassNotFoundException, GeneralSecurityException;
+    }
+
+    static void recoverEncryptedProfileFiles(File current, File backup, ProfileFileReader reader) {
+        if (!backup.exists())
+            return;
+
+        if (current.exists()) {
+            boolean currentValid = false;
+            try {
+                VpnProfile profile = reader.read(current, true);
+                currentValid = profile != null && profile.mName != null && profile.getUUID() != null;
+            } catch (IOException | ClassNotFoundException | GeneralSecurityException | LinkageError ignored) {
+                // A failed primary read is recoverable only if the backup validates.
+            }
+
+            if (currentValid) {
+                if (!backup.delete() && backup.exists())
+                    throw new IllegalStateException("Cannot remove stale encrypted profile backup");
+                return;
+            }
+        }
+
+        // Validate the backup before replacing anything. If it is unreadable,
+        // preserve both files and fail rather than destroying possible recovery data.
+        try {
+            VpnProfile backupProfile = reader.read(backup, true);
+            if (backupProfile == null || backupProfile.mName == null || backupProfile.getUUID() == null)
+                throw new IllegalStateException("Encrypted profile backup is invalid");
+        } catch (IOException | ClassNotFoundException | GeneralSecurityException | LinkageError e) {
+            throw new IllegalStateException("Cannot recover encrypted profile backup", e);
+        }
+
+        if (current.exists() && !current.delete())
+            throw new IllegalStateException("Cannot remove incomplete encrypted profile");
+        if (!backup.renameTo(current))
+            throw new IllegalStateException("Cannot restore encrypted profile backup");
     }
 
     static VpnProfile readProfileWithBackup(File encryptedPath, File encryptedPathOld,
