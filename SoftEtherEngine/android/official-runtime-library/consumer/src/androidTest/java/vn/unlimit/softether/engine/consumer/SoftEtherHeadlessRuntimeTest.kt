@@ -13,6 +13,8 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.softether.android.SeNative
+import vn.unlimit.softether.engine.OfficialSoftEtherDnsBackend
+import vn.unlimit.softether.engine.OfficialSoftEtherDnsResolver
 import vn.unlimit.softether.engine.OfficialSoftEtherSocketProtector
 import java.io.File
 
@@ -144,8 +146,18 @@ class SoftEtherHeadlessRuntimeTest {
 
         var initAttempted = false
         var socketInstalled = false
+        var dnsInstalled = false
         var handle = 0L
         val protector = OfficialSoftEtherSocketProtector()
+        val dnsCallbackCount = java.util.concurrent.atomic.AtomicInteger(0)
+        val dnsResolver = OfficialSoftEtherDnsResolver(OfficialSoftEtherDnsBackend { hostname ->
+            if (hostname.equals("vpnm-loopback.invalid", ignoreCase = true)) {
+                dnsCallbackCount.incrementAndGet()
+                arrayOf(byteArrayOf(127, 0, 0, 1))
+            } else {
+                null
+            }
+        })
         val service = try {
             assertTrue("Probe Service did not bind", connected.await(10, java.util.concurrent.TimeUnit.SECONDS))
             probeService ?: throw AssertionError("Probe Service binder returned no Service")
@@ -168,6 +180,8 @@ class SoftEtherHeadlessRuntimeTest {
 
             assertTrue("Native socket callback installation failed", protector.install(service))
             socketInstalled = true
+            assertTrue("Native DNS callback installation failed", dnsResolver.install())
+            dnsInstalled = true
 
             val defaults = SeNative.nativeCfgDefault("VpnM loopback Session lifecycle probe")
             val triples = SeNative.nativeCfgParse(defaults)
@@ -177,7 +191,7 @@ class SoftEtherHeadlessRuntimeTest {
             for (i in triples.indices step 3) {
                 when (triples[i]) {
                     "AccountDatabase/Account0/ClientOption/Hostname" -> {
-                        triples[i + 2] = "127.0.0.1"
+                        triples[i + 2] = "vpnm-loopback.invalid"
                         hostUpdated = true
                     }
                     "AccountDatabase/Account0/ClientOption/Port" -> {
@@ -191,24 +205,34 @@ class SoftEtherHeadlessRuntimeTest {
             val cfg = SeNative.nativeCfgCompose(triples)
             assertTrue("Official loopback CFG composition failed", cfg.isNotBlank())
 
-            val callbackBaseline = service.socketCallbackCount()
-            Log.i(TAG, "LIFECYCLE_CASE_6_NATIVE_SESSION_CONNECT_BEGIN target=127.0.0.1:1")
+            val socketCallbackBaseline = service.socketCallbackCount()
+            val dnsCallbackBaseline = dnsCallbackCount.get()
+            Log.i(TAG, "LIFECYCLE_CASE_6_NATIVE_SESSION_CONNECT_BEGIN target=vpnm-loopback.invalid:1")
             handle = SeNative.nativeConnect(cfg, false)
             assertTrue("Official nativeConnect returned a null Session handle", handle != 0L)
 
-            val deadline = SystemClock.elapsedRealtime() + 5_000L
-            while (service.socketCallbackCount() == callbackBaseline &&
+            val deadline = SystemClock.elapsedRealtime() + 8_000L
+            while ((service.socketCallbackCount() == socketCallbackBaseline ||
+                    dnsCallbackCount.get() == dnsCallbackBaseline) &&
                 SystemClock.elapsedRealtime() < deadline
             ) {
                 SystemClock.sleep(50L)
             }
             assertTrue(
-                "Cedar Session did not reach the VpnM socket-protection callback",
-                service.socketCallbackCount() > callbackBaseline
+                "Cedar Session did not reach the VpnM DNS callback",
+                dnsCallbackCount.get() > dnsCallbackBaseline
             )
             Log.i(
                 TAG,
-                "LIFECYCLE_CASE_6_SOCKET_CALLBACK_PASS count=${service.socketCallbackCount() - callbackBaseline}"
+                "LIFECYCLE_CASE_6_DNS_CALLBACK_PASS count=${dnsCallbackCount.get() - dnsCallbackBaseline}"
+            )
+            assertTrue(
+                "Cedar Session did not reach the VpnM socket-protection callback",
+                service.socketCallbackCount() > socketCallbackBaseline
+            )
+            Log.i(
+                TAG,
+                "LIFECYCLE_CASE_6_SOCKET_CALLBACK_PASS count=${service.socketCallbackCount() - socketCallbackBaseline}"
             )
         } finally {
             if (handle != 0L) {
@@ -216,6 +240,12 @@ class SoftEtherHeadlessRuntimeTest {
                 // VLan/IPv6 worker joins, and only then Session/Account release.
                 SeNative.nativeDisconnect(handle)
                 SeNative.nativeDisconnect(handle) // idempotence
+            }
+            if (dnsInstalled) {
+                assertTrue(
+                    "DNS callback lifetime barrier failed after native disconnect",
+                    dnsResolver.clearAfterNativeWorkersStopped()
+                )
             }
             if (socketInstalled) {
                 assertTrue(
