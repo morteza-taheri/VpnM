@@ -132,7 +132,7 @@ public class ProfileManager {
         return preferEncryption;
     }
 
-    public static void saveProfile(Context context, VpnProfile profile) {
+    public static synchronized void saveProfile(Context context, VpnProfile profile) {
         // saveProfile is also called directly for temporary profiles, before
         // the service has had a chance to load one. Initialise the Keystore
         // through the same guarded path used by ProfileManager.get().
@@ -343,9 +343,11 @@ public class ProfileManager {
     public synchronized void refreshVPNList(Context context)
     {
         SharedPreferences listpref = Preferences.getSharedPreferencesMulti(PREFS_NAME, context);
-        Set<String> vlist = listpref.getStringSet("vpnlist", null);
-        if (vlist == null)
+        Set<String> storedProfiles = listpref.getStringSet("vpnlist", null);
+        if (storedProfiles == null)
             return;
+        // Never retain or iterate a mutable SharedPreferences-owned set.
+        Set<String> vlist = new HashSet<>(storedProfiles);
 
         for (String vpnentry : vlist) {
             if (!profiles.containsKey(vpnentry))
