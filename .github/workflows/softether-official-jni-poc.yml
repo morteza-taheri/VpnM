@@ -189,6 +189,7 @@ jobs:
             Java_org_softether_android_SeNative_nativeHashPassword \
             Java_org_softether_android_SeNative_nativeEncryptPassword \
             Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeInstall \
+            Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpLoopbackProbe \
             Java_vn_unlimit_softether_engine_OfficialSoftEtherDnsResolver_nativeInstall; do
             grep -F "$symbol" "$RUNNER_TEMP/official-jni-symbols.txt"
           done
