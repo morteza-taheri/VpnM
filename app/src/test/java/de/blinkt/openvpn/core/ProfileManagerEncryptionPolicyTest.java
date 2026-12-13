@@ -1,5 +1,7 @@
 package de.blinkt.openvpn.core;
 
+import de.blinkt.openvpn.VpnProfile;
+
 import org.junit.Rule;
 import org.junit.Test;
 import org.junit.rules.TemporaryFolder;
