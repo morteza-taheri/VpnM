@@ -782,3 +782,13 @@ The retry path in OVN-38 exposed a prerequisite: when initialization failed, `Pr
 **Change made (commit 653bbe3224aeb1583be67ac285131882409598dc):** both encrypted stream factories now obtain the key through `requireMasterKey()`, which throws a declared `GeneralSecurityException` when no key is available. This lets profile loading fail in a controlled way and permits OVN-38's later retry path to run. It does not weaken the fail-closed save policy.
 
 **Verification boundary:** source correction applied; CI and locked-device/unlock retry tests remain pending.
+
+### OVN-41 — JVM regression tests accidentally invoked Android TextUtils
+
+**Status: test correction applied; fresh CI verification pending.**
+
+CI run 1728 compiled the application successfully but reported three failures in `ProfileManagerEncryptionPolicyTest`. Inspection of the uploaded JUnit XML established that the profile recovery logic itself returned profiles, but the assertions called `VpnProfile.getName()`, which invokes Android's `TextUtils.isEmpty()`. The local JVM test environment uses Android stubs and does not mock that method, so those assertions failed with “Method isEmpty in android.text.TextUtils not mocked.”
+
+**Change made (commit 32e05493843d932a9d6ea97ba655ae39a27f0f50):** the three assertions now inspect the serialized model field `mName` directly. This keeps the test focused on recovery selection and avoids calling an Android framework API unrelated to the behavior under test.
+
+**CI result for the previous HEAD:** 1,724 tests completed, 3 failed, 1 skipped; all three failures were this test-harness issue. The corrected test suite still needs a fresh run.
