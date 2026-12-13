@@ -34,6 +34,10 @@ class AutoConnectAttemptClassificationTest {
             classifyAttempt(AutoModeController.AttemptOutcome.NATIVE_ERROR),
         )
         assertEquals(
+            AutoConnectAttemptClass.UNATTRIBUTED_FAILURE,
+            classifyAttempt(AutoModeController.AttemptOutcome.UNATTRIBUTED_ERROR),
+        )
+        assertEquals(
             AutoConnectAttemptClass.MISSING_CONFIG,
             classifyAttempt(AutoModeController.AttemptOutcome.MISSING_CONFIG),
         )
