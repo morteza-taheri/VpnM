@@ -501,7 +501,7 @@ A final generation-ownership review found that `beginSessionGeneration()` was sy
 **Change:** `closeIfCurrent()` now uses the same service monitor as `beginSessionGeneration()`. The generation comparison and service-stop action are therefore serialized against a new session generation transition. If the old cleanup wins the monitor first, it closes before the new session transition; if CONNECT wins first, the stale cleanup observes the changed generation and cannot stop the service.
 
 - Source commit: `930428199a36c8f062ddc864cc2f4bd545e96225`.
-- This is an additional source change after the earlier green CI run. A fresh CI run is required before this correction is considered build-verified.
+- Android CI run `49085730959` passed for source commit `930428199a36c8f062ddc864cc2f4bd545e96225`; the generation-serialization correction is build-verified. The subsequent documentation-only head `c90c7baffdf0dfe212bd10b7d2843455946b48ba` also passed CI run `49085758364`.
 - No change to the production VPN engine, `main`, or `feature/softether-native-engine`.
 
 ## Fifteenth-pass final audit and CI closure (2026-12-12)
@@ -526,3 +526,16 @@ A final generation-ownership review found that `beginSessionGeneration()` was sy
 The static code audit, targeted JVM test additions, Android CI build/test pipeline and final source review are complete for this branch. This is **not** a claim of successful live SSTP interoperability. A known-good MS-SSTP endpoint and physical Android devices are not available to this audit session; therefore TLS provider/device matrix, real proxy/custom-CA flows, network handover, real authentication interoperability and on-device split-routing behavior remain explicitly unverified. Malformed-frame fuzzing and long-duration soak testing also remain recommended release qualification work.
 
 No changes were made to `main` or `feature/softether-native-engine`. No production-engine switch, merge or release was performed.
+
+
+## Final audit verification refresh (2026-12-13)
+
+- Final source correction: `930428199a36c8f062ddc864cc2f4bd545e96225` — serialize `closeIfCurrent()` with `beginSessionGeneration()`.
+- Source CI run **49085730959: SUCCESS** for that exact source commit. The `build-pro` job passed unit tests, dedicated split-routing/SSTP/SoftEther tests, app and SoftEther Android instrumentation-test compilation, Pro Debug APK assembly, ARM64 Android 8+ Debug/Release APK builds, and report/artifact uploads.
+- Documentation-head CI run **49085758364: SUCCESS** for `c90c7baffdf0dfe212bd10b7d2843455946b48ba`.
+- Aggregated JVM report: 148 XML test suites, 1,705 tests, 0 failures, 0 errors, 1 skipped.
+- CI artifact set includes unit-test reports (artifact `16664911367`), ARM64 Android 8+ Debug APK (artifact `16664492518`), and signed ARM64 Android 8+ Release APK (artifact `16664792252`).
+- Extracted Debug APK SHA-256: `8d113a2c758ac8a65449ee21fac455de3f42cf68fa9782eb2f066d1036de0f77`.
+- Extracted Release APK SHA-256: `213b30b39d23a7441f0fb48211d8943d4edf31bd0352cec9b413fb1f96194d9d`.
+- These results close the static-source and CI verification scope for this branch. They do **not** establish live SSTP interoperability. Real-device testing with an authorized MS-SSTP endpoint remains a release gate; TLS/provider matrix, proxy/custom-CA flows, handover, authentication, data-plane, long soak and malformed-frame fuzzing remain unverified.
+- No merge, production-engine switch, or changes to `main` / `feature/softether-native-engine` were performed.
