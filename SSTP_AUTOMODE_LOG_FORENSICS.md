@@ -45,6 +45,18 @@ Two focused diagnostic changes were committed:
 
 The new Logcat path records exception class names and stack frames but deliberately omits exception messages, which may contain endpoint or credential-derived text. The setup phase contains no user data. The pre-existing optional OSC file logger remains unchanged.
 
+## Additional teardown race found during final source audit
+
+A final review of `Controller.kill()` found a real publication/cleanup race independent of the original transport exception:
+
+- The old code launched an IO coroutine before safely publishing its `Job` reference. A fast cleanup could finish before the assignment completed.
+- It also unlocked the teardown mutex before clearing `destructionJob`. A second caller could acquire the mutex and publish a new cleanup job in that window, only for the first cleanup to overwrite the reference with `null`.
+- The result could be a caller observing a missing/stale destruction job during overlapping teardown requests.
+
+Commit `22509a6f82f54586428a1b47fb749609fd1ee3f6` fixes this by creating the cleanup coroutine with `CoroutineStart.LAZY`, publishing its job before starting it, making the reference volatile for failed-`tryLock` readers, and clearing the reference before releasing the mutex. The cleanup remains independent of the service scope and NonCancellable.
+
+This is a source-level concurrency correction; its Android build and unit-test status must be taken from the CI run for the final branch head. It does not by itself prove that it caused the observed early SSTP termination.
+
 ## Validation status
 
 - Previous audit CI at `bc44f09478ef046db1ebcb9a5b67f4bd9f9c001d`: PASS.
