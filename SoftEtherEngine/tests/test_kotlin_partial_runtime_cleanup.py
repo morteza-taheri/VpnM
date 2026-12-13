@@ -22,5 +22,21 @@ class KotlinPartialCleanupTest(unittest.TestCase):
         self.assertNotIn("if (initialized)", finally_block)
 
 
+    def test_injected_failure_hook_is_after_mayaqua_and_before_cedar(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        mayaqua = source.index("nativeInitMayaqua()")
+        injection = source.index("afterMayaquaInitialized()")
+        cedar = source.index("nativeInitCedar()")
+        self.assertLess(mayaqua, injection)
+        self.assertLess(injection, cedar)
+
+    def test_release_completion_marker_is_after_native_release(self):
+        source = SOURCE.read_text(encoding="utf-8")
+        finally_block = source[source.index("        } finally {"):]
+        release = finally_block.index("nativeRelease()")
+        marker = finally_block.index('stage("Native runtime release completed.")')
+        self.assertLess(release, marker)
+
+
 if __name__ == "__main__":
     unittest.main()
