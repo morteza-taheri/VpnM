@@ -734,3 +734,13 @@ The encrypted save path now retains the previous committed profile as `.cpold` u
 **Change made (commits 21f27db717f500e9e25bb6638a5ae3d6c9e33682, 6ce50e3dd198487b31f7b437d7af00b394edae8e, 1103ed9683e842364a81b18ee5e9f1b1760946a9, 3891abc6e175b83a54ab9aa9b1af5a35709edddb, addec76acac42eabcc43fa19c48819a01cdfcccf and 3a1bd13f74f862b233f87bb900e9999e46ffb1d0):** the loader now attempts the primary encrypted file first and then the backup if primary loading fails. Legacy plaintext `.vp` is considered only when neither encrypted file exists; it is not used to bypass a corrupt encrypted record. The loaded profile is added to the in-memory profile map only after successful deserialization and validation. The fallback decision was extracted into deterministic helpers. JVM tests cover primary-corruption recovery, prohibition on plaintext fallback when encrypted files exist, legacy plaintext loading only when no encrypted candidate exists, keeping a valid current file, restoring a valid backup, and preserving both files when neither candidate validates. Before a subsequent save, the code now validates the current encrypted file before deleting a stale backup; if the current file is corrupt, it validates and restores the backup first. If neither validates, it preserves both files and fails closed.
 
 **Verification boundary:** source review confirms the fallback order and exception handling. CI and targeted regression coverage for the loader path are still required; Android Keystore/device interruption testing remains open.
+
+### OVN-36 — Explicit plaintext opt-out could leave an encrypted backup that shadows the new profile
+
+**Status: correction applied; CI verification pending.**
+
+When the user explicitly disabled profile encryption, a successful plaintext save removed the old `.cp` file but did not remove a stale `.cpold` backup. Since the loader prefers encrypted candidates over legacy `.vp`, that leftover backup could cause the next launch to load an older profile instead of the newly saved plaintext profile.
+
+**Change made (commit 81c7205b1d977269971b26ba5e670bb1f3a917e7):** after a plaintext profile has been fully written and closed, the save path now also removes any obsolete `.cpold` backup. This cleanup is after successful serialization, so a failed plaintext write does not discard the encrypted recovery copy.
+
+**Verification boundary:** source review confirms the cleanup ordering. CI and explicit opt-out migration testing remain pending.
