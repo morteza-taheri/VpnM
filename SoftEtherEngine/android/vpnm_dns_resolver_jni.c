@@ -44,6 +44,7 @@ static int vpnm_jni_dns_callback(void *opaque, const char *hostname,
     jobject local_resolver = NULL;
     jstring j_hostname = NULL;
     jobjectArray java_addresses = NULL;
+    jclass byte_array_class = NULL;
     jint env_result;
     int attached_here = 0;
     int result = -1;
@@ -113,20 +114,37 @@ static int vpnm_jni_dns_callback(void *opaque, const char *hostname,
         goto cleanup;
     }
 
+    byte_array_class = (*env)->FindClass(env, "[B");
+    if (byte_array_class == NULL || (*env)->ExceptionCheck(env))
+    {
+        clear_exception(env);
+        goto cleanup;
+    }
+
     for (i = 0; i < length; ++i)
     {
-        jbyteArray item = (jbyteArray)(*env)->GetObjectArrayElement(
+        jobject item_object = (*env)->GetObjectArrayElement(
             env, java_addresses, i);
+        jbyteArray item;
         jsize item_length;
-        if (item == NULL || (*env)->ExceptionCheck(env))
+        if (item_object == NULL || (*env)->ExceptionCheck(env))
         {
             clear_exception(env);
             goto cleanup;
         }
-
-        item_length = (*env)->GetArrayLength(env, item);
-        if (item_length != 4 && item_length != 16)
+        if (!(*env)->IsInstanceOf(env, item_object, byte_array_class) ||
+            (*env)->ExceptionCheck(env))
         {
+            clear_exception(env);
+            (*env)->DeleteLocalRef(env, item_object);
+            goto cleanup;
+        }
+        item = (jbyteArray)item_object;
+        item_length = (*env)->GetArrayLength(env, item);
+        if ((*env)->ExceptionCheck(env) ||
+            (item_length != 4 && item_length != 16))
+        {
+            clear_exception(env);
             (*env)->DeleteLocalRef(env, item);
             goto cleanup;
         }
@@ -151,6 +169,7 @@ static int vpnm_jni_dns_callback(void *opaque, const char *hostname,
     }
 
 cleanup:
+    if (byte_array_class != NULL) (*env)->DeleteLocalRef(env, byte_array_class);
     if (java_addresses != NULL) (*env)->DeleteLocalRef(env, java_addresses);
     if (j_hostname != NULL) (*env)->DeleteLocalRef(env, j_hostname);
     if (local_resolver != NULL) (*env)->DeleteLocalRef(env, local_resolver);
