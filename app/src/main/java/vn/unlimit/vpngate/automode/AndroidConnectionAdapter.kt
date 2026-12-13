@@ -395,6 +395,14 @@ class AndroidConnectionAdapter(
         val failed = CompletableDeferred<Boolean>()
         armedAttemptFailed = failed
         TunnelStateWatcher.onAttemptFailed = { failed.complete(true) }
+
+        // SSTP's generic service error is terminal, but does not prove the
+        // endpoint rejected the connection. Keep it separate so Auto Mode can
+        // stop waiting without attributing an unknown pre-TUN error to the host.
+        val sstpFailed = CompletableDeferred<Boolean>()
+        armedSstpFailure = sstpFailed
+        TunnelStateWatcher.onSstpAttemptFailed = { sstpFailed.complete(true) }
+        lastArmedSstpFailure = false
     }
 
     override suspend fun awaitArmedTunnel(protocol: AutoModeProtocol, timeoutMs: Long): Boolean {
@@ -414,7 +422,8 @@ class AndroidConnectionAdapter(
             } else {
                 val busy = armedNativeBusy
                 val failed = armedAttemptFailed
-                if (busy == null || failed == null) {
+                val sstpFailed = armedSstpFailure
+                if (busy == null || failed == null || sstpFailed == null) {
                     withTimeoutOrNull(timeoutMs) { deferred.await() } ?: false
                 } else {
                     // Stage 2F-F.28AL-AUTOCONNECT-BUG-FIX (BUG 2 / BUG 3): the
@@ -437,6 +446,7 @@ class AndroidConnectionAdapter(
                             busy.onAwait { false }
                             // AUTOCONNECT-AUDIT D-4: a terminal failure is also an answer.
                             failed.onAwait { false }
+                            sstpFailed.onAwait { false }
                         }
                     } ?: false
                 }
@@ -446,6 +456,7 @@ class AndroidConnectionAdapter(
             // dropped, so awaitArmedOutcome() can report NATIVE_ERROR instead of
             // downgrading a real failure to a timeout.
             lastArmedFailure = armedAttemptFailed?.isCompleted == true
+            lastArmedSstpFailure = armedSstpFailure?.isCompleted == true
             // v1.0.37 (AUTOCONNECT-FIX-7, Fix-1): capture the refusal verdict before the
             // deferreds are dropped. `armedNativeBusy` completes ONLY on a real start
             // refusal, so a silent deferred means our own operation held the slot.
@@ -455,8 +466,10 @@ class AndroidConnectionAdapter(
                 armedTunnel = null
                 armedNativeBusy = null
                 armedAttemptFailed = null
+                armedSstpFailure = null
                 TunnelStateWatcher.onNativeBusy = null
                 TunnelStateWatcher.onAttemptFailed = null
+                TunnelStateWatcher.onSstpAttemptFailed = null
                 TunnelStateWatcher.endAttempt()
             }
         }
@@ -480,6 +493,9 @@ class AndroidConnectionAdapter(
     @Volatile
     private var armedAttemptFailed: CompletableDeferred<Boolean>? = null
 
+    @Volatile
+    private var armedSstpFailure: CompletableDeferred<Boolean>? = null
+
     /**
      * AUTOCONNECT-AUDIT D-4: did the attempt that just ended report a terminal failure?
      *
@@ -490,6 +506,10 @@ class AndroidConnectionAdapter(
      */
     @Volatile
     private var lastArmedFailure = false
+
+    /** SSTP service failure arrived, but its generic error does not attribute the cause. */
+    @Volatile
+    private var lastArmedSstpFailure = false
 
     /**
      * v1.0.37 (AUTOCONNECT-FIX-7, Fix-1): did the armed attempt end because the START was
@@ -588,6 +608,7 @@ class AndroidConnectionAdapter(
             // attempt was armed. That is a verdict about the endpoint, not an expired
             // budget, and it is checked before the slot because a finished operation
             // cannot still own it.
+            lastArmedSstpFailure -> AutoModeController.AttemptOutcome.UNATTRIBUTED_ERROR
             lastArmedFailure -> AutoModeController.AttemptOutcome.NATIVE_ERROR
             // v1.0.37 (AUTOCONNECT-FIX-7, Fix-1): classify on whether the REFUSAL fired,
             // not on whether the slot happens to be busy now.
