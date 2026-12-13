@@ -224,3 +224,10 @@ Until these are available, all live test rows remain NOT TESTED. Do not change t
 The latest audit-branch CI source run is `49085730959` (source commit `930428199a36c8f062ddc864cc2f4bd545e96225`), and it completed successfully. The ARM64 Android 8+ Debug APK is artifact `16664492518` (extracted APK SHA-256: `8d113a2c758ac8a65449ee21fac455de3f42cf68fa9782eb2f066d1036de0f77`). The signed ARM64 Android 8+ Release APK is artifact `16664792252` (extracted APK SHA-256: `213b30b39d23a7441f0fb48211d8943d4edf31bd0352cec9b413fb1f96194d9d`). The source CI report contains 1,705 JVM tests with zero failures and zero errors (one skipped).
 
 These CI artifacts verify compilation and automated tests only. They do not change the device-test status in the worksheet: all live TLS/SSTP/PPP/data-plane scenarios remain **NOT TESTED** until run on a physical Android device against an authorized MS-SSTP endpoint.
+
+
+## Final branch-head CI update (2026-12-13)
+
+- Documentation branch head `c68179076fb72529ceb2ba12d06f2280010bf97c` passed Android CI run `49088799951`.
+- Unit and dedicated SSTP/split-routing/SoftEther tests passed, and Debug/Release APK build steps completed successfully.
+- All physical-device test rows in the worksheet remain **NOT TESTED**. CI success must not be substituted for TLS/SSTP/PPP negotiation or real data-plane evidence.
