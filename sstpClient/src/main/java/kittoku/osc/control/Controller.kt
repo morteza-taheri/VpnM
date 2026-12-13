@@ -82,9 +82,9 @@ internal class Controller(
 
     private fun attachHandler() {
         bridge.handler = CoroutineExceptionHandler { _, throwable ->
-            // Keep the complete failure on logcat as well as the optional in-app
-            // log file; the latter may be disabled or unavailable during startup.
-            Log.e("SSTPController", "OSC: ERR_UNEXPECTED", throwable)
+            // Log exception types and stack frames, but omit exception messages:
+            // TLS/proxy libraries may include endpoint or credential-derived text.
+            logThrowableFrames(throwable)
             kill(isReconnectionEnabled) {
                 val header = "OSC: ERR_UNEXPECTED"
                 bridge.service.logWriter?.report(header + "\n" + throwable.stackTraceToString())
@@ -438,5 +438,19 @@ internal class Controller(
             .onFailure { Log.w("SSTPController", "Failed to close TLS terminal", it) }
         runCatching { bridge.ipTerminal?.close() }
             .onFailure { Log.w("SSTPController", "Failed to close TUN terminal", it) }
+    }
+
+    private fun logThrowableFrames(throwable: Throwable, depth: Int = 0) {
+        if (depth > 8) return
+        Log.e("SSTPController", "OSC: ERR_UNEXPECTED exception[depth=$depth]=${throwable.javaClass.name}")
+        throwable.stackTrace.forEach { frame ->
+            Log.e("SSTPController", "  at $frame")
+        }
+        throwable.suppressed.forEach { suppressed ->
+            logThrowableFrames(suppressed, depth + 1)
+        }
+        throwable.cause?.takeIf { it !== throwable }?.let { cause ->
+            logThrowableFrames(cause, depth + 1)
+        }
     }
 }
