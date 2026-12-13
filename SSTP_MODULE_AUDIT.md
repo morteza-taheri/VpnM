@@ -575,3 +575,43 @@ The inspected fork's `SSLTerminal` still contains areas that require hardening b
 - Do not copy or merge code from the fork wholesale. Any future borrowed idea must be independently designed, implemented in VpnM, covered by tests and reviewed for licensing/attribution implications.
 - Keep this work isolated on `audit/sstp-module-wiring`. No merge to `main`, no production-engine switch and no changes to `feature/softether-native-engine`.
 - The next engineering focus remains VpnM's own open gates: service-boundary DNS/network policy, controlled underlying-network handover, TLS and credential/log policy, protocol state-machine coverage, lifecycle/leak instrumentation, and real endpoint/device interoperability.
+
+
+## Service-boundary DNS and network-path source audit (2026-12-13)
+
+This section records a source-level review of the current VpnM integration. It is an audit finding and implementation gate, not a claim that DNS leakage or a routing failure has been reproduced on a device.
+
+### Observed call paths
+
+- Manual SSTP connection in `app/src/main/java/vn/unlimit/vpngate/activities/DetailActivity.kt` calls `SstpHostResolver.resolve()` before it requests teardown of an active SoftEther session. The resolved address is then stored in `HOME_HOSTNAME_IP` before starting `SstpVpnService`.
+- Auto Mode in `app/src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt` also resolves the SSTP hostname before dispatching the protocol-specific connect path. The result is passed to `connectSstp()` and persisted in the same preference.
+- `SstpHostResolver` currently tries `InetAddress.getAllByName()` first, then uses ordinary `HttpURLConnection` to two DoH endpoints. Both operations use the process/default network; neither accepts an explicit Android `Network` or a service-owned network policy.
+- `SSLTerminal` correctly separates the TCP socket target from TLS identity: a pre-resolved IP changes only the socket target, while `sslHostname` remains the SSLEngine peer host and hostname-verification input. The transport socket is registered and passed to `VpnService.protect()` before TCP connect. This invariant must be preserved.
+- When proxy mode is enabled, `SSLTerminal` deliberately ignores `HOME_HOSTNAME_IP` and connects to the proxy; both app-side call paths skip direct hostname resolution. This is the correct privacy boundary and must remain covered by tests.
+- The Quick Settings tile follows a third path: it clears `HOME_HOSTNAME_IP` and starts the service directly, bypassing the app-side resolver. The service then relies on the stack/system resolver. Consequently manual, Auto Mode and Tile do not currently share one resolution policy.
+- `NetworkObserver` is created only after PPP/IP negotiation and TUN establishment. It observes the VPN network for diagnostics; it is not an underlying-physical-network selector or a pre-connect resolver.
+- The existing `SstpHostResolverTest` covers address classification and a small JSON parser surface, but not Android Network selection, proxy isolation, resolver cancellation, network changes, or the three caller paths.
+
+### Risk assessment
+
+1. **Resolver executes before previous-tunnel teardown.** Manual and Auto Mode can perform system DNS and DoH while another VPN session may still be active. This makes the route used for bootstrap resolution dependent on the currently active VPN and can produce a false negative or an unintended resolver path. The current source alone does not prove that a leak occurs on every Android/device combination.
+2. **Default-network ambiguity.** The resolver does not pin lookup/DoH to a selected physical `Network`. A process-wide resolver or URL connection may use a different network from the subsequently protected SSTP socket, particularly during VPN replacement or Wi-Fi/mobile handover.
+3. **Tile policy divergence.** Tile deliberately clears the cached address and bypasses DoH, so a server reachable only through the app's DoH fallback can fail when started from Quick Settings.
+4. **Cache lifetime is only per-call overwrite.** The hostname/IP pair is persisted in shared preferences. Manual and Auto Mode overwrite it on every connect, and Tile clears it, but the address is not tied to a network identity or a TTL. A handover between resolution and TCP connect can therefore leave a stale target.
+5. **Good TLS/socket invariants already present.** Keep hostname-based SNI/certificate verification, proxy-target isolation, socket registration, `protect()` before connect, and bounded TCP connect. Do not move raw IP into TLS identity or resolve the destination directly when proxy mode is active.
+
+### Required design before implementation
+
+- Introduce one service-owned bootstrap policy used by Manual, Auto Mode and Quick Settings Tile; callers should submit a hostname/profile, not independently resolve and persist an address.
+- Select and retain an explicit eligible underlying non-VPN `Network` for bootstrap. Use that same network for system DNS and DoH transport (e.g. `Network.getAllByName` and `Network.openConnection` where supported), and make selection failure explicit rather than silently switching to an unrelated default network.
+- Order VPN replacement so the old tunnel is confirmed down before bootstrap lookup begins. If the selected underlying network changes during resolution or before socket connect, discard the result and retry once against the new eligible network within a bounded total deadline.
+- Bind the resolved address to a short-lived in-memory attempt record (session generation + hostname + network identity + timestamp), not a durable global preference. The socket target may use that record; the original hostname must remain the TLS peer/SNI/certificate identity.
+- When proxy mode is enabled, do not perform direct A/AAAA/DoH lookup for the destination. Resolve only the proxy endpoint through the explicitly selected underlying network.
+- Make cancellation close/disconnect in-flight resolver I/O; late results from a stale attempt/session generation must never be published.
+- Keep the observer's VPN diagnostic role separate from the physical-network bootstrap selector. On API 24–25, avoid newer Handler overloads and dispatch callback work to a worker thread, as the current `NetworkObserver` already does.
+- Add tests for Manual/Auto/Tile policy parity; old-VPN teardown ordering; Wi-Fi-to-mobile handover at each bootstrap stage; proxy mode no-direct-DNS; SNI/hostname verification with IP dial target; stale-generation rejection; TTL expiry; bounded body/read/connect deadlines; and resolver cancellation.
+- Add device instrumentation for actual network binding and packet-path observation. JVM tests and successful CI cannot establish that DNS uses the intended interface on OEM Android builds.
+
+### Decision / scope
+
+The next code change must implement this design behind an internal testable interface, with injected network-selection and transport seams. Do not perform a broad resolver rewrite until the Android API 24–25 behavior and `VpnService.protect()` interaction are covered by tests. Keep all work on `audit/sstp-module-wiring`; do not merge to `main` or alter the production engine or SoftEther branch.
