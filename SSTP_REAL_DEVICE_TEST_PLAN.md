@@ -7,9 +7,10 @@ Scope: live MS-SSTP interoperability and Android device validation only.
 
 ## 1. Current qualification status
 
-- Static audit and repository CI are complete.
-- CI run 1663 passed for commit `0ed71aee58bcce0b884045a8cbeb9063af28d93a`: https://github.com/morteza-taheri/VpnM/actions/runs/49017658738
-- CI compiled Android instrumentation tests; it did not execute a live SSTP session on a physical device.
+- Static source audit and protocol/Auto Mode integration changes are implemented on `audit/sstp-module-wiring`.
+- CI run `49080140611` passed for commit `5b428704d573c137ba46cdfa8dc39f9761d86db2`; it predates the final SSTP-to-Auto-Mode terminal-failure callback and neutral-attribution changes.
+- CI run `49082312526` was pending for the final integration head when this plan was updated. Use only an artifact built from the final green run for the live test.
+- CI compiles Android instrumentation tests; it does not execute a live SSTP session on a physical device.
 - No live endpoint, credentials, packet capture, or device-run log is included in this repository evidence. Do not mark any live test PASS until its evidence is attached.
 
 ## 2. Required test environment
