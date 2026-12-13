@@ -177,17 +177,6 @@ public class ProfileManager {
                 vpnFile.flush();
             }
 
-            // The new encrypted file is complete only after close() succeeds.
-            if (useEncryption && encryptedFileOld.exists() && !encryptedFileOld.delete()) {
-                VpnStatus.logInfo("Could not remove previous encrypted profile backup " + encryptedFileOld);
-            }
-
-            File delete = context.getFileStreamPath(deleteIfExists);
-            if (delete.exists()) {
-                //noinspection ResultOfMethodCallIgnored
-                delete.delete();
-            }
-            VpnStatus.notifyProfileVersionChanged(profile.getUUIDString(), profile.mVersion, true);
         } catch (IOException | GeneralSecurityException e) {
             restoreEncryptedProfileBackup(encryptedFile, encryptedFileOld);
             VpnStatus.logException("saving VPN profile", e);
@@ -196,6 +185,20 @@ public class ProfileManager {
             restoreEncryptedProfileBackup(encryptedFile, encryptedFileOld);
             throw e;
         }
+
+        // The new encrypted file is complete only after close() succeeds.
+        // Keep cleanup/notifications outside the rollback scope: a later
+        // notification failure must not delete an already committed profile.
+        if (useEncryption && encryptedFileOld.exists() && !encryptedFileOld.delete()) {
+            VpnStatus.logInfo("Could not remove previous encrypted profile backup " + encryptedFileOld);
+        }
+
+        File delete = context.getFileStreamPath(deleteIfExists);
+        if (delete.exists()) {
+            //noinspection ResultOfMethodCallIgnored
+            delete.delete();
+        }
+        VpnStatus.notifyProfileVersionChanged(profile.getUUIDString(), profile.mVersion, true);
     }
 
     /**
