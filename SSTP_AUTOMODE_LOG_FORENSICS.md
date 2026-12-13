@@ -39,6 +39,7 @@ Two focused diagnostic changes were committed:
 - `e1791e6b01dfe78ecb0639b58037049d1c7f9a58` — add a credential-free setup phase marker in `SSLTerminal`.
 - `ddc79de3ec1bb12e10edcaa324f1805e879326a9` — add unexpected-failure diagnostics in `Controller`'s coroutine exception handler.
 - `7012f70e03205649304f9c1404033058973c1376` — emit exception class names and stack frames (including cause/suppressed frames) without exception messages, avoiding accidental disclosure of proxy or endpoint-derived text.
+- `58da5ab798dbcfb336955051fde6d2c8c2898b00` — split TLS configuration and socket setup into finer-grained diagnostic phases.
 - `67e2f325cb6756985cc986d2f2b67b5d1d3e8d23` — add the proxy-connect phase and keep the phase-tagged `SSLTerminal` message concise so the full stack is emitted once by the controller handler.
 
 
