@@ -24,9 +24,9 @@ class KotlinPartialCleanupTest(unittest.TestCase):
 
     def test_injected_failure_hook_is_after_mayaqua_and_before_cedar(self):
         source = SOURCE.read_text(encoding="utf-8")
-        mayaqua = source.index("nativeInitMayaqua()")
-        injection = source.index("afterMayaquaInitialized()")
-        cedar = source.index("nativeInitCedar()")
+        mayaqua = source.index("            nativeInitMayaqua()")
+        injection = source.index("            afterMayaquaInitialized()")
+        cedar = source.index("            nativeInitCedar()", injection)
         self.assertLess(mayaqua, injection)
         self.assertLess(injection, cedar)
 
