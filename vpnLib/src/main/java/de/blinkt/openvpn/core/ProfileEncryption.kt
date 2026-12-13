@@ -22,6 +22,7 @@ internal class ProfileEncryption {
             return mMasterKey != null
         }
 
+        @Volatile
         private var mMasterKey: MasterKey? = null
 
         @Throws(GeneralSecurityException::class)
