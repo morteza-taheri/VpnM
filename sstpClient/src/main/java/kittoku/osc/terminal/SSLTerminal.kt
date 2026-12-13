@@ -215,7 +215,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
                 // close() deliberately interrupts blocking socket I/O. Do not
                 // report that expected shutdown as a second connection failure.
                 if (currentCoroutineContext().isActive) {
-                    Log.e("SSLTerminal", "SSTP setup failed; phase=$setupPhase, exception=${exception.javaClass.name}", exception)
+                    Log.e("SSLTerminal", "SSTP setup failed; phase=$setupPhase, exception=${exception.javaClass.name}")
                     throw exception
                 }
             }
@@ -401,6 +401,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
         socketOutputStream = transportSocket.getOutputStream()
 
         if (doUseProxy) {
+            setupPhase = "PROXY_CONNECT"
             if (!establishProxy()) {
                 return false
             }
