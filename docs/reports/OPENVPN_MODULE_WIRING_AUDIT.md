@@ -924,3 +924,24 @@ Implementation commits: `ebd95941fbe3ec4e4788f314df26cfdacd0419c0` and `a700d043
 Regression tests cover the exact configured boundary, one character over the limit, and invalid negative lengths. Test commit: `4aeb41cfc164751f0113a9517116c309d465f04f`.
 
 **Verification boundary:** the boundary predicate has JVM regression coverage; the actual socket-level over-limit shutdown path still needs an Android instrumentation/device test. The complete branch CI must pass before this change is marked CI-verified.
+
+
+### OVN-50 — Bound native OpenVPN process stdout lines
+
+**Status: source correction and JVM regression tests committed; CI verification pending.**
+
+The native process stdout reader previously used BufferedReader.readLine(). Unlike the configuration parser and management socket reader, this path had no line-size ceiling. A native/peer-influenced LOG or INFO record could therefore cause an arbitrarily large Java string to be allocated before sanitization or logging.
+
+**Change made:**
+- Replaced the unbounded readLine() call with readBoundedLine() and a 64 Ki-character maximum.
+- The helper reads incrementally and checks the ceiling before appending another character, so it does not first materialize an oversized line.
+- LF, CRLF, CR, exact-boundary lines, and a final unterminated line are supported.
+- An oversized line throws an IOException; the existing stdout I/O failure path cancels stdin delivery and requests process termination. The offending line is not logged.
+- Added JVM regression tests for exact-limit input, LF/CRLF/CR, one-character-over input, and EOF without a final newline.
+
+Implementation commit: 7edfa31b3cffd13b655c441cb9bdd9aa8d797490.
+Test commit: 260675f04a7b291dc199cc55b37dea3858fd4c08.
+
+**CI finding and correction:** CI run 1805 exposed a compile-time checked-exception omission in the embedded-key branch of OVN-47: the shared streaming scanner declares IOException, but the StringReader call was outside a catch. The embedded branch now catches that exception and preserves the existing fail-closed/non-password-required behavior. Correction commit: c5bdf4f6096a761cdcac0f2691922d2d41053683.
+
+**Verification boundary:** the reader helper has JVM tests committed, but the new branch head must pass CI. The process-stop consequence of an oversized stdout line is covered by control-flow inspection, not yet by a real child-process/device test.
