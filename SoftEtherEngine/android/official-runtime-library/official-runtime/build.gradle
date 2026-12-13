@@ -22,7 +22,8 @@ android {
                         '**/SeNative.kt',
                         '**/OfficialSoftEtherAccountCfgMapper.kt',
                         '**/OfficialSoftEtherAccountCfgFactory.kt',
-                        '**/OfficialSoftEtherSocketProtector.kt'
+                        '**/OfficialSoftEtherSocketProtector.kt',
+                        '**/OfficialSoftEtherDnsResolver.kt'
             }
             jniLibs.srcDirs = ['src/main/jniLibs']
         }
