@@ -22,7 +22,7 @@ public class OpenVpnManagementThreadInputLimitTest {
 
     @Test
     public void acceptsTrailingCrWhenCrlfIsSplitAtExactLimit() {
-        String partial = repeat('x', OpenVpnManagementThread.MAX_MANAGEMENT_LINE_LENGTH) + "\\r";
+        String partial = repeat('x', OpenVpnManagementThread.MAX_MANAGEMENT_LINE_LENGTH) + "\r";
         assertTrue(OpenVpnManagementThread.isManagementPartialLineLengthAllowed(partial));
     }
 
@@ -34,7 +34,7 @@ public class OpenVpnManagementThreadInputLimitTest {
 
     @Test
     public void rejectsMoreThanOneCharacterBeyondLimitEvenWhenEndingInCr() {
-        String partial = repeat('x', OpenVpnManagementThread.MAX_MANAGEMENT_LINE_LENGTH) + "x\\r";
+        String partial = repeat('x', OpenVpnManagementThread.MAX_MANAGEMENT_LINE_LENGTH) + "x\r";
         assertFalse(OpenVpnManagementThread.isManagementPartialLineLengthAllowed(partial));
     }
 
