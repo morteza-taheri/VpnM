@@ -806,3 +806,13 @@ Further source review identified three concurrency/ownership concerns:
 **Changes:** `8283c089ced8747cb7564d586eb83d6d12fae471`, `2cc10ef8f48ca212730792ae161e1be5fa24b786`, and `06196df5d7ff7a61dfa6d7cc6f2e4c7fbd3ec624`.
 
 **Remaining boundary:** this serializes credential-cache access but does not change the cache's intentional single-profile scope. No evidence has yet established a need to retain simultaneous credentials for multiple profiles. Device-level stress testing and regression CI remain pending.
+
+### OVN-43 — Imported OpenVPN configuration limits could be bypassed by multibyte text and oversized single lines
+
+**Status: source and regression-test corrections applied; CI verification pending.**
+
+The previous parser counted Java characters as bytes and used `BufferedReader.readLine()` before enforcing the 64 KiB line ceiling. Multibyte UTF-8 input could therefore exceed the advertised byte budgets, and a single extremely long line could be fully allocated before the limit was checked. Inline-block byte accounting had the same character-count issue.
+
+**Changes:** `ConfigParser` now reads lines incrementally with a hard character ceiling, counts total and inline-block budgets using UTF-8 byte length, and counts inline lines toward the global line ceiling. Regression tests cover an overlong line, a multibyte total-config overflow, and a multibyte inline-block overflow. Commits: `b966180113d72195b1006ddda89663da4e1a0538` and `6a91446468b9be266f0d90ab07c26f42d47832f0`.
+
+**Verification boundary:** CI must confirm both parser compilation and the new boundary tests. Device import testing with real-world .ovpn samples remains required.
