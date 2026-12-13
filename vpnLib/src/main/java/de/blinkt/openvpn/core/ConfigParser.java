@@ -195,12 +195,12 @@ public class ConfigParser {
             if (value == -1)
                 return consumed ? line.toString() : null;
             consumed = true;
-            if (value == '\\n')
+            if (value == '\n')
                 return line.toString();
-            if (value == '\\r') {
+            if (value == '\r') {
                 reader.mark(1);
                 int next = reader.read();
-                if (next != '\\n' && next != -1)
+                if (next != '\n' && next != -1)
                     reader.reset();
                 return line.toString();
             }
