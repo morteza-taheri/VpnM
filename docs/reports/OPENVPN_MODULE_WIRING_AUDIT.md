@@ -792,3 +792,17 @@ CI run 1728 compiled the application successfully but reported three failures in
 **Change made (commit 32e05493843d932a9d6ea97ba655ae39a27f0f50):** the three assertions now inspect the serialized model field `mName` directly. This keeps the test focused on recovery selection and avoids calling an Android framework API unrelated to the behavior under test.
 
 **CI result for the previous HEAD:** 1,724 tests completed, 3 failed, 1 skipped; all three failures were this test-harness issue. The corrected test suite still needs a fresh run.
+
+### OVN-42 — Profile persistence and credential-cache concurrency hardening
+
+**Status: source corrections applied; CI verification pending.**
+
+Further source review identified three concurrency/ownership concerns:
+
+- Concurrent calls to static `ProfileManager.saveProfile()` could race on the same profile's version counter and the `.cp`/`.cpold` rename-write-rollback sequence. The method is now synchronized at the class level so save transactions cannot overlap.
+- `refreshVPNList()` iterated a set returned directly by SharedPreferences. It now snapshots the set before iteration, matching the defensive-copy correction already applied to initial loading.
+- `PasswordCache` used an unsynchronized process-wide singleton. Its getter, setter, and cache retrieval/reset methods are now synchronized, preventing data races while a credential is consumed and reset. The master-key reference is also `@Volatile` so successful Keystore initialization is visible across threads.
+
+**Changes:** `8283c089ced8747cb7564d586eb83d6d12fae471`, `2cc10ef8f48ca212730792ae161e1be5fa24b786`, and `06196df5d7ff7a61dfa6d7cc6f2e4c7fbd3ec624`.
+
+**Remaining boundary:** this serializes credential-cache access but does not change the cache's intentional single-profile scope. No evidence has yet established a need to retain simultaneous credentials for multiple profiles. Device-level stress testing and regression CI remain pending.
