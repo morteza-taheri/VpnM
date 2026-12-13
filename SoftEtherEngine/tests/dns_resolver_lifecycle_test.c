@@ -66,10 +66,12 @@ static void *resolve_thread(void *opaque)
     return NULL;
 }
 
+static atomic_int clear_started = 0;
 static atomic_int clear_finished = 0;
 static void *clear_thread(void *unused)
 {
     (void)unused;
+    atomic_store(&clear_started, 1);
     assert(VpnMClearDnsResolveCallback() == 0);
     atomic_store(&clear_finished, 1);
     return NULL;
@@ -111,8 +113,10 @@ int main(void)
     }
     (void)pthread_mutex_unlock(&ctx.lock);
 
+    atomic_store(&clear_started, 0);
     atomic_store(&clear_finished, 0);
     assert(pthread_create(&clearer, NULL, clear_thread, NULL) == 0);
+    while (!atomic_load(&clear_started)) { }
     struct timespec pause = {0, 30 * 1000 * 1000};
     (void)nanosleep(&pause, NULL);
     assert(atomic_load(&clear_finished) == 0);
