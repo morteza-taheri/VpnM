@@ -2,6 +2,7 @@ package kittoku.osc.terminal
 
 import android.os.Build
 import android.util.Base64
+import android.util.Log
 import androidx.documentfile.provider.DocumentFile
 import kittoku.osc.ControlMessage
 import kittoku.osc.Result
@@ -168,6 +169,9 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
     private var jobInitialize: Job? = null
     @Volatile
     private var setupDeadlineNanos: Long = 0L
+    // Safe, credential-free phase marker for diagnosing setup failures from logcat.
+    @Volatile
+    private var setupPhase: String = "NOT_STARTED"
 
     private fun checkSetupDeadline() {
         val timeout = setupReadTimeoutMillis(setupDeadlineNanos, System.nanoTime()) ?: return
@@ -189,23 +193,31 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
                 withTimeout(SETUP_DEADLINE_MS) {
                     setupDeadlineNanos = System.nanoTime() + SETUP_DEADLINE_MS * 1_000_000L
                     try {
+                        setupPhase = "TLS_CONTEXT_AND_SOCKET_SETUP"
                         if (!establishSSL()) return@withTimeout
+                        setupPhase = "SSTP_HTTP_NEGOTIATION"
                         if (!establishHttp()) return@withTimeout
+                        setupPhase = "COMPLETE"
                         bridge.controlMailbox.send(ControlMessage(Where.SSL, Result.PROCEEDED))
                     } finally {
                         setupDeadlineNanos = 0L
                     }
                 }
             } catch (_: TimeoutCancellationException) {
+                Log.w("SSLTerminal", "SSTP setup timed out; phase=$setupPhase")
                 closeSocketOnFailure()
                 bridge.controlMailbox.send(ControlMessage(Where.SSL, Result.ERR_TIMEOUT))
             } catch (_: SocketTimeoutException) {
+                Log.w("SSLTerminal", "SSTP socket timed out; phase=$setupPhase")
                 closeSocketOnFailure()
                 bridge.controlMailbox.send(ControlMessage(Where.SSL, Result.ERR_TIMEOUT))
             } catch (exception: Exception) {
                 // close() deliberately interrupts blocking socket I/O. Do not
                 // report that expected shutdown as a second connection failure.
-                if (currentCoroutineContext().isActive) throw exception
+                if (currentCoroutineContext().isActive) {
+                    Log.e("SSLTerminal", "SSTP setup failed; phase=$setupPhase, exception=${exception.javaClass.name}", exception)
+                    throw exception
+                }
             }
         }
     }
@@ -311,6 +323,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
     }
 
     private suspend fun establishSSL(): Boolean {
+        setupPhase = "TLS_CONTEXT"
         val sslContext = if (getBooleanPrefValue(OscPrefKey.SSL_DO_SPECIFY_CERT, bridge.prefs)) {
             val managers = createTrustManagers() ?: return false
 
@@ -363,11 +376,13 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
         // Protect the transport socket BEFORE connect(). If another VPN is
         // already routing traffic, protecting it after the TCP handshake is too
         // late: the SSTP control connection itself may enter that tunnel.
+        setupPhase = "SOCKET_CREATE_AND_REGISTER"
         val transportSocket = Socket()
         if (!registerSocket(transportSocket)) {
             runCatching { transportSocket.close() }
             throw kotlinx.coroutines.CancellationException("TLS terminal was closed before socket setup")
         }
+        setupPhase = "VPN_SOCKET_PROTECT"
         if (!bridge.service.protect(transportSocket)) {
             synchronized(this) {
                 if (socket === transportSocket) socket = null
@@ -379,6 +394,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
         // handshake (the old code only set soTimeout after the SSTP HTTP
         // setup, so a peer that accepted the TCP connection and then went
         // silent blocked this thread indefinitely).
+        setupPhase = "TCP_CONNECT"
         transportSocket.connect(java.net.InetSocketAddress(socketHostname, socketPort), CONNECT_TIMEOUT_MS)
         transportSocket.soTimeout = HANDSHAKE_TIMEOUT_MS
         socketInputStream = transportSocket.getInputStream()
@@ -393,6 +409,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
         inboundBuffer = ByteBuffer.allocate(engine.session.packetBufferSize).also { it.limit(0) }
         outboundBuffer = ByteBuffer.allocate(engine.session.packetBufferSize)
 
+        setupPhase = "TLS_HANDSHAKE"
         try {
             startSSLHandshake()
         } catch (e: CertificateException) {
@@ -543,6 +560,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
     }
 
     private suspend fun establishHttp(): Boolean {
+        setupPhase = "SSTP_HTTP_REQUEST"
         val buffer = ByteBuffer.allocate(getApplicationBufferSize())
 
         val request = arrayOf(
