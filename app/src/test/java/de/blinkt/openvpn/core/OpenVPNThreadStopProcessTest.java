@@ -23,7 +23,7 @@ public class OpenVPNThreadStopProcessTest {
 
     @Test
     public void boundedNativeLogReaderAcceptsExactLimitAndAllLineEndings() throws Exception {
-        BufferedReader reader = new BufferedReader(new StringReader("abcd\\r\\nefgh\\rijkl\\n"));
+        BufferedReader reader = new BufferedReader(new StringReader("abcd\r\nefgh\rijkl\n"));
         assertEquals("abcd", OpenVPNThread.readBoundedLine(reader, 4));
         assertEquals("efgh", OpenVPNThread.readBoundedLine(reader, 4));
         assertEquals("ijkl", OpenVPNThread.readBoundedLine(reader, 4));
@@ -32,7 +32,7 @@ public class OpenVPNThreadStopProcessTest {
 
     @Test
     public void boundedNativeLogReaderRejectsOversizedLineBeforeReturningIt() throws Exception {
-        BufferedReader reader = new BufferedReader(new StringReader("abcde\\n"));
+        BufferedReader reader = new BufferedReader(new StringReader("abcde\n"));
         try {
             OpenVPNThread.readBoundedLine(reader, 4);
             fail("Expected oversized native log line to be rejected");
