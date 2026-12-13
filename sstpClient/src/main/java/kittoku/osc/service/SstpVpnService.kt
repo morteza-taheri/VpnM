@@ -99,7 +99,7 @@ class SstpVpnService : VpnService() {
         private const val STATS_INTERVAL_MS = 1000L
         private const val TRAFFIC_PREFS_SUFFIX = "_vpnm_non_openvpn_traffic"
         const val PREF_LAST_CONNECTION_ERROR = "vpnm.sstp.last_connection_error"
-        const val PREF_LAST_CONNECTION_ERROR_GENERATION = "vpnm.sstp.last_connection_error_generation"
+        const val PREF_LAST_CONNECTION_FAILURE_GENERATION = "vpnm.sstp.last_connection_error_generation"
         const val PREF_SESSION_GENERATION = "vpnm.sstp.session_generation"
         private const val DOWNLOADED_DATA_KEY = "downloaded_data"
         private const val UPLOADED_DATA_KEY = "uploaded_data"
@@ -331,7 +331,10 @@ class SstpVpnService : VpnService() {
                 controller?.kill(false, null)
                 mWasConnected = false
                 currentConnectedIp = ""
-                prefs.edit().putString(PREF_LAST_CONNECTION_ERROR, "").apply()
+                prefs.edit()
+                    .putString(PREF_LAST_CONNECTION_ERROR, "")
+                    .putInt(PREF_LAST_CONNECTION_FAILURE_GENERATION, -1)
+                    .apply()
                 resetTrafficTracking()
 
                 cancelNotification(NOTIFICATION_ERROR_ID)
@@ -697,7 +700,12 @@ class SstpVpnService : VpnService() {
         // does not notify observers when a connection fails before TUN setup.
         prefs.edit()
             .putString(PREF_LAST_CONNECTION_ERROR, message)
-            .putInt(PREF_LAST_CONNECTION_ERROR_GENERATION, sessionGeneration.get())
+            // Only controller failures terminate a protocol attempt. Logging
+            // setup errors also use notifyError(), but must not fail SSTP.
+            .putInt(
+                PREF_LAST_CONNECTION_FAILURE_GENERATION,
+                if (expectedGeneration != null) sessionGeneration.get() else -1,
+            )
             .apply()
         if (!mShowDisconnectNotifications) {
             notificationManager.cancel(NOTIFICATION_ERROR_ID)
