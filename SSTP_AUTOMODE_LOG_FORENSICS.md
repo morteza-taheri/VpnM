@@ -37,11 +37,12 @@ Therefore, SoftEther teardown reporting is a separate lifecycle concern worth tr
 Two focused diagnostic changes were committed:
 
 - `e1791e6b01dfe78ecb0639b58037049d1c7f9a58` — add a credential-free setup phase marker in `SSLTerminal`.
-- `ddc79de3ec1bb12e10edcaa324f1805e879326a9` — log the full unexpected exception from `Controller`'s coroutine exception handler to logcat, while retaining the optional in-app log.
+- `ddc79de3ec1bb12e10edcaa324f1805e879326a9` — add unexpected-failure diagnostics in `Controller`'s coroutine exception handler.
+- `7012f70e03205649304f9c1404033058973c1376` — emit exception class names and stack frames (including cause/suppressed frames) without exception messages, avoiding accidental disclosure of proxy or endpoint-derived text.
 - `67e2f325cb6756985cc986d2f2b67b5d1d3e8d23` — add the proxy-connect phase and keep the phase-tagged `SSLTerminal` message concise so the full stack is emitted once by the controller handler.
 
 
-No credentials, proxy authorization headers, or passwords are logged by these additions. They log the exception object and phase only. Existing file logging remains intact.
+The new Logcat path records exception class names and stack frames but deliberately omits exception messages, which may contain endpoint or credential-derived text. The setup phase contains no user data. The pre-existing optional OSC file logger remains unchanged.
 
 ## Validation status
 
