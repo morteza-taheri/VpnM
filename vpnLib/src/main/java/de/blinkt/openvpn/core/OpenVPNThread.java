@@ -34,6 +34,7 @@ import de.blinkt.openvpn.R;
 
 public class OpenVPNThread implements Runnable {
     private static final String DUMP_PATH_STRING = "Dump path: ";
+    static final int MAX_NATIVE_LOG_LINE_LENGTH = 64 * 1024;
     @SuppressLint("SdCardPath")
     private static final String TAG = "OpenVPN";
     // 1380308330.240114 18000002 Send to HTTP proxy: 'X-Online-Host: bla.blabla.com'
@@ -163,7 +164,7 @@ public class OpenVPNThread implements Runnable {
             mStreamFuture.run();
 
             while (true) {
-                String logline = br.readLine();
+                String logline = readBoundedLine(br, MAX_NATIVE_LOG_LINE_LENGTH);
                 if (logline == null)
                     return;
 
@@ -223,6 +224,38 @@ public class OpenVPNThread implements Runnable {
             lbpath = mNativeDir + ":" + lbpath;
         }
         return lbpath;
+    }
+
+
+    /**
+     * Reads one native stdout line while enforcing the limit before growing
+     * the resulting String. Oversized lines throw IOException; the caller
+     * treats this as a process I/O failure and terminates the VPN process.
+     */
+    static String readBoundedLine(BufferedReader reader, int maxLength) throws IOException {
+        if (maxLength < 0)
+            throw new IllegalArgumentException("maxLength must not be negative");
+
+        StringBuilder line = new StringBuilder(Math.min(maxLength, 256));
+        boolean sawCharacter = false;
+        while (true) {
+            int next = reader.read();
+            if (next == -1)
+                return sawCharacter ? line.toString() : null;
+            sawCharacter = true;
+            if (next == '\\n')
+                return line.toString();
+            if (next == '\\r') {
+                reader.mark(1);
+                int following = reader.read();
+                if (following != '\\n' && following != -1)
+                    reader.reset();
+                return line.toString();
+            }
+            if (line.length() >= maxLength)
+                throw new IOException("OpenVPN native log line exceeded the configured limit");
+            line.append((char) next);
+        }
     }
 
     static String sanitizeManagementCommandLog(String message) {
