@@ -118,3 +118,11 @@ The decisive line is `SSTP setup failed; phase=...` followed by its exception st
 ## Conclusion
 
 The original device run conclusively demonstrates an SSTP failure before any observed TCP connection, but it does not identify the thrown exception. The diagnostic gap has been narrowed in code by logging the exact setup phase and exception stack frames to Logcat without exception messages. The SoftEther native-unresolved messages are correlated with the adapter's all-stack teardown and are not proven to block SSTP. The root transport failure remains open until the new diagnostic build yields its stack trace and a subsequent device test verifies a fix.
+
+
+## Final branch-head CI confirmation (2026-12-13)
+
+- Latest documentation commit is `c68179076fb72529ceb2ba12d06f2280010bf97c`.
+- CI run `49088799951` for that exact branch head completed **SUCCESS**.
+- Unit tests and dedicated split-routing/SSTP/SoftEther tests passed; Android instrumentation-test compilation and Debug/Release APK build steps also passed.
+- This is build/test evidence only. It does not identify the original pre-TCP runtime failure or prove live SSTP interoperability. The device retest remains outstanding.
