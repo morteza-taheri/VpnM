@@ -183,6 +183,24 @@ class SoftEtherHeadlessRuntimeTest {
             assertTrue("Native DNS callback installation failed", dnsResolver.install())
             dnsInstalled = true
 
+            // First exercise the exact Mayaqua BindConnectTimeoutIPv4 path
+            // independently of Cedar Session scheduling. This distinguishes a
+            // missing/bypassed Network.c hook from a Session that never dials.
+            val directTcpBaseline = service.socketCallbackCount()
+            assertTrue(
+                "Native Mayaqua loopback TCP probe could not run",
+                protector.runNativeTcpLoopbackProbe()
+            )
+            val directTcpCallbacks = service.socketCallbackCount() - directTcpBaseline
+            assertTrue(
+                "Mayaqua BindConnectTimeoutIPv4 did not reach the JNI socket-protection callback",
+                directTcpCallbacks > 0
+            )
+            Log.i(
+                TAG,
+                "LIFECYCLE_CASE_6_TCP_HOOK_DIRECT_PASS count=$directTcpCallbacks"
+            )
+
             val defaults = SeNative.nativeCfgDefault("VpnM loopback Session lifecycle probe")
             val triples = SeNative.nativeCfgParse(defaults)
                 ?: throw AssertionError("Official parser rejected the loopback probe defaults")
