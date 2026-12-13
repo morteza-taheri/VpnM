@@ -20,11 +20,17 @@ assert "android.permission.INTERNET" in permissions, (
 )
 
 test = test_path.read_text(encoding="utf-8")
-install_socket = test.index("protector.install(service)")
-install_dns = test.index("dnsResolver.install()")
-init_mayaqua = test.index("SeNative.nativeInitMayaqua()", test.index("fun nativeSessionLoopbackStartStopJoinsWorkers"))
-assert install_socket < init_mayaqua and install_dns < init_mayaqua, (
-    "socket and DNS callback gates must be installed before Mayaqua/Cedar initialization"
+assert test.count("@Test") == 1, (
+    "all native lifecycle cases must run in one ordered test; JUnit method ordering is not a lifecycle guarantee"
+)
+session_test_start = test.index("fun nativeSessionLoopbackStartStopJoinsWorkers")
+session_test = test[session_test_start:]
+install_socket = session_test.index("protector.install(service)")
+install_dns = session_test.index("dnsResolver.install()")
+lifecycle_matrix = session_test.index("runOfflineRuntimeLifecycleMatrix(context)")
+init_mayaqua = session_test.index("SeNative.nativeInitMayaqua()")
+assert install_socket < lifecycle_matrix < init_mayaqua and install_dns < lifecycle_matrix, (
+    "socket and DNS callback gates must precede every lifecycle-matrix and Session Mayaqua/Cedar initialization"
 )
 assert "context.checkSelfPermission(Manifest.permission.INTERNET)" in test
 assert '127.0.0.1:1' in test
