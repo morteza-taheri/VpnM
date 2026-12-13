@@ -649,3 +649,6 @@ The fail-closed stop from OVN-27 exposed a separate Auto Mode attribution issue:
 The service now publishes a dedicated `LOCAL_PROTECTFD_FAILED` state before stopping the process. `TunnelStateWatcher` routes that state to a separate local-failure callback; the adapter races it alongside tunnel-up, native-busy, and endpoint-failure signals. A new `LOCAL_ERROR` attempt outcome maps to `LOCAL_FAILURE` and records a neutral `LOCAL_RUNTIME_ERROR` history event. It does not set `sawEndpointRejection`, create a wedge, or condemn the selected server. The controller also skips the endpoint-specific slot wait for this already-terminated local failure.
 
 A JVM classification test verifies that `LOCAL_ERROR` cannot map to `ENDPOINT_REJECTED`. This is still subject to the CI run and device validation of the full state-event ordering.
+
+
+**OVN-27/28 follow-up:** The asynchronous `PROTECTFD:` event form has no NEED-OK response. Its missing-descriptor branch now invokes the same session-identity-checked fail-closed callback as the synchronous `NEED-OK: PROTECTFD` path, rather than only logging the error.

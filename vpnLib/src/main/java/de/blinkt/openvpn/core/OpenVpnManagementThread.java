@@ -423,10 +423,12 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             return;
         } else if (command.startsWith("PROTECTFD: ")) {
             FileDescriptor fdtoprotect = mFDList.pollFirst();
-            if (fdtoprotect != null)
+            if (fdtoprotect != null) {
                 protectFileDescriptor(fdtoprotect);
-            else
+            } else {
                 VpnStatus.logError("OpenVPN sent PROTECTFD without an ancillary descriptor");
+                mOpenVPNService.onProtectFdFailure(this);
+            }
         } else {
             Log.i(TAG, "Got unrecognized line from management (content omitted)");
             VpnStatus.logWarning("MGMT: Got unrecognized line from management (content omitted)");
