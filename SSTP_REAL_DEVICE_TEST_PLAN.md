@@ -1,6 +1,6 @@
 # SSTP Real-Device Interoperability Test Plan
 
-Date: 2026-12-12  
+Date: 2026-12-13  
 Repository: `morteza-taheri/VpnM`  
 Branch: `audit/sstp-module-wiring`  
 Scope: live MS-SSTP interoperability and Android device validation only.
@@ -9,7 +9,11 @@ Scope: live MS-SSTP interoperability and Android device validation only.
 
 - Static source audit and protocol/Auto Mode integration changes are implemented on `audit/sstp-module-wiring`.
 - CI run `49080140611` passed for commit `5b428704d573c137ba46cdfa8dc39f9761d86db2`; it predates the final SSTP-to-Auto-Mode terminal-failure callback and neutral-attribution changes.
-- CI run `49082312526` was pending for the final integration head when this plan was updated. Use only an artifact built from the final green run for the live test.
+- CI run `49082312526` completed successfully for code commit `f525773950f457be76bfcedbe519241199efcffd`: all 32 workflow steps completed with no failures. The current branch head `45a59596ac754a6e4e7057b7f8dc57ae5ea2831f` adds documentation-only commits after that code commit.
+- Unit-test artifact `16662619853`: 1,705 tests, 0 failures, 0 errors, 1 skipped.
+- Diagnostic ARM64 Android 8+ Debug APK artifact `16662908805`; extracted APK SHA-256: `5787117d11a4afb02cf6c76cd02bdf09c9786fdc921b1aaa91ea294205c62742`.
+- Signed ARM64 Android 8+ Release APK artifact `16663172280`; archive digest: `sha256:6ebf9ec4b9ed702cf2ee049e8f176b878f3e0c8aef9ebf347d2b0a2c024ce6f6`.
+- Use the diagnostic Debug APK for the next evidence-gathering device run, not the Release APK.
 - CI compiles Android instrumentation tests; it does not execute a live SSTP session on a physical device.
 - No live endpoint, credentials, packet capture, or device-run log is included in this repository evidence. Do not mark any live test PASS until its evidence is attached.
 
@@ -43,12 +47,14 @@ A random public VPNGate entry is not a substitute for a controlled known-good en
 
 ## 3. Build provenance and installation
 
-Use the CI artifacts from run 1663:
-- `vpnm-pro-arm64-android8-debug-apk`
-- `vpnm-pro-debug-apk`
-- `unit-test-reports`
+Use the artifacts from the final green integration CI run:
+- Diagnostic ARM64 Android 8+ Debug APK: artifact `16662908805`.
+- Signed ARM64 Android 8+ Release APK: artifact `16663172280`.
+- Unit-test reports: artifact `16662619853`.
 
-Actions run: https://github.com/morteza-taheri/VpnM/actions/runs/49017658738
+Actions run: https://github.com/morteza-taheri/VpnM/actions/runs/49082312526
+
+For the first device investigation, install the diagnostic Debug APK and verify its SHA-256 against the value above. The APK file itself was extracted and verified as SHA-256 `5787117d11a4afb02cf6c76cd02bdf09c9786fdc921b1aaa91ea294205c62742`.
 
 Download the ARM64 Android 8+ debug APK for an ARM64 device where applicable. Record the downloaded file's SHA-256 and compare it with the artifact contents/build output; do not rely on the artifact display name alone. Install as a test build, retain the existing production app/data where package/signature rules permit, and do not overwrite the production installation merely to run this audit.
 
