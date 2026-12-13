@@ -99,6 +99,8 @@ class SstpVpnService : VpnService() {
         private const val STATS_INTERVAL_MS = 1000L
         private const val TRAFFIC_PREFS_SUFFIX = "_vpnm_non_openvpn_traffic"
         const val PREF_LAST_CONNECTION_ERROR = "vpnm.sstp.last_connection_error"
+        const val PREF_LAST_CONNECTION_ERROR_GENERATION = "vpnm.sstp.last_connection_error_generation"
+        const val PREF_SESSION_GENERATION = "vpnm.sstp.session_generation"
         private const val DOWNLOADED_DATA_KEY = "downloaded_data"
         private const val UPLOADED_DATA_KEY = "uploaded_data"
 
@@ -279,6 +281,7 @@ class SstpVpnService : VpnService() {
         notificationManager = NotificationManagerCompat.from(this)
 
         prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        sessionGeneration.set(prefs.getInt(PREF_SESSION_GENERATION, 0))
 
         listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == OscPrefKey.ROOT_STATE.name) {
@@ -379,7 +382,13 @@ class SstpVpnService : VpnService() {
 
     /** Starts a new session generation; every older one becomes stale. */
     @Synchronized
-    internal fun beginSessionGeneration(): Int = sessionGeneration.incrementAndGet()
+    internal fun beginSessionGeneration(): Int {
+        val generation = sessionGeneration.incrementAndGet()
+        if (::prefs.isInitialized) {
+            prefs.edit().putInt(PREF_SESSION_GENERATION, generation).apply()
+        }
+        return generation
+    }
 
     /** Stops the service only if [generation] is still the live session. */
     internal fun closeIfCurrent(generation: Int) {
@@ -675,6 +684,7 @@ class SstpVpnService : VpnService() {
         }
     }
 
+    @Synchronized
     internal fun notifyError(message: String, expectedGeneration: Int? = null) {
         // A late Controller callback must not publish an old session's error into
         // the SharedPreferences channel observed by a newer Auto Mode attempt.
@@ -685,7 +695,10 @@ class SstpVpnService : VpnService() {
         // SharedPreferences is the UI-facing failure channel: ROOT_STATE may
         // already be false before an attempt starts, so writing false again
         // does not notify observers when a connection fails before TUN setup.
-        prefs.edit().putString(PREF_LAST_CONNECTION_ERROR, message).apply()
+        prefs.edit()
+            .putString(PREF_LAST_CONNECTION_ERROR, message)
+            .putInt(PREF_LAST_CONNECTION_ERROR_GENERATION, sessionGeneration.get())
+            .apply()
         if (!mShowDisconnectNotifications) {
             notificationManager.cancel(NOTIFICATION_ERROR_ID)
             notificationManager.cancel(NOTIFICATION_CRITICAL_ID)
