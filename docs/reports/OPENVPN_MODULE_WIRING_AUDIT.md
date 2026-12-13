@@ -839,3 +839,14 @@ The follow-up review also found two issues that would have remained even after c
 - The reader now records the actual terminator byte count (LF = 1, CR = 1, CRLF = 2, EOF without a terminator = 0). Both the total-config budget and inline-block budget use that exact count. Added boundary tests that would have passed under the previous CRLF undercount but must now be rejected. Commits: `75651b14245ab64cc46336bdc02cacf6402f125d` and `d1bd22194477632a0b9419def827bd41e5bb7831`.
 
 **Verification boundary:** source inspection confirms that both the outer parser and inline-block parser now share the bounded reader and exact line-terminator accounting. The latest CI run must still pass before this correction is marked CI-verified. No physical-device import test has been performed.
+
+
+### OVN-45 — Direct profile lookup bypassed the profile-map monitor
+
+**Status: source correction applied; CI verification pending.**
+
+A follow-up audit of every direct access to `ProfileManager.profiles` found that the collection-oriented methods (`getProfiles()`, `getProfileByName()`, `saveProfileList()`, `refreshVPNList()`, and the load/mutation paths) use the manager monitor, but the private static `get(String key)` helper read `instance.profiles` without acquiring it. Since `HashMap` is not safe for concurrent read/write access, the earlier synchronized snapshots did not close this lookup race.
+
+**Change made (commit `730a8b180314f14bd841f2a016b8445dccb75f33`):** direct lookup now snapshots the manager reference and reads the map while synchronized on that same manager instance. The temporary-profile and last-connected-profile references are also `volatile` so writes made by connection/profile-loading threads are visible to readers. All direct map reads and writes are now guarded by the manager monitor.
+
+**Verification boundary:** source-level access audit completed; CI is pending. This is synchronization hardening, not a change to profile identity, persistence format, or profile selection behavior.
