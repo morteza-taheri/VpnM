@@ -675,7 +675,13 @@ class SstpVpnService : VpnService() {
         }
     }
 
-    internal fun notifyError(message: String) {
+    internal fun notifyError(message: String, expectedGeneration: Int? = null) {
+        // A late Controller callback must not publish an old session's error into
+        // the SharedPreferences channel observed by a newer Auto Mode attempt.
+        if (expectedGeneration != null && sessionGeneration.get() != expectedGeneration) {
+            Log.d("SstpVpnService", "Ignoring error from stale session $expectedGeneration")
+            return
+        }
         // SharedPreferences is the UI-facing failure channel: ROOT_STATE may
         // already be false before an attempt starts, so writing false again
         // does not notify observers when a connection fails before TUN setup.
