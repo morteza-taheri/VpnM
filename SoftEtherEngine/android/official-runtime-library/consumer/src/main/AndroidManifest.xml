@@ -1,4 +1,8 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
+    <!-- Required for native AF_INET/AF_INET6 socket creation in this isolated POC.
+         The instrumentation target remains loopback-only and sends no external traffic. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+
     <application
         android:icon="@drawable/ic_launcher"
         android:label="SoftEther Runtime POC"
