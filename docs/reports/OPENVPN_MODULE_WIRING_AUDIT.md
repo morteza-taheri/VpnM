@@ -666,3 +666,30 @@ A final startup-failure review found that `endVpnService()` cleared `mManagement
 Teardown now snapshots and clears the exact management instance together with the device-state receiver, then calls its idempotent `stopVPN(false)` outside the receiver lock. This closes the listener/accepted socket and cancels Orbot callbacks even when no native management client ever connected. Runtime exceptions are contained so receiver cleanup and the remaining service teardown still proceed.
 
 This is a source-level lifecycle fix; CI validates build/tests, while actual early-start failure and thread termination remain part of device validation.
+
+
+### OVN-30 — Process termination guarantee is platform-dependent
+
+**Status: source contract reviewed; no cross-version guarantee claimed.**
+
+The OpenVPN 2 runner calls Process.destroy() and the service then waits for the reader thread with bounded joins. This is materially stronger than interrupting the Java reader alone: the child process is explicitly targeted and its stdout is expected to close. However, the Android Process API documents that whether destroy() forcibly terminates the child is implementation-dependent. The stronger destroyForcibly() API was added only in API 26, while this application supports API 24.
+
+**Disposition:** do not add an unconditional destroyForcibly() call or an unverified PID-kill workaround to the API-24 path. Such a change could introduce runtime incompatibility or kill a reused PID if implemented without process-identity protection. The current source-level stop request and bounded join are retained. Device validation must explicitly verify child-process disappearance on API 24, API 26+, and representative current Android/OEM builds, including an idle stdout and a child that does not cooperate with management SIGINT. If any supported platform leaves the child alive, implement and test a platform-specific escalation using a process-identity-safe mechanism.
+
+### OVN-31 — DNS, IPv4/IPv6 routing and local-failure attribution review
+
+**Status: source review complete for the inspected paths; device-level leak verification remains open.**
+
+- OpenVPN management events populate DNS servers and search domains through the service's TUN configuration. The TUN builder applies DNS servers before installing routes. Invalid DNS addresses are logged and skipped rather than silently substituted.
+- IPv4 and IPv6 route sets are maintained separately. IPv6 address and ROUTE6 events are parsed into the IPv6 route set; the builder installs both families. On API 33+, Android's excludeRoute() path is used; API 24–32 uses the bounded RoutePlanner subtraction path.
+- The split-routing planner has unit coverage for IPv4 and IPv6 default-route subtraction, disjoint exclusions, and route-limit fail-safe behavior. On route expansion overflow or conversion failure, the pre-existing route sets are retained rather than installing a partially computed legacy plan.
+- The profile defaults block unused address families. The optional allow-unset-family behavior explicitly calls allowFamily(AF_INET) and allowFamily(AF_INET6) only when the profile setting permits it. This is source evidence about configuration, not proof that no packets escape on every OEM/network combination.
+- Auto Mode's LOCAL_ERROR path records a neutral LOCAL_RUNTIME_ERROR, does not set endpoint-rejection state, and skips the endpoint-specific native-slot wait. The classification test also asserts that LOCAL_ERROR maps to LOCAL_FAILURE, not ENDPOINT_REJECTED.
+
+**Remaining device checks:** capture actual route tables and DNS behavior for IPv4-only, IPv6-only and dual-stack servers; test DNS queries to both IPv4 and IPv6 resolvers; test Wi-Fi-to-cellular handover; and use packet capture outside the tunnel to verify that excluded/unsupported address families behave as intended. No claim of leak-free operation is made from JVM tests or source inspection alone.
+
+### CI verification update — run 1676
+
+The Android CI workflow run 49068766882 completed with conclusion success on commit 177f80ec8e281a2cb3878feae19ae9cd700d91ad on audit/openvpn-module-wiring. Its build-pro job passed Unit tests, Split-routing and SoftEther unit tests, app and SoftEther instrumentation-test compilation, installable Debug APK assembly, ARM64-compatible Debug APK assembly, Pro Release APK assembly, ARM64-compatible signed Release APK assembly, and artifact uploads. A skipped AAB/release-publication step is not a failure.
+
+This CI result supersedes the pending status written in the earlier OVN-25 through OVN-29 entries for this commit. It proves build/test-job success only; it does not replace Android device execution or end-to-end VPN traffic validation.
