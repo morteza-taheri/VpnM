@@ -93,7 +93,7 @@ public class ProfileManagerEncryptionPolicyTest {
                     return new VpnProfile("recovered backup");
                 });
 
-        assertEquals("recovered backup", loaded.getName());
+        assertEquals("recovered backup", loaded.mName);
         assertEquals(2, attempted.size());
         assertEquals("profile.cp", attempted.get(0));
         assertEquals("profile.cpold", attempted.get(1));
@@ -131,7 +131,7 @@ public class ProfileManagerEncryptionPolicyTest {
                     return new VpnProfile("legacy profile");
                 });
 
-        assertEquals("legacy profile", loaded.getName());
+        assertEquals("legacy profile", loaded.mName);
     }
 
     @Test
@@ -193,6 +193,6 @@ public class ProfileManagerEncryptionPolicyTest {
                     return new VpnProfile("new plaintext profile");
                 });
 
-        assertEquals("new plaintext profile", loaded.getName());
+        assertEquals("new plaintext profile", loaded.mName);
     }
 }
