@@ -231,3 +231,13 @@ These CI artifacts verify compilation and automated tests only. They do not chan
 - Documentation branch head `c68179076fb72529ceb2ba12d06f2280010bf97c` passed Android CI run `49088799951`.
 - Unit and dedicated SSTP/split-routing/SoftEther tests passed, and Debug/Release APK build steps completed successfully.
 - All physical-device test rows in the worksheet remain **NOT TESTED**. CI success must not be substituted for TLS/SSTP/PPP negotiation or real data-plane evidence.
+
+
+## Final branch-head CI confirmation (2026-12-13, verified)
+
+- Exact branch-head commit tested: `8a10c1936e8d67fc161a8af5e886629a557d936d`.
+- Android CI run `49091368633` completed with conclusion **SUCCESS** for this exact commit.
+- The Pro Debug unit-test task and dedicated routing-core, SSTP and SoftEther unit-test tasks completed successfully. Android instrumentation APK compilation and Debug/Release APK build and upload steps also completed successfully.
+- CI artifacts: Debug ARM64 Android 8+ `16667521467`; signed Release ARM64 Android 8+ `16667636464`; unit-test reports `16666573813`.
+- GitHub's listed digests are ZIP archive digests, not extracted APK SHA-256 values; do not present them as APK hashes.
+- This result supersedes the earlier pending documentation-run status. It is build/test evidence only; all physical-device TLS/SSTP/PPP/data-plane worksheet rows remain **NOT TESTED**.
