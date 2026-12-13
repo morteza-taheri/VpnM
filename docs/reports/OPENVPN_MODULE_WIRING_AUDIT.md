@@ -693,3 +693,12 @@ The OpenVPN 2 runner calls Process.destroy() and the service then waits for the 
 The Android CI workflow run 49068766882 completed with conclusion success on commit 177f80ec8e281a2cb3878feae19ae9cd700d91ad on audit/openvpn-module-wiring. Its build-pro job passed Unit tests, Split-routing and SoftEther unit tests, app and SoftEther instrumentation-test compilation, installable Debug APK assembly, ARM64-compatible Debug APK assembly, Pro Release APK assembly, ARM64-compatible signed Release APK assembly, and artifact uploads. A skipped AAB/release-publication step is not a failure.
 
 This CI result supersedes the pending status written in the earlier OVN-25 through OVN-29 entries for this commit. It proves build/test-job success only; it does not replace Android device execution or end-to-end VPN traffic validation.
+
+
+### OVN-32 — Make the missing TLS server-identity check visible in Auto Mode
+
+**Finding and correction:** the profile parser already marks TLS profiles that have neither a server-role check (`remote-cert-tls server`) nor a server-name/fingerprint check. The manual DetailActivity path displayed a user-visible Toast, but Auto Mode only wrote the warning to Android logcat. That meant a user connecting through Auto Mode could miss a material trust warning.
+
+The Auto Mode connector now writes the same security warning to its in-app Auto Mode log as well as Android logcat. This is intentionally warning-only: VPN Gate profiles commonly omit these directives, so changing it to a hard rejection would break compatibility and is not justified by the current product policy. No certificate validation, CA trust, or OpenVPN profile defaults were weakened by this change.
+
+**Validation scope:** source inspection confirms both manual and Auto Mode paths surface the warning through their respective UI/log mechanisms. CI is required for the new commit; device/UI visibility should still be checked on a real handset.
