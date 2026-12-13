@@ -51,6 +51,26 @@ static int resolve_callback(void *opaque, const char *hostname,
     return result;
 }
 
+static int resolve_over_capacity(void *opaque, const char *hostname,
+                                 VpnMDnsAddress *addresses, unsigned int capacity,
+                                 unsigned int *count)
+{
+    (void)opaque; (void)hostname; (void)addresses;
+    *count = capacity + 1;
+    return 0;
+}
+
+static int resolve_invalid_family(void *opaque, const char *hostname,
+                                  VpnMDnsAddress *addresses, unsigned int capacity,
+                                  unsigned int *count)
+{
+    (void)opaque; (void)hostname;
+    assert(capacity >= 1);
+    addresses[0].family = 0;
+    *count = 1;
+    return 0;
+}
+
 static void *resolve_thread(void *opaque)
 {
     int *result = (int *)opaque;
@@ -100,6 +120,20 @@ int main(void)
     assert(VpnMResolveHostName("vpn.example.test", addresses, 4, &count) == -1);
 
     assert(VpnMClearDnsResolveCallback() == 0);
+
+    /* A callback must not smuggle an over-capacity or invalid-family answer. */
+    count = 99;
+    assert(VpnMInstallDnsResolveCallback(resolve_over_capacity, NULL) == 0);
+    assert(VpnMResolveHostName("vpn.example.test", addresses, 4, &count) == -1);
+    assert(count == 0);
+    assert(VpnMClearDnsResolveCallback() == 0);
+
+    count = 99;
+    assert(VpnMInstallDnsResolveCallback(resolve_invalid_family, NULL) == 0);
+    assert(VpnMResolveHostName("vpn.example.test", addresses, 4, &count) == -1);
+    assert(count == 0);
+    assert(VpnMClearDnsResolveCallback() == 0);
+
     ctx.entered = 0;
     ctx.release = 0;
     ctx.result = 0;
