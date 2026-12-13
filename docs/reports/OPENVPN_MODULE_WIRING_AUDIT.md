@@ -816,3 +816,5 @@ The previous parser counted Java characters as bytes and used `BufferedReader.re
 **Changes:** `ConfigParser` now reads lines incrementally with a hard character ceiling, counts total and inline-block budgets using UTF-8 byte length, and counts inline lines toward the global line ceiling. Regression tests cover an overlong line, a multibyte total-config overflow, and a multibyte inline-block overflow. Commits: `b966180113d72195b1006ddda89663da4e1a0538` and `6a91446468b9be266f0d90ab07c26f42d47832f0`.
 
 **Verification boundary:** CI must confirm both parser compilation and the new boundary tests. Device import testing with real-world .ovpn samples remains required.
+
+**OVN-42 follow-up:** the same shared profile map was also exposed as a live `Collection`, iterated by `getProfileByName()`, and copied by `saveProfileList()` without a consistent monitor. `getProfiles()` now returns a synchronized snapshot, `getProfileByName()` and `saveProfileList()` synchronize on the manager, and callers cannot iterate a live `HashMap.values()` view while another operation mutates it. Commit: `83c94637ff69b1d2f7cf06b79d244856b326cd1a`.
