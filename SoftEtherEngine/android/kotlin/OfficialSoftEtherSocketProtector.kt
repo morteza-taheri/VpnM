@@ -36,7 +36,12 @@ class OfficialSoftEtherSocketProtector {
      */
     external fun nativeClear(): Boolean
 
+    /** Exercises Mayaqua's patched IPv4 TCP connector against loopback only. */
+    external fun nativeRunTcpLoopbackProbe(): Boolean
+
     fun install(service: Service): Boolean = nativeInstall(service)
 
     fun clearAfterNativeWorkersStopped(): Boolean = nativeClear()
+
+    fun runNativeTcpLoopbackProbe(): Boolean = nativeRunTcpLoopbackProbe()
 }
