@@ -40,6 +40,12 @@ object SeNative {
     external fun nativeHashPassword(user: String, pass: String): String
     external fun nativeEncryptPassword(pass: String): String
 
+    /** Starts the pinned official Android VLAN/Session path; returns its native handle. */
+    external fun nativeConnect(cfg: String, reuseIface: Boolean): Long
+
+    /** Stops the native Session and synchronously tears down its Android VLAN workers. */
+    external fun nativeDisconnect(handle: Long)
+
     /**
      * Exercises official CFG JNI only after the same hamcore path setup and
      * Mayaqua/Cedar initialization sequence used by the upstream Android app.
