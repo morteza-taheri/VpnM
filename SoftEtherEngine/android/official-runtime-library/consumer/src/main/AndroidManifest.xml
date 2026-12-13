@@ -3,6 +3,9 @@
         android:icon="@drawable/ic_launcher"
         android:label="SoftEther Runtime POC"
         android:theme="@android:style/Theme.Material.Light.NoActionBar">
+        <service
+            android:name=".NativeSessionProbeService"
+            android:exported="false" />
         <activity
             android:name=".MainActivity"
             android:exported="true">
