@@ -364,25 +364,62 @@ public class ProfileManager {
         }
     }
 
+    private VpnProfile readProfileFile(Context context, File file, boolean encrypted)
+            throws IOException, ClassNotFoundException, GeneralSecurityException {
+        java.io.InputStream input = encrypted
+                ? ProfileEncryption.getEncryptedVpInput(context, file)
+                : new FileInputStream(file);
+        try (ObjectInputStream vpnfile = new ObjectInputStream(input)) {
+            return (VpnProfile) vpnfile.readObject();
+        }
+    }
+
     private synchronized void loadVpnEntry(Context context, String vpnentry) {
-        ObjectInputStream vpnfile = null;
         try {
-            FileInputStream vpInput;
             File encryptedPath = context.getFileStreamPath(vpnentry + ".cp");
             File encryptedPathOld = context.getFileStreamPath(vpnentry + ".cpold");
+            VpnProfile vp = null;
+            Exception loadFailure = null;
 
+            // A process may die after creating a replacement .cp but before
+            // its encrypted stream is closed. In that state .cpold is the
+            // last committed profile and must be tried if .cp is unreadable.
             if (encryptedPath.exists()) {
-                vpInput = ProfileEncryption.getEncryptedVpInput(context, encryptedPath);
-            } else if (encryptedPathOld.exists()) {
-                vpInput = ProfileEncryption.getEncryptedVpInput(context, encryptedPathOld);
-            } else {
-                vpInput = context.openFileInput(vpnentry + ".vp");
+                try {
+                    vp = readProfileFile(context, encryptedPath, true);
+                } catch (IOException | ClassNotFoundException | GeneralSecurityException e) {
+                    loadFailure = e;
+                }
             }
-            vpnfile = new ObjectInputStream(vpInput);
-            VpnProfile vp = ((VpnProfile) vpnfile.readObject());
 
-            // Sanity check
-            if (vp == null || vp.mName == null || vp.getUUID() == null)
+            if (vp == null && encryptedPathOld.exists()) {
+                try {
+                    vp = readProfileFile(context, encryptedPathOld, true);
+                } catch (IOException | ClassNotFoundException | GeneralSecurityException e) {
+                    if (loadFailure != null)
+                        e.addSuppressed(loadFailure);
+                    loadFailure = e;
+                }
+            }
+
+            // Plaintext is a legacy format only. Never use it as fallback
+            // for a present-but-invalid encrypted profile.
+            if (vp == null && !encryptedPath.exists() && !encryptedPathOld.exists()) {
+                try {
+                    vp = readProfileFile(context,
+                            context.getFileStreamPath(vpnentry + ".vp"), false);
+                } catch (IOException | ClassNotFoundException | GeneralSecurityException e) {
+                    loadFailure = e;
+                }
+            }
+
+            if (vp == null) {
+                if (loadFailure != null)
+                    throw loadFailure;
+                return;
+            }
+
+            if (vp.mName == null || vp.getUUID() == null)
                 return;
 
             vp.upgradeProfile();
@@ -393,23 +430,9 @@ public class ProfileManager {
             }
         } catch (IOException | ClassNotFoundException | GeneralSecurityException
                 | LinkageError e) {
-            // LinkageError: a profile saved by an older app version can
-            // reference classes that no longer exist (removed/renamed or
-            // stripped by R8). Deserialization then throws
-            // NoClassDefFoundError during serialVersionUID computation —
-            // an Error, not ClassNotFoundException. Swallow it so one bad
-            // profile file cannot crash the OpenVPN service; the entry is
-            // skipped and will be overwritten on next save.
+            // A corrupt or incompatible entry must not crash the OpenVPN service.
             if (!vpnentry.equals(TEMPORARY_PROFILE_FILENAME))
                 VpnStatus.logException("Loading VPN List", e);
-        } finally {
-            if (vpnfile != null) {
-                try {
-                    vpnfile.close();
-                } catch (IOException e) {
-                    e.printStackTrace();
-                }
-            }
         }
     }
 
