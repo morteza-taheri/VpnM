@@ -84,5 +84,16 @@ class TunnelStateWatcherSstpFailureTest {
                 errorGeneration = 4,
             ),
         )
+        // Service notification errors unrelated to a controller failure (for
+        // example, diagnostic-log directory setup) carry generation -1.
+        assertFalse(
+            shouldReportSstpAttemptFailure(
+                AutoModeProtocol.MS_SSTP,
+                "LOG: ERR_IO",
+                generationAtArm = 4,
+                activeGeneration = 5,
+                errorGeneration = -1,
+            ),
+        )
     }
 }
