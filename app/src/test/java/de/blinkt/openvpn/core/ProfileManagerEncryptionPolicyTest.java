@@ -7,6 +7,8 @@ import org.junit.rules.TemporaryFolder;
 import java.io.File;
 import java.io.FileWriter;
 import java.nio.file.Files;
+import java.util.ArrayList;
+import java.util.List;
 
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
@@ -71,5 +73,62 @@ public class ProfileManagerEncryptionPolicyTest {
     public void rollbackWithNoEncryptedTargetIsANoop() {
         ProfileManager.restoreEncryptedProfileBackup(null,
                 new File(temporaryFolder.getRoot(), "missing.cpold"));
+    }
+
+    @Test
+    public void corruptPrimaryEncryptedProfileFallsBackToCommittedBackup() throws Exception {
+        File primary = temporaryFolder.newFile("profile.cp");
+        File backup = temporaryFolder.newFile("profile.cpold");
+        File legacy = new File(temporaryFolder.getRoot(), "profile.vp");
+        List<String> attempted = new ArrayList<>();
+
+        VpnProfile loaded = ProfileManager.readProfileWithBackup(primary, backup, legacy,
+                (file, encrypted) -> {
+                    attempted.add(file.getName());
+                    if (file.equals(primary))
+                        throw new java.io.IOException("simulated truncated ciphertext");
+                    assertTrue(encrypted);
+                    return new VpnProfile("recovered backup");
+                });
+
+        assertEquals("recovered backup", loaded.getName());
+        assertEquals(2, attempted.size());
+        assertEquals("profile.cp", attempted.get(0));
+        assertEquals("profile.cpold", attempted.get(1));
+    }
+
+    @Test
+    public void corruptEncryptedFilesNeverDowngradeToLegacyPlaintext() throws Exception {
+        File primary = temporaryFolder.newFile("profile.cp");
+        File backup = temporaryFolder.newFile("profile.cpold");
+        File legacy = temporaryFolder.newFile("profile.vp");
+        List<String> attempted = new ArrayList<>();
+
+        try {
+            ProfileManager.readProfileWithBackup(primary, backup, legacy, (file, encrypted) -> {
+                attempted.add(file.getName());
+                throw new java.io.IOException("simulated unreadable profile");
+            });
+            fail("Expected both encrypted candidates to fail");
+        } catch (java.io.IOException expected) {
+            assertEquals(2, attempted.size());
+            assertFalse(attempted.contains("profile.vp"));
+        }
+    }
+
+    @Test
+    public void legacyPlaintextIsReadOnlyWhenNoEncryptedFileExists() throws Exception {
+        File primary = new File(temporaryFolder.getRoot(), "missing.cp");
+        File backup = new File(temporaryFolder.getRoot(), "missing.cpold");
+        File legacy = temporaryFolder.newFile("profile.vp");
+
+        VpnProfile loaded = ProfileManager.readProfileWithBackup(primary, backup, legacy,
+                (file, encrypted) -> {
+                    assertEquals(legacy, file);
+                    assertFalse(encrypted);
+                    return new VpnProfile("legacy profile");
+                });
+
+        assertEquals("legacy profile", loaded.getName());
     }
 }
