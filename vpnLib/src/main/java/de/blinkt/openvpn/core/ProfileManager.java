@@ -410,12 +410,24 @@ public class ProfileManager {
     }
 
     static VpnProfile readProfileWithBackup(File encryptedPath, File encryptedPathOld,
-                                             File legacyPath, ProfileFileReader reader)
+                                             File legacyPath, boolean preferEncryption,
+                                             ProfileFileReader reader)
             throws IOException, ClassNotFoundException, GeneralSecurityException {
         VpnProfile profile = null;
         Exception loadFailure = null;
 
-        if (encryptedPath.exists()) {
+        // When the user explicitly opted out of encryption, a completed
+        // plaintext save must win over an encrypted backup left by a crash
+        // between serialization and backup cleanup.
+        if (!preferEncryption && legacyPath.exists()) {
+            try {
+                profile = reader.read(legacyPath, false);
+            } catch (IOException | ClassNotFoundException | GeneralSecurityException e) {
+                loadFailure = e;
+            }
+        }
+
+        if (profile == null && encryptedPath.exists()) {
             try {
                 profile = reader.read(encryptedPath, true);
             } catch (IOException | ClassNotFoundException | GeneralSecurityException e) {
@@ -433,9 +445,10 @@ public class ProfileManager {
             }
         }
 
-        // Plaintext is a legacy format only. Never use it as fallback for a
-        // present-but-invalid encrypted profile.
-        if (profile == null && !encryptedPath.exists() && !encryptedPathOld.exists()) {
+        // With encryption enabled, plaintext is legacy-only and must never
+        // bypass a present-but-invalid encrypted profile.
+        if (profile == null && preferEncryption
+                && !encryptedPath.exists() && !encryptedPathOld.exists()) {
             profile = reader.read(legacyPath, false);
         }
 
@@ -443,6 +456,7 @@ public class ProfileManager {
             throw loadFailure;
         return profile;
     }
+
 
     private VpnProfile readProfileFile(Context context, File file, boolean encrypted)
             throws IOException, ClassNotFoundException, GeneralSecurityException {
@@ -458,8 +472,10 @@ public class ProfileManager {
         try {
             File encryptedPath = context.getFileStreamPath(vpnentry + ".cp");
             File encryptedPathOld = context.getFileStreamPath(vpnentry + ".cpold");
+            boolean preferEncryption = Preferences.getDefaultSharedPreferences(context)
+                    .getBoolean("preferencryption", true);
             VpnProfile vp = readProfileWithBackup(encryptedPath, encryptedPathOld,
-                    context.getFileStreamPath(vpnentry + ".vp"),
+                    context.getFileStreamPath(vpnentry + ".vp"), preferEncryption,
                     (file, encrypted) -> readProfileFile(context, file, encrypted));
 
             if (vp == null || vp.mName == null || vp.getUUID() == null)
