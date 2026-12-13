@@ -80,7 +80,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
                 val activeGeneration = prefs?.getInt(SstpVpnService.PREF_SESSION_GENERATION, 0) ?: 0
                 val errorGeneration = prefs?.getInt(SstpVpnService.PREF_LAST_CONNECTION_FAILURE_GENERATION, -1) ?: -1
                 if (shouldReportSstpAttemptFailure(watching, error, sstpGenerationAtArm, activeGeneration, errorGeneration)) {
-                    onAttemptFailed?.invoke()
+                    onSstpAttemptFailed?.invoke()
                 }
             }
         }
@@ -178,6 +178,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
         onTunnelUp = null
         onNativeBusy = null
         onAttemptFailed = null
+        onSstpAttemptFailed = null
     }
 
     // ---- Teardown completion (Stage 2F-F.28 Fix G) ----
@@ -399,6 +400,10 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
      */
     @Volatile
     var onAttemptFailed: (() -> Unit)? = null
+
+    /** SSTP failures are unclassified until the service exposes a safe reason code. */
+    @Volatile
+    var onSstpAttemptFailed: (() -> Unit)? = null
 
     override fun onSoftEtherStateChanged(state: String, assignedIp: String) {
         // BLOCK v1.0.81 (review finding #3): one read of the volatile, used for
