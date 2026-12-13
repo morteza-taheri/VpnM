@@ -165,6 +165,8 @@ public class ConfigParser {
     /** Running byte budget shared by parseConfig and checkinlinefile. */
     private long parsedBytes = 0L;
     private int parsedLines = 0;
+    /** UTF-8 byte count of the line terminator consumed by the last read. */
+    private int lastLineTerminatorBytes = 0;
 
     /** Count bytes/chars of one line and enforce the shared budget. */
     private void accountLine(String line) throws ConfigParseError {
@@ -177,7 +179,7 @@ public class ConfigParser {
         }
         // The parser consumes decoded text, so enforce the byte budget using
         // its UTF-8 representation rather than undercounting multibyte input.
-        parsedBytes += line.getBytes(StandardCharsets.UTF_8).length + 1L;
+        parsedBytes += line.getBytes(StandardCharsets.UTF_8).length + lastLineTerminatorBytes;
         if (parsedBytes > MAX_CONFIG_BYTES) {
             throw new ConfigParseError("Config exceeds " + MAX_CONFIG_BYTES + " bytes");
         }
@@ -190,18 +192,26 @@ public class ConfigParser {
     private String readBoundedLine(BufferedReader reader) throws IOException, ConfigParseError {
         StringBuilder line = new StringBuilder();
         boolean consumed = false;
+        lastLineTerminatorBytes = 0;
         while (true) {
             int value = reader.read();
             if (value == -1)
                 return consumed ? line.toString() : null;
             consumed = true;
-            if (value == '\n')
+            if (value == '\n') {
+                lastLineTerminatorBytes = 1;
                 return line.toString();
+            }
             if (value == '\r') {
                 reader.mark(1);
                 int next = reader.read();
-                if (next != '\n' && next != -1)
-                    reader.reset();
+                if (next == '\n')
+                    lastLineTerminatorBytes = 2;
+                else {
+                    lastLineTerminatorBytes = 1;
+                    if (next != -1)
+                        reader.reset();
+                }
                 return line.toString();
             }
             if (line.length() >= MAX_LINE_CHARS)
@@ -298,7 +308,7 @@ public class ConfigParser {
                 if (++blockLines > MAX_INLINE_BLOCK_LINES) {
                     throw new ConfigParseError("Inline block exceeds " + MAX_INLINE_BLOCK_LINES + " lines");
                 }
-                blockBytes += line.getBytes(StandardCharsets.UTF_8).length + 1L;
+                blockBytes += line.getBytes(StandardCharsets.UTF_8).length + lastLineTerminatorBytes;
                 if (blockBytes > MAX_INLINE_BLOCK_BYTES) {
                     throw new ConfigParseError("Inline block exceeds " + MAX_INLINE_BLOCK_BYTES + " bytes");
                 }
