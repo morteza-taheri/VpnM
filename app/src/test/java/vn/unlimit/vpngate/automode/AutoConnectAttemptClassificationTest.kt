@@ -67,6 +67,21 @@ class AutoConnectAttemptClassificationTest {
                 classifyAttempt(AutoModeController.AttemptOutcome.TIMED_OUT),
         )
     }
+    @Test
+    fun unattributedSstpFailureIsNeutralAndDoesNotArmServerRejection() {
+        val source = File(
+            "src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt",
+        ).readText().replace("\r\n", "\n")
+        val neutralBranch = source.indexOf("if (outcome == AttemptOutcome.UNATTRIBUTED_ERROR)")
+        val endpointBranch = source.indexOf("if (outcome == AttemptOutcome.NATIVE_ERROR)")
+        assertTrue("unattributed SSTP branch must exist", neutralBranch >= 0)
+        assertTrue("unattributed branch must precede endpoint rejection", endpointBranch > neutralBranch)
+        val branch = source.substring(neutralBranch, endpointBranch)
+        assertTrue(branch.contains("HistoryOutcome.NEUTRAL"))
+        assertTrue(branch.contains("HistoryFailureReason.UNKNOWN"))
+        assertFalse(branch.contains("sawEndpointRejection = true"))
+    }
+
 
     /**
      * Source-shape guard: the adapter must report `MISSING_CONFIG` BEFORE it
