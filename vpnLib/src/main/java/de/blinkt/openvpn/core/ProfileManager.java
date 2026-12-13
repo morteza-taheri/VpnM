@@ -36,8 +36,8 @@ public class ProfileManager {
     private static final String TEMPORARY_PROFILE_FILENAME = "temporary-vpn-profile";
     private static ProfileManager instance;
 
-    private static VpnProfile mLastConnectedVpn = null;
-    private static VpnProfile tmpprofile = null;
+    private static volatile VpnProfile mLastConnectedVpn = null;
+    private static volatile VpnProfile tmpprofile = null;
     private HashMap<String, VpnProfile> profiles = new HashMap<>();
     private ProfileManager() {
     }
@@ -46,9 +46,15 @@ public class ProfileManager {
         if (tmpprofile != null && tmpprofile.getUUIDString().equals(key))
             return tmpprofile;
 
-        if (instance == null)
+        ProfileManager manager = instance;
+        if (manager == null)
             return null;
-        return instance.profiles.get(key);
+        // Every mutation/replacement of the HashMap is guarded by the manager
+        // monitor. Reads must use the same monitor; synchronizing only the
+        // collection-returning APIs does not make this direct lookup safe.
+        synchronized (manager) {
+            return manager.profiles.get(key);
+        }
     }
 
     private synchronized static void checkInstance(Context context) {
