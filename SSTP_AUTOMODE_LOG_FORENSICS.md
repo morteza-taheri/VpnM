@@ -80,6 +80,15 @@ The SSTP callback is deliberately separate from the existing SoftEther/OpenVPN e
 
 Focused unit tests cover current SSTP errors, blank/no error values, protocol isolation, stale-generation rejection, non-connection log-writer errors, outcome classification, and neutral history attribution. This fixes Auto Mode's failure-detection/wait behavior and prevents stale-session error cross-talk; it does **not** fix or identify the underlying TLS/TCP exception itself.
 
+The unclassified path was deliberately separated from the existing endpoint-rejection signal in these commits:
+
+- `53e176cf9b83513877b960630e199e8d4c07be08` — dedicated SSTP terminal-failure callback.
+- `a947a3645d5e221c43735356033052b42808f094` — map that callback to `UNATTRIBUTED_ERROR`, not endpoint rejection.
+- `cfbbb6f129c34d6d334ca2d46cdd7d0b0292dc02` — record the outcome as neutral/unknown and skip the native-slot wait; do not set the server-rejection flag.
+- `feafe1f61917503f59e9cc121fb6a7b157381a46` — add the matching `UNATTRIBUTED_FAILURE` diagnostic class.
+- `a2f2a7ea0e3aa1320253aefa0f384b30532338ee` / `5154463cc9ca62647b0d639f063a0312d515feb1` — cover the new classification and verify that the controller's history path remains neutral.
+
+
 ## Validation status
 
 - Previous audit CI at `bc44f09478ef046db1ebcb9a5b67f4bd9f9c001d`: PASS.
