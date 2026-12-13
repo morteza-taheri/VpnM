@@ -1012,3 +1012,17 @@ This addendum supersedes all earlier statements in this report that describe CI 
 - The audit branch remains isolated from `main` and `feature/softether-native-engine`.
 
 **Final conclusion:** the source audit and configured CI verification are complete for the reviewed OpenVPN integration paths through OVN-51. Remaining items are explicitly bounded as device acceptance, security-policy decisions, provenance/reproducibility work, repository maintenance, or adjacent SSTP follow-up. No claim of physical-device VPN validation is made.
+
+
+## CI and branch-state closure addendum — 2026-12-13
+
+This addendum supersedes the previous branch-integration counts and records verification after the documentation-only audit update.
+
+- Audit branch HEAD: `f0cb9f58c04eab82587bff50f904ac119773dfde`.
+- The immediately preceding source/code HEAD is `dcf21ae702d1aeffa2eb7a441704a3531f065853`; the only change between that code HEAD and the current audit HEAD was this audit report.
+- GitHub Actions run [49093228276](https://github.com/morteza-taheri/VpnM/actions/runs/49093228276), attempt 2, ran on the exact current branch HEAD and completed successfully: build-pro **35/35 steps**, no failed steps.
+- Attempt 1 failed while Gradle was resolving the Foojay toolchains resolver plugin from external plugin repositories. The successful retry passed the workflow; the first attempt is not evidence of a source-code regression.
+- Latest comparison against `main`: branch is diverged, **209 commits ahead and 2 behind**. The two commits on `main` remain to be reviewed before integration.
+- No merge, rebase, cherry-pick, or production-engine replacement was performed. This branch remains isolated from `main` and `feature/softether-native-engine`.
+
+**Final scope statement:** source review and configured CI are complete for the audited OpenVPN wiring and hardening changes through OVN-51. Physical-device/instrumentation acceptance, network packet-capture validation, native binary provenance/reproducibility, and explicitly listed policy/adjacent-module follow-ups remain outside what repository CI can prove. They are not silently marked as passed.
