@@ -121,6 +121,9 @@ Record differences between entry paths. Tile DNS behavior is a known special cas
 ### F. Failure, recovery and stability
 - Server unreachable / TCP refused.
 - Server accepts TCP but does not complete TLS.
+- SSTP fails before TUN establishment: verify Auto Mode receives the tagged current-session failure and advances without consuming the entire per-protocol timeout.
+- A delayed error from a previous SSTP service generation must not fail the current attempt.
+- Diagnostic-log directory/setup errors must not be mistaken for an SSTP connection failure.
 - TLS handshake timeout.
 - SSTP/PPP negotiation timeout.
 - Authentication rejected.
@@ -134,11 +137,13 @@ For every failure verify: bounded completion time, meaningful error, no stale CO
 
 ## 5. Evidence collection
 
-Start a log capture immediately before each test:
+Start a log capture immediately before each test. For the SSTP startup failure path, use the focused tags first:
 ```bash
 adb logcat -c
-adb logcat -v threadtime > sstp-device-log.txt
+adb logcat -v threadtime -s SSLTerminal:E SSTPController:E SstpVpnService:D AutoMode:D > sstp-device-log.txt
 ```
+
+The diagnostic build records the exact setup phase and exception class in `SSLTerminal`, plus exception class names and stack frames (including causes/suppressed exceptions) in `SSTPController`. Exception messages are deliberately omitted from the new Logcat path. The optional legacy OSC file logger is unchanged and may contain exception messages; review and redact it before sharing.
 Stop capture after the test with Ctrl+C. If supported by the app, export its sanitized SSTP diagnostics too.
 
 Useful state snapshots:
