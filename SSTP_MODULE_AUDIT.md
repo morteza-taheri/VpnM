@@ -548,3 +548,30 @@ No changes were made to `main` or `feature/softether-native-engine`. No producti
 - The job passed unit tests, dedicated split-routing/SSTP/SoftEther tests, app and SoftEther instrumentation-test compilation, Pro Debug APK assembly, ARM64 Android 8+ Debug/Release APK builds, and artifact uploads.
 - Aggregated JVM report remains 1,705 tests: 0 failures, 0 errors, 1 skipped.
 - This closes the documentation-head CI check as well as the source CI check. It does not alter the live-device validation gate described above.
+
+
+## External reference review: hoang-rio/Open-SSTP-Client (2026-12-13)
+
+Reviewed the public fork `hoang-rio/Open-SSTP-Client`, branch `vpngate-connector`, as a read-only reference. This review does not authorize importing its implementation or replacing VpnM's SSTP stack. VpnM remains the owner of its SSTP architecture and implementation; upstream/fork code is used only for ideas and comparative review.
+
+Repository: https://github.com/hoang-rio/Open-SSTP-Client  
+Reviewed branch: `vpngate-connector` (HEAD observed during review: `2a3b7db874a7b9ffbf30d38bc4dae9db1f27b125`).
+
+### Useful ideas to carry into VpnM
+
+1. **Network callback isolation:** dispatch potentially expensive `LinkProperties`/status processing away from the main callback thread, while retaining API 24–25 compatibility (the Handler overload of `registerNetworkCallback` is not available on those API levels). VpnM already has related observer hardening; retain this as a regression-test requirement.
+2. **Explicit VPN service integration boundaries:** keep foreground-service lifecycle, notification state, Quick Settings tile behavior and traffic-stat publication behind a well-defined service interface. Review the fork's traffic snapshot/listener concept for possible simplification, without copying its service implementation.
+3. **Network diagnostics as structured state:** expose assigned tunnel addresses, DNS servers, routes and negotiated TLS parameters as structured diagnostic data, with stale values cleared on teardown or when no valid address exists. Do not let diagnostics depend on an uninitialized TLS session.
+4. **Android compatibility checks as CI gates:** preserve explicit API-level tests for callback registration, foreground-service declarations and notification behavior, especially API 24–25 and newer Android foreground-service rules.
+5. **Operational visibility:** consider a small, lifecycle-safe traffic snapshot API for UI consumers; counters must be tied to the active session generation and must not leak values across reconnects.
+
+### Reference findings not adopted as implementation
+
+The inspected fork's `SSLTerminal` still contains areas that require hardening before it could be considered a safer replacement: the direct `Socket(host, port)` path has no explicit connect timeout in the reviewed code; the HTTP proxy CONNECT response is accumulated byte-by-byte without an evident header-size bound or read deadline in that path; and the TLS handshake loop's state handling should be checked against all SSLEngine states and provider behavior. These observations reinforce the existing VpnM hardening direction; they are not claims that the entire fork is defective.
+
+### Decision
+
+- Continue developing and testing VpnM's existing SSTP implementation; do not replace it with this fork.
+- Do not copy or merge code from the fork wholesale. Any future borrowed idea must be independently designed, implemented in VpnM, covered by tests and reviewed for licensing/attribution implications.
+- Keep this work isolated on `audit/sstp-module-wiring`. No merge to `main`, no production-engine switch and no changes to `feature/softether-native-engine`.
+- The next engineering focus remains VpnM's own open gates: service-boundary DNS/network policy, controlled underlying-network handover, TLS and credential/log policy, protocol state-machine coverage, lifecycle/leak instrumentation, and real endpoint/device interoperability.
