@@ -56,6 +56,35 @@ class SoftEtherHeadlessRuntimeTest {
         logProcThreadCensus("case3-after-double-release", partialBaseline)
         Log.i(TAG, "LIFECYCLE_CASE_3_PARTIAL_INIT_RELEASE_PASS")
 
+        // Inject a managed exception after native InitMayaqua has completed but
+        // before InitCedar begins. This safely exercises the Kotlin finally path
+        // without corrupting hamcore or invoking SoftEther's fatal Alert path.
+        Log.i(TAG, "LIFECYCLE_CASE_5_INJECTED_POST_MAYAQUA_FAILURE_BEGIN")
+        val failureBaseline = readProcThreads()
+        var injectedFailureObserved = false
+        var releaseCompleted = false
+        try {
+            SeNative.runCfgSmokeTest(
+                context,
+                onStage = { stage ->
+                    if (stage == "Native runtime release completed.") {
+                        releaseCompleted = true
+                    }
+                    Log.i(TAG, "LIFECYCLE_CASE_5_STAGE: $stage")
+                },
+                afterMayaquaInitialized = {
+                    Log.i(TAG, "LIFECYCLE_CASE_5_INJECTING_MANAGED_FAILURE")
+                    throw IllegalStateException("VPNM_TEST_POST_MAYAQUA_FAILURE")
+                }
+            )
+        } catch (failure: IllegalStateException) {
+            injectedFailureObserved = failure.message == "VPNM_TEST_POST_MAYAQUA_FAILURE"
+        }
+        assertTrue("Injected post-Mayaqua failure was not observed", injectedFailureObserved)
+        assertTrue("nativeRelease did not complete after injected failure", releaseCompleted)
+        Log.i(TAG, "LIFECYCLE_CASE_5_POST_MAYAQUA_EXCEPTION_CLEANUP_PASS")
+        logProcThreadCensus("case5-after-injected-post-mayaqua-failure", failureBaseline)
+
         Log.i(TAG, "LIFECYCLE_CASE_4_REPEATED_INIT_RELEASE_BEGIN")
         repeat(2) { index ->
             val runBaseline = readProcThreads()
