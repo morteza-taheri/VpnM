@@ -2,9 +2,12 @@ package de.blinkt.openvpn.core;
 
 import org.junit.Test;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
+import java.io.StringReader;
+import java.io.IOException;
 import java.io.OutputStream;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
@@ -16,6 +19,34 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.fail;
 
 public class OpenVPNThreadStopProcessTest {
+
+
+    @Test
+    public void boundedNativeLogReaderAcceptsExactLimitAndAllLineEndings() throws Exception {
+        BufferedReader reader = new BufferedReader(new StringReader("abcd\\r\\nefgh\\rijkl\\n"));
+        assertEquals("abcd", OpenVPNThread.readBoundedLine(reader, 4));
+        assertEquals("efgh", OpenVPNThread.readBoundedLine(reader, 4));
+        assertEquals("ijkl", OpenVPNThread.readBoundedLine(reader, 4));
+        assertEquals(null, OpenVPNThread.readBoundedLine(reader, 4));
+    }
+
+    @Test
+    public void boundedNativeLogReaderRejectsOversizedLineBeforeReturningIt() throws Exception {
+        BufferedReader reader = new BufferedReader(new StringReader("abcde\\n"));
+        try {
+            OpenVPNThread.readBoundedLine(reader, 4);
+            fail("Expected oversized native log line to be rejected");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage().contains("exceeded"));
+        }
+    }
+
+    @Test
+    public void boundedNativeLogReaderReturnsFinalUnterminatedLine() throws Exception {
+        BufferedReader reader = new BufferedReader(new StringReader("tail"));
+        assertEquals("tail", OpenVPNThread.readBoundedLine(reader, 4));
+        assertEquals(null, OpenVPNThread.readBoundedLine(reader, 4));
+    }
 
     @Test
     public void destroyProcessBeforeSuccessfulStartIsSafe() {
