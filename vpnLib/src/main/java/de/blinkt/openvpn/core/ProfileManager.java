@@ -19,6 +19,7 @@ import java.io.IOException;
 import java.io.ObjectInputStream;
 import java.io.ObjectOutputStream;
 import java.security.GeneralSecurityException;
+import java.util.ArrayList;
 import java.util.Collection;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -303,11 +304,11 @@ public class ProfileManager {
         }
     }
 
-    public Collection<VpnProfile> getProfiles() {
-        return profiles.values();
+    public synchronized Collection<VpnProfile> getProfiles() {
+        return new ArrayList<>(profiles.values());
     }
 
-    public VpnProfile getProfileByName(String name) {
+    public synchronized VpnProfile getProfileByName(String name) {
         for (VpnProfile vpnp : profiles.values()) {
             if (vpnp.getName().equals(name)) {
                 return vpnp;
@@ -316,7 +317,7 @@ public class ProfileManager {
         return null;
     }
 
-    public void saveProfileList(Context context) {
+    public synchronized void saveProfileList(Context context) {
         SharedPreferences sharedprefs = Preferences.getSharedPreferencesMulti(PREFS_NAME, context);
         Editor editor = sharedprefs.edit();
         /* preference saving might be asynchronous*/
