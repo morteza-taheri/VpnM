@@ -90,7 +90,7 @@ internal class Controller(
             kill(isReconnectionEnabled) {
                 val header = "OSC: ERR_UNEXPECTED"
                 bridge.service.logWriter?.report(header + "\n" + throwable.stackTraceToString())
-                bridge.service.notifyError(header)
+                bridge.service.notifyError(header, generation)
             }
         }
     }
@@ -355,7 +355,7 @@ internal class Controller(
             }
 
             bridge.service.logWriter?.report(log)
-            bridge.service.notifyError(header)
+            bridge.service.notifyError(header, generation)
         }
     }
 
