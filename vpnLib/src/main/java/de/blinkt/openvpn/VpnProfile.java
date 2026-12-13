@@ -1184,7 +1184,11 @@ public class VpnProfile implements Serializable, Cloneable {
             return false;
 
         if (isEmbedded(mClientKeyFilename)) {
-            return containsEncryptedPrivateKeyMarker(new StringReader(mClientKeyFilename));
+            try {
+                return containsEncryptedPrivateKeyMarker(new StringReader(mClientKeyFilename));
+            } catch (IOException e) {
+                return false;
+            }
         }
 
         try (FileReader reader = new FileReader(mClientKeyFilename)) {
