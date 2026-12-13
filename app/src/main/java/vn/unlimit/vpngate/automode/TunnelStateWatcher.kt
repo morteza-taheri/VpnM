@@ -47,6 +47,9 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
     @Volatile
     private var connectedStack: Stack? = null
 
+    @Volatile
+    private var sstpGenerationAtArm: Int = 0
+
     /** The three VPN stacks this watcher bridges. */
     private enum class Stack { SOFTETHER, OPENVPN, SSTP }
 
@@ -74,7 +77,9 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
                 // non-empty value from notifyError(); only the armed SSTP attempt
                 // consumes it.
                 val error = prefs?.getString(key, null)
-                if (shouldReportSstpAttemptFailure(watching, error)) {
+                val activeGeneration = prefs?.getInt(SstpVpnService.PREF_SESSION_GENERATION, 0) ?: 0
+                val errorGeneration = prefs?.getInt(SstpVpnService.PREF_LAST_CONNECTION_ERROR_GENERATION, -1) ?: -1
+                if (shouldReportSstpAttemptFailure(watching, error, sstpGenerationAtArm, activeGeneration, errorGeneration)) {
                     onAttemptFailed?.invoke()
                 }
             }
@@ -116,6 +121,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
         // either, or a re-attach would filter the next session against a stale
         // one.
         connectedStack = null
+        sstpGenerationAtArm = 0
         // Stage 2F-F.28AA: drop any armed waiter. A detach must not leave a completion
         // able to resume a wait whose caller is gone. The high-water mark is cleared too:
         // it is per-watcher state, and nothing may be compared against a stale baseline.
@@ -130,6 +136,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
         // A new attempt means no session is connected yet; a terminal event
         // arriving from the previous one must not be attributed to it.
         connectedStack = null
+        sstpGenerationAtArm = prefs?.getInt(SstpVpnService.PREF_SESSION_GENERATION, 0) ?: 0
         // Stage 2F-F.28 Fix D: replay a state that is ALREADY terminal.
         //
         // Auto Connect now arms this watcher BEFORE issuing the connect
@@ -504,4 +511,10 @@ internal fun shouldReplayConnectedOnArm(
 internal fun shouldReportSstpAttemptFailure(
     protocol: AutoModeProtocol?,
     errorMessage: String?,
-): Boolean = protocol == AutoModeProtocol.MS_SSTP && !errorMessage.isNullOrBlank()
+    generationAtArm: Int,
+    activeGeneration: Int,
+    errorGeneration: Int,
+): Boolean = protocol == AutoModeProtocol.MS_SSTP &&
+    !errorMessage.isNullOrBlank() &&
+    activeGeneration != generationAtArm &&
+    errorGeneration == activeGeneration
