@@ -95,8 +95,9 @@ The unclassified path was deliberately separated from the existing endpoint-reje
 ## Validation status
 
 - Previous audit CI at `bc44f09478ef046db1ebcb9a5b67f4bd9f9c001d`: PASS.
-- CI for diagnostic commit `ddc79de3ec1bb12e10edcaa324f1805e879326a9`: started; result must be checked before treating this change as build-verified.
-- Real-device retest of this diagnostic build: NOT YET RUN.
+- CI Run `49080140611` for commit `5b428704d573c137ba46cdfa8dc39f9761d86db2`: PASS; all 29 reported build/test/artifact steps succeeded. This run includes the diagnostic logging and Controller teardown-publication fix, but predates the final SSTP-to-Auto-Mode callback and unattributed-outcome changes.
+- CI Run `49082312526` for the then-current final branch head: PENDING at the time this report was updated. It must pass before the latest integration changes are considered build-verified.
+- Real-device retest of the diagnostic/integration build: NOT YET RUN.
 - SSTP TLS, SSTP control negotiation, PPP authentication, IP assignment, data plane, split routing, reconnect and soak tests: NOT TESTED / BLOCKED pending a new device run and an authorized MS-SSTP endpoint.
 
 ## Next device capture
