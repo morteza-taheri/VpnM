@@ -57,6 +57,7 @@ try {
     $instrumentationText = [string]::Join([Environment]::NewLine, $output)
     $logcatText = [string]::Join([Environment]::NewLine, $logcat)
     if ($exitCode -ne 0 -or $instrumentationText -notmatch "OK \(1 test\)" -or
+        $logcatText -notmatch "LIFECYCLE_CASE_6_DNS_CALLBACK_PASS" -or
         $logcatText -notmatch "LIFECYCLE_CASE_6_SOCKET_CALLBACK_PASS" -or
         $logcatText -notmatch "LIFECYCLE_CASE_6_NATIVE_SESSION_START_STOP_PASS") {
         Write-Host "Session probe did not produce all expected PASS markers." -ForegroundColor Red
