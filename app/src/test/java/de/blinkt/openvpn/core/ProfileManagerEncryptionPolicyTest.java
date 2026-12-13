@@ -131,4 +131,50 @@ public class ProfileManagerEncryptionPolicyTest {
 
         assertEquals("legacy profile", loaded.getName());
     }
+
+    @Test
+    public void recoveryKeepsValidCurrentAndDeletesStaleBackup() throws Exception {
+        File current = temporaryFolder.newFile("profile.cp");
+        File backup = temporaryFolder.newFile("profile.cpold");
+
+        ProfileManager.recoverEncryptedProfileFiles(current, backup,
+                (file, encrypted) -> new VpnProfile("valid " + file.getName()));
+
+        assertTrue(current.exists());
+        assertFalse(backup.exists());
+    }
+
+    @Test
+    public void recoveryRestoresValidBackupWhenCurrentCiphertextIsCorrupt() throws Exception {
+        File current = temporaryFolder.newFile("profile.cp");
+        File backup = temporaryFolder.newFile("profile.cpold");
+        try (FileWriter writer = new FileWriter(backup)) {
+            writer.write("known-good-backup");
+        }
+
+        ProfileManager.recoverEncryptedProfileFiles(current, backup, (file, encrypted) -> {
+            if (file.equals(current))
+                throw new java.io.IOException("truncated current ciphertext");
+            return new VpnProfile("valid backup");
+        });
+
+        assertTrue(current.exists());
+        assertFalse(backup.exists());
+        assertEquals("known-good-backup", new String(Files.readAllBytes(current.toPath())));
+    }
+
+    @Test
+    public void recoveryPreservesBothFilesWhenNeitherCandidateCanBeValidated() throws Exception {
+        File current = temporaryFolder.newFile("profile.cp");
+        File backup = temporaryFolder.newFile("profile.cpold");
+
+        try {
+            ProfileManager.recoverEncryptedProfileFiles(current, backup,
+                    (file, encrypted) -> { throw new java.io.IOException("unreadable"); });
+            fail("Expected recovery to fail closed");
+        } catch (IllegalStateException expected) {
+            assertTrue(current.exists());
+            assertTrue(backup.exists());
+        }
+    }
 }
