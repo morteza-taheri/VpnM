@@ -351,7 +351,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         while (true) {
             int newline = pendingInput.indexOf('\n');
             if (newline < 0) {
-                if (pendingInput.length() > MAX_MANAGEMENT_LINE_LENGTH) {
+                if (!isManagementLineLengthAllowed(pendingInput.length())) {
                     rejectOversizedManagementLine();
                     return "";
                 }
@@ -361,7 +361,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             int lineLength = newline;
             if (lineLength > 0 && pendingInput.charAt(lineLength - 1) == '\r')
                 lineLength--;
-            if (lineLength > MAX_MANAGEMENT_LINE_LENGTH) {
+            if (!isManagementLineLengthAllowed(lineLength)) {
                 rejectOversizedManagementLine();
                 return "";
             }
@@ -378,6 +378,10 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                 VpnStatus.logException("Failed to process OpenVPN management command", malformedCommand);
             }
         }
+    }
+
+    static boolean isManagementLineLengthAllowed(int length) {
+        return length >= 0 && length <= MAX_MANAGEMENT_LINE_LENGTH;
     }
 
     private void rejectOversizedManagementLine() {
