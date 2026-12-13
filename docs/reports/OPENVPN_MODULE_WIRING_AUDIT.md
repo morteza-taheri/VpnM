@@ -714,3 +714,13 @@ This contradicted SEC-F16's documented fail-closed policy and could expose store
 **Change made (commits be882920cbace9df8d71637deec141dd97f1f4d9 and ecb75ba39c2edefc2259fbb39da2239cb61037e8):** removed the process-wide downgrade flag and added an explicit storage-policy guard. If encryption is enabled in preferences but the Keystore is unavailable, saving now throws instead of selecting plaintext. Plaintext storage remains possible only when the user explicitly disables the encryption preference. Added deterministic policy tests for all three combinations (explicit opt-out, available Keystore, and unavailable Keystore).
 
 **Verification boundary:** these tests validate the storage decision, not Android Keystore behavior or encrypted-file crash consistency on a physical device. A separate follow-up review must verify recovery from interrupted encrypted writes and ensure the previous .cp backup is retained until the new encrypted stream has been completely closed.
+
+### OVN-34 — Encrypted profile replacement could discard the last known-good copy
+
+**Status: correction and JVM regression coverage applied; CI verification pending.**
+
+The previous save sequence renamed the existing encrypted profile to a backup, opened the replacement encrypted output, and deleted the backup immediately after opening the stream—before Java serialization and encrypted-stream close had completed. A write/close failure could therefore leave a partial ciphertext and lose the previous usable profile.
+
+**Change made (commits 3089c8e5326c8a520961c8d1103913e8c4658db8, adbdbc3b8ebb58163453225672cdceca78458d78 and 43c25258da7d4dd5b9ace2242d2a9b967fe6bd1f):** retain the old encrypted file until the replacement ObjectOutputStream closes successfully; recover a backup left by process death before starting a new write; restore the backup (or remove incomplete ciphertext when no old profile existed) after write/open failures. Post-commit cleanup and profile notifications are deliberately outside the rollback scope so a notification failure cannot delete a successfully written profile. Added JVM tests for backup restoration, partial-file removal and null-target safety.
+
+**Verification boundary:** the tests cover filesystem rollback logic, not actual Android EncryptedFile/Keystore crash behavior. Device-level interruption testing remains required.
