@@ -87,6 +87,9 @@ The unclassified path was deliberately separated from the existing endpoint-reje
 - `cfbbb6f129c34d6d334ca2d46cdd7d0b0292dc02` — record the outcome as neutral/unknown and skip the native-slot wait; do not set the server-rejection flag.
 - `feafe1f61917503f59e9cc121fb6a7b157381a46` — add the matching `UNATTRIBUTED_FAILURE` diagnostic class.
 - `a2f2a7ea0e3aa1320253aefa0f384b30532338ee` / `5154463cc9ca62647b0d639f063a0312d515feb1` — cover the new classification and verify that the controller's history path remains neutral.
+- `54c0d35732d8a4809aa99280569aef1e4daa6919` / `b5b526209f545e721ff92691f1d6379034dacf29` — clarify the distinction between an unattributed SSTP error and an endpoint rejection in the Auto Mode decision path.
+- `0d93646ae9b67edf5d9c3fc75c457543c51d8866` — clear all armed callbacks, including the new SSTP callback, when the watcher detaches.
+
 
 
 ## Validation status
