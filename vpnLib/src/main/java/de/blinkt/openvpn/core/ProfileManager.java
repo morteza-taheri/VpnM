@@ -55,6 +55,17 @@ public class ProfileManager {
             instance = new ProfileManager();
             ProfileEncryption.initMasterCryptAlias(context);
             instance.loadVPNList(context);
+        } else if (!ProfileEncryption.encryptionEnabled()) {
+            // Keystore initialization can fail transiently (for example while
+            // the device is still locked). Do not make that first failure
+            // permanent for the lifetime of this ProfileManager singleton.
+            ProfileEncryption.initMasterCryptAlias(context);
+            if (ProfileEncryption.encryptionEnabled()) {
+                // The initial load may have skipped encrypted entries while
+                // the key was unavailable. Load only missing entries so
+                // already-loaded or modified in-memory profiles are retained.
+                instance.loadMissingVPNProfiles(context);
+            }
         }
     }
 
@@ -366,6 +377,21 @@ public class ProfileManager {
         for (String vpnentry : vlist) {
             loadVpnEntry(context, vpnentry);
         }
+    }
+
+    private synchronized void loadMissingVPNProfiles(Context context) {
+        SharedPreferences listpref = Preferences.getSharedPreferencesMulti(PREFS_NAME, context);
+        Set<String> storedProfiles = listpref.getStringSet("vpnlist", null);
+        if (storedProfiles != null) {
+            for (String vpnentry : new HashSet<>(storedProfiles)) {
+                if (!profiles.containsKey(vpnentry))
+                    loadVpnEntry(context, vpnentry);
+            }
+        }
+
+        // Temporary profiles are not part of the persisted vpnlist set.
+        if (tmpprofile == null)
+            loadVpnEntry(context, TEMPORARY_PROFILE_FILENAME);
     }
 
     interface ProfileFileReader {
