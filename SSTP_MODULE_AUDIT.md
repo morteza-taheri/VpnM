@@ -488,6 +488,22 @@ Added JVM tests for U/L-bit normalization, zero and duplicate identifier validat
 - No changes were made to `main` or the active VPN engine.
 
 
+## Sixteenth-pass lifecycle race correction (2026-12-13)
+
+### Fixed: stale controller could stop a newly-started service session
+
+A final generation-ownership review found that `beginSessionGeneration()` was synchronized, but `closeIfCurrent()` was not. This left a check-then-act race:
+
+1. An old controller's cleanup reads its generation as current.
+2. A new CONNECT request advances the generation.
+3. The old cleanup proceeds to `close()` and calls `stopSelf()`, potentially stopping the service that now owns the new session.
+
+**Change:** `closeIfCurrent()` now uses the same service monitor as `beginSessionGeneration()`. The generation comparison and service-stop action are therefore serialized against a new session generation transition. If the old cleanup wins the monitor first, it closes before the new session transition; if CONNECT wins first, the stale cleanup observes the changed generation and cannot stop the service.
+
+- Source commit: `930428199a36c8f062ddc864cc2f4bd545e96225`.
+- This is an additional source change after the earlier green CI run. A fresh CI run is required before this correction is considered build-verified.
+- No change to the production VPN engine, `main`, or `feature/softether-native-engine`.
+
 ## Fifteenth-pass final audit and CI closure (2026-12-12)
 
 ### Final frame-dispatch review
