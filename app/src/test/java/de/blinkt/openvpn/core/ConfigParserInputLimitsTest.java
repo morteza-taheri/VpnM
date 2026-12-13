@@ -23,7 +23,7 @@ public class ConfigParserInputLimitsTest {
 
     @Test
     public void acceptsLineAtTheConfiguredCharacterLimit() throws Exception {
-        new ConfigParser().parseConfig(new StringReader("#" + repeat("x", 65_535) + "\n"));
+        new ConfigParser().parseConfig(new StringReader("option " + repeat("x", 65_529) + "\n"));
     }
 
     @Test
