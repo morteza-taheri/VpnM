@@ -744,3 +744,13 @@ When the user explicitly disabled profile encryption, a successful plaintext sav
 **Change made (commit 81c7205b1d977269971b26ba5e670bb1f3a917e7):** after a plaintext profile has been fully written and closed, the save path now also removes any obsolete `.cpold` backup. This cleanup is after successful serialization, so a failed plaintext write does not discard the encrypted recovery copy.
 
 **Verification boundary:** source review confirms the cleanup ordering. CI and explicit opt-out migration testing remain pending.
+
+### OVN-37 — Loader must honor an explicit plaintext-storage preference across crash recovery
+
+**Status: correction and JVM regression test applied; CI verification pending.**
+
+OVN-36 cleanup removes a stale encrypted backup after a successful plaintext save. There remains a narrow process-death window after the new `.vp` stream closes but before that cleanup runs. With the old encrypted-first loader order, a leftover `.cpold` could still shadow the newly committed plaintext profile.
+
+**Change made (commits f566de330682a77251a01466052d90a9059b2897 and 0ee5a437fe7b13f34b982eba9b4e9e8b40002a55):** the loader now reads the plaintext profile first when the user has explicitly disabled encryption and a `.vp` file exists. If that file is absent or unreadable, encrypted candidates remain available as recovery sources. When encryption is enabled, the existing encrypted-first order remains, and plaintext is not used to bypass a present-but-invalid encrypted profile. Added a regression test for plaintext preference with a leftover encrypted backup.
+
+**Verification boundary:** source and deterministic JVM policy coverage added; CI verification pending.
