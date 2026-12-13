@@ -349,7 +349,7 @@ public class ConfigParser {
         char out = 0;
 
         int pos = 0;
-        String currentarg = "";
+        StringBuilder currentarg = new StringBuilder();
 
         do {
             // Emulate the c parsing ...
@@ -395,8 +395,8 @@ public class ConfigParser {
                 if (state == linestate.done) {
                     /* ASSERT (parm_len > 0); */
                     state = linestate.initial;
-                    parameters.add(currentarg);
-                    currentarg = "";
+                    parameters.add(currentarg.toString());
+                    currentarg.setLength(0);
                     out = 0;
                 }
 
@@ -410,7 +410,7 @@ public class ConfigParser {
 
             /* store parameter character */
             if (out != 0) {
-                currentarg += out;
+                currentarg.append(out);
             }
         } while (pos++ < line.length());
 
