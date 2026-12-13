@@ -22,6 +22,28 @@ public class ConfigParserInputLimitsTest {
     }
 
     @Test
+    public void acceptsLineAtTheConfiguredCharacterLimit() throws Exception {
+        new ConfigParser().parseConfig(new StringReader("#" + repeat("x", 65_535) + "\n"));
+    }
+
+    @Test
+    public void rejectsConfigAboveTheGlobalLineLimit() throws Exception {
+        StringBuilder input = new StringBuilder();
+        for (int i = 0; i < 20_001; i++)
+            input.append("#\n");
+        assertRejected(input.toString(), "lines");
+    }
+
+    @Test
+    public void rejectsInlineBlockAboveItsLineLimit() throws Exception {
+        StringBuilder input = new StringBuilder("<ca>\n");
+        for (int i = 0; i < 10_001; i++)
+            input.append('\n');
+        input.append("</ca>\n");
+        assertRejected(input.toString(), "Inline block exceeds");
+    }
+
+    @Test
     public void acceptsLfCrLfAndCrLineEndings() throws Exception {
         new ConfigParser().parseConfig(new StringReader("# one\r# two\r\n# three\n"));
     }
