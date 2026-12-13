@@ -1,0 +1,37 @@
+#!/usr/bin/env python3
+"""Guard the isolated SoftEther socket probe's Android permission and ordering contract."""
+from pathlib import Path
+import xml.etree.ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[2]
+manifest_path = ROOT / "SoftEtherEngine/android/official-runtime-library/consumer/src/main/AndroidManifest.xml"
+test_path = ROOT / "SoftEtherEngine/android/official-runtime-library/consumer/src/androidTest/java/vn/unlimit/softether/engine/consumer/SoftEtherHeadlessRuntimeTest.kt"
+jni_path = ROOT / "SoftEtherEngine/android/vpnm_socket_protector_jni.c"
+workflow_path = ROOT / ".github/workflows/softether-official-jni-poc.yml"
+
+android = "{http://schemas.android.com/apk/res/android}"
+manifest = ET.parse(manifest_path).getroot()
+permissions = {
+    node.attrib.get(android + "name")
+    for node in manifest.findall("uses-permission")
+}
+assert "android.permission.INTERNET" in permissions, (
+    "consumer POC must request INTERNET so Android permits AF_INET socket creation"
+)
+
+test = test_path.read_text(encoding="utf-8")
+install_socket = test.index("protector.install(service)")
+install_dns = test.index("dnsResolver.install()")
+init_mayaqua = test.index("SeNative.nativeInitMayaqua()", test.index("fun nativeSessionLoopbackStartStopJoinsWorkers"))
+assert install_socket < init_mayaqua and install_dns < init_mayaqua, (
+    "socket and DNS callback gates must be installed before Mayaqua/Cedar initialization"
+)
+assert "context.checkSelfPermission(Manifest.permission.INTERNET)" in test
+assert '"127.0.0.1:1"' in test or '"127.0.0.1"' in test
+
+jni = jni_path.read_text(encoding="utf-8")
+assert "Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpLoopbackProbe" in jni
+workflow = workflow_path.read_text(encoding="utf-8")
+assert "Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpLoopbackProbe" in workflow
+
+print("PASS: INTERNET permission, callback-before-init ordering, loopback-only target, and direct-probe JNI export are guarded.")
