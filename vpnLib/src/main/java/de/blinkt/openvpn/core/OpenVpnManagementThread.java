@@ -397,7 +397,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         if (isManagementLineLengthAllowed(length))
             return true;
         return length == MAX_MANAGEMENT_LINE_LENGTH + 1
-                && pendingInput.charAt(length - 1) == '\\r';
+                && pendingInput.charAt(length - 1) == '\r';
     }
 
     private void rejectOversizedManagementLine() {
