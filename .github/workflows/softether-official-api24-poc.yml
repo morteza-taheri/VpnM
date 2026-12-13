@@ -43,6 +43,22 @@ jobs:
         run: |
           python3 ../vpnm/SoftEtherEngine/patches/apply_android_api24_compat.py
 
+          # The pinned upstream AGP 9.5.1 build uses the built-in Kotlin 2.4.20
+          # toolchain. Pin Compose Compiler to that same published version in
+          # this disposable checkout; the upstream 2.4.21 plugin marker is not
+          # resolvable from the configured CI plugin repositories.
+          python3 - <<'PY'
+          from pathlib import Path
+          gradle = Path("SoftEtherVPN-Android/build.gradle.kts")
+          source = gradle.read_text(encoding="utf-8")
+          old = 'id("org.jetbrains.kotlin.plugin.compose") version "2.4.21" apply false'
+          new = 'id("org.jetbrains.kotlin.plugin.compose") version "2.4.20" apply false'
+          if source.count(old) != 1:
+              raise SystemExit("Expected exactly one pinned Compose Compiler 2.4.21 plugin declaration")
+          gradle.write_text(source.replace(old, new), encoding="utf-8")
+          print("Aligned disposable upstream Compose Compiler with Kotlin 2.4.20.")
+          PY
+
           python3 - <<'PY'
           from pathlib import Path
 
