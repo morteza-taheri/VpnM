@@ -888,3 +888,20 @@ Implementation commit: `61aed29c69cfb039810daa087dde5edb4fa34d49`.
 Regression tests cover legacy PEM, a marker split across buffer boundaries, unencrypted PEM, and a multi-megabyte input. Test commit: `d3a59e50e669df03b1427cb416c1aac0223b4d02`.
 
 **Verification boundary:** the change is source-reviewed; CI on the updated branch HEAD is required. No actual encrypted-key import/unlock test on an Android device has been performed.
+
+
+### OVN-48 — Credential and management-log lifecycle review
+
+**Status: source review completed for the inspected paths; follow-up lifecycle test remains open.**
+
+The current credential-handling paths were traced through `VpnProfile`, `PasswordCache`, and `OpenVpnManagementThread`:
+
+- The transient PKCS#12/private-key and user-authentication passwords are read from `PasswordCache` with reset enabled. The cache methods and singleton replacement are synchronized. The cache is intentionally single-profile scoped: requesting another profile replaces the previous cache instance.
+- OpenVPN management `PASSWORD` events do not log their raw arguments. The parser's malformed-command catch also deliberately omits the raw line, because it can contain credential material.
+- Both native-process output and management `LOG` messages pass through `sanitizeManagementCommandLog()`; the `MANAGEMENT: CMD` payload is replaced before it enters the application log buffer or minidump log. Existing `OpenVPNThreadStopProcessTest.managementCommandLogPayloadIsRedacted` covers password-command redaction and ordinary log preservation.
+- The `Auth-Token:` management event is ignored because OpenVPN handles it internally; it is not copied into the app's password cache.
+- Authentication failure handling reports the management-provided failure reason, not the submitted password.
+
+**Residual lifecycle question:** the transient cache is cleared when a password is consumed, or replaced when a different profile UUID is requested. There is no explicit profile-scoped clear operation for the case where a cached password is never consumed (for example, cancellation before OpenVPN issues the corresponding `PASSWORD` request). A safe cleanup change must be tied to the exact session/profile identity so that teardown of an old session cannot erase credentials prepared for a replacement session of the same profile. This is recorded as a follow-up rather than applying an unsafe global clear.
+
+**Verification boundary:** this is source review plus existing JVM redaction coverage. It does not establish that every OEM/native logging path is free of secrets; device logcat and minidump inspection remain required.
