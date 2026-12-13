@@ -288,6 +288,36 @@ def main() -> int:
 
     dns_c.write_text(dns_source, encoding="utf-8", newline="")
 
+    # Verify the exact disposable checkout that will be compiled, not merely
+    # that the textual replacements above returned without error.
+    patched_network = network_c.read_text(encoding="utf-8")
+    tcp_hook = "VpnMProtectOutboundSocket((int)s)"
+    if patched_network.count(tcp_hook) != 4:
+        raise RuntimeError(
+            "expected exactly four Android outbound socket hooks "
+            "(TCP4/TCP6/ephemeral UDP4/UDP6)"
+        )
+    if patched_network.count("/* Must run before bind/connect so the fd never enters the VPN tunnel. */") != 2:
+        raise RuntimeError("outbound TCP4/TCP6 hook verification failed")
+    if patched_network.count("/* Protect only ephemeral outbound UDP sockets; listeners/raw sockets are excluded. */") != 2:
+        raise RuntimeError("ephemeral UDP4/UDP6 hook verification failed")
+    if '#include "vpnm_socket_protector.h"' not in patched_network:
+        raise RuntimeError("Network.c does not include the socket-protector gate")
+    if "-DUNIX_ANDROID" not in android_cmake.read_text(encoding="utf-8"):
+        raise RuntimeError("official Android CMake target does not define UNIX_ANDROID")
+
+    patched_cmake = android_cmake.read_text(encoding="utf-8")
+    for source_name in ("vpnm_socket_protector_jni.c", "vpnm_dns_resolver_jni.c"):
+        if source_name not in patched_cmake:
+            raise RuntimeError(f"official JNI target is missing {source_name}")
+
+    print("Verified Android socket-protection and DNS hooks in disposable source:")
+    print("- exactly one outbound TCP IPv4 hook")
+    print("- exactly one outbound TCP IPv6 hook")
+    print("- exactly one ephemeral UDP IPv4 hook")
+    print("- exactly one ephemeral UDP IPv6 hook")
+    print("- UNIX_ANDROID enabled in the Android CMake target")
+    print("- socket and DNS JNI adapters included in the JNI target")
     print("Android socket-protection and DNS hooks applied:")
     print("- outbound TCP IPv4")
     print("- outbound TCP IPv6")
