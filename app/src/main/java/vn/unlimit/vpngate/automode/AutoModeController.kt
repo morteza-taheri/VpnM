@@ -3924,12 +3924,9 @@ enum class AttemptOutcome {
                     )
                 }
 
-                // AUTOCONNECT-AUDIT D-4 + D-6: the stack delivered a terminal failure
-                // before the budget expired, so this endpoint is not usable over this
-                // protocol (a refused port, a rejected handshake, or an answer to the
-                // VPNCONNECT watermark that is not a SoftEther Hello). Logged as its own
-                // cause because it is a verdict, not a slow connect, and it must not be
-                // mistaken for either a timeout or a wedge.
+                // A generic SSTP service error ended the attempt before its budget,
+                // but the available metadata cannot prove whether the cause was local or
+                // endpoint-side. Record it as neutral and move on without penalizing the host.
                 if (outcome == AttemptOutcome.UNATTRIBUTED_ERROR) {
                     adapter.log(
                         "[AUTO] UNATTRIBUTED_ERROR on ${server.hostname ?: server.ip}/" +
@@ -3949,6 +3946,8 @@ enum class AttemptOutcome {
                     )
                 }
 
+                // NATIVE_ERROR is reserved for stack verdicts that do carry
+                // endpoint-level evidence (the existing SoftEther/OpenVPN failure path).
                 if (outcome == AttemptOutcome.NATIVE_ERROR) {
                     adapter.log(
                         "[AUTO] NATIVE_ERROR on ${server.hostname ?: server.ip}/" +
