@@ -13,6 +13,7 @@ import java.io.BufferedReader;
 import java.io.IOException;
 import java.io.Reader;
 import java.io.StringReader;
+import java.nio.charset.StandardCharsets;
 import java.util.*;
 
 import de.blinkt.openvpn.VpnProfile;
@@ -163,20 +164,55 @@ public class ConfigParser {
 
     /** Running byte budget shared by parseConfig and checkinlinefile. */
     private long parsedBytes = 0L;
+    private int parsedLines = 0;
 
     /** Count bytes/chars of one line and enforce the shared budget. */
     private void accountLine(String line) throws ConfigParseError {
-        parsedBytes += line.length() + 1L;  // +1 for the stripped newline
+        parsedLines++;
+        if (parsedLines > MAX_CONFIG_LINES) {
+            throw new ConfigParseError("Config exceeds " + MAX_CONFIG_LINES + " lines");
+        }
         if (line.length() > MAX_LINE_CHARS) {
             throw new ConfigParseError("Config line exceeds " + MAX_LINE_CHARS + " characters");
         }
+        // The parser consumes decoded text, so enforce the byte budget using
+        // its UTF-8 representation rather than undercounting multibyte input.
+        parsedBytes += line.getBytes(StandardCharsets.UTF_8).length + 1L;
         if (parsedBytes > MAX_CONFIG_BYTES) {
             throw new ConfigParseError("Config exceeds " + MAX_CONFIG_BYTES + " bytes");
         }
     }
 
+    /**
+     * Read a line without allowing BufferedReader.readLine() to allocate an
+     * arbitrarily large String before MAX_LINE_CHARS can be enforced.
+     */
+    private String readBoundedLine(BufferedReader reader) throws IOException, ConfigParseError {
+        StringBuilder line = new StringBuilder();
+        boolean consumed = false;
+        while (true) {
+            int value = reader.read();
+            if (value == -1)
+                return consumed ? line.toString() : null;
+            consumed = true;
+            if (value == '\\n')
+                return line.toString();
+            if (value == '\\r') {
+                reader.mark(1);
+                int next = reader.read();
+                if (next != '\\n' && next != -1)
+                    reader.reset();
+                return line.toString();
+            }
+            if (line.length() >= MAX_LINE_CHARS)
+                throw new ConfigParseError("Config line exceeds " + MAX_LINE_CHARS + " characters");
+            line.append((char) value);
+        }
+    }
+
     public void parseConfig(Reader reader) throws IOException, ConfigParseError {
         parsedBytes = 0L;
+        parsedLines = 0;
 
         HashMap<String, String> optionAliases = new HashMap<>();
         optionAliases.put("server-poll-timeout", "timeout-connect");
@@ -186,14 +222,11 @@ public class ConfigParser {
         int lineno = 0;
         try {
             while (true) {
-                String line = br.readLine();
+                String line = readBoundedLine(br);
                 lineno++;
                 if (line == null)
                     break;
                 accountLine(line);
-                if (lineno > MAX_CONFIG_LINES) {
-                    throw new ConfigParseError("Config exceeds " + MAX_CONFIG_LINES + " lines");
-                }
 
                 if (lineno == 1) {
                     if ((line.startsWith("PK\003\004")
@@ -265,7 +298,7 @@ public class ConfigParser {
                 if (++blockLines > MAX_INLINE_BLOCK_LINES) {
                     throw new ConfigParseError("Inline block exceeds " + MAX_INLINE_BLOCK_LINES + " lines");
                 }
-                blockBytes += line.length() + 1L;
+                blockBytes += line.getBytes(StandardCharsets.UTF_8).length + 1L;
                 if (blockBytes > MAX_INLINE_BLOCK_BYTES) {
                     throw new ConfigParseError("Inline block exceeds " + MAX_INLINE_BLOCK_BYTES + " bytes");
                 }
