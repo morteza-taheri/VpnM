@@ -713,7 +713,7 @@ This contradicted SEC-F16's documented fail-closed policy and could expose store
 
 **Change made (commits be882920cbace9df8d71637deec141dd97f1f4d9 and ecb75ba39c2edefc2259fbb39da2239cb61037e8):** removed the process-wide downgrade flag and added an explicit storage-policy guard. If encryption is enabled in preferences but the Keystore is unavailable, saving now throws instead of selecting plaintext. Plaintext storage remains possible only when the user explicitly disables the encryption preference. Added deterministic policy tests for all three combinations (explicit opt-out, available Keystore, and unavailable Keystore).
 
-**Verification boundary:** these tests validate the storage decision, not Android Keystore behavior or encrypted-file crash consistency on a physical device. A separate follow-up review must verify recovery from interrupted encrypted writes and ensure the previous .cp backup is retained until the new encrypted stream has been completely closed.
+**Verification boundary:** these tests validate the storage decision, not Android Keystore behavior or encrypted-file crash consistency on a physical device. The save entry point now also invokes the guarded ProfileManager initialization path itself, because temporary profiles are saved directly before OpenVPNService performs its normal profile lookup; this prevents the fail-closed guard from mistaking an uninitialized Keystore for a failed one. A separate follow-up review must verify recovery from interrupted encrypted writes and ensure the previous .cp backup is retained until the new encrypted stream has been completely closed.
 
 ### OVN-34 — Encrypted profile replacement could discard the last known-good copy
 
