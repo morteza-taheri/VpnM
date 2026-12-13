@@ -1,5 +1,7 @@
 package vn.unlimit.softether.engine.consumer
 
+import android.Manifest
+import android.content.pm.PackageManager
 import android.util.Log
 import android.content.ComponentName
 import android.content.Context
@@ -119,6 +121,11 @@ class SoftEtherHeadlessRuntimeTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         SeNative.loadNativeLibrary()
+        assertTrue(
+            "Isolated POC must declare android.permission.INTERNET for AF_INET socket creation",
+            context.checkSelfPermission(Manifest.permission.INTERNET) == PackageManager.PERMISSION_GRANTED
+        )
+        Log.i(TAG, "LIFECYCLE_CASE_6_INTERNET_PERMISSION_PASS")
 
         // Ensure the official hamcore asset is present and validate the CFG JNI
         // setup before entering the real Session lifecycle.
@@ -171,22 +178,28 @@ class SoftEtherHeadlessRuntimeTest {
             val hamcore = File(context.filesDir, "hamcore.se2")
             assertTrue("Official hamcore asset is missing", hamcore.isFile && hamcore.length() > 0L)
 
+            // Install both callback gates before any process-global native
+            // initialization. This is the required ownership order: no Cedar or
+            // Mayaqua worker may create an outbound socket before protection exists.
+            assertTrue("Native socket callback installation failed", protector.install(service))
+            socketInstalled = true
+            assertTrue("Native DNS callback installation failed", dnsResolver.install())
+            dnsInstalled = true
+            Log.i(TAG, "LIFECYCLE_CASE_6_CALLBACKS_INSTALLED_BEFORE_NATIVE_INIT")
+
             SeNative.nativeSetPaths(hamcore.absolutePath, context.cacheDir.absolutePath)
             // Arm cleanup before entering any process-global native initializer.
             initAttempted = true
             SeNative.nativeInitMayaqua()
             SeNative.nativeInitCedar()
             SeNative.nativeCreateCedar()
-
-            assertTrue("Native socket callback installation failed", protector.install(service))
-            socketInstalled = true
-            assertTrue("Native DNS callback installation failed", dnsResolver.install())
-            dnsInstalled = true
+            Log.i(TAG, "LIFECYCLE_CASE_6_NATIVE_INIT_PASS")
 
             // First exercise the exact Mayaqua BindConnectTimeoutIPv4 path
             // independently of Cedar Session scheduling. This distinguishes a
             // missing/bypassed Network.c hook from a Session that never dials.
             val directTcpBaseline = service.socketCallbackCount()
+            Log.i(TAG, "LIFECYCLE_CASE_6_TCP_HOOK_DIRECT_BEGIN")
             assertTrue(
                 "Native Mayaqua loopback TCP probe could not run",
                 protector.runNativeTcpLoopbackProbe()
@@ -259,21 +272,22 @@ class SoftEtherHeadlessRuntimeTest {
                 SeNative.nativeDisconnect(handle)
                 SeNative.nativeDisconnect(handle) // idempotence
             }
+            // Stop/release every native worker before closing callback admission.
+            if (initAttempted) {
+                SeNative.nativeRelease()
+                SeNative.nativeRelease()
+            }
             if (dnsInstalled) {
                 assertTrue(
-                    "DNS callback lifetime barrier failed after native disconnect",
+                    "DNS callback lifetime barrier failed after native disconnect/release",
                     dnsResolver.clearAfterNativeWorkersStopped()
                 )
             }
             if (socketInstalled) {
                 assertTrue(
-                    "Socket callback lifetime barrier failed after native disconnect",
+                    "Socket callback lifetime barrier failed after native disconnect/release",
                     protector.clearAfterNativeWorkersStopped()
                 )
-            }
-            if (initAttempted) {
-                SeNative.nativeRelease()
-                SeNative.nativeRelease()
             }
             context.unbindService(connection)
         }
