@@ -367,10 +367,11 @@ public class ProfileManager {
     private synchronized void loadVPNList(Context context) {
         profiles = new HashMap<>();
         SharedPreferences listpref = Preferences.getSharedPreferencesMulti(PREFS_NAME, context);
-        Set<String> vlist = listpref.getStringSet("vpnlist", null);
-        if (vlist == null) {
-            vlist = new HashSet<>();
-        }
+        Set<String> storedProfiles = listpref.getStringSet("vpnlist", null);
+        // SharedPreferences explicitly forbids mutating the returned set.
+        // Work on a private copy before adding the temporary-profile entry.
+        Set<String> vlist = storedProfiles == null
+                ? new HashSet<>() : new HashSet<>(storedProfiles);
         // Always try to load the temporary profile
         vlist.add(TEMPORARY_PROFILE_FILENAME);
 
