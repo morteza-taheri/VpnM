@@ -122,6 +122,10 @@ public class ProfileManager {
     }
 
     public static void saveProfile(Context context, VpnProfile profile) {
+        // saveProfile is also called directly for temporary profiles, before
+        // the service has had a chance to load one. Initialise the Keystore
+        // through the same guarded path used by ProfileManager.get().
+        checkInstance(context);
         SharedPreferences prefs = Preferences.getDefaultSharedPreferences(context);
         boolean preferEncryption = prefs.getBoolean("preferencryption", true);
         // SEC-F16: a requested encrypted save must never become plaintext
