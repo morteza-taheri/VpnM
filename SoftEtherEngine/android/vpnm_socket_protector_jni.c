@@ -60,7 +60,7 @@ static int vpnm_jni_protect_callback(void *context, int socket_fd)
     }
 
     get_result = (*protector->vm)->GetEnv(
-        protector->vm, &env, JNI_VERSION_1_6);
+        protector->vm, (void **)&env, JNI_VERSION_1_6);
 
     if (get_result == JNI_EDETACHED)
     {
