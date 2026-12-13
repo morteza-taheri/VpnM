@@ -772,3 +772,13 @@ OVN-36 cleanup removes a stale encrypted backup after a successful plaintext sav
 `loadVPNList()` obtained the persisted `vpnlist` set from SharedPreferences and added the temporary-profile sentinel directly to that returned set. Android's SharedPreferences contract says callers must not mutate the returned set; doing so can cause inconsistent persisted state or implementation-dependent behavior.
 
 **Change made (commit 9f5b8b5c75d6fc616d60be0a3bb7b802deb7cf0e):** the loader now copies the stored set into a new `HashSet` before adding the temporary-profile sentinel. The persisted preference value is left untouched.
+
+### OVN-40 — Missing MasterKey could escape profile loading as an unchecked Kotlin null assertion
+
+**Status: source correction applied; CI verification pending.**
+
+The retry path in OVN-38 exposed a prerequisite: when initialization failed, `ProfileEncryption.getEncryptedVpInput()` and `getEncryptedVpOutput()` dereferenced nullable `mMasterKey` with Kotlin's `!!`. During initial profile loading, that could throw an unchecked null-pointer exception before the loader's declared `GeneralSecurityException` handling ran.
+
+**Change made (commit 653bbe3224aeb1583be67ac285131882409598dc):** both encrypted stream factories now obtain the key through `requireMasterKey()`, which throws a declared `GeneralSecurityException` when no key is available. This lets profile loading fail in a controlled way and permits OVN-38's later retry path to run. It does not weaken the fail-closed save policy.
+
+**Verification boundary:** source correction applied; CI and locked-device/unlock retry tests remain pending.
