@@ -122,6 +122,7 @@ Record differences between entry paths. Tile DNS behavior is a known special cas
 - Server unreachable / TCP refused.
 - Server accepts TCP but does not complete TLS.
 - SSTP fails before TUN establishment: verify Auto Mode receives the tagged current-session failure and advances without consuming the entire per-protocol timeout.
+- Verify the unclassified SSTP service error is recorded as neutral/unknown and does not increase server failure strikes or quarantine the endpoint.
 - A delayed error from a previous SSTP service generation must not fail the current attempt.
 - Diagnostic-log directory/setup errors must not be mistaken for an SSTP connection failure.
 - TLS handshake timeout.
