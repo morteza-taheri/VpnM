@@ -33,6 +33,7 @@ import kittoku.osc.unit.sstp.SSTP_MESSAGE_TYPE_CALL_DISCONNECT
 import kittoku.osc.unit.sstp.SSTP_MESSAGE_TYPE_CALL_DISCONNECT_ACK
 import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -74,6 +75,7 @@ internal class Controller(
     private var jobMain: Job? = null
 
     private val mutex = Mutex()
+    @Volatile
     private var destructionJob: Job? = null
 
     private val isReconnectionEnabled = getBooleanPrefValue(OscPrefKey.RECONNECTION_ENABLED, bridge.prefs)
@@ -377,7 +379,10 @@ internal class Controller(
         // can cancel this job before its body starts, leaving mutex locked and
         // sockets/TUN descriptors unreleased. This root IO job is intentionally
         // independent and is bounded by the explicit close/join operations below.
-        destructionJob = CoroutineScope(Dispatchers.IO).launch {
+        // Publish the job before it can execute. Without LAZY start, a very
+        // fast cleanup can finish before the assignment below, allowing a
+        // concurrent kill() to observe a stale/null destructionJob.
+        val cleanupJob = CoroutineScope(Dispatchers.IO).launch(start = CoroutineStart.LAZY) {
             // Teardown must finish even if the caller cancels its orchestration
             // job. Descriptor closure and mutex release must not be skipped.
             try {
@@ -412,12 +417,16 @@ internal class Controller(
                     }
                 }
             } finally {
-                runCatching { mutex.unlock() }
+                // Clear while still holding the mutex. Unlocking first permits
+                // a new kill() to publish its job before this one clears it.
                 destructionJob = null
+                runCatching { mutex.unlock() }
             }
         }
-        
-        return destructionJob
+        destructionJob = cleanupJob
+        cleanupJob.start()
+        return cleanupJob
+
     }
 
     private fun cancelClients() {
