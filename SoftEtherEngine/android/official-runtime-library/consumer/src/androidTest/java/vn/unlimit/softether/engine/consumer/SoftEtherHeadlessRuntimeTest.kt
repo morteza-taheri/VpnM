@@ -30,9 +30,9 @@ class SoftEtherHeadlessRuntimeTest {
         Log.i(TAG, "LIFECYCLE_CASE_2_INIT_RELEASE_BEGIN")
         val baseline = readProcThreads()
         logProcThreadCensus("case2-before-init")
-        val first = SeNative.runCfgSmokeTest(context) { stage ->
+        val first = SeNative.runCfgSmokeTest(context, onStage = { stage ->
             Log.i(TAG, "LIFECYCLE_CASE_2_STAGE: $stage")
-        }
+        })
         assertTrue(first.startsWith("PASS:"))
         Log.i(TAG, "LIFECYCLE_CASE_2_INIT_RELEASE_PASS: $first")
         logProcThreadCensus("case2-after-release", baseline)
@@ -88,9 +88,9 @@ class SoftEtherHeadlessRuntimeTest {
         Log.i(TAG, "LIFECYCLE_CASE_4_REPEATED_INIT_RELEASE_BEGIN")
         repeat(2) { index ->
             val runBaseline = readProcThreads()
-            val result = SeNative.runCfgSmokeTest(context) { stage ->
+            val result = SeNative.runCfgSmokeTest(context, onStage = { stage ->
                 Log.i(TAG, "LIFECYCLE_CASE_4_RUN_${index + 1}_STAGE: $stage")
-            }
+            })
             assertTrue("repeat ${index + 1} failed: $result", result.startsWith("PASS:"))
             Log.i(TAG, "LIFECYCLE_CASE_4_RUN_${index + 1}_PASS: $result")
             logProcThreadCensus("case4-run-${index + 1}-after-release", runBaseline)
