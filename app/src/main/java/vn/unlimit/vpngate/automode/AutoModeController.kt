@@ -570,6 +570,13 @@ enum class AttemptOutcome {
     NATIVE_ERROR,
 
     /**
+     * SSTP emitted a terminal service error, but the available message does not
+     * distinguish a local setup fault from an endpoint rejection. Stop waiting,
+     * but do not attribute this outcome to the server.
+     */
+    UNATTRIBUTED_ERROR,
+
+    /**
      * v1.0.53 (§1.6.45) TASK B.6: the attempt could not be dialled at all because the
      * data it was selected on does not carry what the protocol needs. Today that is one
      * case: an OpenVPN server whose `.ovpn` profile bytes are absent.
@@ -3923,6 +3930,25 @@ enum class AttemptOutcome {
                 // VPNCONNECT watermark that is not a SoftEther Hello). Logged as its own
                 // cause because it is a verdict, not a slow connect, and it must not be
                 // mistaken for either a timeout or a wedge.
+                if (outcome == AttemptOutcome.UNATTRIBUTED_ERROR) {
+                    adapter.log(
+                        "[AUTO] UNATTRIBUTED_ERROR on ${server.hostname ?: server.ip}/" +
+                                "${protocol.id}; SSTP terminated without a safe endpoint " +
+                                "verdict, moving to the next protocol without penalizing the server",
+                    )
+                    recordHistory(
+                        server = server,
+                        protocol = protocol,
+                        eventType = HistoryEventType.PROTOCOL_ATTEMPT,
+                        outcome = HistoryOutcome.NEUTRAL,
+                        reason = HistoryFailureReason.UNKNOWN,
+                        networkType = attemptNetwork,
+                        wifiSsid = attemptWifiSsid,
+                        token = attemptToken,
+                        startedAt = attemptStartedAt,
+                    )
+                }
+
                 if (outcome == AttemptOutcome.NATIVE_ERROR) {
                     adapter.log(
                         "[AUTO] NATIVE_ERROR on ${server.hostname ?: server.ip}/" +
@@ -3980,6 +4006,7 @@ enum class AttemptOutcome {
                 val postWaitBudget = minOf(nativeSlotAwaitMs(), remainingProtocolBudgetMs())
                 val slotReleased =
                     outcome == AttemptOutcome.NATIVE_ERROR ||
+                            outcome == AttemptOutcome.UNATTRIBUTED_ERROR ||
                             adapter.awaitNativeSlotRelease(postWaitBudget)
                 if (!slotReleased) {
                     // v1.0.37 (AUTOCONNECT-FIX-7, Fix-2): the post-attempt slot-wait
