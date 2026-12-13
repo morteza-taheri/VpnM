@@ -818,3 +818,24 @@ The previous parser counted Java characters as bytes and used `BufferedReader.re
 **Verification boundary:** CI must confirm both parser compilation and the new boundary tests. Device import testing with real-world .ovpn samples remains required.
 
 **OVN-42 follow-up:** the same shared profile map was also exposed as a live `Collection`, iterated by `getProfileByName()`, and copied by `saveProfileList()` without a consistent monitor. `getProfiles()` now returns a synchronized snapshot, `getProfileByName()` and `saveProfileList()` synchronize on the manager, and callers cannot iterate a live `HashMap.values()` view while another operation mutates it. Commit: `83c94637ff69b1d2f7cf06b79d244856b326cd1a`.
+
+
+### OVN-44 — Parser hardening follow-up: compiler failure, inline-line bypass, and exact newline-byte accounting
+
+**Status: source and regression-test corrections applied; latest CI run pending.**
+
+The first CI run on OVN-43's parser implementation (run 1777, commit `6072fe3`) exposed a Java syntax error: the newline and carriage-return character literals in `readBoundedLine()` contained doubled escape characters. The compiler stopped in `ConfigParser.java` before the unit-test task could run. This was a parser implementation error, not a test assertion failure.
+
+The follow-up review also found two issues that would have remained even after compilation was fixed:
+
+- Inline PEM blocks still used `BufferedReader.readLine()`, bypassing the bounded incremental reader. A very long line inside `<ca>`, `<cert>`, `<key>`, or another inline block could therefore still be fully allocated before a length check.
+- The byte budget added one byte per line regardless of the actual line ending. This undercounted CRLF input by one byte per line and overcounted a final unterminated line by one byte.
+
+**Corrections applied:**
+
+- Corrected the Java character literals for LF and CR. Commit: `48e8437c4ba22c09ceca0a219649d60fedc1fd4d`.
+- Routed inline-block reads through the same `readBoundedLine()` method, so the per-line ceiling applies inside and outside inline blocks. Commit: `29100ada9e45eca8ee835c71e4670c52bee578bf`.
+- Added regression coverage for oversized inline lines and LF, CRLF, and CR line-ending handling; corrected the test literals to represent actual line endings. Commits: `162149e796231992e36abdbde11ceaad0ef827d5` and `60bd813d0fefb45646f1822c968dde769188413c`.
+- The reader now records the actual terminator byte count (LF = 1, CR = 1, CRLF = 2, EOF without a terminator = 0). Both the total-config budget and inline-block budget use that exact count. Added boundary tests that would have passed under the previous CRLF undercount but must now be rejected. Commits: `75651b14245ab64cc46336bdc02cacf6402f125d` and `d1bd22194477632a0b9419def827bd41e5bb7831`.
+
+**Verification boundary:** source inspection confirms that both the outer parser and inline-block parser now share the bounded reader and exact line-terminator accounting. The latest CI run must still pass before this correction is marked CI-verified. No physical-device import test has been performed.
