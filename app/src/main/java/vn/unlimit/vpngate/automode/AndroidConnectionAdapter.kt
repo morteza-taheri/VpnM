@@ -634,19 +634,15 @@ class AndroidConnectionAdapter(
      * ## What this can and cannot separate
      *
      * The classification is built **only** from evidence this adapter actually holds:
-     * the armed-attempt verdicts (`lastArmedFailure`, `lastArmedBusyRefused`), the
-     * missing-config flag, and the outcome itself. It deliberately does not guess.
+     * the armed-attempt verdicts (`lastArmedFailure`, `lastArmedSstpFailure`,
+     * `lastArmedBusyRefused`), the missing-config flag, and the outcome itself.
      *
-     * That is why four of the brief's categories collapse into
-     * [AutoConnectAttemptClass.ENDPOINT_REJECTED]: a refused TCP connect, a rejected
-     * TLS handshake, a non-SoftEther reply to the VPNCONNECT watermark, and an auth
-     * rejection all arrive here as [AutoModeController.AttemptOutcome.NATIVE_ERROR],
-     * because `TunnelStateWatcher` maps SoftEther `STATE_ERROR`, OpenVPN
-     * `LEVEL_AUTH_FAILED`, and generation-tagged SSTP service failures to the same
-     * `onAttemptFailed` callback and does not forward the stack's detailed error reason.
-     * Separating them requires carrying protocol-specific failure metadata through the
-     * watcher and adapter, so this log names the one honest fact and lists the
-     * possibilities it stands for instead of inventing a distinction the data does not support.
+     * SoftEther `STATE_ERROR` and OpenVPN `LEVEL_AUTH_FAILED` retain the existing
+     * `NATIVE_ERROR` / `ENDPOINT_REJECTED` mapping. SSTP's generic service error has no
+     * safe endpoint-attribution detail, so it maps to `UNATTRIBUTED_ERROR` /
+     * `UNATTRIBUTED_FAILURE`: the attempt ends promptly, but Auto Mode records it as
+     * neutral and does not penalize or quarantine the server. A future richer SSTP error
+     * contract can distinguish local setup failures from actual peer rejection.
      *
      * Likewise [AutoConnectAttemptClass.WRONG_DATA_SUSPECT] is never emitted here: it
      * is a property of the server record (a port with no config, an SSTP flag with no
@@ -1080,9 +1076,10 @@ class AndroidConnectionAdapter(
  *
  * The names describe a cause, not a state, because the point of the line is to let a
  * device log be read without the controller's internal vocabulary. The mapping is
- * deliberately lossy in exactly one place — see
- * [AndroidConnectionAdapter.logClassification] for why the stack's finer distinctions
- * (refused port / TLS / protocol / auth) cannot be recovered at this seam.
+ * deliberately conservative at the protocol boundary: endpoint-level SoftEther/
+ * OpenVPN failures are grouped, while generic SSTP service failures remain unattributed
+ * rather than being guessed into a server rejection. See
+ * [AndroidConnectionAdapter.logClassification].
  */
 internal enum class AutoConnectAttemptClass {
     /** A verified tunnel came up. */
