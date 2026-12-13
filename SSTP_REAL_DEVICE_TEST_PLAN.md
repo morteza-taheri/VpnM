@@ -251,3 +251,17 @@ These CI artifacts verify compilation and automated tests only. They do not chan
 - Artifacts: ARM64 Android 8+ Debug APK `16668287407`; signed ARM64 Android 8+ Release APK `16668272984`; unit-test reports `16668043096`; general Pro Debug APK `16667878595`.
 - GitHub artifact digests identify ZIP archives, not extracted APK SHA-256 values.
 - This is a documentation-only commit after the previously tested source commit; the preceding source commit `8a10c1936e8d67fc161a8af5e886629a557d936d` also passed CI run `49091368633`. Physical-device TLS/SSTP/PPP/data-plane tests remain **NOT TESTED** and are the remaining validation gate.
+
+
+## Superseding final CI and device-test handoff (2026-12-13)
+
+The historical build IDs and status notes in the opening sections above describe earlier checkpoints. For the current branch head, use this verified record:
+
+- Current source/documentation branch head before this note: `1fe66fd7e5766ee55f3c31809a354ba4bea735e7`.
+- Android CI run `49096975820` completed with conclusion **SUCCESS** for that exact commit. The build-pro job, unit tests, dedicated split-routing/SSTP/SoftEther tests, instrumentation-test compilation, and APK build/upload steps passed.
+- Current artifacts: Pro Debug APK `16669725257`; ARM64 Android 8+ Debug APK `16669595533`; signed ARM64 Android 8+ Release APK `16669625670`; unit-test reports `16668849670`; SoftEther instrumentation APKs `16668429504`.
+- GitHub artifact digests are ZIP archive digests; obtain the APK from the artifact and calculate its extracted file SHA-256 locally before recording it in the device worksheet.
+- Use the current ARM64 Android 8+ Debug artifact for the first diagnostic device run when the device ABI is arm64-v8a. Confirm package/signature behavior before installation; do not uninstall or overwrite the production app to work around a signature conflict.
+- Live device qualification is still **NOT TESTED**. The remaining gate is a physical Android device plus an authorized, known-good MS-SSTP endpoint and dedicated test credentials entered only on-device. Do not send credentials, private keys, or authentication response material in chat.
+
+The next operator action is to complete Sections 2–5 of this plan on the device, attach sanitized logs and server-side correlation evidence, and update the results worksheet. No production-engine switch or merge is authorized by this test handoff.
