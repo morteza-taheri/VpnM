@@ -539,3 +539,12 @@ No changes were made to `main` or `feature/softether-native-engine`. No producti
 - Extracted Release APK SHA-256: `213b30b39d23a7441f0fb48211d8943d4edf31bd0352cec9b413fb1f96194d9d`.
 - These results close the static-source and CI verification scope for this branch. They do **not** establish live SSTP interoperability. Real-device testing with an authorized MS-SSTP endpoint remains a release gate; TLS/provider matrix, proxy/custom-CA flows, handover, authentication, data-plane, long soak and malformed-frame fuzzing remain unverified.
 - No merge, production-engine switch, or changes to `main` / `feature/softether-native-engine` were performed.
+
+
+## Final documentation-head CI confirmation (2026-12-13)
+
+- Current branch HEAD: `c68179076fb72529ceb2ba12d06f2280010bf97c`.
+- Android CI run `49088799951` for this exact HEAD: **SUCCESS**; `build-pro` completed successfully.
+- The job passed unit tests, dedicated split-routing/SSTP/SoftEther tests, app and SoftEther instrumentation-test compilation, Pro Debug APK assembly, ARM64 Android 8+ Debug/Release APK builds, and artifact uploads.
+- Aggregated JVM report remains 1,705 tests: 0 failures, 0 errors, 1 skipped.
+- This closes the documentation-head CI check as well as the source CI check. It does not alter the live-device validation gate described above.
