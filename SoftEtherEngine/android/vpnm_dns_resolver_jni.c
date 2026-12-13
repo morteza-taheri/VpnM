@@ -51,6 +51,11 @@ static int vpnm_jni_dns_callback(void *opaque, const char *hostname,
     jsize i;
     unsigned int count = 0;
 
+    if (address_count != NULL)
+    {
+        *address_count = 0;
+    }
+
     if (resolver == NULL || resolver->vm == NULL ||
         resolver->resolver_global == NULL ||
         resolver->resolve_host_addresses == NULL || hostname == NULL ||
@@ -102,12 +107,13 @@ static int vpnm_jni_dns_callback(void *opaque, const char *hostname,
     }
 
     length = (*env)->GetArrayLength(env, java_addresses);
-    if (length <= 0)
+    /* Never silently truncate or return a partial DNS answer. */
+    if (length <= 0 || (unsigned int)length > capacity)
     {
         goto cleanup;
     }
 
-    for (i = 0; i < length && count < capacity; ++i)
+    for (i = 0; i < length; ++i)
     {
         jbyteArray item = (jbyteArray)(*env)->GetObjectArrayElement(
             env, java_addresses, i);
@@ -119,19 +125,22 @@ static int vpnm_jni_dns_callback(void *opaque, const char *hostname,
         }
 
         item_length = (*env)->GetArrayLength(env, item);
-        if (item_length == 4 || item_length == 16)
+        if (item_length != 4 && item_length != 16)
         {
-            addresses[count].family = item_length == 4 ? AF_INET : AF_INET6;
-            (*env)->GetByteArrayRegion(env, item, 0, item_length,
-                                       (jbyte *)addresses[count].bytes);
-            if ((*env)->ExceptionCheck(env))
-            {
-                clear_exception(env);
-                (*env)->DeleteLocalRef(env, item);
-                goto cleanup;
-            }
-            ++count;
+            (*env)->DeleteLocalRef(env, item);
+            goto cleanup;
         }
+
+        addresses[count].family = item_length == 4 ? AF_INET : AF_INET6;
+        (*env)->GetByteArrayRegion(env, item, 0, item_length,
+                                   (jbyte *)addresses[count].bytes);
+        if ((*env)->ExceptionCheck(env))
+        {
+            clear_exception(env);
+            (*env)->DeleteLocalRef(env, item);
+            goto cleanup;
+        }
+        ++count;
         (*env)->DeleteLocalRef(env, item);
     }
 
