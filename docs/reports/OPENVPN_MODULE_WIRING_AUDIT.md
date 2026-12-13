@@ -702,3 +702,15 @@ This CI result supersedes the pending status written in the earlier OVN-25 throu
 The Auto Mode connector now writes the same security warning to its in-app Auto Mode log as well as Android logcat. This is intentionally warning-only: VPN Gate profiles commonly omit these directives, so changing it to a hard rejection would break compatibility and is not justified by the current product policy. No certificate validation, CA trust, or OpenVPN profile defaults were weakened by this change.
 
 **Validation scope:** source inspection confirms both manual and Auto Mode paths surface the warning through their respective UI/log mechanisms. CI is required for the new commit; device/UI visibility should still be checked on a real handset.
+
+### OVN-33 — Profile encryption could silently downgrade after a prior write failure
+
+**Status: correction applied on the audit branch; CI verification pending.**
+
+A state flag in ProfileManager.saveProfile() set encryptionBroken = true after an encrypted write failed. Every later save then forced preferEncryption = false and wrote a .vp plaintext profile, even though the user's preferencryption preference remained enabled. A separate fail-open path also existed when encryption was preferred but ProfileEncryption.initMasterCryptAlias() had failed: the old conditional selected plaintext whenever the master key was unavailable.
+
+This contradicted SEC-F16's documented fail-closed policy and could expose stored VPN passwords, certificates and private keys on a later profile update after a transient Keystore failure.
+
+**Change made (commits be882920cbace9df8d71637deec141dd97f1f4d9 and ecb75ba39c2edefc2259fbb39da2239cb61037e8):** removed the process-wide downgrade flag and added an explicit storage-policy guard. If encryption is enabled in preferences but the Keystore is unavailable, saving now throws instead of selecting plaintext. Plaintext storage remains possible only when the user explicitly disables the encryption preference. Added deterministic policy tests for all three combinations (explicit opt-out, available Keystore, and unavailable Keystore).
+
+**Verification boundary:** these tests validate the storage decision, not Android Keystore behavior or encrypted-file crash consistency on a physical device. A separate follow-up review must verify recovery from interrupted encrypted writes and ensure the previous .cp backup is retained until the new encrypted stream has been completely closed.
