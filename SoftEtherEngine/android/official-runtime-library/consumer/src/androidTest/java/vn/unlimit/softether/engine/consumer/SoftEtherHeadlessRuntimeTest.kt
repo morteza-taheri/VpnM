@@ -1,12 +1,19 @@
 package vn.unlimit.softether.engine.consumer
 
 import android.util.Log
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.os.IBinder
+import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.softether.android.SeNative
+import vn.unlimit.softether.engine.OfficialSoftEtherSocketProtector
 import java.io.File
 
 /**
@@ -96,6 +103,135 @@ class SoftEtherHeadlessRuntimeTest {
             logProcThreadCensus("case4-run-${index + 1}-after-release", runBaseline)
         }
         Log.i(TAG, "LIFECYCLE_MATRIX_PASS")
+    }
+
+    /**
+     * Exercises the actual pinned Cedar Session + VLanAndroid worker lifecycle
+     * without an external host, VPN permission or TUN descriptor. The only
+     * connection target is loopback 127.0.0.1:1; the test Service acknowledges
+     * the JNI socket-protection callback but does not establish a VPN route.
+     */
+    @Test(timeout = 30_000)
+    fun nativeSessionLoopbackStartStopJoinsWorkers() {
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        SeNative.loadNativeLibrary()
+
+        // Ensure the official hamcore asset is present and validate the CFG JNI
+        // setup before entering the real Session lifecycle.
+        val smoke = SeNative.runCfgSmokeTest(context)
+        assertTrue("CFG prerequisite failed: $smoke", smoke.startsWith("PASS:"))
+
+        val connected = java.util.concurrent.CountDownLatch(1)
+        var probeService: NativeSessionProbeService? = null
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+                probeService = (binder as NativeSessionProbeService.LocalBinder).service
+                connected.countDown()
+            }
+
+            override fun onServiceDisconnected(name: ComponentName) = Unit
+        }
+        assertTrue(
+            "Could not bind the local native-session probe Service",
+            context.bindService(
+                Intent(context, NativeSessionProbeService::class.java),
+                connection,
+                Context.BIND_AUTO_CREATE
+            )
+        )
+
+        var initAttempted = false
+        var socketInstalled = false
+        var handle = 0L
+        val protector = OfficialSoftEtherSocketProtector()
+        val service = try {
+            assertTrue("Probe Service did not bind", connected.await(10, java.util.concurrent.TimeUnit.SECONDS))
+            probeService ?: throw AssertionError("Probe Service binder returned no Service")
+        } catch (failure: Throwable) {
+            runCatching { context.unbindService(connection) }
+            throw failure
+        }
+
+        val before = readProcThreads()
+        try {
+            val hamcore = File(context.filesDir, "hamcore.se2")
+            assertTrue("Official hamcore asset is missing", hamcore.isFile && hamcore.length() > 0L)
+
+            SeNative.nativeSetPaths(hamcore.absolutePath, context.cacheDir.absolutePath)
+            // Arm cleanup before entering any process-global native initializer.
+            initAttempted = true
+            SeNative.nativeInitMayaqua()
+            SeNative.nativeInitCedar()
+            SeNative.nativeCreateCedar()
+
+            assertTrue("Native socket callback installation failed", protector.install(service))
+            socketInstalled = true
+
+            val defaults = SeNative.nativeCfgDefault("VpnM loopback Session lifecycle probe")
+            val triples = SeNative.nativeCfgParse(defaults)
+                ?: throw AssertionError("Official parser rejected the loopback probe defaults")
+            var hostUpdated = false
+            var portUpdated = false
+            for (i in triples.indices step 3) {
+                when (triples[i]) {
+                    "AccountDatabase/Account0/ClientOption/Hostname" -> {
+                        triples[i + 2] = "127.0.0.1"
+                        hostUpdated = true
+                    }
+                    "AccountDatabase/Account0/ClientOption/Port" -> {
+                        triples[i + 2] = "1"
+                        portUpdated = true
+                    }
+                }
+            }
+            assertTrue("Could not set loopback host in official CFG", hostUpdated)
+            assertTrue("Could not set loopback port in official CFG", portUpdated)
+            val cfg = SeNative.nativeCfgCompose(triples)
+            assertTrue("Official loopback CFG composition failed", cfg.isNotBlank())
+
+            val callbackBaseline = service.socketCallbackCount()
+            Log.i(TAG, "LIFECYCLE_CASE_6_NATIVE_SESSION_CONNECT_BEGIN target=127.0.0.1:1")
+            handle = SeNative.nativeConnect(cfg, false)
+            assertTrue("Official nativeConnect returned a null Session handle", handle != 0L)
+
+            val deadline = SystemClock.elapsedRealtime() + 5_000L
+            while (service.socketCallbackCount() == callbackBaseline &&
+                SystemClock.elapsedRealtime() < deadline
+            ) {
+                SystemClock.sleep(50L)
+            }
+            assertTrue(
+                "Cedar Session did not reach the VpnM socket-protection callback",
+                service.socketCallbackCount() > callbackBaseline
+            )
+            Log.i(
+                TAG,
+                "LIFECYCLE_CASE_6_SOCKET_CALLBACK_PASS count=${service.socketCallbackCount() - callbackBaseline}"
+            )
+        } finally {
+            if (handle != 0L) {
+                // The native disconnect is synchronous and includes StopSession,
+                // VLan/IPv6 worker joins, and only then Session/Account release.
+                SeNative.nativeDisconnect(handle)
+                SeNative.nativeDisconnect(handle) // idempotence
+            }
+            if (socketInstalled) {
+                assertTrue(
+                    "Socket callback lifetime barrier failed after native disconnect",
+                    protector.clearAfterNativeWorkersStopped()
+                )
+            }
+            if (initAttempted) {
+                SeNative.nativeRelease()
+                SeNative.nativeRelease()
+            }
+            context.unbindService(connection)
+        }
+
+        SystemClock.sleep(250L)
+        logProcThreadCensus("case6-after-native-session-stop-and-release", before)
+        Log.i(TAG, "LIFECYCLE_CASE_6_NATIVE_SESSION_START_STOP_PASS")
     }
 
     /**
