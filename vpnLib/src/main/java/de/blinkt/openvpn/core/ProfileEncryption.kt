@@ -23,6 +23,12 @@ internal class ProfileEncryption {
         }
 
         private var mMasterKey: MasterKey? = null
+
+        @Throws(GeneralSecurityException::class)
+        private fun requireMasterKey(): MasterKey {
+            return mMasterKey
+                ?: throw GeneralSecurityException("Android Keystore master key is unavailable")
+        }
         @JvmStatic
         fun initMasterCryptAlias(context:Context) {
             try {
@@ -42,7 +48,7 @@ internal class ProfileEncryption {
             val encryptedFile = EncryptedFile.Builder(
                 context,
                 file,
-                mMasterKey!!,
+                requireMasterKey(),
                 EncryptedFile.FileEncryptionScheme.AES256_GCM_HKDF_4KB
             ).build()
             return encryptedFile.openFileInput()
@@ -54,7 +60,7 @@ internal class ProfileEncryption {
             val encryptedFile = EncryptedFile.Builder(
                 context,
                 file,
-                mMasterKey!!,
+                requireMasterKey(),
                 EncryptedFile.FileEncryptionScheme.AES256_GCM_HKDF_4KB
             ).build()
             return encryptedFile.openFileOutput()
