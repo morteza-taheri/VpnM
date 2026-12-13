@@ -909,7 +909,7 @@ The current credential-handling paths were traced through `VpnProfile`, `Passwor
 
 ### OVN-49 — Bound OpenVPN management-socket input lines
 
-**Status: implementation and boundary tests committed; CI pending.**
+**Status: implementation, boundary tests, and CI verification complete; Android socket-level validation remains open.**
 
 The management reader accumulated socket chunks into `pendingInput` until a newline arrived, with no maximum line size. A malformed or peer-controlled unterminated management/log/info line could therefore grow the Java string without bound. Complete oversized lines were also passed directly to command parsing.
 
@@ -923,12 +923,12 @@ Implementation commits: `ebd95941fbe3ec4e4788f314df26cfdacd0419c0` and `a700d043
 
 Regression tests cover the exact configured boundary, one character over the limit, and invalid negative lengths. Test commit: `4aeb41cfc164751f0113a9517116c309d465f04f`.
 
-**Verification boundary:** the boundary predicate has JVM regression coverage; the actual socket-level over-limit shutdown path still needs an Android instrumentation/device test. The complete branch CI must pass before this change is marked CI-verified.
+**Verification boundary:** CI run 1805 passed on commit 68ec15fa9172e748ce11dced8970dcac57db7b3d with the OVN-49 implementation and boundary predicate tests. The actual socket-level over-limit shutdown path still needs an Android instrumentation/device test.
 
 
 ### OVN-50 — Bound native OpenVPN process stdout lines
 
-**Status: source correction and JVM regression tests committed; CI verification pending.**
+**Status: source correction and JVM regression tests committed; initial implementation CI passed, follow-up CRLF fix awaits CI.**
 
 The native process stdout reader previously used BufferedReader.readLine(). Unlike the configuration parser and management socket reader, this path had no line-size ceiling. A native/peer-influenced LOG or INFO record could therefore cause an arbitrarily large Java string to be allocated before sanitization or logging.
 
@@ -944,12 +944,12 @@ Test commit: 260675f04a7b291dc199cc55b37dea3858fd4c08.
 
 **CI finding and correction:** CI run 1805 exposed a compile-time checked-exception omission in the embedded-key branch of OVN-47: the shared streaming scanner declares IOException, but the StringReader call was outside a catch. The embedded branch now catches that exception and preserves the existing fail-closed/non-password-required behavior. Correction commit: c5bdf4f6096a761cdcac0f2691922d2d41053683.
 
-**Verification boundary:** the reader helper has JVM tests committed, but the new branch head must pass CI. The process-stop consequence of an oversized stdout line is covered by control-flow inspection, not yet by a real child-process/device test.
+**Verification boundary:** CI run 1805 passed on commit 68ec15fa9172e748ce11dced8970dcac57db7b3d, including the bounded stdout reader and its JVM tests. The process-stop consequence of an oversized stdout line is covered by control-flow inspection, not yet by a real child-process/device test.
 
 
 ### OVN-51 — Split-CRLF management line boundary
 
-**Status: correction and focused regression tests committed; latest CI run pending.**
+**Status: correction and focused regression tests committed; CI verification pending on the latest branch head.**
 
 A boundary condition remained in OVN-49: if a management line contained exactly the configured maximum number of characters and the trailing CR of a CRLF delimiter arrived in a separate socket read, the incomplete-input check counted that CR as content and stopped the session before the LF arrived.
 
@@ -967,3 +967,20 @@ Test commits: 1fbe59ab98f6331a8c4e1c06f1c8a39c01d62bb0 and 1a0d2e1186835d249f2bc
 ### OVN-50 verification update
 
 CI run 1805, run ID 49087875800, completed successfully on commit 68ec15fa9172e748ce11dced8970dcac57db7b3d. The build-pro job completed all 35 steps successfully, including unit tests. This verifies that exact commit only; subsequent OVN-51 changes require their own CI run.
+
+
+## Audit disposition (2026-12-13)
+
+The source-level OpenVPN module wiring audit is complete for the reviewed code paths and the corrections recorded in OVN-30 through OVN-51. The branch is intentionally not merged into main.
+
+**CI-verified baseline:** run 1805 (run ID 49087875800) passed all 35 build-pro steps on commit 68ec15fa9172e748ce11dced8970dcac57db7b3d. This run includes OVN-49 and OVN-50, but predates the OVN-51 split-CRLF boundary correction.
+
+**Remaining validation is environment-dependent and cannot be honestly closed by source inspection alone:**
+- Android instrumentation/device validation of management-socket over-limit shutdown and split-CRLF delivery.
+- A real child-process test proving an oversized native stdout line terminates the child promptly on API 24 and current Android releases/OEM variants.
+- Device logcat/minidump inspection for credential redaction.
+- Cancellation-before-password-consumption testing for profile-scoped credential cache cleanup.
+- Packet-capture and network-transition testing for IPv4/IPv6/DNS leak behavior, including Wi-Fi/cellular handoff.
+- End-to-end Auto Mode/UI validation for the server-identity warning and local-error attribution.
+
+These are explicitly classified as device/integration acceptance tests, not as uncompleted source audit items. No claim of device validation is made.
