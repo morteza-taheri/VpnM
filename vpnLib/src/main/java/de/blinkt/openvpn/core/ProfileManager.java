@@ -202,6 +202,16 @@ public class ProfileManager {
             //noinspection ResultOfMethodCallIgnored
             delete.delete();
         }
+        if (!useEncryption) {
+            // A previous interrupted encrypted save may have left a .cpold
+            // file. Once the user's explicit plaintext save has committed,
+            // remove that backup too or the loader would prefer stale .cpold
+            // over the newly written .vp on the next launch.
+            File encryptedBackup = context.getFileStreamPath(filename + ".cpold");
+            if (encryptedBackup.exists() && !encryptedBackup.delete()) {
+                VpnStatus.logError("Could not remove obsolete encrypted profile backup " + encryptedBackup);
+            }
+        }
         VpnStatus.notifyProfileVersionChanged(profile.getUUIDString(), profile.mVersion, true);
     }
 
