@@ -1,0 +1,64 @@
+# SSTP Auto Mode Device Log Forensics
+
+Date: 2026-12-13  
+Branch: `audit/sstp-module-wiring`  
+Baseline tested APK: `VpnM-debug-arm64-android8.apk`, versionCode 166  
+Device: Xiaomi 2201117TG, Android 13 / API 33
+
+## Evidence from the supplied device report and log
+
+- The manual MS-SSTP attempts on two VPN Gate endpoints failed with `OSC: ERR_UNEXPECTED`.
+- The report states that the process exited before a TCP socket was observed in `/proc/net/tcp`; the independent `nc` probe to TCP/443 succeeded.
+- The supplied Auto Mode log repeatedly shows an SSTP attempt followed roughly 0.5–0.6 seconds later by `SSTPController.kill()`, then a second cleanup invocation and `closeIfCurrent: session 1 is stale, service kept alive`. The Auto Mode attempt then expires at its 8-second deadline.
+- The report's SoftEther witness connection succeeded on the same device/network/server/credentials. This validates that baseline, but does not validate SSTP.
+- No crash or ANR was reported.
+
+## Correction: interpretation of NATIVE_UNRESOLVED
+
+The supplied report attributes the repeated SoftEther `NATIVE_UNRESOLVED` messages to cross-protocol contamination of SSTP. Source inspection does not support that as the cause of SSTP's early controller termination:
+
+1. `AndroidConnectionAdapter.disconnect()` dispatches disconnect intents to SoftEther, OpenVPN, and SSTP services for every protocol attempt, then waits on the SoftEther `TeardownCompletion` signal. Consequently, a SoftEther teardown result can appear in the log after an SSTP attempt even though SSTP was the protocol being tested.
+2. `lastTeardownWasResolved()` is consulted in the Auto Mode recovery path after an actual `NATIVE_BUSY` verdict; it is not a general precondition for starting MS-SSTP.
+3. `TunnelStateWatcher.onSoftEtherNativeBusy()` invokes the native-busy callback only when the armed protocol satisfies `isSoftEtherProtocol()`. MS-SSTP is excluded by that predicate.
+4. The literal `start refused: a tunnel is already active` lines occur after the log's `User requested stop` event, not within the repeated SSTP attempt sequence. They are not evidence that the SoftEther native-slot gate refused those SSTP dials.
+
+Therefore, SoftEther teardown reporting is a separate lifecycle concern worth tracking, but the current evidence does **not** establish that `NATIVE_UNRESOLVED` caused SSTP's pre-TCP exception. Do not remove or weaken the fail-closed SoftEther native ownership gate on this evidence.
+
+## Source-level failure path
+
+- `SSLTerminal.initialize()` runs the setup coroutine with `bridge.handler`.
+- An unexpected active-coroutine exception is rethrown to `Controller.attachHandler()`.
+- The handler previously wrote `throwable.stackTraceToString()` only to the optional OSC `logWriter`; with file logging disabled, the stack trace was not available in logcat.
+- The controller then calls `kill()`, explaining the first cleanup. Service shutdown can call cleanup again; the controller's generation check logs stale-session cleanup rather than allowing an old controller to stop a newer session.
+- The socket path is ordered: TLS context/configuration, socket creation/registration, `VpnService.protect()`, TCP connect, TLS handshake, then SSTP HTTP negotiation. The old log did not identify which operation threw.
+
+## Changes made on this audit branch
+
+Two focused diagnostic changes were committed:
+
+- `e1791e6b01dfe78ecb0639b58037049d1c7f9a58` — add a credential-free setup phase marker and log the phase plus full exception to logcat from `SSLTerminal`. Phases include TLS context, socket registration, socket protection, TCP connect, TLS handshake, and SSTP HTTP request.
+- `ddc79de3ec1bb12e10edcaa324f1805e879326a9` — also log the full unexpected exception from `Controller`'s coroutine exception handler, while retaining the optional in-app log.
+
+No credentials, proxy authorization headers, or passwords are logged by these additions. They log the exception object and phase only. Existing file logging remains intact.
+
+## Validation status
+
+- Previous audit CI at `bc44f09478ef046db1ebcb9a5b67f4bd9f9c001d`: PASS.
+- CI for diagnostic commit `ddc79de3ec1bb12e10edcaa324f1805e879326a9`: started; result must be checked before treating this change as build-verified.
+- Real-device retest of this diagnostic build: NOT YET RUN.
+- SSTP TLS, SSTP control negotiation, PPP authentication, IP assignment, data plane, split routing, reconnect and soak tests: NOT TESTED / BLOCKED pending a new device run and an authorized MS-SSTP endpoint.
+
+## Next device capture
+
+After CI passes and the diagnostic APK is installed, capture logcat from immediately before a single manual MS-SSTP attempt until the service exits:
+
+```sh
+adb logcat -c
+adb logcat -v threadtime -s SSLTerminal:E SSTPController:E SstpVpnService:D AutoMode:D
+```
+
+The decisive line is `SSTP setup failed; phase=...` followed by its exception stack. If the exception is not emitted, capture the full unfiltered logcat for the same interval. First test one manual endpoint; only then repeat Auto Mode. Do not interpret an 8-second Auto Mode timeout as the underlying transport error.
+
+## Conclusion
+
+The original device run conclusively demonstrates an SSTP failure before any observed TCP connection, but it does not identify the thrown exception. The diagnostic gap has now been closed in code by writing the phase and full stack trace to logcat. The SoftEther native-unresolved messages are correlated with the adapter's all-stack teardown and are not proven to block SSTP. The root transport failure remains open until the new diagnostic build yields its stack trace and a subsequent device test verifies a fix.
