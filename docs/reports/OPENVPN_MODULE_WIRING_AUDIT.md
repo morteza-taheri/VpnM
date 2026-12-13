@@ -754,3 +754,13 @@ OVN-36 cleanup removes a stale encrypted backup after a successful plaintext sav
 **Change made (commits f566de330682a77251a01466052d90a9059b2897 and 0ee5a437fe7b13f34b982eba9b4e9e8b40002a55):** the loader now reads the plaintext profile first when the user has explicitly disabled encryption and a `.vp` file exists. If that file is absent or unreadable, encrypted candidates remain available as recovery sources. When encryption is enabled, the existing encrypted-first order remains, and plaintext is not used to bypass a present-but-invalid encrypted profile. Added a regression test for plaintext preference with a leftover encrypted backup.
 
 **Verification boundary:** source and deterministic JVM policy coverage added; CI verification pending.
+
+### OVN-38 — Transient Android Keystore initialization failure was permanent for the process
+
+**Status: source correction applied; CI verification pending.**
+
+`ProfileManager.checkInstance()` previously initialized the singleton and attempted `ProfileEncryption.initMasterCryptAlias()` only once. If Android Keystore initialization failed transiently during the first access (for example while device credential-protected storage was unavailable), later calls saw a non-null singleton and never retried. Encrypted profiles skipped during the initial load consequently remained absent even after the Keystore became available.
+
+**Change made (commit 6bfac0bff41a4962726afa4377b05a33325b75c6):** subsequent `checkInstance()` calls retry MasterKey initialization while encryption remains unavailable. On the first successful retry, the manager loads only profile entries missing from the in-memory map and loads the temporary profile only if it is absent. This avoids resetting the profile map and discarding already-loaded in-memory state.
+
+**Verification boundary:** source review confirms the retry and missing-entry reload path. CI is pending; a physical-device test that starts before first unlock and retries after unlock is still required.
