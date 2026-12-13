@@ -364,6 +364,46 @@ public class ProfileManager {
         }
     }
 
+    interface ProfileFileReader {
+        VpnProfile read(File file, boolean encrypted)
+                throws IOException, ClassNotFoundException, GeneralSecurityException;
+    }
+
+    static VpnProfile readProfileWithBackup(File encryptedPath, File encryptedPathOld,
+                                             File legacyPath, ProfileFileReader reader)
+            throws IOException, ClassNotFoundException, GeneralSecurityException {
+        VpnProfile profile = null;
+        Exception loadFailure = null;
+
+        if (encryptedPath.exists()) {
+            try {
+                profile = reader.read(encryptedPath, true);
+            } catch (IOException | ClassNotFoundException | GeneralSecurityException e) {
+                loadFailure = e;
+            }
+        }
+
+        if (profile == null && encryptedPathOld.exists()) {
+            try {
+                profile = reader.read(encryptedPathOld, true);
+            } catch (IOException | ClassNotFoundException | GeneralSecurityException e) {
+                if (loadFailure != null)
+                    e.addSuppressed(loadFailure);
+                loadFailure = e;
+            }
+        }
+
+        // Plaintext is a legacy format only. Never use it as fallback for a
+        // present-but-invalid encrypted profile.
+        if (profile == null && !encryptedPath.exists() && !encryptedPathOld.exists()) {
+            profile = reader.read(legacyPath, false);
+        }
+
+        if (profile == null && loadFailure != null)
+            throw loadFailure;
+        return profile;
+    }
+
     private VpnProfile readProfileFile(Context context, File file, boolean encrypted)
             throws IOException, ClassNotFoundException, GeneralSecurityException {
         java.io.InputStream input = encrypted
@@ -378,48 +418,11 @@ public class ProfileManager {
         try {
             File encryptedPath = context.getFileStreamPath(vpnentry + ".cp");
             File encryptedPathOld = context.getFileStreamPath(vpnentry + ".cpold");
-            VpnProfile vp = null;
-            Exception loadFailure = null;
+            VpnProfile vp = readProfileWithBackup(encryptedPath, encryptedPathOld,
+                    context.getFileStreamPath(vpnentry + ".vp"),
+                    (file, encrypted) -> readProfileFile(context, file, encrypted));
 
-            // A process may die after creating a replacement .cp but before
-            // its encrypted stream is closed. In that state .cpold is the
-            // last committed profile and must be tried if .cp is unreadable.
-            if (encryptedPath.exists()) {
-                try {
-                    vp = readProfileFile(context, encryptedPath, true);
-                } catch (IOException | ClassNotFoundException | GeneralSecurityException e) {
-                    loadFailure = e;
-                }
-            }
-
-            if (vp == null && encryptedPathOld.exists()) {
-                try {
-                    vp = readProfileFile(context, encryptedPathOld, true);
-                } catch (IOException | ClassNotFoundException | GeneralSecurityException e) {
-                    if (loadFailure != null)
-                        e.addSuppressed(loadFailure);
-                    loadFailure = e;
-                }
-            }
-
-            // Plaintext is a legacy format only. Never use it as fallback
-            // for a present-but-invalid encrypted profile.
-            if (vp == null && !encryptedPath.exists() && !encryptedPathOld.exists()) {
-                try {
-                    vp = readProfileFile(context,
-                            context.getFileStreamPath(vpnentry + ".vp"), false);
-                } catch (IOException | ClassNotFoundException | GeneralSecurityException e) {
-                    loadFailure = e;
-                }
-            }
-
-            if (vp == null) {
-                if (loadFailure != null)
-                    throw loadFailure;
-                return;
-            }
-
-            if (vp.mName == null || vp.getUUID() == null)
+            if (vp == null || vp.mName == null || vp.getUUID() == null)
                 return;
 
             vp.upgradeProfile();
