@@ -1110,6 +1110,13 @@ internal enum class AutoConnectAttemptClass {
     ENDPOINT_REJECTED,
 
     /**
+     * SSTP ended with a terminal error whose available metadata cannot safely
+     * attribute the cause to the endpoint. The attempt ends, but the server is
+     * not penalized.
+     */
+    UNATTRIBUTED_FAILURE,
+
+    /**
      * The protocol had no data to dial (an OpenVPN server with no `.ovpn` bytes).
      * A defect in the data, never in the endpoint.
      */
@@ -1124,5 +1131,6 @@ internal fun classifyAttempt(
     AutoModeController.AttemptOutcome.NATIVE_BUSY -> AutoConnectAttemptClass.REFUSED_START
     AutoModeController.AttemptOutcome.TIMED_OUT -> AutoConnectAttemptClass.TIMEOUT_NO_VERDICT
     AutoModeController.AttemptOutcome.NATIVE_ERROR -> AutoConnectAttemptClass.ENDPOINT_REJECTED
+    AutoModeController.AttemptOutcome.UNATTRIBUTED_ERROR -> AutoConnectAttemptClass.UNATTRIBUTED_FAILURE
     AutoModeController.AttemptOutcome.MISSING_CONFIG -> AutoConnectAttemptClass.MISSING_CONFIG
 }
