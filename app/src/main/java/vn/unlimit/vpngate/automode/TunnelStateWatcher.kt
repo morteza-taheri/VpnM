@@ -386,7 +386,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
     var onNativeBusy: (() -> Unit)? = null
 
     /**
-     * AUTOCONNECT-AUDIT D-4: the armed attempt reached a terminal failure.
+     * AUTOCONNECT-AUDIT D-4: SoftEther/OpenVPN reported a terminal failure for this attempt.
      *
      * [onTunnelLost] cannot serve this purpose: it is the *connected* session's signal
      * (it is what makes Auto-Reconnect fire) and it is delivered for every
@@ -396,7 +396,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
      * that is over.
      *
      * Armed by [beginAttempt]'s caller, cleared by [endAttempt], and delivered only while
-     * an attempt is being watched, so it can never end a wait that belongs to someone else.
+     * a SoftEther/OpenVPN attempt is being watched. SSTP has a separate unattributed callback.
      */
     @Volatile
     var onAttemptFailed: (() -> Unit)? = null
