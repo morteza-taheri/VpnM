@@ -16,6 +16,17 @@ public class ConfigParserInputLimitsTest {
     }
 
     @Test
+    public void rejectsAnOverlongInlineLineBeforeBuildingTheWholeLine() throws Exception {
+        String input = "<ca>\\n" + repeat("x", 70_000) + "\\n</ca>\\n";
+        assertRejected(input, "line exceeds");
+    }
+
+    @Test
+    public void acceptsLfCrLfAndCrLineEndings() throws Exception {
+        new ConfigParser().parseConfig(new StringReader("# one\\r# two\\r\\n# three\\n"));
+    }
+
+    @Test
     public void totalConfigBudgetCountsUtf8BytesNotOnlyJavaCharacters() throws Exception {
         StringBuilder input = new StringBuilder();
         String payload = repeat("界", 40_000);
