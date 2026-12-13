@@ -35,6 +35,9 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
 
     public static final int ORBOT_TIMEOUT_MS = 20 * 1000;
     private static final String TAG = "openvpn";
+    // Management messages can contain remote-controlled log/info text. Bound
+    // unterminated and complete lines before passing them to command parsing.
+    static final int MAX_MANAGEMENT_LINE_LENGTH = 64 * 1024;
     private final Handler mResumeHandler;
     private volatile LocalSocket mSocket;
     private VpnProfile mProfile;
@@ -345,12 +348,28 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     }
 
     private String processInput(String pendingInput) {
+        while (true) {
+            int newline = pendingInput.indexOf('\n');
+            if (newline < 0) {
+                if (pendingInput.length() > MAX_MANAGEMENT_LINE_LENGTH) {
+                    rejectOversizedManagementLine();
+                    return "";
+                }
+                return pendingInput;
+            }
 
+            int lineLength = newline;
+            if (lineLength > 0 && pendingInput.charAt(lineLength - 1) == '\r')
+                lineLength--;
+            if (lineLength > MAX_MANAGEMENT_LINE_LENGTH) {
+                rejectOversizedManagementLine();
+                return "";
+            }
 
-        while (pendingInput.contains("\n")) {
-            String[] tokens = pendingInput.split("\\r?\n", 2);
+            String command = pendingInput.substring(0, lineLength);
+            pendingInput = pendingInput.substring(newline + 1);
             try {
-                processCommand(tokens[0]);
+                processCommand(command);
             } catch (RuntimeException malformedCommand) {
                 // A malformed or unexpected management line must not kill the
                 // reader thread and strand the process/socket lifecycle.
@@ -358,13 +377,12 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                 // contain sensitive material.
                 VpnStatus.logException("Failed to process OpenVPN management command", malformedCommand);
             }
-            if (tokens.length == 1)
-                // No second part, newline was at the end
-                pendingInput = "";
-            else
-                pendingInput = tokens[1];
         }
-        return pendingInput;
+    }
+
+    private void rejectOversizedManagementLine() {
+        VpnStatus.logError("OpenVPN management line exceeded the configured safety limit; stopping this session");
+        stopOpenVPN();
     }
 
     private void processCommand(String command) {
