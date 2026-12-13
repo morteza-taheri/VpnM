@@ -223,7 +223,8 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         byte[] buffer = new byte[2048];
         //	mSocket.setSoTimeout(5); // Setting a timeout cannot be that bad
 
-        String pendingInput = "";try {
+        String pendingInput = "";
+        try {
             // Wait for a client to connect
             mSocket = mServerSocket.accept();
             InputStream instream = mSocket.getInputStream();
@@ -351,7 +352,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         while (true) {
             int newline = pendingInput.indexOf('\n');
             if (newline < 0) {
-                if (!isManagementLineLengthAllowed(pendingInput.length())) {
+                if (!isManagementPartialLineLengthAllowed(pendingInput)) {
                     rejectOversizedManagementLine();
                     return "";
                 }
@@ -382,6 +383,21 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
 
     static boolean isManagementLineLengthAllowed(int length) {
         return length >= 0 && length <= MAX_MANAGEMENT_LINE_LENGTH;
+    }
+
+    /**
+     * A CR may be the first half of a CRLF delimiter split across socket reads.
+     * Permit exactly one extra trailing CR until the LF arrives; any subsequent
+     * non-LF character makes the partial line oversized.
+     */
+    static boolean isManagementPartialLineLengthAllowed(String pendingInput) {
+        if (pendingInput == null)
+            return false;
+        int length = pendingInput.length();
+        if (isManagementLineLengthAllowed(length))
+            return true;
+        return length == MAX_MANAGEMENT_LINE_LENGTH + 1
+                && pendingInput.charAt(length - 1) == '\\r';
     }
 
     private void rejectOversizedManagementLine() {
