@@ -151,7 +151,7 @@ class SoftEtherHeadlessRuntimeTest {
         val protector = OfficialSoftEtherSocketProtector()
         val dnsCallbackCount = java.util.concurrent.atomic.AtomicInteger(0)
         val dnsResolver = OfficialSoftEtherDnsResolver(OfficialSoftEtherDnsBackend { hostname ->
-            if (hostname.equals("vpnm-loopback.invalid", ignoreCase = true)) {
+            if (hostname.trimEnd('.').equals("vpnm-loopback.invalid", ignoreCase = true)) {
                 dnsCallbackCount.incrementAndGet()
                 arrayOf(byteArrayOf(127, 0, 0, 1))
             } else {
