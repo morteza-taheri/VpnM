@@ -78,7 +78,9 @@ The VpnM-owned C callback gate, JNI adapter and Kotlin contract wrapper are unde
 
 ### Isolated socket-protector lifecycle primitive
 
-A platform-neutral C callback gate now lives in `android/vpnm_socket_protector.{h,c}`. It provides fail-closed outbound socket admission and waits for in-flight callback completion before the JNI owner may release its callback context. A host-native lifecycle test is run by Android CI. This primitive is not yet wired into Cedar/Mayaqua, the Android JNI adapter, or the app's production backend; it must not be interpreted as socket protection being active.
+A platform-neutral C callback gate lives in `android/vpnm_socket_protector.{h,c}`. The disposable upstream patcher copies it into Mayaqua, inserts fail-closed hooks at outbound TCP IPv4/IPv6 and ephemeral UDP IPv4/IPv6 socket creation sites in `Network.c`, and compiles the VpnM JNI adapter into the official Android sample. The Android build defines `UNIX_ANDROID`, and the API 24/API 29 CI jobs confirm that the patcher and native build complete.
+
+This is isolated POC wiring only: it is not part of the production app backend. The first physical-device Session probe reached the DNS callback but did **not** reach the socket-protection callback on two repeat runs. Therefore runtime Session socket protection remains **unproven**. A follow-up instrumentation check now calls Mayaqua's exact `ConnectTimeoutIPv4()/BindConnectTimeoutIPv4()` path against `127.0.0.1:1` and verifies that the Java callback is reached independently of Cedar Session scheduling; the Session callback remains a separate assertion. A green build or direct hook probe must not be described as end-to-end VPN readiness.
 
 ### Isolated network-scoped DNS test target
 
