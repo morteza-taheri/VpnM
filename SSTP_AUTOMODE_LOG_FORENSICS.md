@@ -55,6 +55,15 @@ A final review of `Controller.kill()` found a real publication/cleanup race inde
 
 Commit `22509a6f82f54586428a1b47fb749609fd1ee3f6` fixes this by creating the cleanup coroutine with `CoroutineStart.LAZY`, publishing its job before starting it, making the reference volatile for failed-`tryLock` readers, and clearing the reference before releasing the mutex. The cleanup remains independent of the service scope and NonCancellable.
 
+The SSTP-to-Auto-Mode failure path was then corrected in these commits:
+
+- `343458e11398444e351cad04ea18da24eb91f006` — observe the SSTP service's terminal error preference and complete the armed attempt-failure callback.
+- `807abc36ae87f1885975096e0ddbd67725925ee3` / `b667383ed942a5b450924bd082398f4597c15bda` — persist the service session generation and accept only errors belonging to the active attempt generation.
+- `aa638cebdd5e0d2ba508df0044deb4e6b8d91db9` / `282e3df8b9b04f3187429503b6bb60a2a7a464b9` — distinguish actual controller connection failures from unrelated SSTP log-writer setup errors.
+- `194463aa64dcb424139403585f75130ce9a64139` / `86ce9b95d0ee4e59e721b9be7446ff1653779b6a` — add unit coverage for current-session failures, protocol isolation, and stale/non-connection errors.
+- `f3c2e1cf32b791bca65bb4bee8a81011f5cad391` — publish all watcher attempt state before exposing the new volatile protocol marker, avoiding a narrow callback race.
+
+
 This is a source-level concurrency correction; its Android build and unit-test status must be taken from the CI run for the final branch head. It does not by itself prove that it caused the observed early SSTP termination.
 
 ## SSTP-to-Auto-Mode terminal failure wiring
@@ -67,7 +76,7 @@ The final integration trace identified why Auto Mode consumed its full 8-second 
 
 The fix now listens for `PREF_LAST_CONNECTION_ERROR` while an SSTP attempt is armed and completes `onAttemptFailed` on a non-empty error. To prevent a delayed error from an older service session from failing a newer attempt, the service persists a monotonically advancing session generation and tags each error with the generation that emitted it. The watcher accepts an error only when its generation matches the active session and differs from the generation captured when the attempt was armed. Controller-originated error notifications are also rejected if their controller generation is stale.
 
-A focused unit test covers current SSTP errors, blank/no error values, protocol isolation, and stale-generation rejection. This fixes Auto Mode's failure-detection/wait behavior; it does **not** fix or identify the underlying TLS/TCP exception itself.
+Focused unit tests cover current SSTP errors, blank/no error values, protocol isolation, stale-generation rejection, and non-connection log-writer errors. This fixes Auto Mode's failure-detection/wait behavior and prevents stale-session error cross-talk; it does **not** fix or identify the underlying TLS/TCP exception itself.
 
 ## Validation status
 
