@@ -145,26 +145,30 @@ public class ProfileManager {
                 ? context.getFileStreamPath(filename + ".cp") : null;
         File encryptedFileOld = context.getFileStreamPath(filename + ".cpold");
 
+        // Recover a backup left by a process death before starting a new
+        // write. If both files exist, the current file is the committed copy;
+        // remove the stale backup before attempting to rotate it again.
+        if (useEncryption && encryptedFileOld.exists()) {
+            if (encryptedFile.exists()) {
+                if (!encryptedFileOld.delete() && encryptedFileOld.exists()) {
+                    throw new IllegalStateException("Cannot remove stale encrypted profile backup");
+                }
+            } else if (!encryptedFileOld.renameTo(encryptedFile)) {
+                throw new IllegalStateException("Cannot restore encrypted profile backup");
+            }
+        }
+
         String deleteIfExists;
+        boolean encryptedWriteStarted = false;
         try {
             FileOutputStream vpnFileOut;
             if (useEncryption) {
-                // Recover a backup left by a process death before starting a
-                // new write. Never discard the only known-good encrypted copy.
-                if (encryptedFileOld.exists()) {
-                    if (encryptedFile.exists()) {
-                        if (!encryptedFileOld.delete() && encryptedFileOld.exists())
-                            throw new IOException("Cannot remove stale encrypted profile backup");
-                    } else if (!encryptedFileOld.renameTo(encryptedFile)) {
-                        throw new IOException("Cannot restore encrypted profile backup");
-                    }
-                }
-
                 // Keep the old encrypted profile until the replacement stream
                 // has been fully serialized and closed (including its GCM tag).
                 if (encryptedFile.exists() && !encryptedFile.renameTo(encryptedFileOld)) {
                     throw new IOException("Cannot preserve existing encrypted profile");
                 }
+                encryptedWriteStarted = true;
                 vpnFileOut = ProfileEncryption.getEncryptedVpOutput(context, encryptedFile);
                 deleteIfExists = filename + ".vp";
             } else {
@@ -178,11 +182,13 @@ public class ProfileManager {
             }
 
         } catch (IOException | GeneralSecurityException e) {
-            restoreEncryptedProfileBackup(encryptedFile, encryptedFileOld);
+            if (encryptedWriteStarted)
+                restoreEncryptedProfileBackup(encryptedFile, encryptedFileOld);
             VpnStatus.logException("saving VPN profile", e);
             throw new RuntimeException(e);
         } catch (RuntimeException e) {
-            restoreEncryptedProfileBackup(encryptedFile, encryptedFileOld);
+            if (encryptedWriteStarted)
+                restoreEncryptedProfileBackup(encryptedFile, encryptedFileOld);
             throw e;
         }
 
