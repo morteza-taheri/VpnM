@@ -394,6 +394,7 @@ class SstpVpnService : VpnService() {
     }
 
     /** Stops the service only if [generation] is still the live session. */
+    @Synchronized
     internal fun closeIfCurrent(generation: Int) {
         if (sessionGeneration.get() != generation) {
             Log.d(
