@@ -55,6 +55,10 @@ jobs:
         working-directory: vpnm
         run: python3 SoftEtherEngine/tests/test_kotlin_partial_runtime_cleanup.py
 
+      - name: Test Android socket probe permission and callback ordering
+        working-directory: vpnm
+        run: python3 SoftEtherEngine/tests/test_android_socket_probe_contract.py
+
       - name: Checkout pinned official SoftEther source
         uses: actions/checkout@v7
         with:
