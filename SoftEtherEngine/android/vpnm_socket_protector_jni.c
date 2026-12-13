@@ -21,6 +21,8 @@
 #include <pthread.h>
 #include <stdlib.h>
 
+#include "Mayaqua/Network.h"
+
 #include "Mayaqua/vpnm_socket_protector.h"
 
 typedef struct VpnMJniSocketProtector
@@ -236,5 +238,37 @@ Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeClear(
         }
         free(old);
     }
+    return JNI_TRUE;
+}
+
+/*
+ * Deterministic wiring probe for the exact Mayaqua IPv4 TCP connector patched
+ * by apply_android_socket_protector.py. It attempts loopback 127.0.0.1:1;
+ * the caller verifies that the installed Java callback was reached. The
+ * expected connection refusal is harmless and no external host is contacted.
+ */
+JNIEXPORT jboolean JNICALL
+Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpLoopbackProbe(
+    JNIEnv *env, jobject thiz)
+{
+    IP loopback;
+    bool cancel_flag = false;
+    SOCKET socket_fd;
+
+    (void)env;
+    (void)thiz;
+
+    if (!StrToIP(&loopback, "127.0.0.1"))
+    {
+        return JNI_FALSE;
+    }
+
+    socket_fd = ConnectTimeoutIPv4(&loopback, 1, 1000, &cancel_flag);
+    if (socket_fd != INVALID_SOCKET)
+    {
+        closesocket(socket_fd);
+    }
+
+    /* Callback reachability is measured independently by the bound Service. */
     return JNI_TRUE;
 }
