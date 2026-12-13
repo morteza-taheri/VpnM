@@ -507,7 +507,11 @@ internal fun shouldReplayConnectedOnArm(
 ): Boolean = isSoftEtherProtocol(protocol) &&
     currentState == SoftEtherVpnService.STATE_CONNECTED
 
-/** A non-empty SSTP service error is terminal only for the currently armed SSTP attempt. */
+/**
+ * A tagged SSTP controller failure is terminal only for the current armed attempt.
+ * A generation change proves a new service connect began after the watcher was armed;
+ * the error-generation equality rejects delayed callbacks from older sessions.
+ */
 internal fun shouldReportSstpAttemptFailure(
     protocol: AutoModeProtocol?,
     errorMessage: String?,
