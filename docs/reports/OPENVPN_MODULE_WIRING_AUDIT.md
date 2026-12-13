@@ -850,3 +850,22 @@ A follow-up audit of every direct access to `ProfileManager.profiles` found that
 **Change made (commit `730a8b180314f14bd841f2a016b8445dccb75f33`):** direct lookup now snapshots the manager reference and reads the map while synchronized on that same manager instance. The temporary-profile and last-connected-profile references are also `volatile` so writes made by connection/profile-loading threads are visible to readers. All direct map reads and writes are now guarded by the manager monitor.
 
 **Verification boundary:** source-level access audit completed; CI is pending. This is synchronization hardening, not a change to profile identity, persistence format, or profile selection behavior.
+
+
+### OVN-46 — Bounded parser still had quadratic argument construction
+
+**Status: source correction and regression coverage applied; CI verification pending.**
+
+Reviewing the newly enforced 64 Ki-character line ceiling exposed a separate CPU-amplification issue in `ConfigParser.parseline()`: each character was appended with immutable-string concatenation (`currentarg += out`). A valid long argument could therefore cause repeated copying and quadratic work even though the input line itself was bounded.
+
+**Change made:** the per-argument accumulator is now a `StringBuilder`; completed arguments are converted to strings once and the builder is cleared for the next token. Commit: `b3f531d780a42ba776dc5c9f654e1893343d4a06`.
+
+The parser regression suite now also covers:
+- acceptance at the exact 64 Ki-character line boundary using a real option/argument (not a comment line);
+- rejection above the global 20,000-line limit;
+- rejection above the 10,000-line inline-block limit;
+- oversized inline lines, LF/CRLF/CR delimiters, UTF-8 byte limits, and exact CRLF byte accounting.
+
+Test commits: `fd62bdfed8655ec995bed057a913e3a6c9b59d3c` and `374f73243cc47f72569525d357fa3550cf351b1c`.
+
+**Verification boundary:** source review confirms the parser no longer performs repeated immutable-string concatenation for token construction. The complete updated test suite still requires CI on the final branch HEAD.
