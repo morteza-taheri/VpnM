@@ -34,9 +34,10 @@ class MainActivity : Activity() {
         recordStage("Starting offline JNI smoke test")
         Thread({
             val result = runCatching {
-                SeNative.runCfgSmokeTest(applicationContext) { stage ->
-                    recordStage(stage)
-                }
+                SeNative.runCfgSmokeTest(
+                    context = applicationContext,
+                    onStage = { stage -> recordStage(stage) }
+                )
             }.fold(
                 onSuccess = { "PASS\n\n$it" },
                 onFailure = { error ->
