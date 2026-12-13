@@ -34,6 +34,10 @@ class AutoConnectAttemptClassificationTest {
             classifyAttempt(AutoModeController.AttemptOutcome.NATIVE_ERROR),
         )
         assertEquals(
+            AutoConnectAttemptClass.LOCAL_FAILURE,
+            classifyAttempt(AutoModeController.AttemptOutcome.LOCAL_ERROR),
+        )
+        assertEquals(
             AutoConnectAttemptClass.MISSING_CONFIG,
             classifyAttempt(AutoModeController.AttemptOutcome.MISSING_CONFIG),
         )
@@ -56,6 +60,18 @@ class AutoConnectAttemptClassificationTest {
      * point of the new outcome. Before v1.0.53 a missing profile was reported as
      * TIMED_OUT, which recorded a wedge against a server that was never dialled.
      */
+    @Test
+    fun localOpenVpnFailureIsNotClassifiedAsEndpointRejection() {
+        assertEquals(
+            AutoConnectAttemptClass.LOCAL_FAILURE,
+            classifyAttempt(AutoModeController.AttemptOutcome.LOCAL_ERROR),
+        )
+        assertFalse(
+            classifyAttempt(AutoModeController.AttemptOutcome.LOCAL_ERROR) ==
+                AutoConnectAttemptClass.ENDPOINT_REJECTED,
+        )
+    }
+
     @Test
     fun missingConfigIsNotReportedAsATimeout() {
         assertFalse(

@@ -151,6 +151,9 @@ object HistoryFailureReason {
     /** The connect call threw before any verdict existed. Local. */
     const val CONNECT_THREW = "CONNECT_THREW"
 
+    /** Android could not protect the OpenVPN transport socket. Client-side failure. */
+    const val LOCAL_RUNTIME_ERROR = "LOCAL_RUNTIME_ERROR"
+
     /** Every protocol was tried and none produced a verdict worth recording. */
     const val NO_VERDICT = "NO_VERDICT"
 

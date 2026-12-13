@@ -638,3 +638,14 @@ OVN-25 corrects the Java management acknowledgement, but the pinned OpenVPN exec
 To avoid relying on that unverified native behavior, the Java layer now independently fails closed: a missing ancillary descriptor, `VpnService.protect(fd) == false`, or descriptor extraction/protection exception reports the failure to `OpenVPNService`. The service queues teardown on its command handler, verifies that the callback belongs to the current management instance (so a stale session cannot kill a replacement), sends a best-effort management stop, destroys/joins the exact OpenVPN 2 process, and ends that VPN session. The management acknowledgement remains `cancel` on failure.
 
 This is a defensive Java-side stop path, not proof of native error propagation. CI can validate compilation/unit tests; device validation must confirm the process exits, no replacement session is affected, and no traffic escapes during the failure window.
+
+
+### OVN-28 — Keep local PROTECTFD failures out of server-health scoring
+
+**Status: correction applied; CI pending.**
+
+The fail-closed stop from OVN-27 exposed a separate Auto Mode attribution issue: `TunnelStateWatcher` previously treated only OpenVPN authentication failure as a fast terminal attempt verdict. A process terminated because Android refused socket protection could therefore wait out the full attempt timeout and be recorded as a timeout/wedge against the server.
+
+The service now publishes a dedicated `LOCAL_PROTECTFD_FAILED` state before stopping the process. `TunnelStateWatcher` routes that state to a separate local-failure callback; the adapter races it alongside tunnel-up, native-busy, and endpoint-failure signals. A new `LOCAL_ERROR` attempt outcome maps to `LOCAL_FAILURE` and records a neutral `LOCAL_RUNTIME_ERROR` history event. It does not set `sawEndpointRejection`, create a wedge, or condemn the selected server. The controller also skips the endpoint-specific slot wait for this already-terminated local failure.
+
+A JVM classification test verifies that `LOCAL_ERROR` cannot map to `ENDPOINT_REJECTED`. This is still subject to the CI run and device validation of the full state-event ordering.

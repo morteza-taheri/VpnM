@@ -379,6 +379,7 @@ class AndroidConnectionAdapter(
         // costing the full per-attempt timeout. Reset the per-attempt flag here, because
         // it is only meaningful for the attempt that armed it.
         lastArmedFailure = false
+        lastArmedLocalFailure = false
         // v1.0.37 (AUTOCONNECT-FIX-7, Fix-1): the refusal verdict is per-attempt too, so a
         // stale `true` from a previous attempt can never classify this one.
         lastArmedBusyRefused = false
@@ -390,6 +391,9 @@ class AndroidConnectionAdapter(
         val failed = CompletableDeferred<Boolean>()
         armedAttemptFailed = failed
         TunnelStateWatcher.onAttemptFailed = { failed.complete(true) }
+        val localFailure = CompletableDeferred<Boolean>()
+        armedLocalFailure = localFailure
+        TunnelStateWatcher.onLocalFailure = { localFailure.complete(true) }
     }
 
     override suspend fun awaitArmedTunnel(protocol: AutoModeProtocol, timeoutMs: Long): Boolean {
@@ -409,7 +413,8 @@ class AndroidConnectionAdapter(
             } else {
                 val busy = armedNativeBusy
                 val failed = armedAttemptFailed
-                if (busy == null || failed == null) {
+                val localFailure = armedLocalFailure
+                if (busy == null || failed == null || localFailure == null) {
                     withTimeoutOrNull(timeoutMs) { deferred.await() } ?: false
                 } else {
                     // Stage 2F-F.28AL-AUTOCONNECT-BUG-FIX (BUG 2 / BUG 3): the
@@ -432,6 +437,7 @@ class AndroidConnectionAdapter(
                             busy.onAwait { false }
                             // AUTOCONNECT-AUDIT D-4: a terminal failure is also an answer.
                             failed.onAwait { false }
+                            localFailure.onAwait { false }
                         }
                     } ?: false
                 }
@@ -441,6 +447,7 @@ class AndroidConnectionAdapter(
             // dropped, so awaitArmedOutcome() can report NATIVE_ERROR instead of
             // downgrading a real failure to a timeout.
             lastArmedFailure = armedAttemptFailed?.isCompleted == true
+            lastArmedLocalFailure = armedLocalFailure?.isCompleted == true
             // v1.0.37 (AUTOCONNECT-FIX-7, Fix-1): capture the refusal verdict before the
             // deferreds are dropped. `armedNativeBusy` completes ONLY on a real start
             // refusal, so a silent deferred means our own operation held the slot.
@@ -450,8 +457,10 @@ class AndroidConnectionAdapter(
                 armedTunnel = null
                 armedNativeBusy = null
                 armedAttemptFailed = null
+                armedLocalFailure = null
                 TunnelStateWatcher.onNativeBusy = null
                 TunnelStateWatcher.onAttemptFailed = null
+                TunnelStateWatcher.onLocalFailure = null
                 TunnelStateWatcher.endAttempt()
             }
         }
@@ -475,6 +484,9 @@ class AndroidConnectionAdapter(
     @Volatile
     private var armedAttemptFailed: CompletableDeferred<Boolean>? = null
 
+    @Volatile
+    private var armedLocalFailure: CompletableDeferred<Boolean>? = null
+
     /**
      * AUTOCONNECT-AUDIT D-4: did the attempt that just ended report a terminal failure?
      *
@@ -485,6 +497,9 @@ class AndroidConnectionAdapter(
      */
     @Volatile
     private var lastArmedFailure = false
+
+    @Volatile
+    private var lastArmedLocalFailure = false
 
     /**
      * v1.0.37 (AUTOCONNECT-FIX-7, Fix-1): did the armed attempt end because the START was
@@ -579,6 +594,7 @@ class AndroidConnectionAdapter(
         }
         val outcome = when {
             up -> AutoModeController.AttemptOutcome.TUNNEL_UP
+            lastArmedLocalFailure -> AutoModeController.AttemptOutcome.LOCAL_ERROR
             // AUTOCONNECT-AUDIT D-4: the stack reported a terminal failure while this
             // attempt was armed. That is a verdict about the endpoint, not an expired
             // budget, and it is checked before the slot because a finished operation
@@ -1086,6 +1102,9 @@ internal enum class AutoConnectAttemptClass {
      */
     ENDPOINT_REJECTED,
 
+    /** Client-side runtime failure; never evidence against the selected server. */
+    LOCAL_FAILURE,
+
     /**
      * The protocol had no data to dial (an OpenVPN server with no `.ovpn` bytes).
      * A defect in the data, never in the endpoint.
@@ -1101,5 +1120,6 @@ internal fun classifyAttempt(
     AutoModeController.AttemptOutcome.NATIVE_BUSY -> AutoConnectAttemptClass.REFUSED_START
     AutoModeController.AttemptOutcome.TIMED_OUT -> AutoConnectAttemptClass.TIMEOUT_NO_VERDICT
     AutoModeController.AttemptOutcome.NATIVE_ERROR -> AutoConnectAttemptClass.ENDPOINT_REJECTED
+    AutoModeController.AttemptOutcome.LOCAL_ERROR -> AutoConnectAttemptClass.LOCAL_FAILURE
     AutoModeController.AttemptOutcome.MISSING_CONFIG -> AutoConnectAttemptClass.MISSING_CONFIG
 }

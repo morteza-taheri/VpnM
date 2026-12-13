@@ -569,6 +569,9 @@ enum class AttemptOutcome {
      */
     NATIVE_ERROR,
 
+    /** Local failure after launch; never evidence against the remote endpoint. */
+    LOCAL_ERROR,
+
     /**
      * v1.0.53 (§1.6.45) TASK B.6: the attempt could not be dialled at all because the
      * data it was selected on does not carry what the protocol needs. Today that is one
@@ -3917,6 +3920,24 @@ enum class AttemptOutcome {
                     )
                 }
 
+                if (outcome == AttemptOutcome.LOCAL_ERROR) {
+                    adapter.log(
+                        "[AUTO] LOCAL_ERROR on ${protocol.id}; client-side OpenVPN failure, " +
+                                "not attributing it to ${server.hostname ?: server.ip}",
+                    )
+                    recordHistory(
+                        server = server,
+                        protocol = protocol,
+                        eventType = HistoryEventType.PROTOCOL_ATTEMPT,
+                        outcome = HistoryOutcome.NEUTRAL,
+                        reason = HistoryFailureReason.LOCAL_RUNTIME_ERROR,
+                        networkType = attemptNetwork,
+                        wifiSsid = attemptWifiSsid,
+                        token = attemptToken,
+                        startedAt = attemptStartedAt,
+                    )
+                }
+
                 // AUTOCONNECT-AUDIT D-4 + D-6: the stack delivered a terminal failure
                 // before the budget expired, so this endpoint is not usable over this
                 // protocol (a refused port, a rejected handshake, or an answer to the
@@ -3980,6 +4001,7 @@ enum class AttemptOutcome {
                 val postWaitBudget = minOf(nativeSlotAwaitMs(), remainingProtocolBudgetMs())
                 val slotReleased =
                     outcome == AttemptOutcome.NATIVE_ERROR ||
+                            outcome == AttemptOutcome.LOCAL_ERROR ||
                             adapter.awaitNativeSlotRelease(postWaitBudget)
                 if (!slotReleased) {
                     // v1.0.37 (AUTOCONNECT-FIX-7, Fix-2): the post-attempt slot-wait

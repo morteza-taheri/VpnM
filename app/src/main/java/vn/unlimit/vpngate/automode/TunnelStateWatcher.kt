@@ -158,6 +158,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
         onTunnelUp = null
         onNativeBusy = null
         onAttemptFailed = null
+        onLocalFailure = null
     }
 
     // ---- Teardown completion (Stage 2F-F.28 Fix G) ----
@@ -380,6 +381,9 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
     @Volatile
     var onAttemptFailed: (() -> Unit)? = null
 
+    @Volatile
+    var onLocalFailure: (() -> Unit)? = null
+
     override fun onSoftEtherStateChanged(state: String, assignedIp: String) {
         // BLOCK v1.0.81 (review finding #3): one read of the volatile, used for
         // every decision below.
@@ -427,7 +431,9 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
             // AUTOCONNECT-AUDIT D-4: OpenVPN's own terminal failure for this attempt. A
             // rejected profile or a failed handshake is a verdict, not a slow connect, so
             // the armed wait ends here rather than on its timeout.
-            if (status == ConnectionStatus.LEVEL_AUTH_FAILED) {
+            if (state == "LOCAL_PROTECTFD_FAILED") {
+                onLocalFailure?.invoke()
+            } else if (status == ConnectionStatus.LEVEL_AUTH_FAILED) {
                 onAttemptFailed?.invoke()
             }
         }
