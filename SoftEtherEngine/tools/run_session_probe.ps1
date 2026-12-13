@@ -49,15 +49,17 @@ try {
     } else { & adb shell am instrument -w -e class $testClass $runner 2>&1 }
     $exitCode = $LASTEXITCODE
     $output | Tee-Object -FilePath $logFile | Out-Host
-    $tag = "VpnMSoftEtherHeadless"
+    # Keep the complete post-run logcat: Mayaqua/Cedar diagnostics use
+    # native log tags that are not the instrumentation tag.
     $logcat = if ($Serial) {
-        & adb -s $Serial logcat -d -s "$($tag):I" 2>&1
-    } else { & adb logcat -d -s "$($tag):I" 2>&1 }
+        & adb -s $Serial logcat -d -v threadtime 2>&1
+    } else { & adb logcat -d -v threadtime 2>&1 }
     $logcat | Add-Content -LiteralPath $logFile
     $instrumentationText = [string]::Join([Environment]::NewLine, $output)
     $logcatText = [string]::Join([Environment]::NewLine, $logcat)
     if ($exitCode -ne 0 -or $instrumentationText -notmatch "OK \(1 test\)" -or
         $logcatText -notmatch "LIFECYCLE_CASE_6_DNS_CALLBACK_PASS" -or
+        $logcatText -notmatch "LIFECYCLE_CASE_6_TCP_HOOK_DIRECT_PASS" -or
         $logcatText -notmatch "LIFECYCLE_CASE_6_SOCKET_CALLBACK_PASS" -or
         $logcatText -notmatch "LIFECYCLE_CASE_6_NATIVE_SESSION_START_STOP_PASS") {
         Write-Host "Session probe did not produce all expected PASS markers." -ForegroundColor Red
