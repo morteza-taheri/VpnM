@@ -288,7 +288,7 @@ public class ConfigParser {
             int blockLines = 0;
             long blockBytes = 0L;
             do {
-                String line = br.readLine();
+                String line = readBoundedLine(br);
                 if (line == null) {
                     throw new ConfigParseError(String.format("No endtag </%s> for starttag <%s> found", argname, argname));
                 }
