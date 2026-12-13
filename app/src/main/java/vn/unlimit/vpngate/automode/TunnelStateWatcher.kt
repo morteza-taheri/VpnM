@@ -131,12 +131,14 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
 
     /** Arm the watcher for one attempt of [protocol]. */
     fun beginAttempt(protocol: AutoModeProtocol, onUp: (AutoModeProtocol) -> Unit) {
-        watching = protocol
-        onTunnelUp = onUp
-        // A new attempt means no session is connected yet; a terminal event
-        // arriving from the previous one must not be attributed to it.
+        // Publish all per-attempt state before the volatile protocol marker. A
+        // SharedPreferences callback on the main thread must never observe the
+        // new protocol with the previous attempt's generation/callback.
+        val generationAtArm = prefs?.getInt(SstpVpnService.PREF_SESSION_GENERATION, 0) ?: 0
         connectedStack = null
-        sstpGenerationAtArm = prefs?.getInt(SstpVpnService.PREF_SESSION_GENERATION, 0) ?: 0
+        sstpGenerationAtArm = generationAtArm
+        onTunnelUp = onUp
+        watching = protocol
         // Stage 2F-F.28 Fix D: replay a state that is ALREADY terminal.
         //
         // Auto Connect now arms this watcher BEFORE issuing the connect
