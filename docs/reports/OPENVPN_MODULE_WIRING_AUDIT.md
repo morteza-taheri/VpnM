@@ -724,3 +724,13 @@ The previous save sequence renamed the existing encrypted profile to a backup, o
 **Change made (commits 3089c8e5326c8a520961c8d1103913e8c4658db8, adbdbc3b8ebb58163453225672cdceca78458d78, 43c25258da7d4dd5b9ace2242d2a9b967fe6bd1f and 337d6622f94f0ddc1ca83d6f4ab0355875627f1f):** retain the old encrypted file until the replacement ObjectOutputStream closes successfully; recover a backup left by process death before starting a new write; restore the backup (or remove incomplete ciphertext when no old profile existed) after write/open failures. Post-commit cleanup and profile notifications are deliberately outside the rollback scope so a notification failure cannot delete a successfully written profile. Added JVM tests for backup restoration, partial-file removal and null-target safety. Recovery failures before a replacement begins do not run rollback against the still-committed current file.
 
 **Verification boundary:** the tests cover filesystem rollback logic, not actual Android EncryptedFile/Keystore crash behavior. Device-level interruption testing remains required.
+
+### OVN-35 — Startup loader did not fall back when the primary encrypted profile was corrupt
+
+**Status: source correction applied; CI verification pending.**
+
+The encrypted save path now retains the previous committed profile as `.cpold` until the new encrypted stream closes. However, the startup loader previously selected `.cp` whenever it existed and never attempted `.cpold` if deserialization or decryption of the primary file failed. A process death during replacement could therefore leave both files present but still make the valid backup unusable on the next launch.
+
+**Change made (commit 21f27db717f500e9e25bb6638a5ae3d6c9e33682):** the loader now attempts the primary encrypted file first and then the backup if primary loading fails. Legacy plaintext `.vp` is considered only when neither encrypted file exists; it is not used to bypass a corrupt encrypted record. The loaded profile is added to the in-memory profile map only after successful deserialization and validation.
+
+**Verification boundary:** source review confirms the fallback order and exception handling. CI and targeted regression coverage for the loader path are still required; Android Keystore/device interruption testing remains open.
