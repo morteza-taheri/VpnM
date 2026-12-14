@@ -87,6 +87,10 @@ internal fun isGlobalSstpIpv4(address: InetAddress): Boolean {
  * physical network cannot be selected, resolution fails closed and the caller
  * must not silently fall back to the process-default network.
  */
+private const val DOH_IO_TIMEOUT_MS = 4_000
+private const val DOH_REQUEST_DEADLINE_MS = 8_000L
+private const val MAX_DOH_RESPONSE_BYTES = 16 * 1024
+
 internal data class SstpResolvedEndpoint(val address: String, val network: Network)
 
 internal class SstpNetworkResolver(context: Context) {
@@ -145,10 +149,21 @@ internal class SstpNetworkResolver(context: Context) {
 
     private suspend fun networkGet(network: Network, address: String): String? {
         var connection: HttpURLConnection? = null
+        val deadlineNanos = System.nanoTime() + DOH_REQUEST_DEADLINE_MS * 1_000_000L
+
+        fun remainingTimeoutMillis(): Int {
+            val remainingNanos = deadlineNanos - System.nanoTime()
+            if (remainingNanos <= 0L) {
+                throw java.net.SocketTimeoutException("SSTP DoH request exceeded its absolute deadline")
+            }
+            return ((remainingNanos - 1L) / 1_000_000L + 1L)
+                .coerceAtMost(DOH_IO_TIMEOUT_MS.toLong()).toInt()
+        }
+
         return try {
             connection = (network.openConnection(URL(address)) as HttpURLConnection).apply {
-                connectTimeout = 4_000
-                readTimeout = 4_000
+                connectTimeout = DOH_IO_TIMEOUT_MS
+                readTimeout = remainingTimeoutMillis()
                 requestMethod = "GET"
                 instanceFollowRedirects = false
                 setRequestProperty("Accept", "application/dns-json")
@@ -156,17 +171,22 @@ internal class SstpNetworkResolver(context: Context) {
             coroutineContext[Job]?.invokeOnCompletion { cause ->
                 if (cause is CancellationException) runCatching { connection?.disconnect() }
             }
+            connection.readTimeout = remainingTimeoutMillis()
             if (connection.responseCode !in 200..299) return null
             BufferedInputStream(connection.inputStream).use { input ->
-                val bytes = ByteArray(16 * 1024)
+                val bytes = ByteArray(MAX_DOH_RESPONSE_BYTES)
                 var count = 0
                 while (count < bytes.size) {
                     coroutineContext.ensureActive()
+                    connection.readTimeout = remainingTimeoutMillis()
                     val read = input.read(bytes, count, bytes.size - count)
                     if (read < 0) break
                     if (read > 0) count += read
                 }
-                if (count == bytes.size && input.read() >= 0) return null
+                if (count == bytes.size) {
+                    connection.readTimeout = remainingTimeoutMillis()
+                    if (input.read() >= 0) return null
+                }
                 String(bytes, 0, count, Charsets.UTF_8)
             }
         } catch (cancelled: CancellationException) {
