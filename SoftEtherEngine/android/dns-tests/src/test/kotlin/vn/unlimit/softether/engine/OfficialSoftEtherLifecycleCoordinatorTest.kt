@@ -398,4 +398,48 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         assertEquals(1, ops.calls.count { it == "clear-socket" })
     }
 
+
+    @Test fun failedNativeEntryMarkerPreventsNativeStartupAndCleansCallbacks() {
+        val ops = FakeOperations()
+        var confirmed = false
+        val lease = object : OfficialSoftEtherProcessLease {
+            override fun acquire() = true
+            override fun markNativeEntered() { error("native entry marker unavailable") }
+            override fun markConnected() = Unit
+            override fun markTeardownRequested() = Unit
+            override fun confirmTeardown(): Boolean { confirmed = true; return true }
+        }
+        val coordinator = createCoordinator(ops, lease)
+
+        assertFalse(coordinator.start())
+        assertEquals(OfficialSoftEtherLifecycleState.FAILED, coordinator.state)
+        assertFalse(ops.calls.contains("start-native"))
+        assertEquals(listOf("install-socket", "install-dns", "clear-dns", "clear-socket"), ops.calls)
+        assertTrue(confirmed)
+    }
+
+    @Test fun failedConnectedMarkerStopsAndJoinsTheAlreadyStartedNativeSession() {
+        val ops = FakeOperations()
+        var confirmed = false
+        val lease = object : OfficialSoftEtherProcessLease {
+            override fun acquire() = true
+            override fun markNativeEntered() = Unit
+            override fun markConnected() { error("connected marker unavailable") }
+            override fun markTeardownRequested() = Unit
+            override fun confirmTeardown(): Boolean { confirmed = true; return true }
+        }
+        val coordinator = createCoordinator(ops, lease)
+
+        assertFalse(coordinator.start())
+        assertEquals(OfficialSoftEtherLifecycleState.FAILED, coordinator.state)
+        assertEquals(
+            listOf(
+                "install-socket", "install-dns", "start-native",
+                "stop-join-native", "clear-dns", "clear-socket"
+            ),
+            ops.calls
+        )
+        assertTrue(confirmed)
+    }
+
 }
