@@ -15,12 +15,18 @@ import org.softether.android.SeNative
 internal class OfficialSoftEtherNativeSessionLifecycleImpl(
     context: Context,
     private val accountCfgProvider: () -> String,
-    private val reuseInterface: Boolean = false
+    private val reuseInterface: Boolean = false,
+    private val useIpv4: Boolean = true,
+    private val useIpv6: Boolean = false,
+    private val connectTimeoutMillis: Long = 45_000L,
+    private val pollIntervalMillis: Long = 250L
 ) : OfficialSoftEtherNativeSessionLifecycle {
     private val lock = Any()
     private val appContext = context.applicationContext
     private var runtimeReleasePending = false
     private var nativeHandle: Long? = null
+    private var connected = false
+    private var negotiatedAddresses: OfficialSoftEtherNegotiatedAddresses? = null
 
     /**
      * Initializes Mayaqua/Cedar and starts the official Session.
@@ -46,11 +52,37 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
             val cfg = accountCfgProvider()
             if (cfg.isBlank()) return@synchronized false
 
+            require(useIpv4 || useIpv6) { "At least one IP family must be enabled" }
+            require(connectTimeoutMillis > 0L && pollIntervalMillis > 0L) {
+                "Connection timeout and polling interval must be positive"
+            }
+
             val handle = SeNative.nativeConnect(cfg, reuseInterface)
             if (handle <= 0L) return@synchronized false
 
+            // Publish ownership before polling: timeout, cancellation or a
+            // native status error must still flow through disconnect/join.
             nativeHandle = handle
-            true
+            val deadline = System.nanoTime() + connectTimeoutMillis * 1_000_000L
+            while (System.nanoTime() < deadline) {
+                when (SeNative.nativeGetStatus(handle)) {
+                    1 -> {
+                        val mapped = OfficialSoftEtherNegotiatedAddressMapper.map(
+                            ipv4Info = if (useIpv4) SeNative.nativeGetIPv4Info(handle) else null,
+                            ipv6Info = if (useIpv6) SeNative.nativeGetIPv6Config(handle) else null,
+                            useIpv4 = useIpv4,
+                            useIpv6 = useIpv6
+                        )
+                        negotiatedAddresses = mapped
+                        connected = true
+                        return@synchronized true
+                    }
+                    2, 3 -> return@synchronized false
+                    0 -> Thread.sleep(pollIntervalMillis)
+                    else -> return@synchronized false
+                }
+            }
+            false
         } catch (_: Throwable) {
             // Do not release here: the lifecycle coordinator must first run
             // the native-worker join and both callback lifetime barriers.
@@ -66,7 +98,11 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
         } catch (_: Throwable) {
             false
         }
-        if (stopped) nativeHandle = null
+        if (stopped) {
+            nativeHandle = null
+            connected = false
+            negotiatedAddresses = null
+        }
         stopped
     }
 
@@ -81,6 +117,25 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
             true
         } catch (_: Throwable) {
             // Keep the release obligation armed so a later stop() can retry.
+            false
+        }
+    }
+
+    /** The mapped hub-assigned addresses are available only after status=1. */
+    internal fun currentNegotiatedAddresses(): OfficialSoftEtherNegotiatedAddresses? =
+        synchronized(lock) { negotiatedAddresses }
+
+    /**
+     * Attach the VpnService-owned descriptor. The descriptor is borrowed by
+     * VLanAndroid and must remain open until stopAndJoinWorkers() succeeds.
+     * A false/throwing JNI result leaves the Session handle retained for stop().
+     */
+    internal fun attachTunFd(fd: Int): Boolean = synchronized(lock) {
+        val handle = nativeHandle ?: return@synchronized false
+        if (!connected || fd < 0) return@synchronized false
+        try {
+            SeNative.nativeSetTunFd(handle, fd)
+        } catch (_: Throwable) {
             false
         }
     }
