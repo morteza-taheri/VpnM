@@ -46,8 +46,30 @@ internal enum class OfficialSoftEtherLifecycleState {
  * be cleared, the coordinator retains the remaining callback registrations
  * and their backing objects. It never trades a leak for a possible use-after-free.
  */
+/**
+ * Process-wide native ownership contract. Implementations must bind one exclusive
+ * lease to this coordinator instance. A lease is released only after native workers
+ * have joined AND callback registrations have been cleared.
+ */
+internal interface OfficialSoftEtherProcessLease {
+    fun acquire(): Boolean
+    fun markNativeEntered()
+    fun markConnected()
+    fun markTeardownRequested()
+    fun confirmTeardown(): Boolean
+}
+
+private object NoopOfficialSoftEtherProcessLease : OfficialSoftEtherProcessLease {
+    override fun acquire() = true
+    override fun markNativeEntered() = Unit
+    override fun markConnected() = Unit
+    override fun markTeardownRequested() = Unit
+    override fun confirmTeardown() = true
+}
+
 internal class OfficialSoftEtherLifecycleCoordinator(
-    private val operations: OfficialSoftEtherLifecycleOperations
+    private val operations: OfficialSoftEtherLifecycleOperations,
+    private val processLease: OfficialSoftEtherProcessLease = NoopOfficialSoftEtherProcessLease
 ) {
     private val lock = Any()
 
@@ -58,6 +80,8 @@ internal class OfficialSoftEtherLifecycleCoordinator(
     private var socketInstalled = false
     private var dnsInstalled = false
     private var nativeStartAttempted = false
+    private var processLeaseHeld = false
+    private var teardownMarked = false
 
     fun start(): Boolean = synchronized(lock) {
         // FAILED means the previous attempt completed cleanup successfully.
@@ -72,14 +96,26 @@ internal class OfficialSoftEtherLifecycleCoordinator(
         }
         state = OfficialSoftEtherLifecycleState.STARTING
 
-        if (!safe { operations.installSocketProtection() }) {
+        // Reserve process-wide Cedar/Mayaqua ownership before installing callbacks
+        // or entering JNI. A legacy owner or another official owner blocks admission.
+        if (!safe { processLease.acquire() }) {
             state = OfficialSoftEtherLifecycleState.FAILED
+            return@synchronized false
+        }
+        processLeaseHeld = true
+
+        if (!safe { operations.installSocketProtection() }) {
+            state = if (releaseLeaseAfterCleanFailure()) {
+                OfficialSoftEtherLifecycleState.FAILED
+            } else {
+                OfficialSoftEtherLifecycleState.FAILED_RETAINED
+            }
             return@synchronized false
         }
         socketInstalled = true
 
         if (!safe { operations.installDnsResolver() }) {
-            state = if (clearCallbacksAfterWorkersStopped()) {
+            state = if (clearCallbacksAfterWorkersStopped() && releaseProcessLease()) {
                 OfficialSoftEtherLifecycleState.FAILED
             } else {
                 OfficialSoftEtherLifecycleState.FAILED_RETAINED
@@ -89,9 +125,11 @@ internal class OfficialSoftEtherLifecycleCoordinator(
         dnsInstalled = true
 
         nativeStartAttempted = true
+        safe { processLease.markNativeEntered(); true }
         if (!safe { operations.startNativeSession() }) {
+            safe { processLease.markTeardownRequested(); teardownMarked = true; true }
             state = OfficialSoftEtherLifecycleState.STOPPING
-            state = if (stopJoinAndClear()) {
+            state = if (stopJoinAndClear() && releaseProcessLease()) {
                 OfficialSoftEtherLifecycleState.FAILED
             } else {
                 OfficialSoftEtherLifecycleState.FAILED_RETAINED
@@ -99,6 +137,7 @@ internal class OfficialSoftEtherLifecycleCoordinator(
             return@synchronized false
         }
 
+        safe { processLease.markConnected(); true }
         state = OfficialSoftEtherLifecycleState.RUNNING
         true
     }
@@ -122,6 +161,13 @@ internal class OfficialSoftEtherLifecycleCoordinator(
         }
 
         state = OfficialSoftEtherLifecycleState.STOPPING
+        if (processLeaseHeld && !teardownMarked) {
+            if (!safe { processLease.markTeardownRequested(); true }) {
+                state = OfficialSoftEtherLifecycleState.FAILED_RETAINED
+                return@synchronized false
+            }
+            teardownMarked = true
+        }
         if (nativeStartAttempted) {
             if (!safe { operations.stopAndJoinNativeWorkers() }) {
                 state = OfficialSoftEtherLifecycleState.FAILED_RETAINED
@@ -135,8 +181,23 @@ internal class OfficialSoftEtherLifecycleCoordinator(
             return@synchronized false
         }
 
+        if (!releaseProcessLease()) {
+            state = OfficialSoftEtherLifecycleState.FAILED_RETAINED
+            return@synchronized false
+        }
         state = OfficialSoftEtherLifecycleState.STOPPED
         true
+    }
+
+    private fun releaseLeaseAfterCleanFailure(): Boolean =
+        clearCallbacksAfterWorkersStopped() && releaseProcessLease()
+
+    private fun releaseProcessLease(): Boolean {
+        if (!processLeaseHeld) return true
+        if (!safe { processLease.confirmTeardown() }) return false
+        processLeaseHeld = false
+        teardownMarked = false
+        return true
     }
 
     private fun stopJoinAndClear(): Boolean {
