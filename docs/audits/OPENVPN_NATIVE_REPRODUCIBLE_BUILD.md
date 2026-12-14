@@ -497,14 +497,16 @@ The first artifact also included the entire CMake intermediate/object tree, unne
 
 ### 21.3 Licensing origin follow-up
 
-The two Java files without upstream path matches were traced to their first appearance in the VpnM Git history:
+The two Java files without upstream path matches were first added to VpnM in commit `3cc7b8aae6b1ab8aa0e8d7c0f76e7ebcaba3b895`. Further source-history research found a strong provenance match to `hoang-rio/vpnLib`:
 
-- `PropertiesService.java` — first added in commit `3cc7b8aae6b1ab8aa0e8d7c0f76e7ebcaba3b895`.
-- `TotalTraffic.java` — first added in the same commit.
+- `PropertiesService.java` is byte-identical to `hoang-rio/vpnLib/src/main/java/de/blinkt/openvpn/utils/PropertiesService.java` at its initial commit `c168f05d9fcc9fb6f78a398ad2825e83899ac20e` (Git blob `58a6bb172f20654b5aff8e4a30d755901a222a22`).
+- `TotalTraffic.java` is derived from the same path in that source commit (source blob `80df91fbe37bc6a351981fbc64ed2a6686092667`); the VpnM copy is modified (blob `3f8b4d346a51598a0f0a1f2fbe958569b155e1d9`).
+- The source repository's top-level `LICENSE` at that commit is GPL-3.0.
+- Neither file contains an explicit copyright/license header.
 
-Both files were added without copyright or license headers. Their exact paths do not exist in the inspected `schwabe/ics-openvpn@ee574f6ff65703e09c1a1f6c2d9243d7940f3f8d` history. The initial VpnM addition commit does not identify an upstream source or author/licensor for the code. The files are therefore **unresolved**, not automatically covered by the GPLv3 text merely because that text is present in `vpnLib/LICENSE`. Their provenance must be established from the original app/source package or by confirming authorship and licensing with the rights holder.
+This is strong evidence for source/derivation provenance, but it does not independently establish copyright ownership or any separate permission. The two files should therefore be treated as GPL-3.0-origin material unless documentary evidence establishes otherwise. The existing VpnM module license and the upstream OpenVPN Android GPLv2-with-additional-terms notices still require a deliberate compatibility and distribution review. No license file was changed; this remains a release-compliance blocker.
 
-The upstream `doc/LICENSE.txt` at v0.7.65 expressly describes the OpenVPN for Android code as GPL version 2 with additional terms concerning derivative works, plus separate linking exceptions. The VpnM module's GPLv3 file does not erase those per-file upstream notices. This remains a release-compliance blocker; no license file was changed.
+The upstream `doc/LICENSE.txt` at v0.7.65 describes the OpenVPN for Android code as GPL version 2 with additional terms concerning derivative works, plus separate linking exceptions. The VpnM module's GPLv3 file does not erase those per-file upstream notices.
 
 ### 21.4 Current gate status
 
@@ -593,3 +595,20 @@ The stripped candidates have no debug, `.symtab`, or `.strtab` sections. The exe
 - Production integration/replacement: NOT AUTHORIZED / NOT PERFORMED.
 
 The stripped-candidate generation and static ELF comparison gate is now complete. The overall OpenVPN acceptance audit is not complete; licensing, binary size/provenance, and device runtime qualification remain blocking gates.
+
+
+## 23. Compiler evidence and controlled MinSizeRel probe (2026-12-14)
+
+Workflow run [49303678976](https://github.com/morteza-taheri/VpnM/actions/runs/49303678976) completed successfully on commit `879d3caab54f0cf0f07c20d73155d8276ea7325c`.
+
+- Artifact ID: `16759839480`
+- Artifact SHA-256: `8e66829de7f3e7401d8814f622e18d7f0242d8e57ced63161e742974f5ce6ee7`
+- Artifact was downloaded and its SHA-256 independently verified.
+- The archive includes per-ABI `compile_commands.json` and `openvpn-ninja-commands.txt`, plus baseline/candidate ELF section and program-header reports.
+- All four ABIs use the pinned NDK `30.0.14904198-beta1` and Clang 21.0.0. OpenVPN, OpenSSL crypto/ssl, LZO and LZ4 compile commands show `-O3` in the Release configuration; the OpenVPN link command uses `--gc-sections`.
+- The current Release link command is recorded in full. The exact historical baseline compile/link command lines are not present in the available baseline evidence, so no causal attribution of the remaining stripped-size delta is justified.
+- The `.comment` sections contain more than one Clang build identifier in both baseline and candidate. These strings are provenance clues, not proof by themselves of a compiler mismatch or optimization setting.
+
+A separate, non-production arm64-v8a `MinSizeRel` experiment (`-Os`) has been added to the audit script in commit `7b2af5ff56fe73bc22063a2a67b852c3f74321af`. It builds in a separate output tree and records stripped/unstripped sizes and dynamic-symbol identity. It is not copied into application JNI directories and cannot become a candidate without runtime/performance qualification.
+
+The experiment is being run in workflow [49308244018](https://github.com/morteza-taheri/VpnM/actions/runs/49308244018). Its outcome is pending at the time of this report update.
