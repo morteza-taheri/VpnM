@@ -45,8 +45,11 @@ internal class OfficialSoftEtherAndroidSessionOwner(
     // No default is intentional: a real owner must be composed with the process-wide
     // strict lease adapter; the no-op lease is reserved for isolated coordinator tests.
     private val processLease: OfficialSoftEtherProcessLease,
-    // Must release only this session's descriptor via TunOwnershipCoordinator.
-    private val currentServiceTunFd: () -> Int?,
+    // Atomically borrow the exact session-owned descriptor while the service's
+    // TunOwnershipCoordinator prevents close/replacement during native attachment.
+    private val withServiceTunFd: ((Int) -> Boolean) -> Boolean,
+    // Idempotent; succeeds when this session has no descriptor, but never releases
+    // a descriptor belonging to another session.
     private val releaseServiceTun: () -> Boolean
 ) {
     private var dnsNetworkState = ScopedDnsNetworkState()
@@ -151,9 +154,13 @@ internal class OfficialSoftEtherAndroidSessionOwner(
     @Synchronized
     fun attachTunFd(fd: Int): Boolean {
         if (lifecycle.state != OfficialSoftEtherLifecycleState.RUNNING || fd < 0) return false
-        val current = try { currentServiceTunFd() } catch (_: Throwable) { null }
-        if (current == null || current != fd) return false
-        return nativeSession.attachTunFd(fd)
+        return try {
+            withServiceTunFd { ownedFd ->
+                if (ownedFd != fd) false else nativeSession.attachTunFd(ownedFd)
+            }
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     /** Returns false while native workers or callback ownership remain unresolved. */
