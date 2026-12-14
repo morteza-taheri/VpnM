@@ -24,10 +24,12 @@ class OfficialSoftEtherProcessLeaseIntegrationTest {
         var startOk = true
         var joinOk = true
         var clearDnsOk = true
+        var releaseTunOk = true
         override fun installSocketProtection() = true.also { calls += "socket-install" }
         override fun installDnsResolver() = true.also { calls += "dns-install" }
         override fun startNativeSession() = startOk.also { calls += "native-start" }
         override fun stopAndJoinNativeWorkers() = joinOk.also { calls += "native-join" }
+        override fun releaseTunDescriptor() = releaseTunOk.also { calls += "tun-release" }
         override fun clearDnsResolver() = clearDnsOk.also { calls += "dns-clear" }
         override fun clearSocketProtection() = true.also { calls += "socket-clear" }
         override fun releaseNativeRuntime() = true.also { calls += "native-release" }
@@ -41,7 +43,26 @@ class OfficialSoftEtherProcessLeaseIntegrationTest {
         assertEquals(listOf("acquire", "native-entered", "connected"), lease.calls)
         assertTrue(coordinator.stop())
         assertEquals(listOf("acquire", "native-entered", "connected", "teardown", "release"), lease.calls)
-        assertEquals(listOf("socket-install", "dns-install", "native-start", "native-join", "dns-clear", "socket-clear", "native-release"), ops.calls)
+        assertEquals(listOf("socket-install", "dns-install", "native-start", "native-join", "tun-release", "dns-clear", "socket-clear", "native-release"), ops.calls)
+    }
+
+
+    @Test fun failedTunReleaseRetainsCallbacksRuntimeAndLeaseUntilRetry() {
+        val lease = FakeLease()
+        val ops = FakeOps().apply { releaseTunOk = false }
+        val coordinator = OfficialSoftEtherLifecycleCoordinator(ops, lease)
+        assertTrue(coordinator.start())
+        assertFalse(coordinator.stop())
+        assertEquals(OfficialSoftEtherLifecycleState.FAILED_RETAINED, coordinator.state)
+        assertFalse("dns-clear" in ops.calls)
+        assertFalse("native-release" in ops.calls)
+        assertFalse("release" in lease.calls)
+
+        ops.releaseTunOk = true
+        assertTrue(coordinator.stop())
+        assertEquals(1, ops.calls.count { it == "tun-release" && ops.calls.indexOf(it) >= 0 })
+        assertEquals(listOf("socket-install", "dns-install", "native-start", "native-join", "tun-release", "tun-release", "dns-clear", "socket-clear", "native-release"), ops.calls)
+        assertEquals(1, lease.calls.count { it == "release" })
     }
 
     @Test fun failedNativeJoinRetainsLeaseAndCallbacksUntilRetry() {
