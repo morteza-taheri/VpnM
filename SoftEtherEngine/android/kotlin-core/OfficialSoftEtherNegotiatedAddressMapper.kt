@@ -55,7 +55,9 @@ internal object OfficialSoftEtherNegotiatedAddressMapper {
                 "Official IPv6 configuration must contain exactly five fields"
             }
             val address = ipv6Info[0]
-            require(isIpv6Literal(address)) { "Negotiated IPv6 address is missing or malformed" }
+            require(address.isEmpty() || isIpv6Literal(address)) {
+                "Negotiated IPv6 address is malformed"
+            }
             val prefix = ipv6Info[1].toIntOrNull()
             require(prefix != null && prefix in 0..128) {
                 "Negotiated IPv6 prefix length is missing or outside 0..128"
@@ -64,7 +66,13 @@ internal object OfficialSoftEtherNegotiatedAddressMapper {
             require(routedPrefix.isEmpty() || isIpv6Literal(routedPrefix)) {
                 "Negotiated IPv6 routed prefix is malformed"
             }
-            Triple(address, prefix, routedPrefix.ifEmpty { null })
+            // RFC 4861 permits a router to advertise a routed prefix without
+            // authorizing autonomous address configuration. In that case the
+            // native sample keeps IPv6 link-local and still installs the prefix.
+            require(address.isNotEmpty() || routedPrefix.isNotEmpty()) {
+                "Negotiated IPv6 configuration has neither an address nor a routed prefix"
+            }
+            Triple(address.ifEmpty { null }, prefix, routedPrefix.ifEmpty { null })
         } else {
             null
         }
