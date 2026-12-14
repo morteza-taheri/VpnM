@@ -686,3 +686,12 @@ No merge, release publication, or production engine change was performed.
 - Added an explicit rejection for 192.88.99.0/24 and extended `SstpNetworkResolverPolicyTest` with a representative address from that block. This keeps the resolver's “global unicast only” policy consistent with its audit documentation and prevents this deprecated relay range from being selected as an SSTP transport target.
 - CI for the manual country-metadata null-safety change was still running when this follow-up was committed. The resolver/test changes require the newer branch run to complete before their validation can be marked PASS.
 
+
+
+## DoH slow-response deadline hardening (2026-12-14)
+
+- Deep review found that the resolver's 4-second readTimeout was per blocking read, not an absolute request deadline. A slow-drip DNS-over-HTTPS response could therefore keep the bootstrap operation alive far longer than intended while each individual read stayed within its timeout.
+- Added an 8-second monotonic deadline per DoH HTTP request. Before response processing and every body read, the remaining deadline is recalculated and applied as the socket read timeout. The response remains capped at 16 KiB, redirects remain disabled, cancellation still disconnects the active connection, and the connection is disconnected in finally.
+- Extracted the remaining-time calculation into a deterministic policy helper and added tests for the 4-second per-I/O cap, shrinking remaining time, the final 1 ms window, and expiry rejection.
+- The two DoH providers can still be attempted sequentially, so their combined worst-case HTTP budget is bounded by two request deadlines (plus system DNS and scheduling). Android's blocking Network.getAllByName() path is not yet protected by a truly interruptible platform-level DNS timeout; stale session generations still prevent late results from being installed, but a blocked resolver worker may remain occupied until the platform call returns. Device-level cancellation/latency validation remains required.
+- The latest branch CI must complete against the final code HEAD before these changes are marked validated. No live SSTP endpoint or packet-path test is implied by this source-level correction.
