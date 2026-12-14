@@ -337,6 +337,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
             override fun installDnsResolver(): Boolean { events += "install-dns"; return true }
             override fun startNativeSession(): Boolean { events += "start-native"; return true }
             override fun stopAndJoinNativeWorkers(): Boolean { events += "stop-join"; return true }
+            override fun releaseTunDescriptor(): Boolean { events += "release-tun"; return true }
             override fun clearDnsResolver(): Boolean { events += "clear-dns"; return true }
             override fun clearSocketProtection(): Boolean { events += "clear-socket"; return true }
             override fun releaseNativeRuntime(): Boolean { events += "release-runtime"; return true }
@@ -350,7 +351,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
                 "lease-acquire",
                 "install-socket", "install-dns",
                 "lease-native-entered", "start-native", "lease-connected",
-                "lease-teardown", "stop-join", "clear-dns", "clear-socket", "release-runtime",
+                "lease-teardown", "stop-join", "release-tun", "clear-dns", "clear-socket", "release-runtime",
                 "lease-confirm"
             ),
             events
