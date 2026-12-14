@@ -25,13 +25,16 @@ import kotlin.coroutines.coroutineContext
 
 internal fun parseSstpDnsJson(json: String): String? = runCatching {
     val root = kotlinx.serialization.json.Json.parseToJsonElement(json).jsonObject
-    val status = root["Status"]?.jsonPrimitive?.intOrNull
+    val statusPrimitive = root["Status"]?.jsonPrimitive
+    if (statusPrimitive?.isString == true) return@runCatching null
+    val status = statusPrimitive?.intOrNull
     if (status != null && status != 0) return@runCatching null
 
     val answers = root["Answer"]?.jsonArray ?: return@runCatching null
     answers.firstNotNullOfOrNull { element ->
         val record = element.jsonObject
-        if (record["type"]?.jsonPrimitive?.intOrNull != 1) {
+        val typePrimitive = record["type"]?.jsonPrimitive
+        if (typePrimitive?.isString == true || typePrimitive?.intOrNull != 1) {
             null
         } else {
             val value = record["data"]?.jsonPrimitive?.contentOrNull
