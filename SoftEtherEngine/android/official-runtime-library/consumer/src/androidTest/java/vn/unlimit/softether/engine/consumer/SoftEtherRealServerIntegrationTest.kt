@@ -195,6 +195,32 @@ class SoftEtherRealServerIntegrationTest {
                 "Real-server connection did not reach the native socket-protection callback",
                 service.socketCallbackCount() > 0
             )
+
+            // Read the configuration actually negotiated by VLanAndroid, not
+            // merely the requested DHCP mode in the input CFG. This exercises
+            // the same JNI getter the VpnM TUN builder will consume.
+            val ipv4Info = SeNative.nativeGetIPv4Info(handle)
+                ?: throw AssertionError("nativeGetIPv4Info returned no DHCP configuration")
+            assertTrue(
+                "nativeGetIPv4Info must return IP, mask, gateway, DNS1, DNS2 and routes",
+                ipv4Info.size == 6
+            )
+            fun isIpv4Literal(value: String): Boolean {
+                val octets = value.split('.')
+                return octets.size == 4 && octets.all { part ->
+                    part.isNotEmpty() && part.all(Char::isDigit) &&
+                        part.toIntOrNull()?.let { it in 0..255 } == true
+                }
+            }
+            assertTrue("DHCP IPv4 address is missing or malformed", isIpv4Literal(ipv4Info[0]))
+            assertTrue("DHCP IPv4 subnet mask is missing or malformed", isIpv4Literal(ipv4Info[1]))
+            for (index in 2..4) {
+                assertTrue(
+                    "Optional DHCP IPv4 field $index is malformed",
+                    ipv4Info[index].isEmpty() || isIpv4Literal(ipv4Info[index])
+                )
+            }
+            Log.i(TAG, "REAL_SERVER_NEGOTIATED_IPV4_INFO_PASS")
             Log.i(
                 TAG,
                 "REAL_SERVER_AUTH_DHCP_PASS dnsCallbacks=${dnsCalls.get()} socketCallbacks=${service.socketCallbackCount()}"
