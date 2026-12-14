@@ -52,6 +52,31 @@ object SeNative {
     /** Human-readable native Session / Android VLAN status for diagnostics. */
     external fun nativeGetStatusText(handle: Long): String
 
+    /** Hub-assigned IPv4 address, mask, gateway, DNS servers and classless routes. */
+    external fun nativeGetIPv4Info(handle: Long): Array<String>?
+
+    /** Hub-assigned IPv6 address, prefix length, router, routed prefix and DNS. */
+    external fun nativeGetIPv6Config(handle: Long): Array<String>?
+
+    /** Connection/TLS/certificate diagnostics for the active native Session. */
+    external fun nativeGetConnInfo(handle: Long): Array<String>?
+
+    /**
+     * Attaches the already-established VpnService TUN descriptor to VLanAndroid.
+     * The VpnService remains the descriptor owner and must keep it open until
+     * nativeDisconnect(handle) has stopped and joined the VLan packet-pump workers.
+     */
+    external fun nativeSetTunFd(handle: Long, fd: Int)
+
+    /** Drops the native bridge's cached hub DHCP/IPv6 answers after a full stop. */
+    external fun nativeResetAddressCache()
+
+    /** Official SoftEther core version, available only while Cedar is initialized. */
+    external fun nativeGetCoreVersion(): String
+
+    /** Adds a DER X.509 trust anchor to the initialized Cedar runtime. */
+    external fun nativeAddCaCert(der: ByteArray): Int
+
     /**
      * Builds a password-authenticated account with the official CFG parser,
      * serializer and Cedar password hash. Call only after native initialization.
