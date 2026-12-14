@@ -197,8 +197,10 @@ jobs:
             Java_org_softether_android_SeNative_nativeGetStatus \
             Java_org_softether_android_SeNative_nativeGetStatusText \
             Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeInstall \
+            Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeClear \
             Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpLoopbackProbe \
-            Java_vn_unlimit_softether_engine_OfficialSoftEtherDnsResolver_nativeInstall; do
+            Java_vn_unlimit_softether_engine_OfficialSoftEtherDnsResolver_nativeInstall \
+            Java_vn_unlimit_softether_engine_OfficialSoftEtherDnsResolver_nativeClear; do
             grep -F "$symbol" "$RUNNER_TEMP/official-jni-symbols.txt"
           done
 
