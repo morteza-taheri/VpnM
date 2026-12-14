@@ -117,3 +117,62 @@ The VpnM Gradle wrapper is newer than the upstream build's wrapper setup may be,
 - Establish whether the VpnM binaries came from this exact upstream source family or from another build lineage. Similar names and layouts are not proof of identical provenance.
 
 This document records a source/build inventory and experiment plan. No native source submodule has yet been added, no native binary has been rebuilt or replaced, and no production behavior has been changed.
+
+## 10. VpnM CI, module provenance, and packaging findings (2026-12-14)
+
+Additional inspection was performed against the frozen baseline commit `319c667e6101c0808b013646e32ccd8c42c03c6f`.
+
+### 10.1 Actual VpnM build environment
+
+- Gradle wrapper: **9.7.0** (`gradle/wrapper/gradle-wrapper.properties`).
+- Android Gradle Plugin: **9.1.1**.
+- Kotlin Gradle plugin: **2.4.0**.
+- JDK: the CI workflow's container tag is `ghcr.io/hoang-rio/docker-linux-android-sdk:ndk-jdk21`; workflow explicitly runs `java --version`.
+- Both GitHub Actions and GitLab CI use that same mutable image tag and recursively check out submodules.
+- The workflow does **not** explicitly install or pin NDK or CMake, and it does not pin the container by immutable image digest. Therefore the actual NDK/CMake versions used by a particular historical build are **not yet established**. The image tag name suggests JDK 21 and an NDK-containing image, but it is not sufficient evidence of exact NDK/CMake revisions.
+- VpnM's application packaging uses four ABI directories: `arm64-v8a`, `armeabi-v7a`, `x86`, and `x86_64`. The optional ARM64 fallback build packages both ARM ABIs. The experiment must initially cover the four baseline ABIs or explicitly document any deliberate reduction.
+
+The Android CI workflow also builds SoftEther and OpenSSL-header preparation steps, but those are not evidence of the OpenVPN native toolchain. No native OpenVPN CMake invocation is present in the inspected workflow; the OpenVPN native objects are already checked into `vpnLib/src/main/jniLibs`.
+
+### 10.2 vpnLib source lineage
+
+The checked-in `vpnLib/README.md` states that the module was built from **ics-openvpn v0.7.65**, not the currently reviewed v0.7.69 release. This establishes a documented Java/module lineage, but does not prove that the 12 checked-in ELF objects were compiled from the same source revision or with matching flags.
+
+The baseline root `.gitmodules` lists `vpnLib` as a submodule, while the baseline Git tree response exposes `vpnLib` as a normal tree (mode `040000`), not a gitlink (mode `160000`). The audit therefore treats the committed tree contents as the actual baseline snapshot and does not assume that a recursive submodule checkout alone identifies its provenance.
+
+The `vpnLib/LICENSE` file is GPLv3. Its README describes the embedded OpenVPN for Android source as GPLv2. This mismatch is a release-compliance blocker requiring a file/component-level copyright and license review; it must not be resolved by simply replacing one license file or assuming the whole module has a single license.
+
+### 10.3 Native object retrieval attempt
+
+The 12 baseline paths and sizes were independently confirmed from the Git tree. An attempt to download the raw binary objects from this execution environment failed because outbound DNS resolution was unavailable. Consequently:
+- No SHA-256 file digest has been claimed.
+- No ELF header, SONAME, NEEDED, symbol, or build-ID result has been fabricated.
+- Git blob IDs in section 4 remain object identifiers only, not SHA-256 checksums.
+
+This is an environment limitation, not a clean result. Binary metadata collection remains a required gate and should be performed in a network-enabled runner or by a maintainer-provided archive with independently verified checksums.
+
+### 10.4 CMake helper inspection
+
+The following pinned upstream helper behavior is now confirmed directly from source:
+- `tools.cmake` defines a `PREPEND` helper that prefixes each source path with a source-root directory.
+- `lzo.cmake` enumerates LZO source files from the vendored `lzo/src` directory, exposes `lzo/include`, and applies `-O0` specifically to `armeabi-v7a`.
+- `lz4.cmake` compiles `lz4/lib/lz4.c` and exports `lz4/lib` as an include directory.
+- The OpenSSL CMake integration is supplied by the pinned OpenSSL submodule, not by a top-level ics-openvpn helper. It enables ASM and explicitly enumerates crypto source files; it must be kept paired with the exact OpenSSL gitlink commit.
+
+These helper scripts are part of the build recipe and must be included in the experiment's source snapshot and provenance manifest.
+
+## 11. Updated gate status
+
+| Gate | Status | Evidence / remaining work |
+|---|---|---|
+| Upstream source pins | Confirmed | Seven gitlink commits recorded in section 2 |
+| Upstream CMake helper behavior | Partially confirmed | tools/LZO/LZ4 inspected; OpenSSL helper is pinned but full build integration still needs normalization and audit |
+| VpnM Gradle / Android SDK compatibility | Confirmed | Gradle 9.7.0, AGP 9.1.1, Kotlin 2.4.0, SDK 37 / min 24 |
+| VpnM exact NDK and CMake versions | Blocked / unknown | CI uses mutable `ndk-jdk21` image tag without explicit version output or digest pin |
+| Baseline ABI matrix | Confirmed | Four ABI directories in committed JNI tree |
+| Baseline binary SHA-256 and ELF metadata | Blocked by environment | Raw binary download failed due DNS; no digest/ELF claims made |
+| Binary source/compiler provenance | Unknown | vpnLib README documents v0.7.65 source lineage only |
+| License inventory | Open blocker | GPLv3 module license vs GPLv2 upstream notice; transitive native dependencies still require inventory |
+| Runtime / traffic-leak qualification | Not started in this experiment | TCP and traffic-leak acceptance remain separate blockers |
+
+No production native object or runtime code was modified. No native source was added to the application build, and no experiment output is packaged by VpnM.
