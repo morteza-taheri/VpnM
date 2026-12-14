@@ -13,4 +13,5 @@ dependencyResolutionManagement {
     }
 }
 rootProject.name = "SoftEtherOfficialRuntimePOC"
-include(":official-runtime", ":consumer")
+include(":official-runtime", ":consumer", ":lease-contract")
+project(":lease-contract").projectDir = file("../lease-contract")
