@@ -34,6 +34,7 @@ import vn.unlimit.routing.IpCidr
 import kittoku.osc.SharedBridge
 import kittoku.osc.control.Controller
 import kittoku.osc.control.LogWriter
+import kittoku.osc.control.shouldRecoverSstpAfterNetworkChange
 import kittoku.osc.preference.OscPrefKey
 import kittoku.osc.preference.accessor.getBooleanPrefValue
 import kittoku.osc.preference.accessor.getIntPrefValue
@@ -368,7 +369,12 @@ class SstpVpnService : VpnService() {
     private fun handleUnderlyingNetworkUnavailable(network: Network, reason: String) {
         if (bootstrapNetwork != network) return
         scope.launch {
-            if (bootstrapNetwork != network || !wasConnectedInCurrentSession()) return@launch
+            if (!shouldRecoverSstpAfterNetworkChange(
+                    matchesSelectedNetwork = bootstrapNetwork == network,
+                    wasConnected = wasConnectedInCurrentSession(),
+                    recoveryAlreadyPending = networkRecoveryPending.get(),
+                )
+            ) return@launch
             if (!networkRecoveryPending.compareAndSet(false, true)) return@launch
             val activeController = controller
             if (activeController == null) {

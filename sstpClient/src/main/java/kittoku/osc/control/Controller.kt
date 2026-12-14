@@ -44,6 +44,9 @@ import kotlinx.coroutines.withTimeoutOrNull
 import kotlinx.coroutines.withContext
 
 
+internal fun shouldRequestSstpReconnect(autoReconnectEnabled: Boolean, wasConnected: Boolean): Boolean =
+    autoReconnectEnabled && wasConnected
+
 internal fun canContinueAfterIpv6cpSkip(ipv4Enabled: Boolean): Boolean = ipv4Enabled
 
 internal fun shouldIgnoreIpv6cpLeftover(ipv6WasSkipped: Boolean, source: Where): Boolean =
@@ -345,7 +348,10 @@ internal class Controller(
         // reconnect is useful only after this service session has actually
         // reached CONNECTED; otherwise an unreachable host can keep the UI in
         // Connecting while the service silently schedules another attempt.
-        kill(isReconnectionEnabled && bridge.service.wasConnectedInCurrentSession()) {
+        kill(shouldRequestSstpReconnect(
+            autoReconnectEnabled = isReconnectionEnabled,
+            wasConnected = bridge.service.wasConnectedInCurrentSession(),
+        )) {
             sstpClient?.sendLastPacket(lastPacketType)
 
             val header = "${received.from.name}: ${received.result.name}"
