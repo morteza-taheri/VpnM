@@ -27,6 +27,10 @@ internal fun isValidIpcpUnicastAddress(address: ByteArray): Boolean {
     return !allZero && !limitedBroadcast && first in 1..223 && first != 127
 }
 
+/** A peer IP-Address option with no usable unicast value cannot be ACKed. */
+internal fun shouldRejectIpcpPeerAddressOption(address: ByteArray?): Boolean =
+    address != null && !isValidIpcpUnicastAddress(address)
+
 
 internal class IpcpClient(bridge: SharedBridge) : ConfigClient<IpcpConfigureFrame>(Where.IPCP, bridge) {
     private val isDNSRequested = getBooleanPrefValue(OscPrefKey.DNS_DO_REQUEST_ADDRESS, bridge.prefs)
@@ -42,6 +46,15 @@ internal class IpcpClient(bridge: SharedBridge) : ConfigClient<IpcpConfigureFram
 
         if (request.options.unknownOptions.isNotEmpty()) {
             reject.unknownOptions = request.options.unknownOptions
+        }
+
+        request.options.ipOption?.takeIf {
+            shouldRejectIpcpPeerAddressOption(it.address)
+        }?.also {
+            // A zero address asks us to provide the peer's address. This client
+            // has no authoritative address to assign to the server, so reject
+            // the option rather than incorrectly ACKing 0.0.0.0.
+            reject.ipOption = it
         }
 
         request.options.dnsOption?.also { // client doesn't have dns server

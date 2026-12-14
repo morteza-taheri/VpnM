@@ -13,6 +13,14 @@ class IpcpAddressValidationTest {
     }
 
     @Test
+    fun rejectsInvalidPeerAddressOptionsInsteadOfAcknowledgingThem() {
+        assertTrue(shouldRejectIpcpPeerAddressOption(ByteArray(4)))
+        assertTrue(shouldRejectIpcpPeerAddressOption(byteArrayOf(127, 0, 0, 1)))
+        assertFalse(shouldRejectIpcpPeerAddressOption(byteArrayOf(10, 0, 0, 1)))
+        assertFalse(shouldRejectIpcpPeerAddressOption(null))
+    }
+
+    @Test
     fun rejectsUnspecifiedLoopbackMulticastAndReservedAddresses() {
         assertFalse(isValidIpcpUnicastAddress(ByteArray(4)))
         assertFalse(isValidIpcpUnicastAddress(byteArrayOf(127, 0, 0, 1)))
