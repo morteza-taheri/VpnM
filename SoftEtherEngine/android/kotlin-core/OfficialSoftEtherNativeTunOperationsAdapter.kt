@@ -4,12 +4,12 @@ package vn.unlimit.softether.engine
  * Minimal JNI surface needed by the official TUN ownership adapter.
  *
  * The production implementation delegates to SeNative.nativeSetTunFd() and
- * SeNative.nativeDisconnect(). The latter must remain synchronous: the pinned
+ * SeNative.nativeDisconnect(). The former must report validated descriptor publication; the latter must remain synchronous: the pinned
  * VpnM teardown patch calls StopSession(), joins VLan/IPv6 workers through
  * VLanAndroidFree(), and only then releases SESSION/ACCOUNT.
  */
 internal interface OfficialSoftEtherNativeTunApi {
-    fun setTunFd(handle: Long, fd: Int)
+    fun setTunFd(handle: Long, fd: Int): Boolean
     fun disconnect(handle: Long)
 }
 
@@ -36,7 +36,7 @@ internal class OfficialSoftEtherNativeTunOperationsAdapter(
         // Record only after JNI returns. If JNI throws after partially publishing
         // the fd, the coordinator has already marked attach as attempted and will
         // still call disconnect before allowing the service to release the TUN.
-        nativeApi.setTunFd(handle, fd)
+        if (!nativeApi.setTunFd(handle, fd)) return false
         attachedHandle = handle
         return true
     }
