@@ -26,6 +26,7 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
     private var runtimeReleasePending = false
     private var nativeHandle: Long? = null
     private var connected = false
+    private var tunAttachAttempted = false
     private var negotiatedAddresses: OfficialSoftEtherNegotiatedAddresses? = null
 
     /**
@@ -101,6 +102,7 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
         if (stopped) {
             nativeHandle = null
             connected = false
+            tunAttachAttempted = false
             negotiatedAddresses = null
         }
         stopped
@@ -130,9 +132,11 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
      * VLanAndroid and must remain open until stopAndJoinWorkers() succeeds.
      * A false/throwing JNI result leaves the Session handle retained for stop().
      */
-    internal fun attachTunFd(fd: Int): Boolean = synchronized(lock) {
+    override fun attachTunFd(fd: Int): Boolean = synchronized(lock) {
         val handle = nativeHandle ?: return@synchronized false
-        if (!connected || fd < 0) return@synchronized false
+        if (!connected || fd < 0 || tunAttachAttempted) return@synchronized false
+        // Mark before JNI: a thrown/false attach may still have published the FD.
+        tunAttachAttempted = true
         try {
             SeNative.nativeSetTunFd(handle, fd)
         } catch (_: Throwable) {
