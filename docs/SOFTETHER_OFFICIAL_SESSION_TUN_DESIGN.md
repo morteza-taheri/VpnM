@@ -85,3 +85,10 @@ Before service composition:
 ## 7. Acceptance rule
 
 The current CI results certify compilation, JVM ownership contracts, isolated JNI packaging and APK assembly. They do not certify a live tunnel. The official engine remains a non-production POC until the real-server + VpnService + bidirectional TUN tests and the lifecycle stress matrix pass on physical devices and are reviewed. The current production engine and `main` remain unchanged.
+
+
+## 8. Lifecycle contract implementation checkpoint
+
+The platform-neutral lifecycle coordinator now exposes a required `releaseNativeRuntime()` operation and tracks whether native runtime initialization may have been entered. Runtime release is attempted only after native worker join and both callback gates clear. A false result or exception retains the strict process lease and can be retried without repeating completed teardown stages. The Android owner delegates this operation to `OfficialSoftEtherNativeSessionLifecycle.releaseRuntime()`.
+
+The concrete implementation must call the official `SeNative.nativeRelease()` exactly once per successful/partial runtime-init lifetime, only after the callback barriers. Until that implementation and its API 24/API 29 device tests exist, this contract change does not establish a working real-session owner or authorize service wiring.
