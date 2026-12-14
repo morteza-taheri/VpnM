@@ -354,3 +354,47 @@ Latest run:
 - Status at the latest check: source checkout, JDK setup, NDK/CMake installation, and Ninja setup all completed successfully; the four-ABI native build/inspection step is running. Final compile outcome and artifacts are still pending.
 
 No failed bootstrap attempt modified production source or native binaries. A successful compile and its artifact evidence are still required before this audit can pass.
+
+
+## 19. First completed four-ABI native build (2026-12-14)
+
+The isolated build completed successfully in GitHub Actions:
+
+- Workflow run: [49250033804](https://github.com/morteza-taheri/VpnM/actions/runs/49250033804)
+- Build commit: `18359b297a6865493618d652cc1d5a8b0a9f4c87`
+- Job: `151517632630`
+- Result: `success`
+- Upstream checkout: `ics-openvpn@ee574f6ff65703e09c1a1f6c2d9243d7940f3f8d`
+- NDK package: `ndk;30.0.14904198`; resolved revision: `30.0.14904198-beta1`
+- CMake: `3.31.6`; Ninja is the executable bundled in that SDK CMake package.
+- Artifact: `openvpn-v0765-ovpn2-native-audit`, ID `16733322268`, 189,137,248 bytes.
+- Artifact SHA-256: `5a5f598589efc548e45322a75c57e1756637193a039ac015bf161623d2eb53be`.
+- Artifact retention expires: 2026-12-28.
+
+The artifact contains all expected outputs for all four ABIs: `libopenvpn.so`, `libovpnexec.so`, `libovpnutil.so`, and the architecture-specific `pie_openvpn.*` executable asset. It also contains baseline and rebuilt ELF/hash reports plus CMake build evidence.
+
+### 19.1 Baseline integrity and comparison
+
+The build script successfully hashed and inspected all 12 checked-in VpnM baseline objects. Full SHA-256 values and ELF reports are preserved in the artifact under `baseline/<ABI>/elf-and-hash-report.txt`; rebuilt outputs and reports are under `artifacts/<ABI>/`.
+
+All 12 rebuilt files are byte-different from their corresponding baseline files. This is not treated as a pass. However, independent comparison of the recorded ELF reports found, for every ABI and all three corresponding library objects:
+
+- ELF class and machine match.
+- `libopenvpn.so` and `libovpnutil.so` SONAMEs match.
+- The complete ordered `DT_NEEDED` dependency lists match.
+- The dynamic exported symbol-name sets match exactly (10,280 / 10,208 / 10,212 / 10,253 symbols for `libopenvpn.so` on arm64-v8a / armeabi-v7a / x86 / x86_64; five symbols for each `libovpnutil.so`; no dynamic exports for the executable target).
+- `libovpnexec.so` is an ELF PIE executable despite its historical `.so` filename; its dynamic dependency list matches the baseline.
+
+### 19.2 Important output-size/debug finding
+
+The rebuilt files are substantially larger than the checked-in baseline. Direct ELF section inspection of the rebuilt files found retained `.debug_*`, `.symtab`, and `.strtab` sections. The current experiment has therefore not yet established a packaging-equivalent stripped output. This likely explains a material portion of the size difference, but it must be verified rather than assumed.
+
+The next build iteration must preserve the current unstripped outputs as audit evidence while also producing separate stripped candidates using the pinned NDK `llvm-strip`. Compare stripped candidate sizes, SHA-256, ELF metadata, and exported dynamic symbols to baseline. Do not replace baseline files even if the stripped candidates appear equivalent.
+
+### 19.3 Reproducibility and acceptance status
+
+One successful build proves that the pinned source graph and toolchain can compile the selected OVPN2 targets for all four ABIs. It does **not** prove byte-for-byte reproducibility, source-to-binary provenance of the historical baseline, runtime correctness, or permission to integrate.
+
+A second clean build with the same source pins and toolchain is required. Its output hashes must be compared against the first build. If hashes differ, inspect build paths, timestamps, generated files, compiler/linker flags, build IDs, and other nondeterministic inputs.
+
+No production JNI binary, runtime wiring, or `main` / SoftEther branch was changed by this experiment.
