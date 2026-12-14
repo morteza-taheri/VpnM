@@ -46,19 +46,6 @@ internal enum class OfficialSoftEtherLifecycleState {
  * be cleared, the coordinator retains the remaining callback registrations
  * and their backing objects. It never trades a leak for a possible use-after-free.
  */
-/**
- * Process-wide native ownership contract. Implementations must bind one exclusive
- * lease to this coordinator instance. A lease is released only after native workers
- * have joined AND callback registrations have been cleared.
- */
-internal interface OfficialSoftEtherProcessLease {
-    fun acquire(): Boolean
-    fun markNativeEntered()
-    fun markConnected()
-    fun markTeardownRequested()
-    fun confirmTeardown(): Boolean
-}
-
 internal class OfficialSoftEtherLifecycleCoordinator(
     private val operations: OfficialSoftEtherLifecycleOperations,
     private val processLease: OfficialSoftEtherProcessLease
