@@ -56,4 +56,21 @@ class SstpNetworkResolverPolicyTest {
         assertNull(parseSstpDnsJson("""{"Answer":[{"type":1,"data":"8.8.8.8"}]}"""))
         assertNull(parseSstpDnsJson("""{"Status":true,"Answer":[{"type":1,"data":"8.8.8.8"}]}"""))
     }
+    @Test
+    fun dohReadTimeoutIsBoundedByAbsoluteDeadline() {
+        assertEquals(4_000, remainingSstpDohTimeoutMillis(10_000_000_000L, 0L))
+        assertEquals(1_500, remainingSstpDohTimeoutMillis(10_000_000_000L, 8_500_000_000L))
+        assertEquals(1, remainingSstpDohTimeoutMillis(10_000_000_000L, 9_999_999_999L))
+    }
+
+    @Test
+    fun dohReadTimeoutFailsAfterAbsoluteDeadline() {
+        try {
+            remainingSstpDohTimeoutMillis(10_000_000_000L, 10_000_000_000L)
+            throw AssertionError("Expected SocketTimeoutException")
+        } catch (_: java.net.SocketTimeoutException) {
+            // Expected: no additional read may start after the total deadline.
+        }
+    }
+
 }
