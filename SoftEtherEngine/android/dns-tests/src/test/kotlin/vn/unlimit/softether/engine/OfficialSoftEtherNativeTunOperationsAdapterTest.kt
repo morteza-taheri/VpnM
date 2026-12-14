@@ -9,19 +9,25 @@ class OfficialSoftEtherNativeTunOperationsAdapterTest {
     private class FakeNativeApi(
         private val calls: MutableList<String>,
         var failDisconnectOnce: Boolean = false,
-        var attachResult: Boolean = true
+        var attachResult: Boolean = true,
+        var disconnectResult: Boolean = true
     ) : OfficialSoftEtherNativeTunApi {
         override fun setTunFd(handle: Long, fd: Int): Boolean {
             calls += "native-attach:$handle:$fd"
             return attachResult
         }
 
-        override fun disconnect(handle: Long) {
+        override fun disconnect(handle: Long): Boolean {
             calls += "native-disconnect:$handle"
             if (failDisconnectOnce) {
                 failDisconnectOnce = false
                 error("simulated JNI disconnect failure")
             }
+            if (!disconnectResult) {
+                disconnectResult = true
+                return false
+            }
+            return true
         }
     }
 
@@ -80,6 +86,28 @@ class OfficialSoftEtherNativeTunOperationsAdapterTest {
     }
 
     @Test
+    fun nativeDisconnectFalseRetainsTunUntilConfirmedRetry() {
+        val calls = mutableListOf<String>()
+        val adapter = OfficialSoftEtherNativeTunOperationsAdapter(
+            currentTunFd = { 78 },
+            nativeApi = FakeNativeApi(calls, disconnectResult = false),
+            releaseServiceTun = { calls += "service-release"; true }
+        )
+        val coordinator = OfficialSoftEtherTunCoordinator(adapter)
+
+        assertTrue(coordinator.onSessionStarted(26))
+        assertTrue(coordinator.attachTun(78))
+        assertFalse(coordinator.stop())
+        assertEquals(listOf("native-attach:26:78", "native-disconnect:26"), calls)
+
+        assertTrue(coordinator.stop())
+        assertEquals(
+            listOf("native-attach:26:78", "native-disconnect:26", "native-disconnect:26", "service-release"),
+            calls
+        )
+    }
+
+    @Test
     fun nativeDisconnectExceptionRetainsAttachmentUntilRetrySucceeds() {
         val calls = mutableListOf<String>()
         val adapter = OfficialSoftEtherNativeTunOperationsAdapter(
@@ -120,8 +148,9 @@ class OfficialSoftEtherNativeTunOperationsAdapterTest {
                 calls += "native-attach:$handle:$fd"
                 error("simulated partial JNI attach failure")
             }
-            override fun disconnect(handle: Long) {
+            override fun disconnect(handle: Long): Boolean {
                 calls += "native-disconnect:$handle"
+                return true
             }
         }
         val adapter = OfficialSoftEtherNativeTunOperationsAdapter(
