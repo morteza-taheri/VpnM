@@ -33,7 +33,10 @@ internal interface OfficialSoftEtherNativeSessionLifecycle {
 internal class OfficialSoftEtherAndroidSessionOwner(
     service: Service,
     private val selectedNetworkProvider: () -> Network?,
-    private val nativeSession: OfficialSoftEtherNativeSessionLifecycle
+    private val nativeSession: OfficialSoftEtherNativeSessionLifecycle,
+    // No default is intentional: a real owner must be composed with the process-wide
+    // strict lease adapter; the no-op lease is reserved for isolated coordinator tests.
+    private val processLease: OfficialSoftEtherProcessLease
 ) {
     private var dnsNetworkState = ScopedDnsNetworkState()
     private var dnsDelegate = NetworkScopedDnsResolver(dnsNetworkState)
@@ -67,7 +70,8 @@ internal class OfficialSoftEtherAndroidSessionOwner(
 
             override fun clearSocketProtection(): Boolean =
                 socketProtector.clearAfterNativeWorkersStopped()
-        }
+        },
+        processLease
     )
 
     /** Install callbacks and start only when a validated physical network is available. */

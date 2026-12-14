@@ -124,8 +124,15 @@ internal class OfficialSoftEtherLifecycleCoordinator(
         }
         dnsInstalled = true
 
+        if (!safe { processLease.markNativeEntered(); true }) {
+            state = if (releaseLeaseAfterCleanFailure()) {
+                OfficialSoftEtherLifecycleState.FAILED
+            } else {
+                OfficialSoftEtherLifecycleState.FAILED_RETAINED
+            }
+            return@synchronized false
+        }
         nativeStartAttempted = true
-        safe { processLease.markNativeEntered(); true }
         if (!safe { operations.startNativeSession() }) {
             safe { processLease.markTeardownRequested(); teardownMarked = true; true }
             state = OfficialSoftEtherLifecycleState.STOPPING
@@ -137,7 +144,16 @@ internal class OfficialSoftEtherLifecycleCoordinator(
             return@synchronized false
         }
 
-        safe { processLease.markConnected(); true }
+        if (!safe { processLease.markConnected(); true }) {
+            safe { processLease.markTeardownRequested(); teardownMarked = true; true }
+            state = OfficialSoftEtherLifecycleState.STOPPING
+            state = if (stopJoinAndClear() && releaseProcessLease()) {
+                OfficialSoftEtherLifecycleState.FAILED
+            } else {
+                OfficialSoftEtherLifecycleState.FAILED_RETAINED
+            }
+            return@synchronized false
+        }
         state = OfficialSoftEtherLifecycleState.RUNNING
         true
     }
