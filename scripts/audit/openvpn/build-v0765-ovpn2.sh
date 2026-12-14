@@ -200,11 +200,11 @@ for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
             # Compare ABI identity and runtime dependency contract.
             {
                 "$READELF" -h "$baseline" | grep -E 'Class:|Data:|Type:|Machine:'
-                "$READELF" -d "$baseline" | grep -E '\\(NEEDED\\)|\\(SONAME\\)' | sed -E 's/^[[:space:]]*//'
+                "$READELF" -d "$baseline" | grep -E '\(NEEDED\)|\(SONAME\)' | sed -E 's/^[[:space:]]*//'
             } > "$TMP_COMPARE/base.elf"
             {
                 "$READELF" -h "$candidate" | grep -E 'Class:|Data:|Type:|Machine:'
-                "$READELF" -d "$candidate" | grep -E '\\(NEEDED\\)|\\(SONAME\\)' | sed -E 's/^[[:space:]]*//'
+                "$READELF" -d "$candidate" | grep -E '\(NEEDED\)|\(SONAME\)' | sed -E 's/^[[:space:]]*//'
             } > "$TMP_COMPARE/candidate.elf"
             if diff -u "$TMP_COMPARE/base.elf" "$TMP_COMPARE/candidate.elf" > "$TMP_COMPARE/elf.diff"; then
                 echo "ELF_ABI_AND_DEPENDENCIES=PASS"
