@@ -139,10 +139,34 @@
       "note": "The two ZIP container digests differ; all extracted native binary outputs match byte-for-byte."
     },
     "stripped_candidates": {
-      "status": "PENDING",
-      "script_commit": "61b0a5a8d5e3e77eab362291f6df0423ca52661e",
-      "workflow_run": 49260688292,
-      "method": "Separate llvm-strip --strip-unneeded copies; original unstripped outputs retained; no production jniLibs writes."
+      "status": "PASS_STATIC_COMPARISON",
+      "script_commit": "0349a4e24157b5f9c55040aafc65f04d9b22776f",
+      "workflow_run": 49289357697,
+      "artifact_id": 16751962158,
+      "artifact_name": "openvpn-v0765-ovpn2-native-audit",
+      "artifact_size_bytes": 49109630,
+      "artifact_sha256": "55bc53ad40e22cffcab0c77365dd46c61067fbbca98ab8c85f9efb6a5f3b93c3",
+      "abis": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "compared_native_object_pairs": 12,
+      "dynamic_symbol_identity": "PASS for all 12 pairs; compare normalized symbol type/name, not addresses",
+      "elf_identity_and_dependencies": "PASS for all 12 pairs; class, machine, SONAME where present, and ordered DT_NEEDED",
+      "debug_and_symbol_sections": "PASS; stripped candidates have no .debug_*, .symtab, or .strtab sections",
+      "pie_executable": "PASS; libovpnexec.so remains ELF PIE",
+      "size_parity": "NOT_MET; libopenvpn.so remains 0.55% to 4.83% larger than baseline across four ABIs",
+      "production_jniLibs_modified": false,
+      "note": "Static comparison only. No runtime/device equivalence or production replacement approval."
+    },
+    "latest_stripped_artifact": {
+      "workflow_run_id": 49289357697,
+      "commit": "0349a4e24157b5f9c55040aafc65f04d9b22776f",
+      "artifact_id": 16751962158,
+      "artifact_sha256": "55bc53ad40e22cffcab0c77365dd46c61067fbbca98ab8c85f9efb6a5f3b93c3",
+      "artifact_size_bytes": 49109630
     }
   }
 }
