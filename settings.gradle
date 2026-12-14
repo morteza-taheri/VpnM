@@ -14,3 +14,5 @@ include ':app'
 include ':sstpClient'
 include ':SoftEtherClient'
 include ':routingCore'
+include ':softEtherLeaseContract'
+project(':softEtherLeaseContract').projectDir = file('SoftEtherEngine/android/lease-contract')
