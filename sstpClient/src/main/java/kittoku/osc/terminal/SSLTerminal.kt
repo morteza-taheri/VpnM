@@ -388,6 +388,17 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
             runCatching { transportSocket.close() }
             throw kotlinx.coroutines.CancellationException("TLS terminal was closed before socket setup")
         }
+        // Bind the transport to the exact physical Network that performed
+        // bootstrap DNS/DoH. If that network disappeared, fail this attempt
+        // rather than silently dialing the resolved IP over another interface.
+        bridge.service.bootstrapNetwork?.let { network ->
+            try {
+                network.bindSocket(transportSocket)
+            } catch (error: java.io.IOException) {
+                runCatching { transportSocket.close() }
+                throw java.io.IOException("Selected underlying network is no longer available", error)
+            }
+        }
         setupPhase = "VPN_SOCKET_PROTECT"
         if (!bridge.service.protect(transportSocket)) {
             synchronized(this) {
