@@ -106,6 +106,7 @@ class SstpVpnService : VpnService() {
     private var lastPublishedAtMs = 0L
 
     private var jobReconnect: Job? = null
+    private var bootstrapJob: Job? = null
 
     companion object {
         private const val STATS_INTERVAL_MS = 1000L
@@ -346,6 +347,8 @@ class SstpVpnService : VpnService() {
                 bootstrapResolvedIp = ""
                 bootstrapNetwork = null
                 bootstrapProxyResolvedIp = ""
+                bootstrapJob?.cancel()
+                bootstrapJob = null
                 mWasConnected = false
                 currentConnectedIp = ""
                 prefs.edit()
@@ -369,7 +372,7 @@ class SstpVpnService : VpnService() {
                 // Bootstrap DNS belongs to the service boundary. Wait for the
                 // previous SSTP controller's sockets/TUN to be released before
                 // selecting a physical network and resolving the next hostname.
-                scope.launch {
+                bootstrapJob = scope.launch {
                     runCatching { previousTeardown?.join() }
                     if (sessionGeneration.get() != generation) return@launch
                     val resolver = SstpNetworkResolver(this@SstpVpnService)
@@ -401,7 +404,9 @@ class SstpVpnService : VpnService() {
             }
 
             else -> {
-                // ensure that reconnection has been completely canceled or done
+                // ensure that reconnection/bootstrap work has been canceled or done
+                bootstrapJob?.cancel()
+                bootstrapJob = null
                 runBlocking { jobReconnect?.cancelAndJoin() }
 
                 controller?.disconnect()
@@ -480,7 +485,8 @@ class SstpVpnService : VpnService() {
         bootstrapResolvedIp = ""
         bootstrapNetwork = null
         bootstrapProxyResolvedIp = ""
-        scope.launch {
+        bootstrapJob?.cancel()
+        bootstrapJob = scope.launch {
             val resolver = SstpNetworkResolver(this@SstpVpnService)
             val proxyEnabled = getBooleanPrefValue(OscPrefKey.PROXY_DO_USE_PROXY, prefs)
             val hostname = getStringPrefValue(OscPrefKey.HOME_HOSTNAME, prefs)
