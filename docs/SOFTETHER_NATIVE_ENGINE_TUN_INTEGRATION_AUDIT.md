@@ -306,3 +306,17 @@ Required correction before service composition:
 The consumer POC currently declares `NativeSessionProbeService`, an ordinary Android `Service` used only to expose a loopback callback counter. Its manifest does not declare a `VpnService`, VPN service permission, or foreground VPN service type. The real-server instrumentation test explicitly documents that it does not establish TUN. Thus the successful instrumentation APK compilation must not be described as VpnService/TUN integration.
 
 The next implementation checkpoint is the cancellation-safe lifecycle transition and its tests. After that, build a dedicated test-only `VpnService` host in the isolated official-runtime module, with its own explicit test package and strict lease, and exercise negotiated address → `Builder.establish()` → borrowed FD attach → worker-join-before-close. Keep the existing production `SoftEtherVpnService`, production source sets, and `main` unchanged until real-device bidirectional traffic tests pass.
+
+
+### Cancellation-signal implementation checkpoint
+
+The first corrective implementation is now on this branch:
+
+- `OfficialSoftEtherNativeSessionLifecycle` exposes `prepareForStart()` and a non-blocking `requestCancellation()`.
+- `OfficialSoftEtherAndroidSessionOwner.stop()` raises the cancellation signal before entering the coordinator's serialized stop path. The signal does not acquire the native-session monitor.
+- `OfficialSoftEtherNativeSessionLifecycleImpl` stores the signal in an `AtomicBoolean`, checks it before native startup, after CFG creation, immediately after publishing the native handle, and during each status-poll iteration.
+- The cancellation flag is reset only when the owner has admitted a fresh start. A cancelled or partially initialized attempt still follows the normal coordinator cleanup sequence; no callback, TUN, runtime, or process lease is released by the signal itself.
+
+Implementation commits: `99e41683834e7ccfc52a24d8e3a98c82bf9f582f` and `8e076e15d631d99b052bd8b23a07056101c7186b`.
+
+CI for the latest commit is currently running: Android CI is pending allocation, while the official JNI build and API 24/API 29 compatibility probes are in progress. The cancellation change is **not certified yet**. The current JNI `nativeConnect` call itself remains synchronous; cancellation is observed as soon as that call returns, and a returned handle is retained for ordinary disconnect/join cleanup. A future native-level interrupt would be needed to abort a `nativeConnect` implementation that itself blocks for a long time.
