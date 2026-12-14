@@ -315,3 +315,24 @@ The first workflow run is in progress at the time of this update:
 - Workflow: `OpenVPN native audit (v0.7.65)`
 
 This workflow has not yet established a successful build. Its result and any compiler/CMake failures must be reviewed before treating the script or native source integration as accepted.
+
+
+## 17. VpnLib Java/Kotlin source provenance comparison
+
+A path-and-Git-blob comparison was completed between VpnM baseline `vpnLib/src/main/java` and upstream `ics-openvpn v0.7.65` at `ee574f6ff65703e09c1a1f6c2d9243d7940f3f8d`.
+
+| Result | Count |
+|---|---:|
+| VpnM Java/Kotlin files inspected | 45 |
+| Byte-identical to upstream at the same relative path | 27 |
+| Same relative path, modified from upstream | 15 |
+| No matching upstream path | 3 |
+
+All 15 sampled modified upstream-matched files retain the GPLv2-with-additional-terms header. The inspected `OrbotHelper.java` also contains Apache-2.0 notices for portions of that file; those notices must remain. The three unmatched files are:
+- `de/blinkt/openvpn/core/ProfileEncryption.kt` — explicitly carries the GPLv2-with-additional-terms header.
+- `de/blinkt/openvpn/utils/PropertiesService.java` — no explicit copyright/license header found in the inspected file prefix; origin and license remain unresolved.
+- `de/blinkt/openvpn/utils/TotalTraffic.java` — no explicit copyright/license header found in the inspected file prefix; origin and license remain unresolved.
+
+A machine-readable inventory with exact Git blob IDs for all 45 files is stored at `docs/audits/vpnlib-java-provenance.json`. This establishes that the GPLv3 top-level `vpnLib/LICENSE` does not accurately describe the provenance notices present in the copied upstream source. The discrepancy is substantive: 42 files map to upstream v0.7.65, including 27 byte-identical files and 15 modified files, and their headers point to GPLv2 with additional terms.
+
+Do not replace the top-level license file as a cosmetic fix. Before release, determine the actual licensing of the combined module, retain upstream `doc/LICENSE.txt`, provide corresponding source and required notices, resolve the two unmarked extra files, and review all bundled native and third-party components. This remains a release blocker, not a build blocker.
