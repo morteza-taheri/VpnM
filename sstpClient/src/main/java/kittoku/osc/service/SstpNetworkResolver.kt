@@ -6,6 +6,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
@@ -134,6 +135,9 @@ internal class SstpNetworkResolver(context: Context) {
                 requestMethod = "GET"
                 instanceFollowRedirects = false
                 setRequestProperty("Accept", "application/dns-json")
+            }
+            coroutineContext[Job]?.invokeOnCompletion { cause ->
+                if (cause is CancellationException) runCatching { connection?.disconnect() }
             }
             if (connection.responseCode !in 200..299) return null
             BufferedInputStream(connection.inputStream).use { input ->
