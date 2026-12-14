@@ -147,3 +147,17 @@ The patch is applied only in the isolated official JNI CI workspace; the pinned 
 ## 10. Process-wide ownership requirement
 
 The existing app already has `NativeLifetimeRegistry.process`, a process-wide, fail-closed reservation used by the legacy SoftEther `ConnectionController` to prevent overlapping native operations. The official engine must acquire the same registry before its first Cedar/Mayaqua or session JNI call and retain that lease through confirmed `nativeDisconnect` completion. It must not create a second independent native slot: otherwise a legacy attempt and the official engine could overlap even though each controller is internally serialized. The official owner must release the shared lease only after its exact native handle has returned a confirmed disconnect result and callback/TUN cleanup has completed. A timeout is not release evidence.
+
+
+## 11. Shared process lease must be strict for the official runtime
+
+The existing `NativeLifetimeRegistry.process` is the correct shared admission point, but its legacy `tryAcquire()` intentionally has two recovery soft-bounds (CONNECTING and TEARDOWN). Those bounds may release an unresolved legacy attempt after a long timeout because the legacy engine otherwise becomes permanently unusable. That policy is **not** safe for the official Cedar/Mayaqua owner: native callbacks, VLan/IPv6 threads, or process-global state may still be live after a Kotlin deadline.
+
+A strict lease path has therefore been added to the same registry:
+
+- `tryAcquireStrict()` refuses every existing owner, including a legacy owner that has crossed a legacy soft-bound; only confirmed teardown permits transfer to the official engine.
+- While a strict lease is active, legacy `tryAcquire()`, explicit stale-teardown reclamation, and lease-less legacy teardown cannot evict it.
+- The strict lease is released only by its own `confirmTeardown(lease)` after the official native disconnect has positively confirmed all worker joins and cleanup.
+- Legacy acquisition/recovery semantics remain unchanged for non-strict leases.
+
+The new registry tests exercise strict-vs-legacy admission in both directions, both timeout phases, explicit reclamation, and lease-less release. The official session owner is still not wired to this lease; that remains a required integration step before any service-level rollout.
