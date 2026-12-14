@@ -59,6 +59,8 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
             calls += "clear-socket"
             return socketClear
         }
+
+        override fun releaseNativeRuntime(): Boolean = true
     }
 
     @Test fun successfulStartAndStopUseStrictLifetimeOrder() {
@@ -233,6 +235,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
                 calls += "clear-socket"
                 return true
             }
+            override fun releaseNativeRuntime(): Boolean = true
         }
         val coordinator = createCoordinator(ops)
         val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
@@ -336,6 +339,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
             override fun stopAndJoinNativeWorkers(): Boolean { events += "stop-join"; return true }
             override fun clearDnsResolver(): Boolean { events += "clear-dns"; return true }
             override fun clearSocketProtection(): Boolean { events += "clear-socket"; return true }
+            override fun releaseNativeRuntime(): Boolean { events += "release-runtime"; return true }
         }
         val coordinator = createCoordinator(ops, lease)
 
@@ -346,10 +350,51 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
                 "lease-acquire",
                 "install-socket", "install-dns",
                 "lease-native-entered", "start-native", "lease-connected",
-                "lease-teardown", "stop-join", "clear-dns", "clear-socket",
+                "lease-teardown", "stop-join", "clear-dns", "clear-socket", "release-runtime",
                 "lease-confirm"
             ),
             events
+        )
+    }
+
+
+    @Test fun failedRuntimeReleaseRetainsStrictLeaseAndRetriesAfterCallbacksAreCleared() {
+        val ops = object : OfficialSoftEtherLifecycleOperations {
+            val calls = mutableListOf<String>()
+            var releaseAttempts = 0
+            override fun installSocketProtection() = true
+            override fun installDnsResolver() = true
+            override fun startNativeSession() = true
+            override fun stopAndJoinNativeWorkers(): Boolean { calls += "stop-join"; return true }
+            override fun clearDnsResolver(): Boolean { calls += "clear-dns"; return true }
+            override fun clearSocketProtection(): Boolean { calls += "clear-socket"; return true }
+            override fun releaseNativeRuntime(): Boolean {
+                calls += "release-runtime"
+                return ++releaseAttempts > 1
+            }
+        }
+        var leaseConfirmations = 0
+        val lease = object : OfficialSoftEtherProcessLease {
+            override fun acquire() = true
+            override fun markNativeEntered() = Unit
+            override fun markConnected() = Unit
+            override fun markTeardownRequested() = Unit
+            override fun confirmTeardown(): Boolean { leaseConfirmations++; return true }
+        }
+        val coordinator = createCoordinator(ops, lease)
+
+        assertTrue(coordinator.start())
+        assertFalse(coordinator.stop())
+        assertEquals(OfficialSoftEtherLifecycleState.FAILED_RETAINED, coordinator.state)
+        assertEquals(0, leaseConfirmations)
+        assertEquals(listOf("stop-join", "clear-dns", "clear-socket", "release-runtime"), ops.calls)
+
+        assertTrue(coordinator.stop())
+        assertEquals(OfficialSoftEtherLifecycleState.STOPPED, coordinator.state)
+        assertEquals(1, leaseConfirmations)
+        assertEquals(
+            listOf("stop-join", "clear-dns", "clear-socket", "release-runtime", "release-runtime"),
+            ops.calls
         )
     }
 
