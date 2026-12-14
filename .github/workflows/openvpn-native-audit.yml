@@ -61,6 +61,12 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
           name: openvpn-v0765-ovpn2-native-audit
-          path: build/audits/openvpn-v0.7.65/
+          path: |
+            build/audits/openvpn-v0.7.65/artifacts/
+            build/audits/openvpn-v0.7.65/baseline/
+            build/audits/openvpn-v0.7.65/stripped/
+            build/audits/openvpn-v0.7.65/toolchain-and-source.txt
+            build/audits/openvpn-v0.7.65/build/*/build.log
+            build/audits/openvpn-v0.7.65/build/*/configure.log
           if-no-files-found: warn
           retention-days: 14
