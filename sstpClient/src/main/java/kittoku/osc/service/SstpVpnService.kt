@@ -10,6 +10,9 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.net.Network
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -107,6 +110,25 @@ class SstpVpnService : VpnService() {
 
     private var jobReconnect: Job? = null
     private var bootstrapJob: Job? = null
+    private val networkRecoveryPending = java.util.concurrent.atomic.AtomicBoolean(false)
+    private var networkCallbackRegistered = false
+
+    private val underlyingNetworkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onLost(network: Network) {
+            handleUnderlyingNetworkUnavailable(network, "lost")
+        }
+
+        override fun onCapabilitiesChanged(
+            network: Network,
+            networkCapabilities: NetworkCapabilities,
+        ) {
+            if (!networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+                !networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            ) {
+                handleUnderlyingNetworkUnavailable(network, "capabilities changed")
+            }
+        }
+    }
 
     companion object {
         private const val STATS_INTERVAL_MS = 1000L
@@ -318,6 +340,44 @@ class SstpVpnService : VpnService() {
         prefs.registerOnSharedPreferenceChangeListener(listener)
 
         scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
+        registerUnderlyingNetworkCallback()
+    }
+
+    private fun registerUnderlyingNetworkCallback() {
+        val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val request = android.net.NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+            .build()
+        try {
+            connectivity.registerNetworkCallback(request, underlyingNetworkCallback)
+            networkCallbackRegistered = true
+        } catch (error: RuntimeException) {
+            Log.w("SstpVpnService", "Unable to register physical-network callback", error)
+        }
+    }
+
+    private fun unregisterUnderlyingNetworkCallback() {
+        if (!networkCallbackRegistered) return
+        val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        runCatching { connectivity.unregisterNetworkCallback(underlyingNetworkCallback) }
+            .onFailure { Log.w("SstpVpnService", "Unable to unregister physical-network callback", it) }
+        networkCallbackRegistered = false
+    }
+
+    private fun handleUnderlyingNetworkUnavailable(network: Network, reason: String) {
+        if (bootstrapNetwork != network) return
+        scope.launch {
+            if (bootstrapNetwork != network || !wasConnectedInCurrentSession()) return@launch
+            if (!networkRecoveryPending.compareAndSet(false, true)) return@launch
+            val activeController = controller
+            if (activeController == null) {
+                networkRecoveryPending.set(false)
+                return@launch
+            }
+            Log.w("SstpVpnService", "Selected SSTP underlying network $reason; requesting controlled reconnect")
+            activeController.kill(true, null)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -347,6 +407,7 @@ class SstpVpnService : VpnService() {
                 bootstrapResolvedIp = ""
                 bootstrapNetwork = null
                 bootstrapProxyResolvedIp = ""
+                networkRecoveryPending.set(false)
                 bootstrapJob?.cancel()
                 bootstrapJob = null
                 mWasConnected = false
@@ -532,6 +593,7 @@ class SstpVpnService : VpnService() {
         bootstrapResolvedIp = resolvedIp
         bootstrapProxyResolvedIp = proxyResolvedIp
         bootstrapNetwork = network
+        networkRecoveryPending.set(false)
         initializeClient(expectedGeneration)
     }
 
@@ -857,6 +919,10 @@ class SstpVpnService : VpnService() {
         // late callback from this Controller must not schedule a reconnect or
         // stop a subsequently recreated service session.
         beginSessionGeneration()
+        unregisterUnderlyingNetworkCallback()
+        networkRecoveryPending.set(false)
+        bootstrapJob?.cancel()
+        bootstrapJob = null
 
         controller?.kill(false, null)
         controller = null
