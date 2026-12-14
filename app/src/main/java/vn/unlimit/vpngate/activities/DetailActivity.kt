@@ -995,7 +995,7 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
                 putString(OscPrefKey.HOME_HOSTNAME.toString(), connection.calculateHostName)
                 putString(
                     OscPrefKey.HOME_COUNTRY.toString(),
-                    connection.countryShort!!.uppercase(),
+                    connection.countryShort?.uppercase().orEmpty(),
                 )
                 putString(OscPrefKey.HOME_SERVER_NAME.toString(), connection.getName(false))
                 putString(OscPrefKey.HOME_USERNAME.toString(), "vpn")
