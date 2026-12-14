@@ -24,6 +24,7 @@ need ninja
 need java
 need sha256sum
 need uname
+need python3
 
 actual_upstream="$(git -C "$UPSTREAM" rev-parse HEAD)"
 [[ "$actual_upstream" == "$EXPECTED_UPSTREAM" ]] || die "Upstream checkout is $actual_upstream, expected $EXPECTED_UPSTREAM."
