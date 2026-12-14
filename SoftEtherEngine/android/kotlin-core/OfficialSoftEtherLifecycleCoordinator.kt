@@ -29,6 +29,9 @@ internal interface OfficialSoftEtherLifecycleOperations {
 
     /** Clear socket callback and release its JNI/service ownership. */
     fun clearSocketProtection(): Boolean
+
+    /** Release process-global Cedar/Mayaqua only after workers and callback gates are gone. */
+    fun releaseNativeRuntime(): Boolean
 }
 
 internal enum class OfficialSoftEtherLifecycleState {
@@ -61,6 +64,7 @@ internal class OfficialSoftEtherLifecycleCoordinator(
     private var socketInstalled = false
     private var dnsInstalled = false
     private var nativeStartAttempted = false
+    private var nativeRuntimeReleasePending = false
     private var processLeaseHeld = false
     private var teardownMarked = false
 
@@ -113,6 +117,9 @@ internal class OfficialSoftEtherLifecycleCoordinator(
             }
             return@synchronized false
         }
+        // Initialization may partially enter Cedar/Mayaqua even if start returns false
+        // or throws. Require an explicit runtime-release barrier during cleanup.
+        nativeRuntimeReleasePending = true
         nativeStartAttempted = true
         if (!safe { operations.startNativeSession() }) {
             safe { processLease.markTeardownRequested(); teardownMarked = true; true }
@@ -173,7 +180,7 @@ internal class OfficialSoftEtherLifecycleCoordinator(
             nativeStartAttempted = false
         }
 
-        if (!clearCallbacksAfterWorkersStopped()) {
+        if (!clearCallbacksAfterWorkersStopped() || !releaseNativeRuntime()) {
             state = OfficialSoftEtherLifecycleState.FAILED_RETAINED
             return@synchronized false
         }
@@ -187,7 +194,15 @@ internal class OfficialSoftEtherLifecycleCoordinator(
     }
 
     private fun releaseLeaseAfterCleanFailure(): Boolean =
-        clearCallbacksAfterWorkersStopped() && releaseProcessLease()
+        clearCallbacksAfterWorkersStopped() && releaseNativeRuntime() && releaseProcessLease()
+
+    /** Must run after all callback gates have cleared; false retains the strict lease. */
+    private fun releaseNativeRuntime(): Boolean {
+        if (!nativeRuntimeReleasePending) return true
+        if (!safe { operations.releaseNativeRuntime() }) return false
+        nativeRuntimeReleasePending = false
+        return true
+    }
 
     private fun releaseProcessLease(): Boolean {
         if (!processLeaseHeld) return true
@@ -202,7 +217,7 @@ internal class OfficialSoftEtherLifecycleCoordinator(
             if (!safe { operations.stopAndJoinNativeWorkers() }) return false
             nativeStartAttempted = false
         }
-        return clearCallbacksAfterWorkersStopped()
+        return clearCallbacksAfterWorkersStopped() && releaseNativeRuntime()
     }
 
     /** Caller must have stopped/joined native workers before reaching here. */
