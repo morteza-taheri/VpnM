@@ -1,5 +1,6 @@
-import vn.unlimit.softether.contract.OfficialSoftEtherProcessLease
 package vn.unlimit.softether.engine
+
+import vn.unlimit.softether.contract.OfficialSoftEtherProcessLease
 
 import android.app.Service
 import android.net.Network
