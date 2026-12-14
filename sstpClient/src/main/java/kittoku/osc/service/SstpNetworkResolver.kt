@@ -26,6 +26,8 @@ import kotlin.coroutines.coroutineContext
  * physical network cannot be selected, resolution fails closed and the caller
  * may retain the stack's legacy hostname path.
  */
+internal data class SstpResolvedEndpoint(val address: String, val network: Network)
+
 internal class SstpNetworkResolver(context: Context) {
     private val connectivity = context.applicationContext
         .getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
@@ -35,7 +37,7 @@ internal class SstpNetworkResolver(context: Context) {
         "https://dns.google/resolve",
     )
 
-    suspend fun resolve(hostname: String): String? = withContext(Dispatchers.IO) {
+    suspend fun resolve(hostname: String): SstpResolvedEndpoint? = withContext(Dispatchers.IO) {
         val host = hostname.trim()
         if (host.isEmpty() || isIpLiteral(host)) return@withContext null
         val network = selectUnderlyingNetwork() ?: return@withContext null
@@ -44,18 +46,18 @@ internal class SstpNetworkResolver(context: Context) {
         val system = runCatching {
             network.getAllByName(host).firstOrNull(::isGlobalIpv4)?.hostAddress
         }.getOrNull()
-        if (system != null) return@withContext system
+        if (system != null) return@withContext SstpResolvedEndpoint(system, network)
 
         for (endpoint in endpoints) {
             coroutineContext.ensureActive()
             val encoded = URLEncoder.encode(host, Charsets.UTF_8.name())
             val body = networkGet(network, "$endpoint?name=$encoded&type=A") ?: continue
-            parseDnsJson(body)?.let { return@withContext it }
+            parseDnsJson(body)?.let { return@withContext SstpResolvedEndpoint(it, network) }
         }
         null
     }
 
-    private fun selectUnderlyingNetwork(): Network? {
+    fun selectUnderlyingNetwork(): Network? {
         val candidates = connectivity.allNetworks.mapNotNull { network ->
             val caps = connectivity.getNetworkCapabilities(network) ?: return@mapNotNull null
             if (!caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
