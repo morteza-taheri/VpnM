@@ -16,6 +16,9 @@ internal interface OfficialSoftEtherNativeSessionLifecycle {
     /** May partially start native workers even when it returns false. */
     fun start(): Boolean
 
+    /** Attach the currently owned service TUN descriptor after native configuration. */
+    fun attachTunFd(fd: Int): Boolean
+
     /** Stop the native session and join every DNS/socket callback-capable worker. */
     fun stopAndJoinWorkers(): Boolean
 
@@ -43,6 +46,7 @@ internal class OfficialSoftEtherAndroidSessionOwner(
     // strict lease adapter; the no-op lease is reserved for isolated coordinator tests.
     private val processLease: OfficialSoftEtherProcessLease,
     // Must release only this session's descriptor via TunOwnershipCoordinator.
+    private val currentServiceTunFd: () -> Int?,
     private val releaseServiceTun: () -> Boolean
 ) {
     private var dnsNetworkState = ScopedDnsNetworkState()
@@ -137,6 +141,19 @@ internal class OfficialSoftEtherAndroidSessionOwner(
                 updateSelectedPhysicalNetwork(network)
             else -> Unit
         }
+    }
+
+    /**
+     * Attach only the exact descriptor still owned by this service/session.
+     * On false, the caller must stop this owner; native attachment may have
+     * partially published the FD and teardown will join workers before release.
+     */
+    @Synchronized
+    fun attachTunFd(fd: Int): Boolean {
+        if (lifecycle.state != OfficialSoftEtherLifecycleState.RUNNING || fd < 0) return false
+        val current = try { currentServiceTunFd() } catch (_: Throwable) { null }
+        if (current == null || current != fd) return false
+        return nativeSession.attachTunFd(fd)
     }
 
     /** Returns false while native workers or callback ownership remain unresolved. */
