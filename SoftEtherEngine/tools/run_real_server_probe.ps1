@@ -29,6 +29,7 @@ function Invoke-Adb {
 $plainPassword = $null
 $passwordPointer = [IntPtr]::Zero
 $secretFileName = "vpnm-real-server-password.tmp"
+$scriptExitCode = 0
 
 function Send-SecretToAppPrivateFile {
     param([string]$PackageName, [string]$FileName, [string]$Secret)
@@ -160,16 +161,15 @@ try {
         $logcatText -notmatch "REAL_SERVER_SESSION_TEARDOWN_PASS") {
         Write-Host "FAIL: real-server integration did not reach every required PASS marker." -ForegroundColor Red
         Write-Host "Full instrumentation output and logcat: $logFile"
-        exit 1
+        $scriptExitCode = 1
+    } else {
+        Write-Host "PASS: real SoftEther authentication, IPv4 configuration and native teardown." -ForegroundColor Green
+        Write-Host "Result log: $logFile"
     }
-
-    Write-Host "PASS: real SoftEther authentication, IPv4 configuration and native teardown." -ForegroundColor Green
-    Write-Host "Result log: $logFile"
-    exit 0
 }
 catch {
     Write-Error $_
-    exit 1
+    $scriptExitCode = 1
 }
 finally {
     if ($secretFileName -and $package -and (Get-Command adb -ErrorAction SilentlyContinue)) {
@@ -180,3 +180,4 @@ finally {
     }
     $plainPassword = $null
 }
+exit $scriptExitCode
