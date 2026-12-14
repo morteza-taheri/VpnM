@@ -1,0 +1,127 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# Isolated OpenVPN 2 reconstruction only. Never writes to vpnLib/src/main/jniLibs.
+ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
+UPSTREAM="$ROOT/third_party/openvpn-upstream-v0.7.65"
+EXPECTED_UPSTREAM="ee574f6ff65703e09c1a1f6c2d9243d7940f3f8d"
+EXPECTED_NDK="30.0.14904198"
+EXPECTED_CMAKE="3.31.6"
+EXPECTED_NINJA="1.12.1"
+NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
+JOBS="${JOBS:-2}"
+OUT="$ROOT/build/audits/openvpn-v0.7.65"
+CPP="$UPSTREAM/main/src/main/cpp"
+
+die() { printf 'ERROR: %s\n' "$*" >&2; exit 1; }
+need() { command -v "$1" >/dev/null 2>&1 || die "Required command not found: $1"; }
+
+[[ -n "$NDK" && -d "$NDK" ]] || die "Set ANDROID_NDK_HOME or ANDROID_NDK_ROOT to the NDK directory."
+[[ -d "$CPP" ]] || die "Upstream source missing. Clone with: git submodule update --init --recursive third_party/openvpn-upstream-v0.7.65"
+
+need git
+need cmake
+need ninja
+need java
+need sha256sum
+need uname
+
+actual_upstream="$(git -C "$UPSTREAM" rev-parse HEAD)"
+[[ "$actual_upstream" == "$EXPECTED_UPSTREAM" ]] || die "Upstream checkout is $actual_upstream, expected $EXPECTED_UPSTREAM."
+
+check_submodule() {
+    local path="$1" expected="$2" actual
+    [[ -d "$UPSTREAM/$path" ]] || die "Missing nested submodule: $path (initialize recursively)."
+    actual="$(git -C "$UPSTREAM/$path" rev-parse HEAD)"
+    [[ "$actual" == "$expected" ]] || die "$path is $actual, expected $expected."
+}
+check_submodule "main/src/main/cpp/openvpn" "566ebc9f23259f5d55a8cc763c761073090f0595"
+check_submodule "main/src/main/cpp/openvpn3" "c4f61851e119dbe4cd57521a7ff4b0e5805fa65e"
+check_submodule "main/src/main/cpp/openssl" "19a1b558a09892381199b2d1484fe1c0ba6d76cf"
+check_submodule "main/src/main/cpp/mbedtls" "b1c8e41ae3b36a9a88e0cbee10ed38a577b54726"
+check_submodule "main/src/main/cpp/asio" "8806a6803cde7054c3049d3666d3ec36786568c5"
+check_submodule "main/src/main/cpp/lz4" "5ff839680134437dbf4678f3d0c7b371d84f4964"
+check_submodule "main/src/main/cpp/fmt" "1be298e1bd68957e4cd352e1f676f00e07dcfb57"
+
+ndk_version="$(sed -n 's/^Pkg.Revision = //p' "$NDK/source.properties" | head -n 1)"
+[[ "$ndk_version" == "$EXPECTED_NDK" ]] || die "NDK is $ndk_version, expected $EXPECTED_NDK."
+cmake_version="$(cmake --version | sed -n '1s/^cmake version //p')"
+[[ "$cmake_version" == "$EXPECTED_CMAKE" ]] || die "CMake is $cmake_version, expected $EXPECTED_CMAKE."
+ninja_version="$(ninja --version)"
+[[ "$ninja_version" == "$EXPECTED_NINJA" ]] || die "Ninja is $ninja_version, expected $EXPECTED_NINJA."
+
+HOST_TAG="linux-x86_64"
+TOOLBIN="$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin"
+READELF="$TOOLBIN/llvm-readelf"
+NM="$TOOLBIN/llvm-nm"
+CLANG="$TOOLBIN/clang"
+[[ -x "$READELF" && -x "$NM" && -x "$CLANG" ]] || die "Expected Linux x86_64 LLVM tools not found under $TOOLBIN."
+
+mkdir -p "$OUT"
+{
+    echo "VpnM baseline: 319c667e6101c0808b013646e32ccd8c42c03c6f"
+    echo "Upstream: $actual_upstream"
+    echo "NDK: $ndk_version"
+    echo "CMake: $cmake_version"
+    echo "Ninja: $ninja_version"
+    echo "JDK:"
+    java -version 2>&1
+    echo "Clang:"
+    "$CLANG" --version
+    echo "Host:"
+    uname -a
+    echo "Nested submodules:"
+    git -C "$UPSTREAM" submodule status --recursive
+} > "$OUT/toolchain-and-source.txt"
+
+for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
+    BUILD="$OUT/build/$ABI"
+    # Upstream CMake uses this path marker to omit OpenVPN3/SWIG and speed-test targets.
+    # This is intentional: VpnM's baseline packages the OpenVPN2 process footprint only.
+    LIB_OUT="$BUILD/build/intermediates/cmake/skeleton/audit/obj/$ABI"
+    BIN_OUT="$BUILD/bin/$ABI"
+    ARCH_OUT="$BUILD/lib/$ABI"
+    mkdir -p "$LIB_OUT" "$BIN_OUT" "$ARCH_OUT" "$OUT/artifacts/$ABI"
+
+    cmake -S "$CPP" -B "$BUILD" -G Ninja \
+        -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+        -DANDROID_NDK="$NDK" \
+        -DANDROID_ABI="$ABI" \
+        -DANDROID_PLATFORM=android-24 \
+        -DCMAKE_BUILD_TYPE=Release \
+        -DCMAKE_CXX_STANDARD=23 \
+        -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$LIB_OUT" \
+        -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$BIN_OUT" \
+        -DCMAKE_ARCHIVE_OUTPUT_DIRECTORY="$ARCH_OUT" \
+        -DOPENVPN2MBED=OFF \
+        -DOPENVPN3OSSL=ON \
+        > "$BUILD/configure.log" 2>&1
+
+    cmake --build "$BUILD" --parallel "$JOBS" --target openvpn libovpnexec.so ovpnutil \
+        > "$BUILD/build.log" 2>&1
+
+    for file in libopenvpn.so libovpnutil.so; do
+        [[ -s "$LIB_OUT/$file" ]] || die "Expected output missing: $ABI/$file"
+        cp "$LIB_OUT/$file" "$OUT/artifacts/$ABI/$file"
+    done
+    for file in libovpnexec.so "pie_openvpn.$ABI"; do
+        [[ -s "$BIN_OUT/$file" ]] || die "Expected executable missing: $ABI/$file"
+        cp "$BIN_OUT/$file" "$OUT/artifacts/$ABI/$file"
+    done
+
+    {
+        echo "ABI=$ABI"
+        echo "CMakeCache:"
+        grep -E '^(CMAKE_(C|CXX)_COMPILER:FILEPATH|CMAKE_(C|CXX)_COMPILER_VERSION:|CMAKE_BUILD_TYPE:STRING|ANDROID_ABI:STRING|ANDROID_PLATFORM:STRING|CMAKE_MAKE_PROGRAM:FILEPATH)=' "$BUILD/CMakeCache.txt" || true
+        for file in "$OUT/artifacts/$ABI/"*; do
+            echo
+            echo "===== $(basename "$file") ====="
+            sha256sum "$file"
+            "$READELF" -h -d -n "$file" 2>&1 || true
+            "$NM" -D --defined-only "$file" 2>&1 || true
+        done
+    } > "$OUT/artifacts/$ABI/elf-and-hash-report.txt"
+done
+
+echo "PASS: isolated OpenVPN 2 outputs created under $OUT/artifacts"
+echo "No production jniLibs directory was modified."
