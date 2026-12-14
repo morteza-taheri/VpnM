@@ -27,6 +27,7 @@ android {
                         '**/OfficialSoftEtherTunCoordinator.kt',
                         '**/OfficialSoftEtherLifecycleCoordinator.kt',
                         '**/OfficialSoftEtherAndroidSessionOwner.kt',
+                        '**/OfficialSoftEtherNativeSessionLifecycleImpl.kt',
                         '**/OfficialSoftEtherSocketProtector.kt',
                         '**/OfficialSoftEtherDnsResolver.kt',
                         '**/NetworkScopedDnsResolver.kt',
