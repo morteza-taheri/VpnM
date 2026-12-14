@@ -53,7 +53,7 @@ Connect and authorize one ARM64 Android device. Run from the repository root:
   -Username vpnm-probe
 ```
 
-The script prompts for the disposable account password without echoing it, installs both APKs, runs only the real-server instrumentation test, and saves the full instrumentation output plus Logcat to `softether-real-server-api29-results.txt`.
+The script prompts for the disposable account password without echoing it. It transfers the password over the ADB standard-input stream into the debuggable consumer app's private files directory, never as an `am instrument -e` argument, then deletes the hand-off file after the test (including failure cleanup). The test reads and deletes the file before native initialization. The script installs both APKs, runs only the real-server instrumentation test, and saves instrumentation output plus Logcat to `softether-real-server-api29-results.txt`.
 
 Use `-Api 24` for the API 24 build. The device must meet the selected package's minimum API and use `arm64-v8a`.
 
