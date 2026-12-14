@@ -17,7 +17,7 @@ android {
             // runtime module so the device probe exercises production-intended
             // mapping code rather than a hand-written imitation.
             java {
-                srcDirs = ['src/main/java', '../../kotlin-core', '../../kotlin']
+                srcDirs = ['src/main/java', '../../kotlin-core', '../../kotlin', '../../../../SoftEtherClient/src/main/java']
                 include '**/MainActivity.kt',
                         '**/SeNative.kt',
                         '**/OfficialSoftEtherAccountCfgMapper.kt',
@@ -26,6 +26,7 @@ android {
                         '**/OfficialSoftEtherNativeTunOperationsAdapter.kt',
                         '**/OfficialSoftEtherTunCoordinator.kt',
                         '**/OfficialSoftEtherLifecycleCoordinator.kt',
+                        '**/OfficialSoftEtherProcessLease.kt',
                         '**/OfficialSoftEtherAndroidSessionOwner.kt',
                         '**/OfficialSoftEtherSocketProtector.kt',
                         '**/OfficialSoftEtherDnsResolver.kt',
