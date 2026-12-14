@@ -5,7 +5,7 @@ set -Eeuo pipefail
 ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/../../.." && pwd)"
 UPSTREAM="$ROOT/third_party/openvpn-upstream-v0.7.65"
 EXPECTED_UPSTREAM="ee574f6ff65703e09c1a1f6c2d9243d7940f3f8d"
-EXPECTED_NDK="30.0.14904198"
+EXPECTED_NDK="30.0.14904198-beta1"
 EXPECTED_CMAKE="3.31.6"
 NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
 JOBS="${JOBS:-2}"

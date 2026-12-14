@@ -97,7 +97,9 @@
     "note": "Source lineage does not prove current checked-in ELF files were built from this lock.",
     "ninja_version": "Bundled in Android SDK CMake 3.31.6 package; record exact version in toolchain-and-source.txt",
     "baseline_elf_sha256": "Collected by scripts/audit/openvpn/build-v0765-ovpn2.sh from the frozen VpnM baseline during CI",
-    "baseline_elf_metadata": "Collected by scripts/audit/openvpn/build-v0765-ovpn2.sh during CI"
+    "baseline_elf_metadata": "Collected by scripts/audit/openvpn/build-v0765-ovpn2.sh during CI",
+    "ndk_package_id": "ndk;30.0.14904198",
+    "ndk_resolved_revision": "30.0.14904198-beta1 (reported by installed NDK source.properties)"
   },
   "integrity": {
     "gitlink_commits_verified_from_upstream_tree": true,
