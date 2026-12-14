@@ -398,3 +398,54 @@ One successful build proves that the pinned source graph and toolchain can compi
 A second clean build with the same source pins and toolchain is required. Its output hashes must be compared against the first build. If hashes differ, inspect build paths, timestamps, generated files, compiler/linker flags, build IDs, and other nondeterministic inputs.
 
 No production JNI binary, runtime wiring, or `main` / SoftEther branch was changed by this experiment.
+
+
+## 20. Independent clean rebuild and byte-for-byte reproducibility (2026-12-14)
+
+A second clean GitHub Actions execution completed successfully:
+
+- Workflow run: [49256552762](https://github.com/morteza-taheri/VpnM/actions/runs/49256552762)
+- Build commit: `8d671989edfdb2be933db39d1c6c283a953d53c8`
+- Job: `151539588623`
+- Result: `success`
+- Artifact: `openvpn-v0765-ovpn2-native-audit`, ID `16735813038`, 189,137,259 bytes.
+- Artifact SHA-256: `8ac09ef8a86ff8ad101f817546fc842b47d5ba61d22fba0c8638525ff9e8be2c`.
+- Source, nested submodule commits, JDK, NDK revision, CMake and Ninja package were the same as the first run.
+- The two GitHub-hosted build runners had different host kernel/runner identities.
+
+The two ZIP artifacts were downloaded and compared locally. All 16 generated binary outputs (four outputs for each of four ABIs) have identical SHA-256 values between the first and second clean runs. This is direct byte-for-byte evidence of reproducibility for the current pinned build procedure. Artifact ZIP hashes differ because archive metadata and packaging differ; the comparison is over each extracted binary, not the ZIP container.
+
+### 20.1 Per-ABI binary hashes (same in both runs)
+
+| ABI | Output | SHA-256 |
+|---|---|---|
+| arm64-v8a | libopenvpn.so | `a9a73b177de9e128720653e78db48071ca092ec6173e8ff192ad355500a9d169` |
+| arm64-v8a | libovpnexec.so / pie_openvpn.arm64-v8a | `adcbb986383bbaa7e4b4147d9dfaff59d4e0a293ad6e3905438913aa1de0c2b2` |
+| arm64-v8a | libovpnutil.so | `88e8cab4b967e94ee268996bb321c9cfa1d84313bd8309bee0c2be81f30c2b4e` |
+| armeabi-v7a | libopenvpn.so | `8a3a06613d4ea48f6a5fa146fc977996a0507c208e7196b528062f88a13580f9` |
+| armeabi-v7a | libovpnexec.so / pie_openvpn.armeabi-v7a | `abd0d9a36adb22439841cfeb9e0c3ce817d76bccf2f0bc46efd1bdb4ccf06007` |
+| armeabi-v7a | libovpnutil.so | `578fa83e325103e4e9aff8f9221e4e1953350288d2609511d2d0460686350157` |
+| x86 | libopenvpn.so | `cee4c416603492ab008c5b7bb634b494e65bf5683804f6b63a6ad3950d2ad355` |
+| x86 | libovpnexec.so / pie_openvpn.x86 | `83df44df1c769e9d40a14cf503e4cd11076f1c8eba8701ea101efea87e5c815c` |
+| x86 | libovpnutil.so | `ebb7d37d13b44f1ff4d07c89ed45fd29b7773aa5ba9f58b4a9697e59c08f7084` |
+| x86_64 | libopenvpn.so | `401ad66496f39de19fd77e0334a6f065ab6f884456587b1dd9f1b0d17ea5c907` |
+| x86_64 | libovpnexec.so / pie_openvpn.x86_64 | `9ca0282261eaad1baa8799dcf9e245bf2c7c05aaa9e075804df6baccc710b724` |
+| x86_64 | libovpnutil.so | `56b9529e09d19acfaac00eda88a89de71b6a4442d7a6ce54ab2dd887d53186df` |
+
+The architecture-specific `pie_openvpn.*` asset and `libovpnexec.so` are byte-identical for each ABI, as expected from the upstream build rule.
+
+### 20.2 Stripped packaging-candidate experiment
+
+The next build-script revision creates a separate `stripped/<ABI>/` output set using the exact NDK's `llvm-strip --strip-unneeded`. Original unstripped files remain untouched under `artifacts/<ABI>/`; no output is written to production `vpnLib/src/main/jniLibs`.
+
+The stripped candidates will be assessed against baseline for file size, ELF header/dynamic metadata and exact dynamic exported symbol lists. A stripped candidate is not accepted merely because its size is smaller. Any missing or changed dynamic symbol, SONAME, dependency, architecture, or required runtime section is a failure.
+
+### 20.3 Updated acceptance status
+
+- Four-ABI compilation: PASS.
+- Clean-build byte-for-byte reproducibility: PASS (16/16 outputs).
+- Historical baseline byte identity: NOT MET.
+- Packaging-equivalent stripped comparison: PENDING.
+- Java/Kotlin provenance and licensing blockers: OPEN.
+- Device/runtime connectivity and traffic-leak tests: NOT RUN.
+- Production integration: NOT AUTHORIZED / NOT PERFORMED.
