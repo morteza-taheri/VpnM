@@ -168,8 +168,11 @@ class SoftEtherHeadlessRuntimeTest {
 
         val before = readProcThreads()
         try {
-            val hamcore = File(context.filesDir, "hamcore.se2")
-            assertTrue("Official hamcore asset is missing", hamcore.isFile && hamcore.length() > 0L)
+            // Asset installation is a prerequisite, not a side effect of
+            // the later CFG smoke test. Prepare it before the first filesystem
+            // assertion and before any native initialization.
+            val hamcore = SeNative.ensureHamcoreInstalled(context)
+            assertTrue("Official hamcore asset is missing after installation", hamcore.isFile && hamcore.length() > 0L)
 
             // Install both callback gates before any process-global native
             // initialization. This is the required ownership order: no Cedar or
