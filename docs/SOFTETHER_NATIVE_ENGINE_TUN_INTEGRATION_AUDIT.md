@@ -1,0 +1,94 @@
+# SoftEther Native Engine — TUN Integration Audit
+
+**Date:** 2026-12-14  
+**Branch:** `feature/softether-native-engine`  
+**Status:** Source-level integration plan verified; runtime integration not started  
+**Scope:** Reuse the official Android VLan/TUN bridge with VpnM's existing `SoftEtherVpnService` and TUN ownership.
+
+## 1. Finding: the official core already owns the packet pump
+
+The pinned upstream snapshot (`5be682bda753b65a24b9ee87edf336a105a9a87a`) includes:
+
+- `src/Cedar/VLanAndroid.c/.h`: Android L3 adapter and packet pump.
+- `SoftEtherVPN-Android/app/src/main/cpp/se_jni.c`: JNI lifecycle, Session, status, negotiated IPv4/IPv6 configuration, and TUN-FD attachment.
+- `SoftEtherVPN-Android/app/src/main/java/org/softether/android/VpnEngine.kt`: reference Android service flow.
+
+The adapter already translates between Cedar's packet adapter / IPC network stack and the Android TUN file descriptor. It handles DHCPv4 and IPv6 router advertisement inside the SoftEther-side IPC stack. VpnM should reuse this implementation rather than add another TUN packet-forwarding loop.
+
+## 2. Verified upstream lifecycle and TUN-FD semantics
+
+Source inspection of the pinned `VLanAndroid.c` confirms:
+
+1. A new `VLAN_ANDROID` starts with `TunFd = -1`.
+2. The VLan packet-pump worker waits while `TunFd < 0`; it does not read or write a missing descriptor.
+3. SoftEther-side IPC/DHCP configuration is processed independently of the Android TUN read/write loop.
+4. `VLanAndroidSetTunFd(v, fd)` sets the descriptor non-blocking, drains stale queued packets (bounded by the upstream constant), then stores the descriptor.
+5. Once a descriptor is attached, the pump reads IPv4/IPv6 packets from TUN and sends them into IPC; packets received from IPC are written back to TUN.
+6. `VLanAndroidFree(v)` stops and joins the VLan/IPv6 workers. The existing VpnM teardown patch preserves the Session and PacketAdapter until this join has completed.
+
+This supports the upstream reference order: start the SoftEther Session with no TUN fd, wait for the hub's network configuration, establish the Android VPN interface using that configuration, then attach the resulting TUN fd with `nativeSetTunFd(handle, fd)`.
+
+## 3. Existing VpnM integration points
+
+The current production `SoftEtherVpnService` already provides important pieces that should be reused:
+
+- A single existing `VpnService`; no second service should be introduced.
+- `establishVpnInterface(config, session)` and `releaseVpnInterface(session)`, protected by `TunOwnershipCoordinator`.
+- A selected validated physical underlay network, excluding VPN networks.
+- `protectAndBindSocket(fd)`, which calls `VpnService.protect(fd)` first and then binds the same descriptor to the selected physical `Network`. Either failure is fail-closed.
+- Network-change callbacks and the existing TUN/session teardown coordination.
+
+The current official POC's `NativeSessionProbeService` is intentionally only a callback counter. It does **not** call `VpnService.protect()`, bind a real Network, establish a TUN, or forward packets. Do not treat that test service as the production adapter.
+
+## 4. JNI facade gap closed in this checkpoint
+
+The isolated `org.softether.android.SeNative` facade previously exposed Session start/stop/status but omitted several upstream methods required by a VpnM service integration. The facade now declares:
+
+- `nativeGetIPv4Info(handle)`
+- `nativeGetIPv6Config(handle)`
+- `nativeSetTunFd(handle, fd)`
+- `nativeGetConnInfo(handle)`
+- `nativeResetAddressCache()`
+- `nativeGetCoreVersion()`
+- `nativeAddCaCert(der)`
+
+The official JNI bridge already exports these methods in the pinned source. The official JNI CI symbol audit was expanded to require each corresponding export, so a Kotlin declaration without a matching native symbol cannot pass the build gate.
+
+## 5. Required VpnM session sequence
+
+The integration adapter should implement the following order under the existing process-wide native lifetime reservation:
+
+1. Obtain the existing service's selected validated physical Network.
+2. Install the socket-protection and DNS callback gates before any Cedar/Mayaqua worker can create sockets or resolve names.
+3. Set hamcore/cache paths; initialize Mayaqua and Cedar exactly once for the process; create the Cedar runtime.
+4. Build the account CFG from validated VpnM connection input, with explicit certificate policy. Do not inherit the upstream sample's insecure `CheckServerCert=false` default.
+5. Call `nativeConnect(cfg, reuseInterface)`; retain the returned native handle immediately.
+6. Poll native status until the Session is fully configured. On failure/cancellation, synchronously disconnect and join workers before clearing callback gates.
+7. Read the negotiated IPv4/IPv6 values using `nativeGetIPv4Info` / `nativeGetIPv6Config`. Reject incomplete or malformed values rather than inventing a fallback address.
+8. Translate those values, profile route policy and app exclusions into VpnM's existing `ConnectionConfig`.
+9. Establish the TUN through `SoftEtherVpnService.establishVpnInterface(config, sessionId)`.
+10. Pass the TUN descriptor's FD to `nativeSetTunFd(handle, fd)`. The service/TUN ownership coordinator remains the owner of the `ParcelFileDescriptor`; native code borrows its FD.
+11. Keep the descriptor open for the whole native pump lifetime. On stop: `nativeDisconnect(handle)` must finish its Session stop and VLan/IPv6 worker joins before `releaseVpnInterface(sessionId)` closes the descriptor.
+12. Only after native workers are confirmed stopped may the DNS/socket callback gates be cleared and their JNI global references released. Release Cedar/Mayaqua only when no other process-global owner or native operation remains.
+
+## 6. Critical constraints and unresolved checks
+
+- `nativeSetTunFd` in the pinned JNI source directly dereferences the handle and calls `VLanAndroidSetTunFd`; it is not a substitute for native disconnect synchronization. The Kotlin owner must serialize attach vs disconnect and never attach a stale handle.
+- The TUN FD is borrowed by native code. Do not close the service-owned `ParcelFileDescriptor` until `nativeDisconnect` has returned successfully.
+- The current `ConnectionController` is designed around the legacy `SoftEtherClient` protocol and its own data-forwarding loops. The official engine must use a separate controller/adapter path; do not run both packet pumps against the same TUN.
+- The existing service's `selectedPhysicalNetwork` is private. A narrow internal accessor or a service-owned callback registration is required; do not silently bind to the process default network.
+- TUN builder behavior must be compared field-by-field with the official reference: IPv4/IPv6 addresses, default/split/manual/ignored routes, DHCP classless routes, DNS policy, MTU and per-app routing.
+- The current official real-server test requests DHCP but does not attach TUN. The current lifecycle probe uses loopback and no external network. Neither proves packet forwarding.
+- The upstream Android sample has certificate-verification defaults that VpnM must override through its explicit trust policy. The real-server test's self-signed test profile is not a production policy.
+- A full native runtime owner must serialize process-global Cedar/Mayaqua initialization, session handle ownership, cancellation during connect, disconnect/join, and release. The existing `OfficialSoftEtherAndroidSessionOwner` is still a composition prototype and is not yet connected to `SoftEtherVpnService`.
+
+## 7. Acceptance gates
+
+1. CI verifies the newly exposed JNI declarations and exported symbols for API 24 and API 29.
+2. Device test confirms the real `SoftEtherVpnService.protectAndBindSocket` callback is invoked for native TCP and ephemeral UDP sockets, with fail-closed behavior on protection/binding failure.
+3. Real SoftEther server test reaches authenticated/configured status and obtains valid DHCP information.
+4. Device integration establishes exactly one VpnM TUN and attaches its FD to VLanAndroid.
+5. Bidirectional packet test verifies app-to-tunnel and tunnel-to-app traffic, DNS, split routing and app exclusions.
+6. Stress tests cover connect cancellation before/after handle publication, TUN attach vs disconnect, network handover, repeated reconnect, service destruction, and native worker/resource census.
+
+**No production integration, backend switch, or change to the production app source set is authorized by this audit.**
