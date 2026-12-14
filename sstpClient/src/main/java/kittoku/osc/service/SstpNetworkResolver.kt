@@ -4,7 +4,6 @@ import android.content.Context
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
-import android.util.Log
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
@@ -101,7 +100,7 @@ internal class SstpNetworkResolver(context: Context) {
         }
     }
 
-    private fun parseDnsJson(json: String): String? {
+    internal fun parseDnsJson(json: String): String? {
         val status = Regex("\"Status\"\\s*:\\s*(\\d+)")
             .find(json)?.groupValues?.get(1)?.toIntOrNull()
         if (status != null && status != 0) return null
@@ -123,14 +122,14 @@ internal class SstpNetworkResolver(context: Context) {
         return null
     }
 
-    private fun parseIpv4(value: String): Inet4Address? {
+    internal fun parseIpv4(value: String): Inet4Address? {
         val parts = value.split('.')
         if (parts.size != 4 || parts.any { it.isEmpty() || it.length > 3 || it.any { c -> c !in '0'..'9' } }) return null
         val octets = parts.map { it.toIntOrNull()?.takeIf { n -> n in 0..255 } ?: return null }
         return InetAddress.getByAddress(octets.map(Int::toByte).toByteArray()) as Inet4Address
     }
 
-    private fun isGlobalIpv4(address: InetAddress): Boolean {
+    internal fun isGlobalIpv4(address: InetAddress): Boolean {
         if (address !is Inet4Address || address.isAnyLocalAddress ||
             address.isLoopbackAddress || address.isLinkLocalAddress ||
             address.isSiteLocalAddress || address.isMulticastAddress
