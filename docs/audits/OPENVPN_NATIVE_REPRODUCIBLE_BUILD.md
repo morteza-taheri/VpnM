@@ -1,0 +1,91 @@
+# OpenVPN native reproducible-build experiment
+
+Status: bootstrap / source-provenance inventory only  
+Branch: `audit/openvpn-native-reproducible-build`  
+Production impact: none  
+Baseline VpnM commit: `319c667e6101c0808b013646e32ccd8c42c03c6f`  
+Upstream Android app tree: `schwabe/ics-openvpn@406ca60e28a6a927064539c32f97a0b6839f8d3f`  
+Upstream release reference: `v0.7.69` -> `f669267e2547fddca04d0bc699739137085eb633`
+
+## 1. Safety boundary
+
+This branch is an isolated build experiment. Do not merge it into `main`, `feature/softether-native-engine`, or any production/release branch. Do not change `vpnLib/src/main/jniLibs` or the runtime engine as part of source acquisition. The checked-in native binaries remain the production baseline until a separate, reviewed acceptance decision.
+
+No upstream Android application module, manifest, UI, profile store, service declarations, package identity, or app versioning is to be imported wholesale.
+
+## 2. Confirmed upstream native source pins
+
+The `.gitmodules` file at the reviewed upstream tree identifies these source repositories. The exact gitlink commits below were read from the upstream Git tree (mode 160000), not inferred from a moving branch:
+
+| Component | Upstream repository | Pinned commit |
+|---|---|---|
+| OpenVPN 2 | `schwabe/openvpn` | `c29ee42e48df0de5993f7b256829196e67e76006` |
+| OpenVPN 3 | `schwabe/openvpn3` | `29f38575603890ca908551d3240406d089b0f4d0` |
+| OpenSSL | `schwabe/platform_external_openssl` | `b280e0c0c81ce6f8d5291c1f8efb6712c357c28a` |
+| mbedTLS | `ARMmbed/mbedtls` | `b1c8e41ae3b36a9a88e0cbee10ed38a577b54726` |
+| standalone Asio | `chriskohlhoff/asio` | `8806a6803cde7054c3049d3666d3ec36786568c5` |
+| LZ4 | `lz4/lz4` | `5ff839680134437dbf4678f3d0c7b371d84f4964` |
+| fmt | `fmtlib/fmt` | `1be298e1bd68957e4cd352e1f676f00e07dcfb57` |
+
+These pins describe the source baseline only. They do not yet prove that a local build is reproducible or equivalent to the binaries shipped by VpnM.
+
+## 3. Upstream build facts verified
+
+From upstream `main/src/main/cpp/CMakeLists.txt` and `main/build.gradle.kts`:
+
+- Native build is driven by CMake and uses C++23.
+- Upstream Android Gradle configuration pins NDK `30.0.14904198`.
+- Upstream config currently declares compileSdk 37, minSdk 23 and targetSdk 37.
+- CMake builds OpenVPN 2 as shared library `openvpn`, OpenVPN 3 as `ovpn3`, utility libraries, and a PIE OpenVPN executable. The `libovpnexec.so` target is an executable target, not an ordinary shared library.
+- OpenVPN 2 is linked with OpenSSL by default; mbedTLS is an optional alternative. OpenVPN 3 is configured for OpenSSL in the reviewed CMake configuration.
+- The CMake build uses generated SWIG bindings for OpenVPN 3 and copies the architecture-specific PIE executable into generated assets.
+- Linker build IDs are disabled in the upstream CMake file for reproducible-build support. This alone is not sufficient to guarantee byte-for-byte reproducibility.
+
+Do not transplant upstream Gradle values blindly. VpnM's current min/target SDK, AGP, Gradle, NDK, ABI filters, packaging, and app-level build constraints must be reconciled first.
+
+## 4. VpnM native baseline inventory
+
+At baseline commit `319c667e6101c0808b013646e32ccd8c42c03c6f`, `vpnLib` contains the following checked-in native objects. The values below are Git blob object IDs (not SHA-256 file digests); compute SHA-256 from the actual downloaded artifacts before binary comparison.
+
+| ABI | File | Size (bytes) | Git blob |
+|---|---|---:|---|
+| arm64-v8a | libopenvpn.so | 6,661,536 | `fc6e8167cb07675286f8c14cb607c0f035f5f482` |
+| arm64-v8a | libovpnexec.so | 4,032 | `57b339944cededa2e8333d45c8b6d3609675dffa` |
+| arm64-v8a | libovpnutil.so | 4,496 | `ab87aab4ea18d05f69f3f067338d79251f613d50` |
+| armeabi-v7a | libopenvpn.so | 4,423,804 | `2901d2b1ccd1fdc21aaaf578bae747bb22ead1fe` |
+| armeabi-v7a | libovpnexec.so | 2,844 | `d4093a5cd91294793dbd410159bf03cf43b50522` |
+| armeabi-v7a | libovpnutil.so | 3,316 | `3f7871ff52bf89d36009e1c14729d5e4d004f88a` |
+| x86 | libopenvpn.so | 6,261,516 | `1b7993eb9878df051ad6f00a6a9fec264e97ba0d` |
+| x86 | libovpnexec.so | 2,876 | `38da921749de2fe83c4c3ca2927a68ea901eb5d3` |
+| x86 | libovpnutil.so | 3,716 | `c1055416995ca74e15e79d00d910ef86eaf88b2e` |
+| x86_64 | libopenvpn.so | 7,618,368 | `b376917332ae80690df65dc073af04341591fcd7` |
+| x86_64 | libovpnexec.so | 3,944 | `557fd44b063da2125f1f7bf4fb912e2d11deec74` |
+| x86_64 | libovpnutil.so | 4,544 | `72ace4970a1ba06e57f79871a87f2d76beceb76d` |
+
+## 5. Required experiment stages
+
+1. **Freeze baseline:** download every existing native object from the baseline commit; record SHA-256, ELF class, machine, SONAME, NEEDED entries, exported symbols, build IDs, and file type. Keep an immutable copy and manifest.
+2. **Pin sources:** add only the seven native source dependencies at the exact commits in section 2. Do not use floating branches or tags for build inputs.
+3. **Reconstruct toolchain:** record JDK, Gradle wrapper, AGP, NDK, CMake, Ninja, host OS, environment variables, compiler/linker flags, and ABI matrix. Determine whether upstream's NDK 30 / CMake setup is compatible with VpnM's actual Android build before adopting it.
+4. **Build in isolation:** produce outputs under a dedicated experiment/build directory. Do not write into `vpnLib/src/main/jniLibs` and do not package experiment outputs into the consumer APK.
+5. **Compare:** compare ELF metadata, symbol tables, dependencies, exported JNI/API surface, and runtime behavior. Byte-for-byte mismatch is expected unless all build inputs and flags match; explain differences rather than treating hashes alone as a pass/fail criterion.
+6. **Runtime qualification:** run existing parser/configuration tests plus real-process start/stop, management LocalSocket boundary/overflow, descriptor cleanup, TCP and UDP connection, IPv4/IPv6, reconnect/network handover, and API 24 / 29 / 33+ device tests.
+7. **Promotion gate:** only a separate reviewed change with test evidence and explicit approval may replace any production binary.
+
+## 6. Open questions / blockers
+
+- Establish the actual historical source revisions and compiler flags used to create VpnM's currently shipped native binaries. If unavailable, document that exact binary reproduction is not provable.
+- Inspect upstream's CMake helper files and all native build scripts, not just the top-level CMake file, before writing a VpnM-specific build integration.
+- Verify ABI support against VpnM's current Gradle filters and actual supported device population.
+- Resolve the GPLv2-with-additional-terms notices, the GPLv3 text currently present in `vpnLib/LICENSE`, and licenses of all native dependencies with a component-level inventory before redistribution.
+- Keep the known TCP startup/hang and traffic-leak acceptance blockers independent. A successful native compile does not resolve either issue.
+
+## 7. Evidence links
+
+- Upstream reviewed tree: https://github.com/schwabe/ics-openvpn/tree/406ca60e28a6a927064539c32f97a0b6839f8d3f
+- Upstream CMake: https://github.com/schwabe/ics-openvpn/blob/406ca60e28a6a927064539c32f97a0b6839f8d3f/main/src/main/cpp/CMakeLists.txt
+- Upstream submodule manifest: https://github.com/schwabe/ics-openvpn/blob/406ca60e28a6a927064539c32f97a0b6839f8d3f/.gitmodules
+- Upstream Android Gradle config: https://github.com/schwabe/ics-openvpn/blob/406ca60e28a6a927064539c32f97a0b6839f8d3f/main/build.gradle.kts
+- Prior VpnM upstream review: https://github.com/morteza-taheri/VpnM/blob/319c667e6101c0808b013646e32ccd8c42c03c6f/docs/reports/OPENVPN_UPSTREAM_REVIEW_ICS_OPENVPN.md
+
+This document records a source/build inventory and experiment plan. No native source submodule has yet been added, no native binary has been rebuilt or replaced, and no production behavior has been changed.
