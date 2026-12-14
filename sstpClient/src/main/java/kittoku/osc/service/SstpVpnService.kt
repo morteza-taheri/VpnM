@@ -345,7 +345,7 @@ class SstpVpnService : VpnService() {
 
     private fun registerUnderlyingNetworkCallback() {
         val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        val request = android.net.NetworkRequest.Builder()
+        val request = NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
             .build()
