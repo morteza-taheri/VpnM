@@ -126,7 +126,7 @@ bool VLanAndroidSetTunFd(VLAN_ANDROID *v, int fd)
 
 
 def patch_disconnect(source: str) -> str:
-    symbol = "Java_org.softether.android_SeNative_nativeDisconnect"
+    symbol = "Java_org_softether_android_SeNative_nativeDisconnect"
     if source.count(symbol) != 1:
         raise RuntimeError("nativeDisconnect JNI symbol: expected exactly one anchor")
     symbol_index = source.index(symbol)
