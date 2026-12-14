@@ -611,4 +611,4 @@ Workflow run [49303678976](https://github.com/morteza-taheri/VpnM/actions/runs/4
 
 A separate, non-production arm64-v8a `MinSizeRel` experiment (`-Os`) has been added to the audit script in commit `7b2af5ff56fe73bc22063a2a67b852c3f74321af`. It builds in a separate output tree and records stripped/unstripped sizes and dynamic-symbol identity. It is not copied into application JNI directories and cannot become a candidate without runtime/performance qualification.
 
-The experiment is being run in workflow [49308244018](https://github.com/morteza-taheri/VpnM/actions/runs/49308244018). Its outcome is pending at the time of this report update.
+The first run [49308244018](https://github.com/morteza-taheri/VpnM/actions/runs/49308244018) was superseded while the probe was still running. A loop-boundary issue was corrected in commit `4b27ce1f813cf3e06e22b8ecfea04adef0f293ab` so the one-ABI probe runs once after the four-ABI Release matrix, not once per ABI. The corrected experiment is running in workflow [49308531968](https://github.com/morteza-taheri/VpnM/actions/runs/49308531968); its outcome is pending.
