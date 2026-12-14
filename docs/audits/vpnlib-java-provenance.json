@@ -1,0 +1,252 @@
+{
+  "schema_version": 1,
+  "baseline_vpnm_commit": "319c667e6101c0808b013646e32ccd8c42c03c6f",
+  "upstream_repository": "https://github.com/schwabe/ics-openvpn",
+  "upstream_tag": "v0.7.65",
+  "upstream_commit": "ee574f6ff65703e09c1a1f6c2d9243d7940f3f8d",
+  "method": "Compare Git blob IDs by matching relative Java/Kotlin source paths (vpnLib/src/main/java vs main/src/main/java). Identical blobs are byte-identical; differing blobs are modified relative to upstream; extra files have no path match in that upstream source tree.",
+  "summary": {
+    "vpnm_source_files": 45,
+    "byte_identical_to_upstream": 27,
+    "modified_upstream_matches": 15,
+    "no_upstream_path_match": 3
+  },
+  "license_observations": {
+    "matched_files": "The inspected source headers state GNU GPL v2 with additional terms and refer to doc/LICENSE.txt.",
+    "modified_files": "All 15 sampled modified files retain the GPLv2-with-additional-terms header. OrbotHelper.java also contains Apache-2.0 notices for portions; preserve those notices.",
+    "additional_files": {
+      "de/blinkt/openvpn/core/ProfileEncryption.kt": "Header states GPLv2 with additional terms; no upstream path match.",
+      "de/blinkt/openvpn/utils/PropertiesService.java": "No explicit copyright/license header found in the inspected file prefix; origin/license unresolved.",
+      "de/blinkt/openvpn/utils/TotalTraffic.java": "No explicit copyright/license header found in the inspected file prefix; origin/license unresolved."
+    },
+    "top_level_license_mismatch": "vpnLib/LICENSE is GPLv3 while upstream-derived source headers and upstream doc/LICENSE.txt identify GPLv2 with additional terms. Do not resolve by replacing only the top-level LICENSE."
+  },
+  "identical": [
+    {
+      "path": "de/blinkt/openvpn/api/APIVpnProfile.java",
+      "vpnm_blob": "cf310dbc74563d3403a09e51b9e66b2ea120bb2d",
+      "upstream_blob": "cf310dbc74563d3403a09e51b9e66b2ea120bb2d"
+    },
+    {
+      "path": "de/blinkt/openvpn/api/ConfirmDialog.java",
+      "vpnm_blob": "3ae7ef4afff2edd9a3b795bab4c5e9bf62199553",
+      "upstream_blob": "3ae7ef4afff2edd9a3b795bab4c5e9bf62199553"
+    },
+    {
+      "path": "de/blinkt/openvpn/api/ExternalAppDatabase.java",
+      "vpnm_blob": "50c83e5d6371569fda6f8fb3ae18e3e0f0ebbeb2",
+      "upstream_blob": "50c83e5d6371569fda6f8fb3ae18e3e0f0ebbeb2"
+    },
+    {
+      "path": "de/blinkt/openvpn/api/SecurityRemoteException.java",
+      "vpnm_blob": "c9d6f2b634742946e5e3b5131314766111aa48e2",
+      "upstream_blob": "c9d6f2b634742946e5e3b5131314766111aa48e2"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/AppCustomControl.kt",
+      "vpnm_blob": "64285817b6d5a34a96765b8f30f7ff6469ba2294",
+      "upstream_blob": "64285817b6d5a34a96765b8f30f7ff6469ba2294"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/CIDRIP.java",
+      "vpnm_blob": "bd0685f6e42d5f12aa6b7866c4a6a07d76e2b8d6",
+      "upstream_blob": "bd0685f6e42d5f12aa6b7866c4a6a07d76e2b8d6"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/Connection.java",
+      "vpnm_blob": "ead40f14c241d338caf6e4c7dd471623af98ae46",
+      "upstream_blob": "ead40f14c241d338caf6e4c7dd471623af98ae46"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/ConnectionStatus.java",
+      "vpnm_blob": "03d842e3f9832f2028009ec388f0bc6fc88c2ed3",
+      "upstream_blob": "03d842e3f9832f2028009ec388f0bc6fc88c2ed3"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/ExtAuthHelper.java",
+      "vpnm_blob": "0da8abbbe6c8e6b6dc6142514f8f48796b2e93f3",
+      "upstream_blob": "0da8abbbe6c8e6b6dc6142514f8f48796b2e93f3"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/LogFileHandler.java",
+      "vpnm_blob": "3d2da51790d9170a9280245a57aba4bd9166c477",
+      "upstream_blob": "3d2da51790d9170a9280245a57aba4bd9166c477"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/LogItem.java",
+      "vpnm_blob": "9fe1089f61bc6ac94c41344d7220bfcdc73522c1",
+      "upstream_blob": "9fe1089f61bc6ac94c41344d7220bfcdc73522c1"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/OpenVPNManagement.java",
+      "vpnm_blob": "40ea5d1e0f399d72839d346f7a1e531e2a710105",
+      "upstream_blob": "40ea5d1e0f399d72839d346f7a1e531e2a710105"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/OpenVPNStatusService.java",
+      "vpnm_blob": "4ce5a31629f4e05b5b2fc8185533a6801f409e34",
+      "upstream_blob": "4ce5a31629f4e05b5b2fc8185533a6801f409e34"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/Preferences.java",
+      "vpnm_blob": "76a064ff48cdc2887f34a4c000b4657ecaf4738a",
+      "upstream_blob": "76a064ff48cdc2887f34a4c000b4657ecaf4738a"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/ProxyDetection.java",
+      "vpnm_blob": "fed01296e5ac994426508e3a7b8486add835a424",
+      "upstream_blob": "fed01296e5ac994426508e3a7b8486add835a424"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/TrafficHistory.java",
+      "vpnm_blob": "f2439f61bef327b30d3a4a06e112e83b11b3acd8",
+      "upstream_blob": "f2439f61bef327b30d3a4a06e112e83b11b3acd8"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/X509Utils.java",
+      "vpnm_blob": "e5ca561e03619305dc98c516fc42fd3f74aeb44d",
+      "upstream_blob": "e5ca561e03619305dc98c516fc42fd3f74aeb44d"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/keepVPNAlive.java",
+      "vpnm_blob": "130dc68cee6bf5db602a491498fb26f2d912cafd",
+      "upstream_blob": "130dc68cee6bf5db602a491498fb26f2d912cafd"
+    },
+    {
+      "path": "org/spongycastle/util/encoders/Base64.java",
+      "vpnm_blob": "7cfaf90b286361bbb7a62fdb561564589969a2ed",
+      "upstream_blob": "7cfaf90b286361bbb7a62fdb561564589969a2ed"
+    },
+    {
+      "path": "org/spongycastle/util/encoders/Base64Encoder.java",
+      "vpnm_blob": "73e5e2afa1c2b65a2eef5a7abab820ceab16e5dd",
+      "upstream_blob": "73e5e2afa1c2b65a2eef5a7abab820ceab16e5dd"
+    },
+    {
+      "path": "org/spongycastle/util/encoders/Encoder.java",
+      "vpnm_blob": "a506c4f211cbeb9f7587d227055aa4b6aa0b7d4d",
+      "upstream_blob": "a506c4f211cbeb9f7587d227055aa4b6aa0b7d4d"
+    },
+    {
+      "path": "org/spongycastle/util/io/pem/PemGenerationException.java",
+      "vpnm_blob": "cc1b175bf5a27c83772c281a34d482181cd1dbbc",
+      "upstream_blob": "cc1b175bf5a27c83772c281a34d482181cd1dbbc"
+    },
+    {
+      "path": "org/spongycastle/util/io/pem/PemHeader.java",
+      "vpnm_blob": "4759e5674c0b3b013f98e5d471496c59031917b0",
+      "upstream_blob": "4759e5674c0b3b013f98e5d471496c59031917b0"
+    },
+    {
+      "path": "org/spongycastle/util/io/pem/PemObject.java",
+      "vpnm_blob": "a6ac39d1c00f9650395c81bdcff6506b9c197934",
+      "upstream_blob": "a6ac39d1c00f9650395c81bdcff6506b9c197934"
+    },
+    {
+      "path": "org/spongycastle/util/io/pem/PemObjectGenerator.java",
+      "vpnm_blob": "79a674ee62ecee01d8792f28df941a9f8943f215",
+      "upstream_blob": "79a674ee62ecee01d8792f28df941a9f8943f215"
+    },
+    {
+      "path": "org/spongycastle/util/io/pem/PemReader.java",
+      "vpnm_blob": "e599fa965d2a7c1ef00d8e047d200ab35a4b3088",
+      "upstream_blob": "e599fa965d2a7c1ef00d8e047d200ab35a4b3088"
+    },
+    {
+      "path": "org/spongycastle/util/io/pem/PemWriter.java",
+      "vpnm_blob": "e7eaf5e9383279cc61e695288ac9180876bcd9a3",
+      "upstream_blob": "e7eaf5e9383279cc61e695288ac9180876bcd9a3"
+    }
+  ],
+  "modified": [
+    {
+      "path": "de/blinkt/openvpn/LaunchVPN.java",
+      "vpnm_blob": "3e953a29e87ee27e85bc4a949c9b26bf79227ce5",
+      "upstream_blob": "5be286f520271ccbcf9f74bf83bf1e4a7ac7bfd1"
+    },
+    {
+      "path": "de/blinkt/openvpn/VpnProfile.java",
+      "vpnm_blob": "97fb9a98ed2b92369bd30a9b183955e4e5e05bed",
+      "upstream_blob": "4d54cb3d9171357a9708949c35c005136f4f1595"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/ConfigParser.java",
+      "vpnm_blob": "e821e822a3a7cab2b323e976e8c0b9e48ccd4095",
+      "upstream_blob": "e79f0343ffdb17d8eaa2954209b4d67340942d29"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/DeviceStateReceiver.java",
+      "vpnm_blob": "9a089b8cd5943f471a51952792fc5a372a863bfb",
+      "upstream_blob": "51a84875ffd7d7b1bb4d9d9d42b8f3dfcc75b6df"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/NativeUtils.java",
+      "vpnm_blob": "8e56ff7a2dfa54a0f513c1d44459a8067353550c",
+      "upstream_blob": "f6a859106682159f332e3530957a405f93aa3b15"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/NetworkSpace.java",
+      "vpnm_blob": "5fb662330f42da9717255cc1175b30a4d259db26",
+      "upstream_blob": "da53831b12cb041181f5d7b1389518af9a6358e7"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/NetworkUtils.java",
+      "vpnm_blob": "2a00e61246f7987591c712ae760e1d15e59a96a7",
+      "upstream_blob": "f104d3b00cc946da25d1f459d21fb6cac1da100c"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/OpenVPNService.java",
+      "vpnm_blob": "bbff7d9ab9f8e837fef5a2891d87fa03a27b0722",
+      "upstream_blob": "047eebfd546bf62b054afb3d136e73d1f50c29bb"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/OpenVPNThread.java",
+      "vpnm_blob": "c070096d34b00112fc606c02f835f4a3df5992f4",
+      "upstream_blob": "37eb34ddd9a31d352513958fcb71c4180709ef87"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/OpenVpnManagementThread.java",
+      "vpnm_blob": "a35fd1a0f4cfc0f9a12dd8a557421cce6aa4952f",
+      "upstream_blob": "77c80b14d38e04e1f04510acce43ec5d5aad9529"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/OrbotHelper.java",
+      "vpnm_blob": "9c10cf00489dc627873c967bc1546b49f711f5f1",
+      "upstream_blob": "68f5835f082d04cb095be15579f279efc5f9eb2c"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/PasswordCache.java",
+      "vpnm_blob": "d9c6b5bdd9dafe74b7268f843d5ab84d94330aa0",
+      "upstream_blob": "179a8a7bafeeb29a665bfd5ad71e2e68a0494bd5"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/ProfileManager.java",
+      "vpnm_blob": "0b6a91af39cb5fa66d48fb77af5b7fe82577c34a",
+      "upstream_blob": "b65967b2a2abcad4f65c7480cccb52f039b3cefe"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/VPNLaunchHelper.java",
+      "vpnm_blob": "0f14912fed458cf880702f5a3e6874733c34bd18",
+      "upstream_blob": "0784361cf5e29049c2c9832a1dcacda0a4b39101"
+    },
+    {
+      "path": "de/blinkt/openvpn/core/VpnStatus.java",
+      "vpnm_blob": "3ce9fb108793eba8240569bc3324ee97abb60127",
+      "upstream_blob": "9a3791b31c74632d9a0d30cad6dd33ad7ee285fe"
+    }
+  ],
+  "extra": [
+    {
+      "path": "de/blinkt/openvpn/core/ProfileEncryption.kt",
+      "vpnm_blob": "59c9040a6bd7102e93c56cef85cd73382237d3ce"
+    },
+    {
+      "path": "de/blinkt/openvpn/utils/PropertiesService.java",
+      "vpnm_blob": "58a6bb172f20654b5aff8e4a30d755901a222a22"
+    },
+    {
+      "path": "de/blinkt/openvpn/utils/TotalTraffic.java",
+      "vpnm_blob": "3f8b4d346a51598a0f0a1f2fbe958569b155e1d9"
+    }
+  ]
+}
