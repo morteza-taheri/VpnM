@@ -18,6 +18,9 @@ internal interface OfficialSoftEtherNativeSessionLifecycle {
 
     /** Stop the native session and join every DNS/socket callback-capable worker. */
     fun stopAndJoinWorkers(): Boolean
+
+    /** Release Cedar/Mayaqua after the session and JNI callback gates have been cleared. */
+    fun releaseRuntime(): Boolean
 }
 
 /**
@@ -72,6 +75,9 @@ internal class OfficialSoftEtherAndroidSessionOwner(
 
             override fun clearSocketProtection(): Boolean =
                 socketProtector.clearAfterNativeWorkersStopped()
+
+            override fun releaseNativeRuntime(): Boolean =
+                nativeSession.releaseRuntime()
         },
         processLease
     )
