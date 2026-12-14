@@ -73,7 +73,7 @@ The integration adapter should implement the following order under the existing 
 
 ## 6. Critical constraints and unresolved checks
 
-- `nativeSetTunFd` in the pinned JNI source directly dereferences the handle and calls `VLanAndroidSetTunFd`; it is not a substitute for native disconnect synchronization. The Kotlin owner must serialize attach vs disconnect and never attach a stale handle.
+- The unpatched upstream `nativeSetTunFd` directly dereferenced the handle and returned no result. The VpnM CI patch now validates the fd, verifies the handle is the current live adapter under the same native mutex used by disconnect, and returns a JNI boolean only after the TUN adapter accepts and publishes the descriptor. The Kotlin owner must still serialize attach vs disconnect and never attach a stale handle.
 - The TUN FD is borrowed by native code. Do not close the service-owned `ParcelFileDescriptor` until `nativeDisconnect` has returned successfully.
 - The current `ConnectionController` is designed around the legacy `SoftEtherClient` protocol and its own data-forwarding loops. The official engine must use a separate controller/adapter path; do not run both packet pumps against the same TUN.
 - The existing service's `selectedPhysicalNetwork` is private. A narrow internal accessor or a service-owned callback registration is required; do not silently bind to the process default network.
@@ -128,3 +128,17 @@ Before the official engine is wired, service destruction must gain an awaited, b
 5. Unregister/clear the selected physical Network and release process-global Cedar/Mayaqua only when no native owner remains.
 
 If any native join cannot be confirmed, the service must retain the TUN and callback owners rather than closing resources underneath native workers. This requires a service-destruction policy that can represent unresolved retained ownership; it is not implemented by the current legacy `releaseAll()` path.
+
+
+## 9. Checked TUN-FD publication checkpoint — 2026-12-14
+
+A source audit found that upstream `nativeSetTunFd` returned `void` and silently accepted invalid/stale handles because `VLanAndroidSetTunFd` also returned `void`. That was not a sufficient success contract for the TUN coordinator: it could mark the interface attached even if native code had not accepted the descriptor.
+
+The new isolated patch `SoftEtherEngine/patches/apply_android_tun_fd_validation.py` changes the pinned disposable upstream checkout as follows:
+
+- `VLanAndroidSetTunFd` now returns a boolean and rejects null adapters, negative/already-published descriptors, failed `F_GETFL/F_SETFL`, interrupted reads are retried, and unexpected read failures do not publish the fd.
+- JNI checks `F_GETFD`, confirms the supplied handle is still `g_v` while holding `g_lock` (the same lock used by `nativeDisconnect`), and returns `JNI_TRUE` only when the VLan adapter reports successful publication.
+- Kotlin `SeNative.nativeSetTunFd` now returns Boolean. The platform-neutral adapter records the handle as attached only when JNI returns true; a false result is not treated as a successful attach.
+- A host patch test verifies the exact upstream anchors and fail-closed behavior. A Kotlin test covers a native attach rejection.
+
+The patch is applied only in the isolated official JNI CI workspace; the pinned upstream submodule and production source remain unchanged. The JNI build workflow now runs the patch test and applies the patch before compiling both API 24 and API 29 variants. This does not yet prove real-device TUN packet forwarding.
