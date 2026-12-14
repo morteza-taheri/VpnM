@@ -53,6 +53,53 @@ object SeNative {
     external fun nativeGetStatusText(handle: Long): String
 
     /**
+     * Builds a password-authenticated account with the official CFG parser,
+     * serializer and Cedar password hash. Call only after native initialization.
+     */
+    fun buildPasswordAccountCfg(
+        accountName: String,
+        hostname: String,
+        port: Int,
+        hubName: String,
+        username: String,
+        password: String,
+        checkServerCert: Boolean
+    ): String {
+        val nativeApi = object : OfficialSoftEtherCfgNativeApi {
+            override fun nativeCfgDefault(accountName: String): String =
+                this@SeNative.nativeCfgDefault(accountName)
+
+            override fun nativeCfgParse(cfg: String): Array<String>? =
+                this@SeNative.nativeCfgParse(cfg)
+
+            override fun nativeCfgCompose(triples: Array<String>): String =
+                this@SeNative.nativeCfgCompose(triples)
+
+            override fun nativeHashPassword(username: String, password: String): String =
+                this@SeNative.nativeHashPassword(username, password)
+
+            override fun nativeEncryptPassword(password: String): String =
+                this@SeNative.nativeEncryptPassword(password)
+        }
+        return OfficialSoftEtherAccountCfgFactory(nativeApi).create(
+            accountName = accountName,
+            input = OfficialAccountCfgInput(
+                hostname = hostname,
+                port = port,
+                hubName = hubName,
+                username = username,
+                password = password,
+                authMethod = OfficialAccountAuthMethod.PASSWORD,
+                checkServerCert = checkServerCert,
+                useEncrypt = true,
+                useCompress = false,
+                useIpv4 = true,
+                useIpv6 = false
+            )
+        )
+    }
+
+    /**
      * Installs the packaged official hamcore asset into app-private storage.
      * Safe to call repeatedly; incomplete files are replaced atomically.
      */
