@@ -166,3 +166,12 @@ The instrumentation APK is built and uploaded by the official JNI POC workflow f
 A follow-up Kotlin facade audit found that `runCfgSmokeTest()` previously armed its `finally` cleanup only after `nativeCreateCedar()` completed. This skipped the release call if Mayaqua or Cedar initialization failed partway through. The facade now sets `releaseRequired` immediately before entering the first native initializer and calls `nativeRelease()` from `finally` whenever initialization was attempted. A host-side CI guard verifies the cleanup flag is armed before `nativeInitMayaqua()` and consumed in the `finally` block.
 
 The latest API 24/API 29 artifacts were also inspected: each contains a consumer APK and an Android instrumentation APK; the instrumentation DEX includes `SoftEtherHeadlessRuntimeTest` and all four lifecycle case markers. These checks prove packaging and test inclusion only. They do not mean the instrumentation matrix has been executed on a device.
+
+
+## Official VLan/TUN integration audit (2026-12-14)
+
+The pinned upstream already contains the Android `VLanAndroid` L3 packet adapter and TUN pump. Its worker waits while the TUN fd is unset; the official Android reference flow first establishes the SoftEther Session and obtains DHCP/IPv6 configuration, then establishes the Android VPN interface and calls `nativeSetTunFd(handle, fd)`. VpnM should reuse this native packet pump and its existing `SoftEtherVpnService` TUN ownership rather than introduce a second VPN service or a second packet-forwarding loop.
+
+The isolated `SeNative` facade now exposes the upstream negotiated IPv4/IPv6 getters, TUN-FD attachment, connection diagnostics, address-cache reset, core-version and CA-anchor JNI methods. The official JNI workflow now checks their exported symbols. This is an API-surface/build gate only; no service integration or TUN attachment has been performed.
+
+See [SoftEther Native Engine — TUN Integration Audit](../docs/SOFTETHER_NATIVE_ENGINE_TUN_INTEGRATION_AUDIT.md) for the verified call order, ownership constraints and remaining acceptance gates.
