@@ -30,6 +30,9 @@ internal fun shouldIgnoreClientConfigureResponse(
     outstandingIdentifier: Byte
 ): Boolean = isClientReady || receivedIdentifier != outstandingIdentifier
 
+internal fun areConfigureAckOptionsIdentical(requestOptions: ByteArray, ackOptions: ByteArray): Boolean =
+    requestOptions.contentEquals(ackOptions)
+
 
 internal abstract class ConfigClient<T: Frame>(private val where: Where, protected val bridge: SharedBridge) {
     internal val mailbox = Channel<T>(Channel.BUFFERED)
@@ -38,6 +41,7 @@ internal abstract class ConfigClient<T: Frame>(private val where: Where, protect
 
     private var requestID: Byte = 0 // for only client
     private var requestCount = PPP_REQUEST_COUNT
+    private var outstandingRequestOptions = ByteArray(0)
 
     private var isClientReady = false
     private var isServerReady = false
@@ -68,7 +72,11 @@ internal abstract class ConfigClient<T: Frame>(private val where: Where, protect
 
         createClientRequest().also {
             it.id = requestID
-            bridge.sslTerminal!!.send(it.toByteBuffer())
+            val frame = it.toByteBuffer()
+            // PPP Configure-Ack must repeat the Configure-Request options exactly.
+            // Cache only the option bytes (the code and identifier necessarily differ).
+            outstandingRequestOptions = frame.array().copyOfRange(12, frame.limit())
+            bridge.sslTerminal!!.send(frame)
         }
         return true
     }
@@ -122,6 +130,13 @@ internal abstract class ConfigClient<T: Frame>(private val where: Where, protect
 
                     when(received.code) {
                         LCP_CODE_CONFIGURE_ACK -> {
+                            val ack = received.toByteBuffer()
+                            val ackOptions = ack.array().copyOfRange(12, ack.limit())
+                            if (!areConfigureAckOptionsIdentical(outstandingRequestOptions, ackOptions)) {
+                                // A matching identifier alone is insufficient: an
+                                // altered ACK is not an acknowledgement of our request.
+                                continue
+                            }
                             isClientReady = true
                         }
 
