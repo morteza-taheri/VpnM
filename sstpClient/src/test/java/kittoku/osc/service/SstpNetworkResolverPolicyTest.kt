@@ -28,7 +28,7 @@ class SstpNetworkResolverPolicyTest {
 
     @Test
     fun rejectsPrivateAndSpecialPurposeIpv4() {
-        listOf("10.0.0.1", "172.16.0.1", "192.168.1.1", "100.64.0.1", "198.18.0.1", "203.0.113.4", "192.88.99.1")
+        listOf("10.0.0.1", "172.16.0.1", "192.168.1.1", "100.64.0.1", "198.18.0.1", "203.0.113.4", "192.88.99.1", "192.0.0.1", "192.0.2.1")
             .forEach { value ->
                 assertEquals(value, false, isGlobalSstpIpv4(InetAddress.getByName(value)))
             }
@@ -38,6 +38,7 @@ class SstpNetworkResolverPolicyTest {
     fun acceptsPublicIpv4AndRejectsMalformedDnsData() {
         assertNotNull(parseSstpIpv4("1.1.1.1"))
         assertEquals(true, isGlobalSstpIpv4(InetAddress.getByName("1.1.1.1")))
+        assertEquals(true, isGlobalSstpIpv4(InetAddress.getByName("192.0.1.1")))
         assertNull(parseSstpIpv4("256.1.1.1"))
         assertNull(parseSstpIpv4("1.2.3"))
         assertNull(parseSstpDnsJson("""{"Status":0,"Answer":[{"type":1,"data":"10.0.0.1"}]}"""))
