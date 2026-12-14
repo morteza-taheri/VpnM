@@ -641,7 +641,6 @@ class TunOwnershipCoordinatorTest {
         assertTrue(tun.isHeld())
         assertEquals(7, tun.ownerSession())
     }
-}
     @Test
     fun `TEST J26 - borrowed descriptor cannot be closed until native attach callback returns`() {
         val tun = coordinator()
@@ -697,3 +696,4 @@ class TunOwnershipCoordinatorTest {
         assertTrue(tun.releaseIfOwnedOrAbsent(42))
         assertEquals(1, live.closeCount.get())
     }
+}
