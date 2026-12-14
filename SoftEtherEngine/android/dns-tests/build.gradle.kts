@@ -7,7 +7,7 @@ kotlin { jvmToolchain(21) }
 sourceSets {
     main {
         kotlin.srcDir("../kotlin-core")
-        kotlin.srcFile("../../../SoftEtherClient/src/main/java/vn/unlimit/softether/engine/OfficialSoftEtherProcessLease.kt")
+        kotlin.srcDir("../../../SoftEtherClient/src/main/java/vn/unlimit/softether/engine")
     }
     test { kotlin.srcDir("src/test/kotlin") }
 }
