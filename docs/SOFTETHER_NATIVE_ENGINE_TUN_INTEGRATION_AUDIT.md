@@ -175,7 +175,7 @@ The isolated `OfficialSoftEtherLifecycleCoordinator` now accepts an `OfficialSof
 
 A failed native join, callback cleanup, or lease release leaves the lifecycle in `FAILED_RETAINED` and retains ownership for retry. Failures in lease phase-marker calls also prevent reporting a successful start; a failed native-entry marker prevents JNI startup entirely. The Android composition `OfficialSoftEtherAndroidSessionOwner` now requires an explicit lease dependency; it has no default no-op lease. The coordinator has no default lease implementation: every caller, including tests, must pass an explicit lease implementation. The Android owner therefore cannot be accidentally instantiated with an implicit no-op reservation.
 
-Four new integration tests cover acquisition ordering, retained ownership after failed join, retry after failed lease release, and rejection before any callback/native work. The concrete `NativeLifetimeRegistryOfficialProcessLease` adapter now bridges the contract to `NativeLifetimeRegistry.process.tryAcquireStrict()` and has tests proving strict-vs-legacy admission and release-after-confirmed-teardown. The isolated Android owner still is not instantiated with that adapter by `SoftEtherVpnService`; the remaining module/composition and service-shutdown work is still a production integration blocker. This is a lifecycle/adapter checkpoint, not production integration.
+Lifecycle coordinator tests cover successful ordering, acquisition rejection before callback/native work, retained ownership after failed join, callback-clear retries, failed lease confirmation and retry, and concurrent start/stop. Three additional lease-ordering/admission/retry tests were added after the first CI checkpoint. The concrete `NativeLifetimeRegistryOfficialProcessLease` adapter now bridges the contract to `NativeLifetimeRegistry.process.tryAcquireStrict()` and has tests proving strict-vs-legacy admission and release-after-confirmed-teardown. The isolated Android owner still is not instantiated with that adapter by `SoftEtherVpnService`; the remaining module/composition and service-shutdown work is still a production integration blocker. This is a lifecycle/adapter checkpoint, not production integration.
 
 
 ## 13. Strict lease adapter and build verification — 2026-12-14
@@ -194,8 +194,23 @@ An earlier CI run failed while compiling the new adapter test because JUnit `ass
 ### Remaining hard blockers before any production/service wiring
 
 1. There is still no real `OfficialSoftEtherNativeSessionLifecycle` backed by the official Cedar/Mayaqua `nativeConnect`/`nativeDisconnect` lifecycle. The current Android owner takes an injected interface and remains a prototype.
-2. `OfficialSoftEtherAndroidSessionOwner` and the process-lease interface are currently compiled in an isolated POC source composition. The production Gradle module boundary, visibility, and dependency direction must be designed explicitly before service construction; the `NativeLifetimeRegistryOfficialProcessLease` adapter currently lives in `SoftEtherClient` and is not packaged into the standalone JNI POC.
+2. A shared `softEtherLeaseContract` Android library module now owns the public `OfficialSoftEtherProcessLease` interface. Both the root `SoftEtherClient` module and the standalone official-runtime POC depend on that same module, and the platform-neutral lifecycle tests compile the same contract source. This removes the prior duplicate-source/type-identity problem. The actual official runtime library is still a standalone POC rather than a dependency of the production app; its owner visibility and production composition must still be integrated deliberately. The registry adapter remains in `SoftEtherClient`, where the real process singleton lives.
 3. `SoftEtherVpnService.onDestroy()` still releases legacy TUN ownership before asynchronous legacy controller destruction. This is not a valid shutdown order for the official VLanAndroid runtime. Do not route official ownership through that path.
 4. No real server negotiation, TUN packet forwarding, DNS over the selected physical network, IPv6 traffic, network handover, or device shutdown/restart test has yet validated the combined official session owner.
 
 Therefore the build/test results prove the adapter contract and isolated JNI packaging compile, but **do not** authorize enabling the official engine in the app. Keep the current production engine untouched until the real native session owner, module composition, service shutdown barrier, and device-level traffic tests are complete and explicitly approved.
+
+
+## 14. Shared process-lease contract module — 2026-12-14
+
+The previous module-boundary audit found that the process-lease interface was being compiled as a source copy in the standalone official-runtime POC and separately inside `SoftEtherClient`. Although the fully-qualified names matched, separate module compilations would create distinct Kotlin types and make a direct production composition brittle or impossible without duplicate classes.
+
+A dedicated Android library module now owns the single public contract:
+
+- `SoftEtherEngine/android/lease-contract` defines `vn.unlimit.softether.contract.OfficialSoftEtherProcessLease`.
+- The root Gradle build includes it as `:softEtherLeaseContract` and `SoftEtherClient` depends on it.
+- The standalone official-runtime POC includes the same module as `:lease-contract`; its runtime AAR no longer compiles a duplicate interface source.
+- The platform-neutral lifecycle test build now compiles the contract from this shared module's source directory.
+- `NativeLifetimeRegistryOfficialProcessLease` implements the shared public contract while continuing to reserve `NativeLifetimeRegistry.process` through `tryAcquireStrict()`.
+
+This resolves the contract type-identity/module-boundary issue, but it does not yet make the official runtime part of the production app. The next validation gate is the CI run for the module refactor and the three additional lifecycle tests. After CI passes, the next engineering step is to define the production Gradle dependency direction for the official runtime facade and implement a concrete native session owner without changing `SoftEtherVpnService` startup/shutdown behavior prematurely.
