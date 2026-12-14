@@ -115,7 +115,7 @@ for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
     {
         echo "ABI=$ABI"
         echo "CMakeCache:"
-        grep -E '^(CMAKE_(C|CXX)_COMPILER:FILEPATH|CMAKE_(C|CXX)_COMPILER_VERSION:|CMAKE_BUILD_TYPE:STRING|ANDROID_ABI:STRING|ANDROID_PLATFORM:STRING|CMAKE_MAKE_PROGRAM:FILEPATH)=' "$BUILD/CMakeCache.txt" || true
+        grep -E '^(CMAKE_|ANDROID_)' "$BUILD/CMakeCache.txt" || true
         for file in "$OUT/artifacts/$ABI/"*; do
             echo
             echo "===== $(basename "$file") ====="
