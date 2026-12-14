@@ -336,3 +336,21 @@ All 15 sampled modified upstream-matched files retain the GPLv2-with-additional-
 A machine-readable inventory with exact Git blob IDs for all 45 files is stored at `docs/audits/vpnlib-java-provenance.json`. This establishes that the GPLv3 top-level `vpnLib/LICENSE` does not accurately describe the provenance notices present in the copied upstream source. The discrepancy is substantive: 42 files map to upstream v0.7.65, including 27 byte-identical files and 15 modified files, and their headers point to GPLv2 with additional terms.
 
 Do not replace the top-level license file as a cosmetic fix. Before release, determine the actual licensing of the combined module, retain upstream `doc/LICENSE.txt`, provide corresponding source and required notices, resolve the two unmarked extra files, and review all bundled native and third-party components. This remains a release blocker, not a build blocker.
+
+
+## 18. CI bootstrap corrections and current run state (2026-12-14)
+
+The first CI attempts exposed environment/setup assumptions before any native compilation:
+
+1. Run `49248495238` failed because the Android setup action passed a newline-separated SDK package list to `sdkmanager` as one package argument. The workflow now passes the NDK and CMake package IDs as a space-separated list.
+2. Run `49248830214` reached the Ninja installation step but PyPI did not provide the requested `ninja==1.12.1` package. The workflow now uses the Ninja executable bundled inside the pinned Android SDK CMake 3.31.6 package and records its actual version instead of assuming a PyPI release.
+3. Run `49249510541` installed the NDK and CMake packages and reached the build script, but the installed NDK's `source.properties` reported `30.0.14904198-beta1`, while the script expected the Gradle package ID `30.0.14904198`. The script and source-lock manifest now distinguish the SDK package ID from the resolved NDK revision and verify the actual `-beta1` revision.
+
+The script also now computes SHA-256 and ELF metadata for the frozen VpnM baseline binaries and compares each rebuilt output byte-for-byte with its baseline counterpart. The baseline files remain read-only.
+
+Latest run:
+- Run ID: `49250033804`
+- Commit: `18359b297a6865493618d652cc1d5a8b0a9f4c87`
+- Status at the time of this report update: Android NDK/CMake installation still in progress; native compilation has not yet been confirmed.
+
+No failed bootstrap attempt modified production source or native binaries. A successful compile and its artifact evidence are still required before this audit can pass.
