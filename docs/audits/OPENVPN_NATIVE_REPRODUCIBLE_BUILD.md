@@ -351,6 +351,6 @@ The script also now computes SHA-256 and ELF metadata for the frozen VpnM baseli
 Latest run:
 - Run ID: `49250033804`
 - Commit: `18359b297a6865493618d652cc1d5a8b0a9f4c87`
-- Status at the time of this report update: Android NDK/CMake installation still in progress; native compilation has not yet been confirmed.
+- Status at the latest check: source checkout, JDK setup, NDK/CMake installation, and Ninja setup all completed successfully; the four-ABI native build/inspection step is running. Final compile outcome and artifacts are still pending.
 
 No failed bootstrap attempt modified production source or native binaries. A successful compile and its artifact evidence are still required before this audit can pass.
