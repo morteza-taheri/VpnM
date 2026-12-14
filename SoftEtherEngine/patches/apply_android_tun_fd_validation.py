@@ -128,8 +128,8 @@ bool VLanAndroidSetTunFd(VLAN_ANDROID *v, int fd)
 def patch_disconnect(source: str) -> str:
     source = once(
         source,
-        "JNIEXPORT void JNICALL\\nJava_org_softether_android_SeNative_nativeDisconnect",
-        "JNIEXPORT jboolean JNICALL\\nJava_org_softether_android_SeNative_nativeDisconnect",
+        "JNIEXPORT void JNICALL" + "\\n" + "Java_org_softether_android_SeNative_nativeDisconnect",
+        "JNIEXPORT jboolean JNICALL" + "\\n" + "Java_org_softether_android_SeNative_nativeDisconnect",
         "nativeDisconnect JNI result type",
     )
     source = once(
