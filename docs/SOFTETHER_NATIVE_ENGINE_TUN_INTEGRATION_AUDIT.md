@@ -240,3 +240,14 @@ The existing `OfficialSoftEtherLifecycleCoordinator` enforces strict process-lea
 The next code change should be the lifecycle-contract extension for explicit Cedar/Mayaqua runtime release, with failure-retention and retry tests. Only after that contract passes should the native session implementation be composed into the Android owner. The root Gradle module boundary must be refactored one-way; the standalone POC cannot simply be included unchanged because it compiles selected `SoftEtherClient` sources into its own AAR.
 
 No production service wiring, engine switch, or `main` change was made in this checkpoint.
+
+
+### Runtime-release lifecycle contract implemented — 2026-12-14
+
+The lifecycle contract now has an explicit `releaseNativeRuntime()` stage. The coordinator marks runtime release as pending before entering the native-start operation (so partial initialization and thrown startup are covered), then enforces:
+
+`stop/join native workers → clear DNS callback → clear socket callback → release Cedar/Mayaqua runtime → confirm strict process lease`.
+
+A failed runtime release leaves the lifecycle in `FAILED_RETAINED`, keeps the strict lease held, and permits a later retry without repeating already-confirmed worker joins or callback clears. The Android composition delegates this stage to the native-session lifecycle interface's required `releaseRuntime()` method. A focused test covers release failure, lease retention, and successful retry; the lease-ordering test now asserts runtime release occurs after both callback gates and before lease confirmation.
+
+This is a lifecycle-contract implementation only. There is not yet a concrete `releaseRuntime()` implementation invoking `SeNative.nativeRelease()`, and no service integration has been added. The push-triggered CI matrix for the latest lifecycle-contract commits is running; certification is pending its result.
