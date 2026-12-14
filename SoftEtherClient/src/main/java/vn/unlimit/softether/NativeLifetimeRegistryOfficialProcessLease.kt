@@ -1,6 +1,6 @@
 package vn.unlimit.softether
 
-import vn.unlimit.softether.engine.OfficialSoftEtherProcessLease
+import vn.unlimit.softether.contract.OfficialSoftEtherProcessLease
 
 /**
  * Bridges the isolated official lifecycle coordinator to the same process-wide
