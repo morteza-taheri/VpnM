@@ -27,6 +27,8 @@ The `.gitmodules` file at the reviewed upstream tree identifies these source rep
 | LZ4 | `lz4/lz4` | `5ff839680134437dbf4678f3d0c7b371d84f4964` |
 | fmt | `fmtlib/fmt` | `1be298e1bd68957e4cd352e1f676f00e07dcfb57` |
 
+These are seven pinned Git submodules. LZO is an additional native input: upstream carries its source in the Android C++ tree and builds it through its own `lzo.cmake`; it is not one of the seven Git submodules listed above. The CMake helper for OpenSSL is supplied within the pinned OpenSSL source tree, so that path must be inspected at the pinned OpenSSL commit rather than assumed to be a top-level file in ics-openvpn.
+
 These pins describe the source baseline only. They do not yet prove that a local build is reproducible or equivalent to the binaries shipped by VpnM.
 
 ## 3. Upstream build facts verified
@@ -40,6 +42,7 @@ From upstream `main/src/main/cpp/CMakeLists.txt` and `main/build.gradle.kts`:
 - OpenVPN 2 is linked with OpenSSL by default; mbedTLS is an optional alternative. OpenVPN 3 is configured for OpenSSL in the reviewed CMake configuration.
 - The CMake build uses generated SWIG bindings for OpenVPN 3 and copies the architecture-specific PIE executable into generated assets.
 - Linker build IDs are disabled in the upstream CMake file for reproducible-build support. This alone is not sufficient to guarantee byte-for-byte reproducibility.
+- The upstream CMake helper `lzo.cmake` compiles LZO sources directly; `lz4.cmake` compiles LZ4's `lib/lz4.c`; `tools.cmake` provides a source-list prefix helper.
 
 Do not transplant upstream Gradle values blindly. VpnM's current min/target SDK, AGP, Gradle, NDK, ABI filters, packaging, and app-level build constraints must be reconciled first.
 
@@ -65,7 +68,7 @@ At baseline commit `319c667e6101c0808b013646e32ccd8c42c03c6f`, `vpnLib` contains
 ## 5. Required experiment stages
 
 1. **Freeze baseline:** download every existing native object from the baseline commit; record SHA-256, ELF class, machine, SONAME, NEEDED entries, exported symbols, build IDs, and file type. Keep an immutable copy and manifest.
-2. **Pin sources:** add only the seven native source dependencies at the exact commits in section 2. Do not use floating branches or tags for build inputs.
+2. **Pin sources:** add only the seven native source dependencies at the exact commits in section 2, and record the vendored LZO source snapshot. Do not use floating branches or tags for build inputs.
 3. **Reconstruct toolchain:** record JDK, Gradle wrapper, AGP, NDK, CMake, Ninja, host OS, environment variables, compiler/linker flags, and ABI matrix. Determine whether upstream's NDK 30 / CMake setup is compatible with VpnM's actual Android build before adopting it.
 4. **Build in isolation:** produce outputs under a dedicated experiment/build directory. Do not write into `vpnLib/src/main/jniLibs` and do not package experiment outputs into the consumer APK.
 5. **Compare:** compare ELF metadata, symbol tables, dependencies, exported JNI/API surface, and runtime behavior. Byte-for-byte mismatch is expected unless all build inputs and flags match; explain differences rather than treating hashes alone as a pass/fail criterion.
@@ -87,5 +90,30 @@ At baseline commit `319c667e6101c0808b013646e32ccd8c42c03c6f`, `vpnLib` contains
 - Upstream submodule manifest: https://github.com/schwabe/ics-openvpn/blob/406ca60e28a6a927064539c32f97a0b6839f8d3f/.gitmodules
 - Upstream Android Gradle config: https://github.com/schwabe/ics-openvpn/blob/406ca60e28a6a927064539c32f97a0b6839f8d3f/main/build.gradle.kts
 - Prior VpnM upstream review: https://github.com/morteza-taheri/VpnM/blob/319c667e6101c0808b013646e32ccd8c42c03c6f/docs/reports/OPENVPN_UPSTREAM_REVIEW_ICS_OPENVPN.md
+
+## 8. VpnM toolchain compatibility findings
+
+The VpnM baseline branch's root Gradle configuration and wrapper were inspected:
+
+| Setting | VpnM baseline | ics-openvpn reviewed baseline |
+|---|---|---|
+| Gradle wrapper | 9.7.0 | Not adopted from upstream |
+| Android Gradle Plugin | 9.1.1 | Its module uses the version catalog; do not transplant |
+| Kotlin Gradle plugin | 2.4.0 | Not adopted from upstream |
+| compileSdk | 37 | 37 |
+| minSdk | 24 | 23 |
+| targetSdk | 37 | 37 |
+| NDK | Not established from the inspected VpnM root files | 30.0.14904198 |
+
+This confirms the Android SDK levels are close, but it does not establish native toolchain compatibility. VpnM currently requires API 24 or newer; upstream's reviewed application configuration allows API 23. The native experiment must preserve VpnM's API 24 minimum unless a separately justified product decision changes it.
+
+The VpnM Gradle wrapper is newer than the upstream build's wrapper setup may be, and the VpnM project uses AGP 9.1.1. The upstream module build script must therefore be treated as a native-build reference, not copied as a module build script. The NDK version used by VpnM still needs to be read from its Android Gradle configuration/CI environment.
+
+## 9. Evidence still to collect
+
+- Download the actual baseline ELF objects and calculate SHA-256; inspect them with `llvm-readelf`, `llvm-nm`, and `file`.
+- Inspect all upstream CMake helpers and the pinned OpenSSL submodule's build scripts; the top-level CMake file alone is not a complete build recipe.
+- Inspect VpnM CI workflows and Android Gradle configuration to identify the actual NDK/CMake versions and ABI filters.
+- Establish whether the VpnM binaries came from this exact upstream source family or from another build lineage. Similar names and layouts are not proof of identical provenance.
 
 This document records a source/build inventory and experiment plan. No native source submodule has yet been added, no native binary has been rebuilt or replaced, and no production behavior has been changed.
