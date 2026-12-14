@@ -368,11 +368,10 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
         // verification, so connecting by address keeps TLS identity intact.
         // An empty preference means "not pre-resolved" and preserves the old
         // behaviour exactly.
-        val resolvedIp = if (doUseProxy) {
-            ""
-        } else {
-            getStringPrefValue(OscPrefKey.HOME_HOSTNAME_IP, bridge.prefs)
-        }
+        // Service-owned, per-session bootstrap result. Never read a durable
+        // hostname/IP preference: it can outlive the physical network that
+        // produced it. TLS identity remains sslHostname below.
+        val resolvedIp = if (doUseProxy) "" else bridge.service.bootstrapResolvedIp
         val socketHostname = when {
             doUseProxy -> getStringPrefValue(OscPrefKey.PROXY_HOSTNAME, bridge.prefs)
             resolvedIp.isNotBlank() -> resolvedIp
