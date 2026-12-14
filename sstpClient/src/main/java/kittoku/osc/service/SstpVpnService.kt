@@ -378,23 +378,8 @@ class SstpVpnService : VpnService() {
                     val resolver = SstpNetworkResolver(this@SstpVpnService)
                     val proxyEnabled = getBooleanPrefValue(OscPrefKey.PROXY_DO_USE_PROXY, prefs)
                     val hostname = getStringPrefValue(OscPrefKey.HOME_HOSTNAME, prefs)
-                    val resolvedIp: String
-                    val proxyResolvedIp: String
-                    val selectedNetwork: Network?
-                    if (proxyEnabled) {
-                        // Resolve only the proxy endpoint; the proxy resolves the
-                        // destination hostname inside the CONNECT tunnel.
-                        resolvedIp = ""
-                        val proxyHost = getStringPrefValue(OscPrefKey.PROXY_HOSTNAME, prefs)
-                        val endpoint = runCatching { resolver.resolve(proxyHost) }.getOrNull()
-                        proxyResolvedIp = endpoint?.address.orEmpty()
-                        selectedNetwork = endpoint?.network ?: resolver.selectUnderlyingNetwork()
-                    } else {
-                        proxyResolvedIp = ""
-                        val endpoint = runCatching { resolver.resolve(hostname) }.getOrNull()
-                        resolvedIp = endpoint?.address.orEmpty()
-                        selectedNetwork = endpoint?.network ?: resolver.selectUnderlyingNetwork()
-                    }
+                    val (resolvedIp, proxyResolvedIp, selectedNetwork) =
+                        resolveBootstrapTarget(resolver, hostname, proxyEnabled)
                     initializeClientIfCurrentAfterBootstrap(
                         generation, resolvedIp, proxyResolvedIp, selectedNetwork
                     )
@@ -465,6 +450,37 @@ class SstpVpnService : VpnService() {
     }
 
     /**
+     * Resolve on one explicitly selected physical network. If that network is
+     * lost or ceases to be eligible during bootstrap, discard its result and
+     * make one bounded retry on the newly selected network.
+     */
+    private suspend fun resolveBootstrapTarget(
+        resolver: SstpNetworkResolver,
+        hostname: String,
+        proxyEnabled: Boolean,
+    ): Triple<String, String, Network?> {
+        val target = if (proxyEnabled) {
+            getStringPrefValue(OscPrefKey.PROXY_HOSTNAME, prefs)
+        } else {
+            hostname
+        }
+        repeat(2) { attempt ->
+            val network = resolver.selectUnderlyingNetwork() ?: return Triple("", "", null)
+            val endpoint = runCatching { resolver.resolve(target, network) }.getOrNull()
+            if (resolver.isEligibleNetwork(network)) {
+                return if (proxyEnabled) {
+                    Triple("", endpoint?.address.orEmpty(), network)
+                } else {
+                    Triple(endpoint?.address.orEmpty(), "", network)
+                }
+            }
+            val retryMessage = if (attempt == 0) "retrying once" else "retry exhausted"
+            Log.i("SstpVpnService", "Underlying network changed during bootstrap; $retryMessage")
+        }
+        return Triple("", "", null)
+    }
+
+    /**
      * Atomically validates a delayed reconnect and installs its controller.
      * The generation check and increment must share the same monitor as
      * beginSessionGeneration(); otherwise an explicit CONNECT can slip between
@@ -490,21 +506,8 @@ class SstpVpnService : VpnService() {
             val resolver = SstpNetworkResolver(this@SstpVpnService)
             val proxyEnabled = getBooleanPrefValue(OscPrefKey.PROXY_DO_USE_PROXY, prefs)
             val hostname = getStringPrefValue(OscPrefKey.HOME_HOSTNAME, prefs)
-            val resolvedIp: String
-            val proxyResolvedIp: String
-            val selectedNetwork: Network?
-            if (proxyEnabled) {
-                resolvedIp = ""
-                val proxyHost = getStringPrefValue(OscPrefKey.PROXY_HOSTNAME, prefs)
-                val endpoint = runCatching { resolver.resolve(proxyHost) }.getOrNull()
-                proxyResolvedIp = endpoint?.address.orEmpty()
-                selectedNetwork = endpoint?.network ?: resolver.selectUnderlyingNetwork()
-            } else {
-                proxyResolvedIp = ""
-                val endpoint = runCatching { resolver.resolve(hostname) }.getOrNull()
-                resolvedIp = endpoint?.address.orEmpty()
-                selectedNetwork = endpoint?.network ?: resolver.selectUnderlyingNetwork()
-            }
+            val (resolvedIp, proxyResolvedIp, selectedNetwork) =
+                resolveBootstrapTarget(resolver, hostname, proxyEnabled)
             initializeClientIfCurrentAfterBootstrap(
                 generation, resolvedIp, proxyResolvedIp, selectedNetwork
             )
