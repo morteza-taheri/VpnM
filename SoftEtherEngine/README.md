@@ -1,4 +1,4 @@
-# SoftEtherEngine (planned)
+# SoftEtherEngine (isolated native-engine POC)
 
 This directory is reserved for VpnM's new Android-native SoftEther engine.
 
@@ -18,14 +18,15 @@ The isolated VpnM-owned components now include:
 - a retryable lifecycle coordinator that retains callback ownership until native stop/join and callback clearing are confirmed;
 - a pure Kotlin official account-CFG mapper with regression tests for anonymous, hashed-password and encrypted-password modes, endpoint/transport settings, explicit certificate policy, and IPv4/IPv6 configuration.
 
-The pure Kotlin mapper and factory are now exercised by the isolated Android device probe through the official JNI CFG parser, serializer, password hash and `SeCfgLoadAccount` functions. The probe constructs a password-authenticated Account from VpnM-owned endpoint/authentication input, verifies the serialized fields and confirms the plaintext test password is absent. This is an offline Account/CFG validation only: it does not call `nativeConnect()` or establish a socket. The native session owner remains an isolated composition prototype: Cedar process-runtime ownership, real session-handle cancellation, negotiated configuration projection, TUN fd attachment and native worker stop/join are not integrated with `SoftEtherVpnService`.
+The official JNI consumer instrumentation now contains two distinct levels of validation. The offline CFG probe uses the official parser, serializer, password hash and `SeCfgLoadAccount` to validate VpnM-generated account profiles. A separate real-server test now calls `nativeConnect()`, requires an explicit IPv4 DHCP profile, waits for native status `1` (fully configured), and asserts DNS and outbound-socket callbacks plus teardown. The real-server test is compiled into the API 24/API 29 instrumentation APKs, but it has **not yet been executed against a configured reachable SoftEther server**; therefore authentication and DHCP are not yet proven. Its test Service only acknowledges/counts the socket callback—it does not call `VpnService.protect()` or bind the descriptor to Android `Network`, and it creates no TUN. The native session owner remains an isolated composition prototype: Cedar process-runtime ownership, negotiated configuration projection, TUN fd attachment and native worker stop/join are not integrated with `SoftEtherVpnService`.
 
-Latest branch-head validation before the documentation refresh was commit `73fffe23ddb82aca1ce573e7e88e179f8ef9de01`:
-- [Android CI](https://github.com/morteza-taheri/VpnM/actions/runs/48506934858): passed.
-- [Official API 24 probe](https://github.com/morteza-taheri/VpnM/actions/runs/48506934836): passed.
-- [Official API 29 probe](https://github.com/morteza-taheri/VpnM/actions/runs/48506935177): passed.
+Latest verified branch head: `2515b3074ecebd89b3b19fbc34a557f0453c6311`:
+- [Official JNI API 24/API 29 build and package checks](https://github.com/morteza-taheri/VpnM/actions/runs/49228641726): both matrix jobs passed, including native library exports, AAR/APK packaging and instrumentation compilation.
+- [API 24 comparison build](https://github.com/morteza-taheri/VpnM/actions/runs/49228641703): passed.
+- [API 29 comparison build](https://github.com/morteza-taheri/VpnM/actions/runs/49228641731): passed.
+- [VpnM Android CI](https://github.com/morteza-taheri/VpnM/actions/runs/49228641708): passed, including C callback-gate lifecycle tests, DNS/lifecycle JVM tests, instrumentation compilation and app builds.
 
-These are build, package and isolated-contract checks—not physical-device runtime certification or end-to-end VPN connectivity. The pure Kotlin mapper now validates IPv4/IPv6 literals, contiguous IPv4 masks, optional gateway/DNS literals, hostname/endpoint syntax, and static-address family compatibility; regression tests cover malformed inputs. This validation is still performed before serialization by an injected composer: the mapper is not yet connected to the official CFG JNI functions or `nativeConnect()`. The existing `SoftEtherClient`, production source sets and `main` remain unchanged.
+These are build/package and isolated-contract results—not real-server authentication, physical-device VPN routing, TUN traffic or runtime certification. The mapper's validation and official JNI CFG bridge are now exercised by the offline instrumentation probe. The existing `SoftEtherClient`, production source sets and `main` remain unchanged.
 ## Native session teardown ordering audit (2026-12-12)
 
 The pinned upstream Android JNI disconnect path previously called `StopSession()`, then `ReleaseSession()`, and only afterwards `VLanAndroidFree()`. Source inspection shows that these are different worker lifetimes: `StopSession()` waits for Cedar's client Session thread, while `VLanAndroidFree()` sets the VLan halt flag and joins the VLan packet-pump and IPv6 gate threads. The VLan worker retains pointers to both `VLAN_ANDROID` and its associated `SESSION`; the Session's PacketAdapter also stores the VLan pointer in `Param`. Releasing the Session before joining the VLan workers therefore creates a credible use-after-free window.
@@ -40,7 +41,7 @@ A VpnM-owned disposable-checkout patch is now maintained at `patches/apply_andro
 
 The patch is anchor-checked and fails the build if the pinned upstream source no longer matches. Host tests verify both teardown paths and reject unknown source layouts. The official JNI POC workflow runs these tests and applies the patch only to its disposable pinned upstream checkout. No tracked upstream submodule, production source set, production VPN service, or `main` branch is changed.
 
-This is a source-level lifetime correction and build-time patch validation, not yet physical-device evidence of Session startup/disconnect. Before any live connection/TUN test, the next gates are: successful API 24/API 29 native builds with this patch, inspection of the resulting patch diff, then an offline native lifecycle harness or instrumented device test that exercises partial startup and repeated disconnect without opening a network connection.
+This is a source-level lifetime correction, not by itself physical-device proof of a real VPN. API 24/API 29 native builds and offline lifecycle checks now pass. The next runtime gate is the separate real-server authentication/DHCP probe; after that, implement and test a real `VpnService.protect()` plus selected-`Network` binding path and TUN ownership. The TUN descriptor must remain alive until `nativeDisconnect()` has stopped and joined the upstream VLan packet-pump workers.
 
 ## Architecture, audit and roadmap
 
