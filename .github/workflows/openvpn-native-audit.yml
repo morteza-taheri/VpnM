@@ -45,10 +45,12 @@ jobs:
         with:
           packages: ndk;30.0.14904198 cmake;3.31.6
 
-      - name: Pin Ninja
+      - name: Use Ninja bundled with the pinned CMake package
         run: |
-          python3 -m pip install --disable-pip-version-check ninja==1.12.1
+          echo "${ANDROID_HOME}/cmake/3.31.6/bin" >> "$GITHUB_PATH"
           echo "ANDROID_NDK_HOME=${ANDROID_HOME}/ndk/30.0.14904198" >> "$GITHUB_ENV"
+          "${ANDROID_HOME}/cmake/3.31.6/bin/cmake" --version
+          "${ANDROID_HOME}/cmake/3.31.6/bin/ninja" --version
 
       - name: Build and inspect isolated OpenVPN 2 outputs
         run: bash scripts/audit/openvpn/build-v0765-ovpn2.sh
