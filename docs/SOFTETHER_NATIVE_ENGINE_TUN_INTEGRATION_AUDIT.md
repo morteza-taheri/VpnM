@@ -251,3 +251,14 @@ The lifecycle contract now has an explicit `releaseNativeRuntime()` stage. The c
 A failed runtime release leaves the lifecycle in `FAILED_RETAINED`, keeps the strict lease held, and permits a later retry without repeating already-confirmed worker joins or callback clears. The Android composition delegates this stage to the native-session lifecycle interface's required `releaseRuntime()` method. A focused test covers release failure, lease retention, and successful retry; the lease-ordering test now asserts runtime release occurs after both callback gates and before lease confirmation.
 
 This is a lifecycle-contract implementation only. There is not yet a concrete `releaseRuntime()` implementation invoking `SeNative.nativeRelease()`, and no service integration has been added. The push-triggered CI matrix for the latest lifecycle-contract commits is running; certification is pending its result.
+
+
+## 16. Native Session connection gate and TUN release barrier — 2026-12-14
+
+The isolated `OfficialSoftEtherNativeSessionLifecycleImpl` now retains the native handle before polling `nativeGetStatus()` to a finite deadline. It reports startup success only after native status 1 and successful validation/mapping of the negotiated IPv4/IPv6 interface configuration. Native status 2/3, an unknown status, a timeout, or a malformed negotiated configuration fails closed while retaining any published handle for the lifecycle coordinator's disconnect/join cleanup. A guarded `attachTunFd(fd)` method is available only after the native session reaches the configured state; the descriptor remains borrowed and service-owned.
+
+A further teardown gap was closed in `OfficialSoftEtherLifecycleCoordinator`: after native workers have positively joined, it now calls a session-scoped `releaseTunDescriptor()` barrier before clearing DNS/socket callbacks, releasing Cedar/Mayaqua, and confirming the strict process lease. A false/throwing TUN release retains the callbacks, native runtime obligation and strict lease; retry does not repeat a confirmed native join. `OfficialSoftEtherAndroidSessionOwner` now requires the host to supply the session-scoped TUN release callback explicitly rather than silently assuming descriptor cleanup.
+
+JVM tests now assert the order `native join → TUN release → DNS clear → socket clear → native runtime release → strict lease confirmation`, including failed TUN release and retry.
+
+This is still an isolated composition boundary. The service has not yet supplied its real `TunOwnershipCoordinator` callback, established the TUN, or invoked `attachTunFd()` from a session-scoped service path. No production service wiring or engine switch has occurred. CI for the current changes is pending.
