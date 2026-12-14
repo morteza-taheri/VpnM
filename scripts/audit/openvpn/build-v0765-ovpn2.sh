@@ -230,6 +230,8 @@ for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
         trap - EXIT
     } > "$STRIPPED_DIR/baseline-comparison.txt"
 
+done
+
 # Controlled size-only experiment: arm64-v8a MinSizeRel (-Os).
 # This is evidence only; it is not the Release candidate and is never copied
 # into the application JNI directory.
@@ -286,7 +288,6 @@ cp "$PROBE_LIB_OUT/libopenvpn.so" "$OUT/size-probe/$PROBE_ABI/libopenvpn-minsize
     fi
     "$READELF" -h -S -l -d "$OUT/size-probe/$PROBE_ABI/libopenvpn-minsizerel-stripped.so"
 } > "$OUT/size-probe/$PROBE_ABI/size-probe-report.txt" 2>&1
-done
 
 echo "PASS: isolated OpenVPN 2 outputs created under $OUT/artifacts"
 echo "No production jniLibs directory was modified."
