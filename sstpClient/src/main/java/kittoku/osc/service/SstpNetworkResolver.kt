@@ -11,6 +11,7 @@ import kotlinx.coroutines.withContext
 import java.io.BufferedInputStream
 import java.net.HttpURLConnection
 import java.net.Inet4Address
+import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.URL
 import java.net.URLEncoder
@@ -43,6 +44,12 @@ internal fun parseSstpIpv4(value: String): Inet4Address? {
     if (parts.size != 4 || parts.any { it.isEmpty() || it.length > 3 || it.any { c -> c !in '0'..'9' } }) return null
     val octets = parts.map { it.toIntOrNull()?.takeIf { n -> n in 0..255 } ?: return null }
     return InetAddress.getByAddress(octets.map(Int::toByte).toByteArray()) as Inet4Address
+}
+
+internal fun isSstpIpLiteral(value: String): Boolean {
+    if (parseSstpIpv4(value) != null) return true
+    return value.contains(':') &&
+        runCatching { InetAddress.getByName(value) is Inet6Address }.getOrDefault(false)
 }
 
 internal fun isGlobalSstpIpv4(address: InetAddress): Boolean {
@@ -151,7 +158,6 @@ internal class SstpNetworkResolver(context: Context) {
     }
 
     private fun isIpLiteral(value: String): Boolean {
-        if (value.matches(Regex("\\d{1,3}(\\.\\d{1,3}){3}"))) return true
-        return value.contains(':') && runCatching { InetAddress.getByName(value) }.isSuccess
+        return isSstpIpLiteral(value)
     }
 }
