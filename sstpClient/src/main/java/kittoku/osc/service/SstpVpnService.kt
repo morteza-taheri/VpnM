@@ -9,6 +9,7 @@ import android.app.Service
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.net.Network
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
@@ -89,6 +90,10 @@ class SstpVpnService : VpnService() {
     /** Short-lived socket dial target for the current SSTP attempt; TLS always uses HOME_HOSTNAME. */
     @Volatile
     internal var bootstrapResolvedIp: String = ""
+
+    /** Physical network used for both bootstrap resolution and the SSTP transport socket. */
+    @Volatile
+    internal var bootstrapNetwork: Network? = null
     private var mWasConnected = false
     private var currentConnectedIp = ""
     private var totalInBytes = 0L
@@ -336,6 +341,7 @@ class SstpVpnService : VpnService() {
                 controller = null
                 val previousTeardown = previousController?.kill(false, null)
                 bootstrapResolvedIp = ""
+                bootstrapNetwork = null
                 mWasConnected = false
                 currentConnectedIp = ""
                 prefs.edit()
@@ -362,13 +368,17 @@ class SstpVpnService : VpnService() {
                 scope.launch {
                     runCatching { previousTeardown?.join() }
                     if (sessionGeneration.get() != generation) return@launch
+                    val resolver = SstpNetworkResolver(this@SstpVpnService)
                     val proxyEnabled = getBooleanPrefValue(OscPrefKey.PROXY_DO_USE_PROXY, prefs)
                     val hostname = getStringPrefValue(OscPrefKey.HOME_HOSTNAME, prefs)
-                    bootstrapResolvedIp = if (proxyEnabled) {
-                        ""
+                    if (proxyEnabled) {
+                        // Never resolve the destination when a proxy owns that lookup.
+                        bootstrapResolvedIp = ""
+                        bootstrapNetwork = resolver.selectUnderlyingNetwork()
                     } else {
-                        runCatching { SstpNetworkResolver(this@SstpVpnService).resolve(hostname) }
-                            .getOrNull().orEmpty()
+                        val endpoint = runCatching { resolver.resolve(hostname) }.getOrNull()
+                        bootstrapResolvedIp = endpoint?.address.orEmpty()
+                        bootstrapNetwork = endpoint?.network
                     }
                     if (sessionGeneration.get() == generation) {
                         initializeClient(generation)
@@ -456,12 +466,18 @@ class SstpVpnService : VpnService() {
 
         val generation = beginSessionGeneration()
         bootstrapResolvedIp = ""
+        bootstrapNetwork = null
         scope.launch {
+            val resolver = SstpNetworkResolver(this@SstpVpnService)
             val proxyEnabled = getBooleanPrefValue(OscPrefKey.PROXY_DO_USE_PROXY, prefs)
             val hostname = getStringPrefValue(OscPrefKey.HOME_HOSTNAME, prefs)
-            bootstrapResolvedIp = if (proxyEnabled) "" else {
-                runCatching { SstpNetworkResolver(this@SstpVpnService).resolve(hostname) }
-                    .getOrNull().orEmpty()
+            if (proxyEnabled) {
+                bootstrapResolvedIp = ""
+                bootstrapNetwork = resolver.selectUnderlyingNetwork()
+            } else {
+                val endpoint = runCatching { resolver.resolve(hostname) }.getOrNull()
+                bootstrapResolvedIp = endpoint?.address.orEmpty()
+                bootstrapNetwork = endpoint?.network
             }
             initializeClientIfCurrentAfterBootstrap(generation)
         }
