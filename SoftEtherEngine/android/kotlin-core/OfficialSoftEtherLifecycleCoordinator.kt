@@ -24,6 +24,9 @@ internal interface OfficialSoftEtherLifecycleOperations {
     /** Stop the session and join ALL callback-capable native workers. */
     fun stopAndJoinNativeWorkers(): Boolean
 
+    /** Release the service-owned TUN only after native workers have joined. */
+    fun releaseTunDescriptor(): Boolean = true
+
     /** Clear DNS callback and release its JNI/Kotlin resolver ownership. */
     fun clearDnsResolver(): Boolean
 
@@ -65,6 +68,7 @@ internal class OfficialSoftEtherLifecycleCoordinator(
     private var dnsInstalled = false
     private var nativeStartAttempted = false
     private var nativeRuntimeReleasePending = false
+    private var tunReleasePending = false
     private var processLeaseHeld = false
     private var teardownMarked = false
 
@@ -121,6 +125,7 @@ internal class OfficialSoftEtherLifecycleCoordinator(
         // or throws. Require an explicit runtime-release barrier during cleanup.
         nativeRuntimeReleasePending = true
         nativeStartAttempted = true
+        tunReleasePending = true
         if (!safe { operations.startNativeSession() }) {
             safe { processLease.markTeardownRequested(); teardownMarked = true; true }
             state = OfficialSoftEtherLifecycleState.STOPPING
@@ -180,7 +185,9 @@ internal class OfficialSoftEtherLifecycleCoordinator(
             nativeStartAttempted = false
         }
 
-        if (!clearCallbacksAfterWorkersStopped() || !releaseNativeRuntime()) {
+        if (!releaseTunAfterWorkersStopped() ||
+            !clearCallbacksAfterWorkersStopped() || !releaseNativeRuntime()
+        ) {
             state = OfficialSoftEtherLifecycleState.FAILED_RETAINED
             return@synchronized false
         }
@@ -195,6 +202,14 @@ internal class OfficialSoftEtherLifecycleCoordinator(
 
     private fun releaseLeaseAfterCleanFailure(): Boolean =
         clearCallbacksAfterWorkersStopped() && releaseNativeRuntime() && releaseProcessLease()
+
+    /** Release the borrowed native TUN only after confirmed worker join. */
+    private fun releaseTunAfterWorkersStopped(): Boolean {
+        if (!tunReleasePending) return true
+        if (!safe { operations.releaseTunDescriptor() }) return false
+        tunReleasePending = false
+        return true
+    }
 
     /** Must run after all callback gates have cleared; false retains the strict lease. */
     private fun releaseNativeRuntime(): Boolean {
@@ -217,7 +232,9 @@ internal class OfficialSoftEtherLifecycleCoordinator(
             if (!safe { operations.stopAndJoinNativeWorkers() }) return false
             nativeStartAttempted = false
         }
-        return clearCallbacksAfterWorkersStopped() && releaseNativeRuntime()
+        return releaseTunAfterWorkersStopped() &&
+            clearCallbacksAfterWorkersStopped() &&
+            releaseNativeRuntime()
     }
 
     /** Caller must have stopped/joined native workers before reaching here. */
