@@ -5,19 +5,21 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class ConfigureAckValidationTest {
+    private fun options(vararg values: Int): ByteArray = values.map { it.toByte() }.toByteArray()
+
     @Test
     fun acceptsExactOptionEcho() {
-        assertTrue(areConfigureAckOptionsIdentical(byteArrayOf(3, 6, 10, 0, 0, 1), byteArrayOf(3, 6, 10, 0, 0, 1)))
+        assertTrue(areConfigureAckOptionsIdentical(options(3, 6, 10, 0, 0, 1), options(3, 6, 10, 0, 0, 1)))
     }
 
     @Test
     fun rejectsChangedOptionValues() {
-        assertFalse(areConfigureAckOptionsIdentical(byteArrayOf(3, 6, 10, 0, 0, 1), byteArrayOf(3, 6, 10, 0, 0, 2)))
+        assertFalse(areConfigureAckOptionsIdentical(options(3, 6, 10, 0, 0, 1), options(3, 6, 10, 0, 0, 2)))
     }
 
     @Test
     fun rejectsMissingOrAdditionalOptions() {
-        assertFalse(areConfigureAckOptionsIdentical(byteArrayOf(3, 6, 10, 0, 0, 1), byteArrayOf(3, 6, 10, 0, 0, 1, 129, 6, 8, 8, 8, 8)))
-        assertFalse(areConfigureAckOptionsIdentical(byteArrayOf(3, 6), byteArrayOf(3, 6, 0)))
+        assertFalse(areConfigureAckOptionsIdentical(options(3, 6, 10, 0, 0, 1), options(3, 6, 10, 0, 0, 1, 129, 6, 8, 8, 8, 8)))
+        assertFalse(areConfigureAckOptionsIdentical(options(3, 6), options(3, 6, 0)))
     }
 }
