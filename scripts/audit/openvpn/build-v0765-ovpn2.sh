@@ -229,6 +229,63 @@ for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
         rm -rf "$TMP_COMPARE"
         trap - EXIT
     } > "$STRIPPED_DIR/baseline-comparison.txt"
+
+# Controlled size-only experiment: arm64-v8a MinSizeRel (-Os).
+# This is evidence only; it is not the Release candidate and is never copied
+# into the application JNI directory.
+PROBE_ABI="arm64-v8a"
+PROBE_BUILD="$OUT/size-probe-build/$PROBE_ABI"
+PROBE_LIB_OUT="$PROBE_BUILD/build/intermediates/cmake/skeleton/audit-minsize/obj/$PROBE_ABI"
+PROBE_BIN_OUT="$PROBE_BUILD/bin/$PROBE_ABI"
+PROBE_ARCH_OUT="$PROBE_BUILD/lib/$PROBE_ABI"
+mkdir -p "$PROBE_LIB_OUT" "$PROBE_BIN_OUT" "$PROBE_ARCH_OUT" "$OUT/size-probe/$PROBE_ABI"
+
+cmake -S "$CPP" -B "$PROBE_BUILD" -G Ninja \
+    -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+    -DANDROID_NDK="$NDK" \
+    -DANDROID_ABI="$PROBE_ABI" \
+    -DANDROID_PLATFORM=android-24 \
+    -DCMAKE_BUILD_TYPE=MinSizeRel \
+    -DCMAKE_CXX_STANDARD=23 \
+    -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+    -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$PROBE_LIB_OUT" \
+    -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$PROBE_BIN_OUT" \
+    -DCMAKE_ARCHIVE_OUTPUT_DIRECTORY="$PROBE_ARCH_OUT" \
+    -DOPENVPN2MBED=OFF \
+    -DOPENVPN3OSSL=ON \
+    > "$PROBE_BUILD/configure.log" 2>&1
+
+cmake --build "$PROBE_BUILD" --parallel "$JOBS" --target openvpn \
+    > "$PROBE_BUILD/build.log" 2>&1
+
+[[ -s "$PROBE_LIB_OUT/libopenvpn.so" ]] || die "MinSizeRel probe output missing."
+cp "$PROBE_LIB_OUT/libopenvpn.so" "$OUT/size-probe/$PROBE_ABI/libopenvpn-minsizerel.so"
+cp "$PROBE_BUILD/compile_commands.json" "$OUT/size-probe/$PROBE_ABI/compile_commands.json"
+ninja -C "$PROBE_BUILD" -t commands openvpn > "$OUT/size-probe/$PROBE_ABI/openvpn-ninja-commands.txt"
+cp "$PROBE_LIB_OUT/libopenvpn.so" "$OUT/size-probe/$PROBE_ABI/libopenvpn-minsizerel-stripped.so"
+"$STRIP" --strip-unneeded "$OUT/size-probe/$PROBE_ABI/libopenvpn-minsizerel-stripped.so"
+
+{
+    echo "Experiment=MinSizeRel"
+    echo "Expected optimization=Clang -Os"
+    echo "ABI=$PROBE_ABI"
+    echo "Release_unstripped_bytes=$(stat -c %s "$OUT/artifacts/$PROBE_ABI/libopenvpn.so")"
+    echo "MinSizeRel_unstripped_bytes=$(stat -c %s "$OUT/size-probe/$PROBE_ABI/libopenvpn-minsizerel.so")"
+    echo "Release_stripped_bytes=$(stat -c %s "$OUT/stripped/$PROBE_ABI/libopenvpn.so")"
+    echo "MinSizeRel_stripped_bytes=$(stat -c %s "$OUT/size-probe/$PROBE_ABI/libopenvpn-minsizerel-stripped.so")"
+    echo "Release_sha256=$(sha256sum "$OUT/stripped/$PROBE_ABI/libopenvpn.so" | awk '{print $1}')"
+    echo "MinSizeRel_sha256=$(sha256sum "$OUT/size-probe/$PROBE_ABI/libopenvpn-minsizerel-stripped.so" | awk '{print $1}')"
+    echo "Dynamic symbol identity:"
+    "$NM" -D --defined-only "$OUT/stripped/$PROBE_ABI/libopenvpn.so" 2>/dev/null | awk 'NF >= 3 {print $(NF-1), $NF}' | sort -u > "$PROBE_BUILD/release.symbols"
+    "$NM" -D --defined-only "$OUT/size-probe/$PROBE_ABI/libopenvpn-minsizerel-stripped.so" 2>/dev/null | awk 'NF >= 3 {print $(NF-1), $NF}' | sort -u > "$PROBE_BUILD/minsize.symbols"
+    if cmp -s "$PROBE_BUILD/release.symbols" "$PROBE_BUILD/minsize.symbols"; then
+        echo "Dynamic_symbols=IDENTICAL"
+    else
+        echo "Dynamic_symbols=DIFFERENT"
+        diff -u "$PROBE_BUILD/release.symbols" "$PROBE_BUILD/minsize.symbols" || true
+    fi
+    "$READELF" -h -S -l -d "$OUT/size-probe/$PROBE_ABI/libopenvpn-minsizerel-stripped.so"
+} > "$OUT/size-probe/$PROBE_ABI/size-probe-report.txt" 2>&1
 done
 
 echo "PASS: isolated OpenVPN 2 outputs created under $OUT/artifacts"
