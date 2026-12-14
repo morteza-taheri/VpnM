@@ -113,3 +113,18 @@ A new platform-neutral `OfficialSoftEtherNativeTunOperationsAdapter` now bridges
 Four adapter tests were added for borrowed-FD attachment, stale-FD rejection, disconnect retry, and partial attach failure. The new commit's CI runs are in progress; these new tests and adapter are **not yet certified** until those runs complete.
 
 This adapter is still not instantiated by `SoftEtherVpnService`. The remaining integration blockers are unchanged: a concrete process-global Cedar/Mayaqua native-session owner, negotiated-network-to-`ConnectionConfig` mapping, a safe service accessor for the selected physical Network and session-owned TUN release, and real-device bidirectional packet-forwarding tests.
+
+
+### Additional service-shutdown ordering blocker
+
+A closer read of the current `SoftEtherVpnService.onDestroy()` exposed an important integration hazard: it currently calls `tunOwnership.releaseAll()` and unregisters the physical-network callback before asynchronously invoking the legacy controller's `destroyResources()`. That ordering belongs to the current legacy lifecycle and must **not** be reused unchanged for the official VLanAndroid engine.
+
+Before the official engine is wired, service destruction must gain an awaited, bounded native-owner shutdown barrier on an IO dispatcher:
+
+1. Stop/cancel new official-engine operations.
+2. Run `nativeDisconnect` and wait for the patched VLan/IPv6 worker joins.
+3. Clear DNS/socket callback gates only after native callback-capable workers have exited.
+4. Release the service-owned TUN descriptor through its session owner.
+5. Unregister/clear the selected physical Network and release process-global Cedar/Mayaqua only when no native owner remains.
+
+If any native join cannot be confirmed, the service must retain the TUN and callback owners rather than closing resources underneath native workers. This requires a service-destruction policy that can represent unresolved retained ownership; it is not implemented by the current legacy `releaseAll()` path.
