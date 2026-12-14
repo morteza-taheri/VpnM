@@ -1,0 +1,104 @@
+{
+  "schema_version": 1,
+  "purpose": "Historical native source lock for isolated VpnM OpenVPN reconstruction",
+  "repository": "https://github.com/morteza-taheri/VpnM",
+  "audit_branch": "audit/openvpn-native-reproducible-build",
+  "baseline_vpnm_commit": "319c667e6101c0808b013646e32ccd8c42c03c6f",
+  "source_project": "https://github.com/schwabe/ics-openvpn",
+  "source_tag": "v0.7.65",
+  "source_commit": "ee574f6ff65703e09c1a1f6c2d9243d7940f3f8d",
+  "source_role": "documented vpnLib origin; exact binary provenance is not established",
+  "submodules": [
+    {
+      "name": "openvpn2",
+      "path": "main/src/main/cpp/openvpn",
+      "repository": "https://github.com/schwabe/openvpn.git",
+      "commit": "566ebc9f23259f5d55a8cc763c761073090f0595"
+    },
+    {
+      "name": "openvpn3",
+      "path": "main/src/main/cpp/openvpn3",
+      "repository": "https://github.com/schwabe/openvpn3.git",
+      "commit": "c4f61851e119dbe4cd57521a7ff4b0e5805fa65e",
+      "phase": "reference-only; exclude from first OVPN2 build"
+    },
+    {
+      "name": "openssl",
+      "path": "main/src/main/cpp/openssl",
+      "repository": "https://github.com/schwabe/platform_external_openssl.git",
+      "commit": "19a1b558a09892381199b2d1484fe1c0ba6d76cf"
+    },
+    {
+      "name": "mbedtls",
+      "path": "main/src/main/cpp/mbedtls",
+      "repository": "https://github.com/Mbed-TLS/mbedtls.git",
+      "commit": "b1c8e41ae3b36a9a88e0cbee10ed38a577b54726",
+      "phase": "optional; default OpenVPN2 build uses OpenSSL"
+    },
+    {
+      "name": "asio",
+      "path": "main/src/main/cpp/asio",
+      "repository": "https://github.com/chriskohlhoff/asio.git",
+      "commit": "8806a6803cde7054c3049d3666d3ec36786568c5",
+      "phase": "OpenVPN3-only in the inspected CMake graph"
+    },
+    {
+      "name": "lz4",
+      "path": "main/src/main/cpp/lz4",
+      "repository": "https://github.com/lz4/lz4.git",
+      "commit": "5ff839680134437dbf4678f3d0c7b371d84f4964"
+    },
+    {
+      "name": "fmt",
+      "path": "main/src/main/cpp/fmt",
+      "repository": "https://github.com/fmtlib/fmt.git",
+      "commit": "1be298e1bd68957e4cd352e1f676f00e07dcfb57",
+      "phase": "OpenVPN3 target dependency in the inspected CMake graph"
+    }
+  ],
+  "vendored_sources": [
+    {
+      "name": "lzo",
+      "source_tree": "main/src/main/cpp/lzo",
+      "pinned_by_parent_commit": "ee574f6ff65703e09c1a1f6c2d9243d7940f3f8d",
+      "license_file": "main/src/main/cpp/lzo/COPYING"
+    }
+  ],
+  "first_experiment": {
+    "scope": "OpenVPN2-only native footprint",
+    "expected_vpnm_outputs": [
+      "libopenvpn.so",
+      "libovpnexec.so",
+      "libovpnutil.so"
+    ],
+    "exclude": [
+      "ovpn3",
+      "SWIG-generated OpenVPN3 Java bindings",
+      "osslutil",
+      "osslspeedtest unless packaging/source evidence requires them"
+    ],
+    "abi": [
+      "arm64-v8a",
+      "armeabi-v7a",
+      "x86",
+      "x86_64"
+    ],
+    "upstream_ndk": "30.0.14904198",
+    "upstream_compile_sdk": 37,
+    "upstream_min_sdk": 23,
+    "vpnm_min_sdk": 24,
+    "cxx_standard": 23,
+    "cmake_minimum_required": "3.4.1",
+    "cmake_exact_version": "not pinned by v0.7.65 module script; must be pinned by experiment",
+    "openssl_version": "4.0.2 (from pinned opensslv.h)",
+    "openssl_api_compat_openvpn2": "0x11000000L",
+    "ssl_library_type": "STATIC",
+    "build_id": "disabled via -Wl,--build-id=none",
+    "note": "Source lineage does not prove current checked-in ELF files were built from this lock."
+  },
+  "integrity": {
+    "gitlink_commits_verified_from_upstream_tree": true,
+    "baseline_elf_sha256": "not yet measured",
+    "baseline_elf_metadata": "not yet collected"
+  }
+}
