@@ -90,9 +90,21 @@ internal class Controller(
             // Log exception types and stack frames, but omit exception messages:
             // TLS/proxy libraries may include endpoint or credential-derived text.
             logThrowableFrames(throwable)
-            kill(isReconnectionEnabled) {
+            // Unexpected exceptions can happen before TUN establishment too.
+            // Reconnect only after this session had a working tunnel; otherwise
+            // setup failures can bypass failConnection()'s first-dial guard.
+            kill(shouldRequestSstpReconnect(
+                autoReconnectEnabled = isReconnectionEnabled,
+                wasConnected = bridge.service.wasConnectedInCurrentSession(),
+            )) {
                 val header = "OSC: ERR_UNEXPECTED"
-                bridge.service.logWriter?.report(header + "\n" + throwable.stackTraceToString())
+                // Never persist exception messages: TLS/proxy exceptions may
+                // embed endpoint details or credential-derived material.
+                val safeTrace = buildString {
+                    append(throwable.javaClass.name)
+                    throwable.stackTrace.forEach { append("\\n  at ").append(it) }
+                }
+                bridge.service.logWriter?.report(header + "\\n" + safeTrace)
                 bridge.service.notifyError(header, generation)
             }
         }
