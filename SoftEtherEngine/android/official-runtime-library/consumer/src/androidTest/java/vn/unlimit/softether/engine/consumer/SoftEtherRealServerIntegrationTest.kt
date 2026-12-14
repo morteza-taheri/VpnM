@@ -19,6 +19,7 @@ import vn.unlimit.softether.engine.OfficialSoftEtherDnsBackend
 import vn.unlimit.softether.engine.OfficialSoftEtherDnsResolver
 import vn.unlimit.softether.engine.OfficialSoftEtherSocketProtector
 import java.net.InetAddress
+import java.io.File
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
@@ -54,13 +55,29 @@ class SoftEtherRealServerIntegrationTest {
             ?: throw AssertionError("Instrumentation argument 'port' must be an integer")
         val hubName = required("hub")
         val username = required("username")
-        val password = required("password")
+        val passwordFileName = required("password_file")
+        require(passwordFileName == "vpnm-real-server-password.tmp") {
+            "Unexpected password file name"
+        }
         assertTrue("Server port is outside 1..65535", port in 1..65535)
         val resolvedAddress = InetAddress.getByName(dnsIpv4).address
         assertTrue("dns_ipv4 must be an IPv4 literal", resolvedAddress.size == 4)
 
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
+        val passwordFile = File(context.filesDir, passwordFileName)
+        val passwordBytes = try {
+            passwordFile.readBytes()
+        } finally {
+            // Remove the private hand-off file even if reading fails.
+            passwordFile.delete()
+        }
+        val password = try {
+            passwordBytes.toString(Charsets.UTF_8)
+        } finally {
+            passwordBytes.fill(0)
+        }
+        assertTrue("Disposable test password file was empty", password.isNotEmpty())
         assertTrue(
             "Real-server probe APK must declare android.permission.INTERNET",
             context.checkSelfPermission(Manifest.permission.INTERNET) == PackageManager.PERMISSION_GRANTED
@@ -169,30 +186,42 @@ class SoftEtherRealServerIntegrationTest {
                 "REAL_SERVER_AUTH_DHCP_PASS dnsCallbacks=${dnsCalls.get()} socketCallbacks=${service.socketCallbackCount()}"
             )
         } finally {
-            if (handle != 0L) {
-                SeNative.nativeDisconnect(handle)
-                SeNative.nativeDisconnect(handle)
+            try {
+                if (handle != 0L) {
+                    SeNative.nativeDisconnect(handle)
+                    SeNative.nativeDisconnect(handle)
+                }
+            } finally {
+                try {
+                    if (initAttempted) {
+                        SeNative.nativeRelease()
+                        SeNative.nativeRelease()
+                    }
+                } finally {
+                    // Native workers are stopped before callback admission is closed.
+                    try {
+                        if (dnsInstalled) {
+                            assertTrue(
+                                "DNS callback lifetime barrier failed after real-server disconnect",
+                                dnsResolver.clearAfterNativeWorkersStopped()
+                            )
+                        }
+                    } finally {
+                        try {
+                            if (socketInstalled) {
+                                assertTrue(
+                                    "Socket callback lifetime barrier failed after real-server disconnect",
+                                    protector.clearAfterNativeWorkersStopped()
+                                )
+                            }
+                        } finally {
+                            callbacksClosed = true
+                            runCatching { context.unbindService(connection) }
+                            passwordFile.delete()
+                        }
+                    }
+                }
             }
-            if (initAttempted) {
-                SeNative.nativeRelease()
-                SeNative.nativeRelease()
-            }
-
-            // Native workers are stopped before callback admission is closed.
-            if (dnsInstalled) {
-                assertTrue(
-                    "DNS callback lifetime barrier failed after real-server disconnect",
-                    dnsResolver.clearAfterNativeWorkersStopped()
-                )
-            }
-            if (socketInstalled) {
-                assertTrue(
-                    "Socket callback lifetime barrier failed after real-server disconnect",
-                    protector.clearAfterNativeWorkersStopped()
-                )
-            }
-            callbacksClosed = true
-            runCatching { context.unbindService(connection) }
         }
 
         assertTrue("Native callback gates were not closed", callbacksClosed)
