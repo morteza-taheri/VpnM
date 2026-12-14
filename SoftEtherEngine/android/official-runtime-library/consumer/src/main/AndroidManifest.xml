@@ -1,6 +1,6 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
-    <!-- Required for native AF_INET/AF_INET6 socket creation in this isolated POC.
-         The instrumentation target remains loopback-only and sends no external traffic. -->
+    <!-- Required for the isolated native SoftEther runtime. The real-server
+         instrumentation test deliberately connects to the supplied test endpoint. -->
     <uses-permission android:name="android.permission.INTERNET" />
 
     <application
