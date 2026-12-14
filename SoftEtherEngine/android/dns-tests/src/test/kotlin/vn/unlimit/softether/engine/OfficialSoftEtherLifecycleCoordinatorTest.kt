@@ -6,6 +6,17 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class OfficialSoftEtherLifecycleCoordinatorTest {
+    private class TestProcessLease : OfficialSoftEtherProcessLease {
+        override fun acquire() = true
+        override fun markNativeEntered() = Unit
+        override fun markConnected() = Unit
+        override fun markTeardownRequested() = Unit
+        override fun confirmTeardown() = true
+    }
+
+    private fun createCoordinator(ops: OfficialSoftEtherLifecycleOperations) =
+        OfficialSoftEtherLifecycleCoordinator(ops, TestProcessLease())
+
     private class FakeOperations : OfficialSoftEtherLifecycleOperations {
         val calls = mutableListOf<String>()
         var socketInstall = true
@@ -48,7 +59,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
 
     @Test fun successfulStartAndStopUseStrictLifetimeOrder() {
         val ops = FakeOperations()
-        val coordinator = OfficialSoftEtherLifecycleCoordinator(ops)
+        val coordinator = createCoordinator(ops)
 
         assertTrue(coordinator.start())
         assertEquals(OfficialSoftEtherLifecycleState.RUNNING, coordinator.state)

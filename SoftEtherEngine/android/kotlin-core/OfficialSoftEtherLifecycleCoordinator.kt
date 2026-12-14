@@ -59,17 +59,9 @@ internal interface OfficialSoftEtherProcessLease {
     fun confirmTeardown(): Boolean
 }
 
-private object NoopOfficialSoftEtherProcessLease : OfficialSoftEtherProcessLease {
-    override fun acquire() = true
-    override fun markNativeEntered() = Unit
-    override fun markConnected() = Unit
-    override fun markTeardownRequested() = Unit
-    override fun confirmTeardown() = true
-}
-
 internal class OfficialSoftEtherLifecycleCoordinator(
     private val operations: OfficialSoftEtherLifecycleOperations,
-    private val processLease: OfficialSoftEtherProcessLease = NoopOfficialSoftEtherProcessLease
+    private val processLease: OfficialSoftEtherProcessLease
 ) {
     private val lock = Any()
 
