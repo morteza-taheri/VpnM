@@ -8,6 +8,14 @@ import org.junit.Test
 
 class SstpNetworkResolverPolicyTest {
     @Test
+    fun ipLiteralDetectionRejectsMalformedNumericAddresses() {
+        assertEquals(true, isSstpIpLiteral("1.1.1.1"))
+        assertEquals(true, isSstpIpLiteral("2001:4860:4860::8888"))
+        assertEquals(false, isSstpIpLiteral("999.1.1.1"))
+        assertEquals(false, isSstpIpLiteral("vpn.example"))
+    }
+
+    @Test
     fun parsesOnlySuccessfulGlobalIpv4ARecords() {
         val json = """{"Status":0,"Answer":[{"name":"sstp.example","type":28,"data":"2001:db8::1"},{"name":"sstp.example","type":1,"TTL":60,"data":"8.8.8.8"}]}"""
         assertEquals("8.8.8.8", parseSstpDnsJson(json))
