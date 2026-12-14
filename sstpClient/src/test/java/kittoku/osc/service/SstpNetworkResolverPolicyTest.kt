@@ -28,7 +28,7 @@ class SstpNetworkResolverPolicyTest {
 
     @Test
     fun rejectsPrivateAndSpecialPurposeIpv4() {
-        listOf("10.0.0.1", "172.16.0.1", "192.168.1.1", "100.64.0.1", "198.18.0.1", "203.0.113.4")
+        listOf("10.0.0.1", "172.16.0.1", "192.168.1.1", "100.64.0.1", "198.18.0.1", "203.0.113.4", "192.88.99.1")
             .forEach { value ->
                 assertEquals(value, false, isGlobalSstpIpv4(InetAddress.getByName(value)))
             }
