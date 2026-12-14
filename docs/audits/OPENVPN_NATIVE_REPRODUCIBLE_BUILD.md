@@ -612,3 +612,46 @@ Workflow run [49303678976](https://github.com/morteza-taheri/VpnM/actions/runs/4
 A separate, non-production arm64-v8a `MinSizeRel` experiment (`-Os`) has been added to the audit script in commit `7b2af5ff56fe73bc22063a2a67b852c3f74321af`. It builds in a separate output tree and records stripped/unstripped sizes and dynamic-symbol identity. It is not copied into application JNI directories and cannot become a candidate without runtime/performance qualification.
 
 The first run [49308244018](https://github.com/morteza-taheri/VpnM/actions/runs/49308244018) was superseded while the probe was still running. A loop-boundary issue was corrected in commit `4b27ce1f813cf3e06e22b8ecfea04adef0f293ab` so the one-ABI probe runs once after the four-ABI Release matrix, not once per ABI. The corrected experiment is running in workflow [49308531968](https://github.com/morteza-taheri/VpnM/actions/runs/49308531968); its outcome is pending.
+
+
+## 24. Controlled arm64-v8a MinSizeRel result (2026-12-14)
+
+The corrected evidence-packaging workflow completed successfully:
+
+- Workflow run: [49332942138](https://github.com/morteza-taheri/VpnM/actions/runs/49332942138)
+- Commit: `04e10a51e39c7672ad330faec11d32691d6f0fb1`
+- Artifact ID: `16781925415`
+- Artifact size: 61,057,760 bytes
+- Artifact SHA-256: `52fb0f9c6de79cabd5d9e6da005ab98641145b3aa441c1a6cc664ee59345f86b`
+- The downloaded ZIP digest was independently verified against the artifact digest.
+- The archive now contains the isolated `size-probe/arm64-v8a/` outputs, compile database, Ninja commands, report, and configure/build logs.
+
+### 24.1 Actual optimization verification
+
+The arm64-v8a probe contains 1,195 compile database entries. All 1,195 commands explicitly contain `-Os`; none of those entries uses `-O3`. The Ninja command log also shows `-Os -DNDEBUG` on the OpenVPN compile invocations. This confirms the experiment actually used the intended size-optimization flag rather than relying only on the CMake configuration name.
+
+### 24.2 Size result
+
+| arm64-v8a libopenvpn.so | Bytes |
+|---|---:|
+| Release unstripped | 29,963,888 |
+| MinSizeRel unstripped | 27,020,352 |
+| Release stripped | 6,983,424 |
+| MinSizeRel stripped | 6,450,768 |
+| Frozen baseline stripped | 6,661,536 |
+
+The MinSizeRel stripped output is 532,656 bytes (7.63%) smaller than the stripped Release candidate and 210,768 bytes (3.16%) smaller than the frozen baseline. Its SHA-256 is `d9d486b199380027ce488b772b2304bfa497e903d4939fa7deb1dd79fe041b3d`. The report records dynamic symbol identity as IDENTICAL to the Release candidate.
+
+This is a promising size result for arm64-v8a, but it is not a production acceptance. The current probe report does not by itself establish full ELF metadata equivalence, runtime behavior, throughput, latency, CPU use, or stability. Before considering MinSizeRel beyond this isolated experiment, compare its ELF header, SONAME, DT_NEEDED, program headers and relevant sections against Release, then run the same device-level functional and performance matrix on both builds. Extend the experiment to the other three ABIs only after this arm64 qualification is complete.
+
+### 24.3 Gate status
+
+- Corrected workflow and evidence packaging: PASS.
+- Four-ABI Release native build: PASS.
+- arm64-v8a MinSizeRel compile-flag verification: PASS (1,195/1,195 commands use `-Os`).
+- arm64-v8a MinSizeRel stripped size reduction: PASS as a size experiment (7.63% vs Release; 3.16% vs frozen baseline).
+- Dynamic symbol identity vs Release: PASS per probe report.
+- Full ELF metadata equivalence for MinSizeRel: NOT YET VERIFIED.
+- Device/runtime/performance qualification: NOT RUN.
+- Licensing/provenance blockers: OPEN.
+- Production integration/replacement: NOT AUTHORIZED / NOT PERFORMED.
