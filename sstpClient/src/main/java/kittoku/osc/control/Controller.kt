@@ -216,8 +216,28 @@ internal class Controller(
 
                     when (awaitIpv6cpNegotiation()) {
                         Ipv6cpOutcome.PROCEEDED -> {
-                            bridge.isIPv6Negotiated = true
-                            incomingManager!!.unregisterMailbox(it)
+                            if (it.hasPeerInterfaceIdentifier) {
+                                bridge.isIPv6Negotiated = true
+                                incomingManager!!.unregisterMailbox(it)
+                            } else {
+                                // RFC 5072 §4.1: after the one-time NAK, a peer
+                                // that still omits its IID is assumed not to support
+                                // the option. Do not configure IPv6 without a peer IID.
+                                bridge.isIPv6Skipped = true
+                                it.cancel()
+                                incomingManager!!.unregisterMailbox(it)
+                                if (!canContinueAfterIpv6cpSkip(bridge.PPP_IPv4_ENABLED)) {
+                                    failConnection(
+                                        ControlMessage(
+                                            Where.IPv6,
+                                            Result.ERR_INVALID_ADDRESS,
+                                            "IPv6CP opened without a peer interface identifier; no usable network protocol remains"
+                                        )
+                                    )
+                                    return@launch
+                                }
+                                bridge.service.logWriter?.report("IPv6CP opened without a peer interface identifier; continuing with IPv4-only")
+                            }
                         }
                         Ipv6cpOutcome.SKIPPED -> {
                             bridge.isIPv6Skipped = true

@@ -21,6 +21,10 @@ internal fun isValidPppPeerInterfaceIdentifier(identifier: ByteArray, localIdent
         identifier.any { it != 0.toByte() } &&
         !identifier.contentEquals(localIdentifier)
 
+/** True only when the peer has supplied a usable 64-bit interface identifier. */
+internal fun hasUsableIpv6cpPeerIdentifier(identifier: ByteArray?): Boolean =
+    identifier?.size == 8 && identifier.any { it != 0.toByte() }
+
 /** RFC 5072 §4.1 requires the U/L bit to be zero on a generated NAK suggestion. */
 internal fun isValidIpv6cpNakSuggestion(
     suggested: ByteArray,
@@ -48,6 +52,11 @@ internal class Ipv6cpClient(bridge: SharedBridge) : ConfigClient<Ipv6cpConfigure
     private var lastPeerRequestWasMissingIdentifier = false
     private var lastPeerRequestNakSuggestion: ByteArray? = null
     private var peerOmittedIdentifierNakSent = false
+
+    /** IPv6CP may open without IPv6 being usable when the peer omits its IID. */
+    internal val hasPeerInterfaceIdentifier: Boolean
+        get() = !lastPeerRequestWasMissingIdentifier &&
+            hasUsableIpv6cpPeerIdentifier(lastPeerRequestIdentifier)
 
     private fun createFreshLocalIdentifier(excluding: List<ByteArray?>): ByteArray {
         repeat(32) {
