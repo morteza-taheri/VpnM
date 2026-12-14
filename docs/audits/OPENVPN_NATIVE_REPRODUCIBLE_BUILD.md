@@ -286,3 +286,32 @@ It records the exact v0.7.65 source commit, seven submodule commit pins, vendore
 ### 15.2 Updated next gate
 
 The correct next engineering step is now a disposable, isolated checkout/build of the v0.7.65 source graph using NDK 30.0.14904198 and a newly pinned CMake version. The build should target the OpenVPN 2 native outputs only, retain all four ABIs, and produce a full artifact manifest (compiler identity, CMake/Ninja/JDK versions, exact commands, environment, output SHA-256, ELF headers, SONAME/NEEDED, symbols, and build IDs). Compare this to the VpnM baseline only after the baseline binaries can be obtained and hashed. No app integration or runtime replacement is authorized by this audit step.
+
+
+## 16. Isolated upstream source checkout and build automation
+
+The audit branch now contains a read-only Git submodule reference:
+
+- Path: `third_party/openvpn-upstream-v0.7.65`
+- Repository: `https://github.com/schwabe/ics-openvpn.git`
+- Pinned commit: `ee574f6ff65703e09c1a1f6c2d9243d7940f3f8d`
+
+The root Git tree was checked and confirms this entry is mode `160000` (a Git submodule/gitlink), not a copied source directory. Its own nested `.gitmodules` resolves the seven pinned dependency commits recorded in the source-lock JSON. The root VpnM `.gitmodules` change adds only this audit-specific path; existing application submodule entries are preserved.
+
+An isolated build script was added at `scripts/audit/openvpn/build-v0765-ovpn2.sh`. It:
+- verifies the exact upstream and nested submodule commit IDs before building;
+- requires NDK `30.0.14904198`, CMake `3.31.6`, and Ninja `1.12.1`;
+- configures Android API 24 and the four existing ABIs;
+- intentionally uses the upstream CMake skeleton output-path condition to omit the OpenVPN 3/SWIG and speed-test targets from this first OVPN2-only experiment;
+- builds `openvpn`, `libovpnexec.so`, and `ovpnutil`, plus the upstream PIE asset dependency;
+- records build logs, toolchain/source details, SHA-256, ELF headers/dynamic sections/notes, and exported dynamic symbols under `build/audits/openvpn-v0.7.65/`;
+- never writes to `vpnLib/src/main/jniLibs`.
+
+A separate GitHub Actions workflow was added at `.github/workflows/openvpn-native-audit.yml`. It initializes only the new upstream submodule path (not the application's other root submodules), uses action commits pinned by SHA, installs the exact NDK/CMake packages and pinned Ninja version, runs the script, and uploads the evidence directory.
+
+The first workflow run is in progress at the time of this update:
+- Run: `49248495238`
+- Trigger commit: `f5964d31cc769ec8e7f51cec8fa7624d3037b85a`
+- Workflow: `OpenVPN native audit (v0.7.65)`
+
+This workflow has not yet established a successful build. Its result and any compiler/CMake failures must be reviewed before treating the script or native source integration as accepted.
