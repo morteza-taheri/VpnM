@@ -371,11 +371,24 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
         // Service-owned, per-session bootstrap result. Never read a durable
         // hostname/IP preference: it can outlive the physical network that
         // produced it. TLS identity remains sslHostname below.
-        val resolvedIp = if (doUseProxy) "" else bridge.service.bootstrapResolvedIp
-        val socketHostname = when {
-            doUseProxy -> getStringPrefValue(OscPrefKey.PROXY_HOSTNAME, bridge.prefs)
-            resolvedIp.isNotBlank() -> resolvedIp
-            else -> sslHostname
+        val resolvedIp = if (doUseProxy) {
+            bridge.service.bootstrapProxyResolvedIp
+        } else {
+            bridge.service.bootstrapResolvedIp
+        }
+        val configuredSocketHost = if (doUseProxy) {
+            getStringPrefValue(OscPrefKey.PROXY_HOSTNAME, bridge.prefs)
+        } else {
+            sslHostname
+        }
+        val socketHostname = resolvedIp.ifBlank { configuredSocketHost }
+        val isLiteralHost = configuredSocketHost.matches(Regex("\\d{1,3}(\\.\\d{1,3}){3}")) ||
+            configuredSocketHost.contains(':')
+        if (bridge.service.bootstrapNetwork == null) {
+            throw java.io.IOException("No eligible physical network is available for SSTP")
+        }
+        if (resolvedIp.isBlank() && !isLiteralHost) {
+            throw java.io.IOException("Could not resolve SSTP transport host on the selected physical network")
         }
         val socketPort = if (doUseProxy) getIntPrefValue(OscPrefKey.PROXY_PORT, bridge.prefs) else sslPort
         // Protect the transport socket BEFORE connect(). If another VPN is
