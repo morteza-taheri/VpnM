@@ -375,23 +375,26 @@ class SstpVpnService : VpnService() {
                     val resolver = SstpNetworkResolver(this@SstpVpnService)
                     val proxyEnabled = getBooleanPrefValue(OscPrefKey.PROXY_DO_USE_PROXY, prefs)
                     val hostname = getStringPrefValue(OscPrefKey.HOME_HOSTNAME, prefs)
+                    val resolvedIp: String
+                    val proxyResolvedIp: String
+                    val selectedNetwork: Network?
                     if (proxyEnabled) {
                         // Resolve only the proxy endpoint; the proxy resolves the
                         // destination hostname inside the CONNECT tunnel.
-                        bootstrapResolvedIp = ""
+                        resolvedIp = ""
                         val proxyHost = getStringPrefValue(OscPrefKey.PROXY_HOSTNAME, prefs)
                         val endpoint = runCatching { resolver.resolve(proxyHost) }.getOrNull()
-                        bootstrapProxyResolvedIp = endpoint?.address.orEmpty()
-                        bootstrapNetwork = endpoint?.network ?: resolver.selectUnderlyingNetwork()
+                        proxyResolvedIp = endpoint?.address.orEmpty()
+                        selectedNetwork = endpoint?.network ?: resolver.selectUnderlyingNetwork()
                     } else {
-                        bootstrapProxyResolvedIp = ""
+                        proxyResolvedIp = ""
                         val endpoint = runCatching { resolver.resolve(hostname) }.getOrNull()
-                        bootstrapResolvedIp = endpoint?.address.orEmpty()
-                        bootstrapNetwork = endpoint?.network ?: resolver.selectUnderlyingNetwork()
+                        resolvedIp = endpoint?.address.orEmpty()
+                        selectedNetwork = endpoint?.network ?: resolver.selectUnderlyingNetwork()
                     }
-                    if (sessionGeneration.get() == generation) {
-                        initializeClient(generation)
-                    }
+                    initializeClientIfCurrentAfterBootstrap(
+                        generation, resolvedIp, proxyResolvedIp, selectedNetwork
+                    )
                 }
 
                 Service.START_STICKY
@@ -481,28 +484,38 @@ class SstpVpnService : VpnService() {
             val resolver = SstpNetworkResolver(this@SstpVpnService)
             val proxyEnabled = getBooleanPrefValue(OscPrefKey.PROXY_DO_USE_PROXY, prefs)
             val hostname = getStringPrefValue(OscPrefKey.HOME_HOSTNAME, prefs)
+            val resolvedIp: String
+            val proxyResolvedIp: String
+            val selectedNetwork: Network?
             if (proxyEnabled) {
-                bootstrapResolvedIp = ""
+                resolvedIp = ""
                 val proxyHost = getStringPrefValue(OscPrefKey.PROXY_HOSTNAME, prefs)
                 val endpoint = runCatching { resolver.resolve(proxyHost) }.getOrNull()
-                bootstrapProxyResolvedIp = endpoint?.address.orEmpty()
-                bootstrapNetwork = endpoint?.network ?: resolver.selectUnderlyingNetwork()
+                proxyResolvedIp = endpoint?.address.orEmpty()
+                selectedNetwork = endpoint?.network ?: resolver.selectUnderlyingNetwork()
             } else {
-                bootstrapProxyResolvedIp = ""
+                proxyResolvedIp = ""
                 val endpoint = runCatching { resolver.resolve(hostname) }.getOrNull()
-                bootstrapResolvedIp = endpoint?.address.orEmpty()
-                bootstrapNetwork = endpoint?.network ?: resolver.selectUnderlyingNetwork()
+                resolvedIp = endpoint?.address.orEmpty()
+                selectedNetwork = endpoint?.network ?: resolver.selectUnderlyingNetwork()
             }
-            initializeClientIfCurrentAfterBootstrap(generation)
+            initializeClientIfCurrentAfterBootstrap(
+                generation, resolvedIp, proxyResolvedIp, selectedNetwork
+            )
         }
     }
 
     @Synchronized
-    private fun initializeClientIfCurrentAfterBootstrap(expectedGeneration: Int) {
-        if (sessionGeneration.get() != expectedGeneration) {
-            bootstrapResolvedIp = ""
-            return
-        }
+    private fun initializeClientIfCurrentAfterBootstrap(
+        expectedGeneration: Int,
+        resolvedIp: String,
+        proxyResolvedIp: String,
+        network: Network?,
+    ) {
+        if (sessionGeneration.get() != expectedGeneration) return
+        bootstrapResolvedIp = resolvedIp
+        bootstrapProxyResolvedIp = proxyResolvedIp
+        bootstrapNetwork = network
         initializeClient(expectedGeneration)
     }
 
