@@ -31,5 +31,7 @@ class Ipv6cpIdentifierValidationTest {
         assertFalse(shouldAdoptIpv6cpNakSuggestion(local, local, null, null))
         assertFalse(shouldAdoptIpv6cpNakSuggestion(suggestion, local, suggestion, null))
         assertFalse(shouldAdoptIpv6cpNakSuggestion(suggestion, local, null, suggestion))
+        // RFC 5072 requires the U/L bit to be zero in generated NAK suggestions.
+        assertFalse(shouldAdoptIpv6cpNakSuggestion(bytes(0x02, 1, 2, 3, 4, 5, 6, 7), local, null, null))
     }
 }
