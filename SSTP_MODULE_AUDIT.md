@@ -703,3 +703,32 @@ No merge, release publication, or production engine change was performed.
 - Narrowed the rejection to 192.0.0.0/24 and 192.0.2.0/24, retaining the existing special-purpose checks and the separate 192.88.99.0/24 rejection. Added negative tests for 192.0.0.1 and 192.0.2.1 and a positive regression test for 192.0.1.1.
 - Registry reference used: https://www.iana.org/assignments/iana-ipv4-special-registry . This is a correctness/availability fix: overly broad filtering can reject legitimate public endpoints and unnecessarily force a DoH fallback or fail bootstrap.
 - This and the DoH deadline changes are pending branch CI; no test result is claimed for the latest source revision yet.
+
+
+
+## Fifth-pass PPP/SSTP framing and TUN data-path review (2026-12-14)
+
+This pass reviewed the current parser call chain from the TLS application buffer through SSTP control/data framing, PPP authentication frames, IP datagram validation and TUN writes. It is source-level review; no fuzzing or live server exchange is claimed.
+
+### Safeguards confirmed in source
+
+- `IncomingManager` confines each declared SSTP frame to a temporary ByteBuffer limit and restores the aggregate buffer limit in `finally`. It advances exactly to the declared frame end, preventing a malformed parser from consuming bytes belonging to the following frame.
+- SSTP DATA frames shorter than the 8-byte SSTP+PPP prefix and PPP control frames shorter than the 9-byte prefix are rejected before protocol/code probes.
+- `Frame.readHeader` checks SSTP DATA type, outer length, PPP HDLC marker, protocol, code, identifier and inner PPP length. The outer and inner lengths must agree with the consumed frame.
+- SSTP control packets validate the fixed header, declared packet length and message type. The parser limits the buffer to the declared control packet and requires exact consumption. Fixed-format messages check both attribute count and expected length; StatusInfo caps its variable holder at 64 bytes and checks reserved bytes.
+- PAP, CHAP and authentication frame decoders validate their embedded length fields against the bytes remaining in the current frame. Existing unit tests cover malformed/truncated PPP headers, SSTP control lengths, attribute IDs/reserved bytes/lengths and authentication-frame bounds.
+- IPv4 TUN payload validation checks version, minimum/IHL bounds and exact total-length equality. IPv6 validation checks version, minimum header size and exact payload-length equality. Invalid IP frames are rejected before TUN writes.
+- Unsupported PPP protocols are sent through LCP Protocol-Reject using only the current frame's payload, and TUN writes use the validated IP payload range rather than the full SSTP frame.
+
+### Remaining protocol/data-path gates
+
+- The current JVM tests are targeted boundary tests, not coverage-guided fuzzing. Add fuzz/property tests for arbitrary SSTP outer lengths, nested attribute counts, PPP option lengths, CHAP/EAP/PAP fields and coalesced multi-frame buffers. Assert no uncaught exception, out-of-frame read, oversized allocation or buffer-position corruption.
+- Validate negotiated MRU/MTU against the actual receive-buffer capacity and server-supplied LCP values under a real peer. The parser has frame bounds, but this source pass does not establish interoperability for every legal peer MRU.
+- Exercise IPv4 options, IPv6 extension headers, IPv6 jumbograms and malformed-but-length-consistent IP datagrams. Current validation is a structural length/version gate, not a full IP protocol conformance or checksum validator; IPv6 jumbograms are not represented by the ordinary 16-bit payload-length rule.
+- Run packet-loss, EOF, half-close, backpressure and abrupt TUN descriptor closure tests while incoming/outgoing jobs are active. Source inspection alone cannot prove that every OEM stream implementation releases promptly.
+- Run MS-CHAPv2 and EAP-MSCHAPv2 against published RFC vectors and a known-good SSTP server, including invalid authenticator responses and MPPE key agreement. Existing tests cover selected RFC 2759 and parser cases, but full authentication interoperability is still an acceptance gate.
+- No new parser change was justified by this source pass. Avoid speculative protocol changes until fuzz tests or a reproducible peer trace identifies a defect.
+
+### Validation status
+
+The latest resolver/filter CI run `49346098038` was still pending at the time of this review; its jobs endpoint had not yet published jobs. This pass therefore does not upgrade the branch's CI status. No real endpoint, device packet-path, API 24–25 or current-Android acceptance result is claimed.
