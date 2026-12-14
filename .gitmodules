@@ -9,3 +9,7 @@
 [submodule "SoftEtherClient"]
 	path = SoftEtherClient
 	url = git@github.com:hoang-rio/SoftEther-Android-Module.git
+
+[submodule "openvpn-upstream-v0.7.65"]
+	path = third_party/openvpn-upstream-v0.7.65
+	url = https://github.com/schwabe/ics-openvpn.git
