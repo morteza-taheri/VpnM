@@ -14,8 +14,10 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         override fun confirmTeardown() = true
     }
 
-    private fun createCoordinator(ops: OfficialSoftEtherLifecycleOperations) =
-        OfficialSoftEtherLifecycleCoordinator(ops, TestProcessLease())
+    private fun createCoordinator(
+        ops: OfficialSoftEtherLifecycleOperations,
+        lease: OfficialSoftEtherProcessLease = TestProcessLease()
+    ) = OfficialSoftEtherLifecycleCoordinator(ops, lease)
 
     private class FakeOperations : OfficialSoftEtherLifecycleOperations {
         val calls = mutableListOf<String>()
@@ -313,6 +315,85 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
             ops.calls
         )
         assertTrue(coordinator.stop())
+    }
+
+
+    @Test fun processLeaseBracketsCallbacksNativeSessionAndCallbackTeardown() {
+        val events = mutableListOf<String>()
+        val lease = object : OfficialSoftEtherProcessLease {
+            override fun acquire(): Boolean { events += "lease-acquire"; return true }
+            override fun markNativeEntered() { events += "lease-native-entered" }
+            override fun markConnected() { events += "lease-connected" }
+            override fun markTeardownRequested() { events += "lease-teardown" }
+            override fun confirmTeardown(): Boolean { events += "lease-confirm"; return true }
+        }
+        val ops = object : OfficialSoftEtherLifecycleOperations {
+            override fun installSocketProtection(): Boolean { events += "install-socket"; return true }
+            override fun installDnsResolver(): Boolean { events += "install-dns"; return true }
+            override fun startNativeSession(): Boolean { events += "start-native"; return true }
+            override fun stopAndJoinNativeWorkers(): Boolean { events += "stop-join"; return true }
+            override fun clearDnsResolver(): Boolean { events += "clear-dns"; return true }
+            override fun clearSocketProtection(): Boolean { events += "clear-socket"; return true }
+        }
+        val coordinator = createCoordinator(ops, lease)
+
+        assertTrue(coordinator.start())
+        assertTrue(coordinator.stop())
+        assertEquals(
+            listOf(
+                "lease-acquire",
+                "install-socket", "install-dns",
+                "lease-native-entered", "start-native", "lease-connected",
+                "lease-teardown", "stop-join", "clear-dns", "clear-socket",
+                "lease-confirm"
+            ),
+            events
+        )
+    }
+
+    @Test fun rejectedProcessLeasePreventsEveryCallbackAndNativeOperation() {
+        val ops = FakeOperations()
+        val events = mutableListOf<String>()
+        val lease = object : OfficialSoftEtherProcessLease {
+            override fun acquire(): Boolean { events += "lease-acquire"; return false }
+            override fun markNativeEntered() { error("must not mark native entry") }
+            override fun markConnected() { error("must not mark connected") }
+            override fun markTeardownRequested() { error("must not request teardown") }
+            override fun confirmTeardown(): Boolean { error("must not release an unowned lease") }
+        }
+        val coordinator = createCoordinator(ops, lease)
+
+        assertFalse(coordinator.start())
+        assertEquals(OfficialSoftEtherLifecycleState.FAILED, coordinator.state)
+        assertEquals(listOf("lease-acquire"), events)
+        assertEquals(emptyList(), ops.calls)
+    }
+
+    @Test fun failedLeaseConfirmationRetainsAdmissionUntilRetryConfirmsIt() {
+        val ops = FakeOperations()
+        var confirmCalls = 0
+        val lease = object : OfficialSoftEtherProcessLease {
+            override fun acquire() = true
+            override fun markNativeEntered() = Unit
+            override fun markConnected() = Unit
+            override fun markTeardownRequested() = Unit
+            override fun confirmTeardown(): Boolean = ++confirmCalls > 1
+        }
+        val coordinator = createCoordinator(ops, lease)
+
+        assertTrue(coordinator.start())
+        assertFalse(coordinator.stop())
+        assertEquals(OfficialSoftEtherLifecycleState.FAILED_RETAINED, coordinator.state)
+        assertEquals(1, ops.calls.count { it == "stop-join-native" })
+        assertEquals(1, ops.calls.count { it == "clear-dns" })
+        assertEquals(1, ops.calls.count { it == "clear-socket" })
+
+        assertTrue(coordinator.stop())
+        assertEquals(OfficialSoftEtherLifecycleState.STOPPED, coordinator.state)
+        assertEquals(2, confirmCalls)
+        assertEquals(1, ops.calls.count { it == "stop-join-native" })
+        assertEquals(1, ops.calls.count { it == "clear-dns" })
+        assertEquals(1, ops.calls.count { it == "clear-socket" })
     }
 
 }
