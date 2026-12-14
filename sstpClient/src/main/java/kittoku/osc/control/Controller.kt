@@ -50,7 +50,7 @@ internal fun shouldRequestSstpReconnect(autoReconnectEnabled: Boolean, wasConnec
 /** Exception diagnostics must not persist provider messages that may contain secrets. */
 internal fun formatSafeSstpExceptionTrace(throwable: Throwable): String = buildString {
     append(throwable.javaClass.name)
-    throwable.stackTrace.forEach { append("\\n  at ").append(it) }
+    throwable.stackTrace.forEach { append('\n  at ').append(it) }
 }
 
 internal fun canContinueAfterIpv6cpSkip(ipv4Enabled: Boolean): Boolean = ipv4Enabled
@@ -106,7 +106,7 @@ internal class Controller(
                 val header = "OSC: ERR_UNEXPECTED"
                 // Never persist exception messages: TLS/proxy exceptions may
                 // embed endpoint details or credential-derived material.
-                bridge.service.logWriter?.report(header + "\\n" + formatSafeSstpExceptionTrace(throwable))
+                bridge.service.logWriter?.report(header + '\n' + formatSafeSstpExceptionTrace(throwable))
                 bridge.service.notifyError(header, generation)
             }
         }
