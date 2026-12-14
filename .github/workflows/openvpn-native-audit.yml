@@ -43,9 +43,7 @@ jobs:
       - name: Install pinned Android NDK and CMake
         uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
         with:
-          packages: |
-            ndk;30.0.14904198
-            cmake;3.31.6
+          packages: ndk;30.0.14904198 cmake;3.31.6
 
       - name: Pin Ninja
         run: |
