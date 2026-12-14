@@ -92,3 +92,24 @@ The integration adapter should implement the following order under the existing 
 6. Stress tests cover connect cancellation before/after handle publication, TUN attach vs disconnect, network handover, repeated reconnect, service destruction, and native worker/resource census.
 
 **No production integration, backend switch, or change to the production app source set is authorized by this audit.**
+
+
+## 8. Isolated TUN adapter checkpoint — 2026-12-14
+
+The latest validated CI checkpoint on this branch completed successfully before the adapter addition:
+
+- Official JNI builds: API 24 and API 29 passed.
+- Android Pro build: unit tests, split-routing/SoftEther tests, instrumentation-test compilation, and ARM64 Debug/Release APK builds passed.
+- The lifecycle/TUN coordinator tests passed, including the concurrent attach-vs-stop barrier and retry behavior after disconnect/release failures.
+
+A new platform-neutral `OfficialSoftEtherNativeTunOperationsAdapter` now bridges the existing TUN coordinator to a narrow JNI interface and a service-supplied TUN release callback. Its ownership rules are:
+
+- It borrows the current service-owned FD; it never closes a descriptor.
+- It rejects a stale FD before JNI attachment.
+- It treats a normal return from synchronous `nativeDisconnect` as the native join barrier; an exception propagates so the coordinator retains the TUN and permits retry.
+- The service release callback is reachable only after the coordinator's disconnect barrier.
+- A partial/throwing JNI attach is still treated as an attempted publication; coordinator teardown disconnects before releasing the service descriptor.
+
+Four adapter tests were added for borrowed-FD attachment, stale-FD rejection, disconnect retry, and partial attach failure. The new commit's CI runs are in progress; these new tests and adapter are **not yet certified** until those runs complete.
+
+This adapter is still not instantiated by `SoftEtherVpnService`. The remaining integration blockers are unchanged: a concrete process-global Cedar/Mayaqua native-session owner, negotiated-network-to-`ConnectionConfig` mapping, a safe service accessor for the selected physical Network and session-owned TUN release, and real-device bidirectional packet-forwarding tests.
