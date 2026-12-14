@@ -42,4 +42,16 @@ class SstpNetworkResolverPolicyTest {
         assertNull(parseSstpIpv4("1.2.3"))
         assertNull(parseSstpDnsJson("""{"Status":0,"Answer":[{"type":1,"data":"10.0.0.1"}]}"""))
     }
+
+    @Test
+    fun parsesRecordsWithNestedMetadataAndReorderedFields() {
+        val json = """{"Answer":[{"meta":{"source":"resolver","flags":[1,2]},"data":"9.9.9.9","TTL":60,"type":1}],"Status":0}"""
+        assertEquals("9.9.9.9", parseSstpDnsJson(json))
+    }
+
+    @Test
+    fun rejectsMalformedJsonAndWrongFieldTypes() {
+        assertNull(parseSstpDnsJson("""{"Status":0,"Answer":[{"type":1,"data":"""))
+        assertNull(parseSstpDnsJson("""{"Status":"0","Answer":[{"type":"1","data":"8.8.8.8"}]}"""))
+    }
 }

@@ -9,6 +9,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.withContext
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.contentOrNull
 import java.io.BufferedInputStream
 import java.net.HttpURLConnection
 import java.net.Inet4Address
@@ -18,27 +23,23 @@ import java.net.URL
 import java.net.URLEncoder
 import kotlin.coroutines.coroutineContext
 
-internal fun parseSstpDnsJson(json: String): String? {
-    val status = Regex("\"Status\"\\s*:\\s*(\\d+)")
-        .find(json)?.groupValues?.get(1)?.toIntOrNull()
-    if (status != null && status != 0) return null
-    val answerStart = json.indexOf("\"Answer\"")
-    if (answerStart < 0) return null
-    val arrayStart = json.indexOf('[', answerStart)
-    val arrayEnd = if (arrayStart >= 0) json.indexOf(']', arrayStart) else -1
-    if (arrayStart < 0 || arrayEnd < 0) return null
-    val array = json.substring(arrayStart + 1, arrayEnd)
-    for (entry in array.split("},")) {
-        val type = Regex("\"type\"\\s*:\\s*(\\d+)")
-            .find(entry)?.groupValues?.get(1)?.toIntOrNull()
-        if (type != 1) continue
-        val value = Regex("\"data\"\\s*:\\s*\"([^\"]+)\"")
-            .find(entry)?.groupValues?.get(1) ?: continue
-        val address = parseSstpIpv4(value) ?: continue
-        if (isGlobalSstpIpv4(address)) return address.hostAddress
+internal fun parseSstpDnsJson(json: String): String? = runCatching {
+    val root = kotlinx.serialization.json.Json.parseToJsonElement(json).jsonObject
+    val status = root["Status"]?.jsonPrimitive?.intOrNull
+    if (status != null && status != 0) return@runCatching null
+
+    val answers = root["Answer"]?.jsonArray ?: return@runCatching null
+    answers.firstNotNullOfOrNull { element ->
+        val record = element.jsonObject
+        if (record["type"]?.jsonPrimitive?.intOrNull != 1) {
+            null
+        } else {
+            val value = record["data"]?.jsonPrimitive?.contentOrNull
+            val address = value?.let(::parseSstpIpv4)
+            address?.takeIf(::isGlobalSstpIpv4)?.hostAddress
+        }
     }
-    return null
-}
+}.getOrNull()
 
 internal fun parseSstpIpv4(value: String): Inet4Address? {
     val parts = value.split('.')
