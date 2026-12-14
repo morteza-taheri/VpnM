@@ -69,6 +69,8 @@ internal fun isGlobalSstpIpv4(address: InetAddress): Boolean {
         a == 172 && b[1] in 16..31 -> false
         a == 192 && b[1] == 168 -> false
         a == 192 && b[1] == 0 -> false
+        // Deprecated 6to4 relay anycast block (RFC 7526).
+        a == 192 && b[1] == 88 && b[2] == 99 -> false
         a == 198 && b[1] in 18..19 -> false
         a == 198 && b[1] == 51 && b[2] == 100 -> false
         a == 203 && b[1] == 0 && b[2] == 113 -> false
