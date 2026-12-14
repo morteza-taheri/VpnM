@@ -124,7 +124,7 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
     }
 
     /** The mapped hub-assigned addresses are available only after status=1. */
-    internal fun currentNegotiatedAddresses(): OfficialSoftEtherNegotiatedAddresses? =
+    override fun negotiatedAddresses(): OfficialSoftEtherNegotiatedAddresses? =
         synchronized(lock) { negotiatedAddresses }
 
     /**
