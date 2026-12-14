@@ -516,3 +516,14 @@ The upstream `doc/LICENSE.txt` at v0.7.65 expressly describes the OpenVPN for An
 - Two unmatched Java file origins/licenses: UNRESOLVED.
 - Runtime/JNI/device connectivity and traffic-leak qualification: NOT RUN.
 - Production integration or replacement: NOT AUTHORIZED / NOT PERFORMED.
+
+### 21.5 Java-to-JNI declaration cross-check
+
+The v0.7.65 `NativeUtils.java` declarations were checked against the actual exported symbols in all four stripped `libovpnutil.so` outputs and against repository-wide code-search results:
+
+- `getJNIAPI()`, `getOpenVPN2GitVersion()`, and `getOpenVPN3GitVersion()` each have corresponding exported JNI symbols in all four ABIs.
+- `getIfconfig()` and `jniclose(int)` have declarations in `NativeUtils.java`, but no corresponding exported symbols were found in the rebuilt native objects. Repository-wide code search finds only their declarations in both VpnM and the upstream Android tree; no Java call sites or native definitions were found.
+- These two methods are therefore stale/unreferenced declarations in the inspected source snapshot, not current required exports. Keep them out of the required JNI export acceptance set unless a future code path begins calling them.
+- `NativeUtils` loads `ovpnutil`; the OpenVPN 2 engine itself is launched as a separate PIE process through the `libovpnexec.so` packaged executable. This distinction must be preserved in runtime qualification.
+
+This is a static contract check only. It does not replace a device test that loads `ovpnutil`, invokes the three used JNI methods, launches the PIE executable, and verifies process/descriptor lifecycle.
