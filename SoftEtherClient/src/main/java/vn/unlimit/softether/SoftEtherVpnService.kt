@@ -1576,6 +1576,32 @@ if (sessionPolicy.isRunning) {
     }
 
     /**
+     * Borrow the exact session-owned Android TUN FD for the isolated official JNI
+     * adapter. The ownership monitor stays held for the short native attach call,
+     * so release/claim cannot close or replace the descriptor mid-attachment.
+     *
+     * Call only after negotiated address validation and VpnService.Builder.establish().
+     * The callback must be bounded and must not call TUN ownership methods.
+     */
+    fun withOfficialSessionTunFd(session: Int, attach: (Int) -> Boolean): Boolean {
+        return try {
+            tunOwnership.withHandle(session) { descriptor ->
+                attach(descriptor.fileDescriptor.let { android.os.ParcelFileDescriptor.dup(it).use { duplicate -> duplicate.fd } })
+            } == true
+        } catch (error: Exception) {
+            Log.e(TAG, "Official SoftEther TUN FD attachment failed for session $session", error)
+            false
+        }
+    }
+
+    /**
+     * Session-scoped idempotent release for the isolated official engine. No descriptor
+     * is a successful no-op; a descriptor owned by another session is never released.
+     */
+    fun releaseOfficialSessionTun(session: Int): Boolean =
+        tunOwnership.releaseIfOwnedOrAbsent(session)
+
+    /**
      * Build and establish the platform TUN descriptor for [config].
      *
      * Stage 2F-F.28J: extracted so [establishVpnInterface] can hand a single
