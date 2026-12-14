@@ -77,6 +77,41 @@ void VLanAndroidSetTunFd(VLAN_ANDROID *v, int fd)
     def test_jni_checks_live_handle_under_disconnect_lock(self):
         source = """#include <pthread.h>
 JNIEXPORT void JNICALL
+Java_org_softether_android_SeNative_nativeDisconnect(JNIEnv *env, jobject thiz, jlong handle)
+{
+	VLAN_ANDROID *v = (VLAN_ANDROID *)handle;
+
+	pthread_mutex_lock(&g_lock);
+
+	if (v == NULL || v != g_v)
+	{
+		pthread_mutex_unlock(&g_lock);
+
+		return;
+	}
+	g_v = NULL;
+	{
+		SESSION *session = v->Session;
+		ACCOUNT *account = (ACCOUNT *)v->Account;
+
+		if (session != NULL)
+		{
+			StopSession(session);
+		}
+		VLanAndroidFree(v);
+		if (session != NULL)
+		{
+			ReleaseSession(session);
+		}
+		if (account != NULL)
+		{
+			CiFreeAccount(account);
+		}
+	}
+
+	pthread_mutex_unlock(&g_lock);
+}
+JNIEXPORT void JNICALL
 Java_org_softether_android_SeNative_nativeSetTunFd(JNIEnv *env, jobject thiz, jlong handle, jint fd)
 {
 	Debug("set tun fd: %d", fd);
@@ -89,6 +124,9 @@ Java_org_softether_android_SeNative_nativeSetTunFd(JNIEnv *env, jobject thiz, jl
         self.assertIn("pthread_mutex_lock(&g_lock)", patched)
         self.assertIn("v == g_v && VLanAndroidSetTunFd(v, fd)", patched)
         self.assertIn("return attached ? JNI_TRUE : JNI_FALSE;", patched)
+        self.assertIn("JNIEXPORT jboolean JNICALL", patched)
+        self.assertIn("return JNI_FALSE;", patched)
+        self.assertIn("return JNI_TRUE;", patched)
 
     def test_patch_fails_closed_when_upstream_anchor_changes(self):
         with self.assertRaises(RuntimeError):
