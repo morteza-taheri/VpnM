@@ -40,6 +40,7 @@ jobs:
           distribution: temurin
           java-version: "21"
 
+      # SDK package ID resolves to a beta-suffixed Pkg.Revision; the build script verifies that exact revision.
       - name: Install pinned Android NDK and CMake
         uses: android-actions/setup-android@9fc6c4e9069bf8d3d10b2204b1fb8f6ef7065407
         with:
