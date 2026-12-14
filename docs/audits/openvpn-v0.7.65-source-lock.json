@@ -89,12 +89,15 @@
     "vpnm_min_sdk": 24,
     "cxx_standard": 23,
     "cmake_minimum_required": "3.4.1",
-    "cmake_exact_version": "not pinned by v0.7.65 module script; must be pinned by experiment",
+    "cmake_exact_version": "3.31.6 (pinned by the audit workflow; not specified by upstream v0.7.65)",
     "openssl_version": "4.0.2 (from pinned opensslv.h)",
     "openssl_api_compat_openvpn2": "0x11000000L",
     "ssl_library_type": "STATIC",
     "build_id": "disabled via -Wl,--build-id=none",
-    "note": "Source lineage does not prove current checked-in ELF files were built from this lock."
+    "note": "Source lineage does not prove current checked-in ELF files were built from this lock.",
+    "ninja_version": "Bundled in Android SDK CMake 3.31.6 package; record exact version in toolchain-and-source.txt",
+    "baseline_elf_sha256": "Collected by scripts/audit/openvpn/build-v0765-ovpn2.sh from the frozen VpnM baseline during CI",
+    "baseline_elf_metadata": "Collected by scripts/audit/openvpn/build-v0765-ovpn2.sh during CI"
   },
   "integrity": {
     "gitlink_commits_verified_from_upstream_tree": true,
