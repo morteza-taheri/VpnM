@@ -16,6 +16,9 @@ internal interface OfficialSoftEtherNativeSessionLifecycle {
     /** May partially start native workers even when it returns false. */
     fun start(): Boolean
 
+    /** Negotiated hub-assigned interface addresses, available only after successful connect. */
+    fun negotiatedAddresses(): OfficialSoftEtherNegotiatedAddresses?
+
     /** Attach the currently owned service TUN descriptor after native configuration. */
     fun attachTunFd(fd: Int): Boolean
 
@@ -162,6 +165,14 @@ internal class OfficialSoftEtherAndroidSessionOwner(
             false
         }
     }
+
+    /** Negotiated interface addresses used by the development-only Builder.establish path. */
+    fun negotiatedAddresses(): OfficialSoftEtherNegotiatedAddresses? =
+        if (lifecycle.state == OfficialSoftEtherLifecycleState.RUNNING) {
+            nativeSession.negotiatedAddresses()
+        } else {
+            null
+        }
 
     /** Returns false while native workers or callback ownership remain unresolved. */
     fun stop(): Boolean = lifecycle.stop()
