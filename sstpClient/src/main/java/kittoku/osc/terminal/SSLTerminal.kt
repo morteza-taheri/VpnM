@@ -361,13 +361,6 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
             }
         }
 
-        // v1.0.87 (VpnM): the app may pre-resolve the hostname (system DNS, then
-        // DNS-over-HTTPS) because a censored/poisoned resolver is the usual
-        // reason an otherwise healthy SSTP server never answers. Only the
-        // socket target changes: `sslHostname` still drives SNI and certificate
-        // verification, so connecting by address keeps TLS identity intact.
-        // An empty preference means "not pre-resolved" and preserves the old
-        // behaviour exactly.
         // Service-owned, per-session bootstrap result. Never read a durable
         // hostname/IP preference: it can outlive the physical network that
         // produced it. TLS identity remains sslHostname below.
