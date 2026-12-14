@@ -76,6 +76,7 @@ mkdir -p "$OUT"
 
 for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
     BUILD="$OUT/build/$ABI"
+    rm -rf "$BUILD" "$OUT/artifacts/$ABI"
     # Upstream CMake uses this path marker to omit OpenVPN3/SWIG and speed-test targets.
     # This is intentional: VpnM's baseline packages the OpenVPN2 process footprint only.
     LIB_OUT="$BUILD/build/intermediates/cmake/skeleton/audit/obj/$ABI"
@@ -108,6 +109,8 @@ for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
         [[ -s "$BIN_OUT/$file" ]] || die "Expected executable missing: $ABI/$file"
         cp "$BIN_OUT/$file" "$OUT/artifacts/$ABI/$file"
     done
+    # The upstream CMake post-build rule writes this generated asset under the source tree.
+    rm -rf "$UPSTREAM/main/build/ovpnassets"
 
     {
         echo "ABI=$ABI"
