@@ -695,3 +695,11 @@ No merge, release publication, or production engine change was performed.
 - Extracted the remaining-time calculation into a deterministic policy helper and added tests for the 4-second per-I/O cap, shrinking remaining time, the final 1 ms window, and expiry rejection.
 - The two DoH providers can still be attempted sequentially, so their combined worst-case HTTP budget is bounded by two request deadlines (plus system DNS and scheduling). Android's blocking Network.getAllByName() path is not yet protected by a truly interruptible platform-level DNS timeout; stale session generations still prevent late results from being installed, but a blocked resolver worker may remain occupied until the platform call returns. Device-level cancellation/latency validation remains required.
 - The latest branch CI must complete against the final code HEAD before these changes are marked validated. No live SSTP endpoint or packet-path test is implied by this source-level correction.
+
+
+## IANA IPv4 range precision correction (2026-12-14)
+
+- Cross-checking the resolver's special-purpose IPv4 filter against the IANA IPv4 Special-Purpose Address Registry exposed an overbroad condition: rejecting every address whose first two octets were 192.0 also rejected ordinary addresses in 192.0.1.0/24, not just the IETF protocol-assignment block and documentation block.
+- Narrowed the rejection to 192.0.0.0/24 and 192.0.2.0/24, retaining the existing special-purpose checks and the separate 192.88.99.0/24 rejection. Added negative tests for 192.0.0.1 and 192.0.2.1 and a positive regression test for 192.0.1.1.
+- Registry reference used: https://www.iana.org/assignments/iana-ipv4-special-registry . This is a correctness/availability fix: overly broad filtering can reject legitimate public endpoints and unnecessarily force a DoH fallback or fail bootstrap.
+- This and the DoH deadline changes are pending branch CI; no test result is claimed for the latest source revision yet.
