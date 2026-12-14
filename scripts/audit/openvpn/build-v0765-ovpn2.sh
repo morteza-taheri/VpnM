@@ -176,22 +176,51 @@ for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
 
     {
         echo "ABI=$ABI"
+        TMP_COMPARE="$(mktemp -d)"
+        trap 'rm -rf "$TMP_COMPARE"' EXIT
         for file in libopenvpn.so libovpnexec.so libovpnutil.so; do
+            baseline="$BASELINE_DIR/$file"
             candidate="$STRIPPED_DIR/$file"
             echo
             echo "===== $file ====="
-            echo "baseline_size=$(stat -c %s "$BASELINE_DIR/$file")"
+            echo "baseline_size=$(stat -c %s "$baseline")"
             echo "stripped_size=$(stat -c %s "$candidate")"
-            if cmp -s "$BASELINE_DIR/$file" "$candidate"; then
-                echo "BYTE_IDENTICAL"
+
+            # Compare exported symbol identity, not addresses: addresses legitimately
+            # move when linker layout/build flags differ.
+            "$NM" -D --defined-only "$baseline" 2>/dev/null | awk 'NF >= 3 {print $(NF-1), $NF}' | sort -u > "$TMP_COMPARE/base.symbols"
+            "$NM" -D --defined-only "$candidate" 2>/dev/null | awk 'NF >= 3 {print $(NF-1), $NF}' | sort -u > "$TMP_COMPARE/candidate.symbols"
+            if diff -u "$TMP_COMPARE/base.symbols" "$TMP_COMPARE/candidate.symbols" > "$TMP_COMPARE/symbols.diff"; then
+                echo "DYNAMIC_SYMBOL_IDENTITY=PASS"
             else
-                echo "DIFFERENT"
+                echo "DYNAMIC_SYMBOL_IDENTITY=FAIL"
+                cat "$TMP_COMPARE/symbols.diff"
             fi
-            echo "baseline_dynamic_symbols:"
-            "$NM" -D --defined-only "$BASELINE_DIR/$file" 2>&1 || true
-            echo "stripped_dynamic_symbols:"
-            "$NM" -D --defined-only "$candidate" 2>&1 || true
+
+            # Compare ABI identity and runtime dependency contract.
+            {
+                "$READELF" -h "$baseline" | grep -E 'Class:|Data:|Type:|Machine:'
+                "$READELF" -d "$baseline" | grep -E '\\(NEEDED\\)|\\(SONAME\\)' | sed -E 's/^[[:space:]]*//'
+            } > "$TMP_COMPARE/base.elf"
+            {
+                "$READELF" -h "$candidate" | grep -E 'Class:|Data:|Type:|Machine:'
+                "$READELF" -d "$candidate" | grep -E '\\(NEEDED\\)|\\(SONAME\\)' | sed -E 's/^[[:space:]]*//'
+            } > "$TMP_COMPARE/candidate.elf"
+            if diff -u "$TMP_COMPARE/base.elf" "$TMP_COMPARE/candidate.elf" > "$TMP_COMPARE/elf.diff"; then
+                echo "ELF_ABI_AND_DEPENDENCIES=PASS"
+            else
+                echo "ELF_ABI_AND_DEPENDENCIES=FAIL"
+                cat "$TMP_COMPARE/elf.diff"
+            fi
+
+            if cmp -s "$baseline" "$candidate"; then
+                echo "BYTE_IDENTITY=PASS"
+            else
+                echo "BYTE_IDENTITY=NO (expected for rebuilt candidate)"
+            fi
         done
+        rm -rf "$TMP_COMPARE"
+        trap - EXIT
     } > "$STRIPPED_DIR/baseline-comparison.txt"
 done
 
