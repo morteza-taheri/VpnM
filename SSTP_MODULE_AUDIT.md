@@ -638,7 +638,7 @@ Implementation has now started on this branch, following the source-audit findin
 - GitHub Actions run for the current head is pending; no build or test pass is claimed yet.
 - Device validation is still required on API 24/25 and a current Android release, including Wi-Fi-to-mobile handover, proxy and direct SSTP, DNS packet-path verification, and confirmation that `Network.bindSocket()` and `VpnService.protect()` cooperate on OEM builds.
 - The current implementation deliberately fails the connection if the selected `Network` disappears before socket binding; automatic one-time network reselection/retry is not implemented yet.
-- The bootstrap operation is tied to the service session generation, but explicit cancellation of the in-flight HTTP connection on a superseding connect still needs dedicated instrumentation. The bounded HTTP connect/read timeouts limit the wait.
+- The bootstrap operation is tied to the service session generation. A superseding connect cancels the prior bootstrap job, and the resolver registers a cancellation hook to disconnect an in-flight DoH connection; device instrumentation is still needed to verify cancellation behavior on OEM Android networking stacks.
 - Manual replacement of a different VPN service still depends on its existing teardown orchestration before SSTP service start; the SSTP service now waits for its own previous controller teardown, not every other VPN implementation's completion callback.
 - No real SSTP endpoint interoperability test has been run. CI cannot establish end-to-end VPN connectivity or absence of DNS leaks.
 
