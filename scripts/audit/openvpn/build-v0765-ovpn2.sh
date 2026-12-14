@@ -120,7 +120,7 @@ for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
             echo
             echo "===== $(basename "$file") ====="
             sha256sum "$file"
-            "$READELF" -h -d -n "$file" 2>&1 || true
+            "$READELF" -h -S -d -n "$file" 2>&1 || true
             "$NM" -D --defined-only "$file" 2>&1 || true
         done
     } > "$BUILD/elf-and-hash-report.txt"
@@ -169,7 +169,7 @@ for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
             echo "===== $(basename "$file") ====="
             stat -c 'SIZE_BYTES=%s' "$file"
             sha256sum "$file"
-            "$READELF" -h -d -n "$file" 2>&1 || true
+            "$READELF" -h -S -d -n "$file" 2>&1 || true
             "$NM" -D --defined-only "$file" 2>&1 || true
         done
     } > "$STRIPPED_DIR/elf-and-hash-report.txt"
