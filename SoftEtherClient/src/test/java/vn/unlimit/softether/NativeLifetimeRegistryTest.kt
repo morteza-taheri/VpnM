@@ -430,6 +430,57 @@ class NativeLifetimeRegistryTest {
         assertEquals("Lease(attempt=${lease.attemptId})", lease.toString())
     }
 
+    // ----------------------------------------- strict official-engine ownership
+
+    @Test
+    fun strictLeaseCannotBeEvictedByLegacyConnectingSoftBound() {
+        val clock = FakeClock(1_000_000L)
+        val registry = softBoundRegistry(clock)
+        val strict = registry.tryAcquireStrict()
+        assertNotNull(strict)
+        registry.markNativeEntered(strict)
+        registry.markDeadlineExpired(strict)
+
+        clock.now += NativeLifetimeRegistry.NATIVE_SLOT_FORCE_RELEASE_CONNECTING_AFTER_MS * 4
+        assertNull("legacy admission must not reclaim a strict official-engine lease", registry.tryAcquire())
+        assertFalse(registry.forceReleaseStaleTeardown())
+        assertTrue(registry.isHeldBy(strict))
+        assertEquals(NativeLifetimeRegistry.Phase.CONNECTING, registry.activePhase())
+    }
+
+    @Test
+    fun strictAcquisitionCannotEvictLegacyOwnerPastSoftBound() {
+        val clock = FakeClock(1_000_000L)
+        val registry = softBoundRegistry(clock)
+        val legacy = registry.acquire()
+        registry.markNativeEntered(legacy)
+        registry.markTeardownRequested(legacy)
+        registry.markDeadlineExpired(legacy)
+
+        clock.now += NativeLifetimeRegistry.NATIVE_SLOT_FORCE_RELEASE_AFTER_MS * 2
+        assertNull("strict acquisition must wait for confirmed legacy teardown", registry.tryAcquireStrict())
+        assertTrue(registry.isHeldBy(legacy))
+        assertEquals(NativeLifetimeRegistry.Phase.TEARDOWN, registry.activePhase())
+    }
+
+    @Test
+    fun strictLeaseReleasesOnlyAfterItsOwnConfirmedTeardown() {
+        val registry = registry()
+        val strict = registry.tryAcquireStrict()
+        assertNotNull(strict)
+        assertTrue(strict!!.strict)
+        registry.markNativeEntered(strict)
+        registry.markConnected(strict)
+        registry.markTeardownRequested(strict)
+
+        assertNull(registry.tryAcquire())
+        assertFalse(registry.isAdmissible())
+        assertTrue(registry.confirmTeardown(strict))
+        val next = registry.tryAcquire()
+        assertNotNull(next)
+        assertFalse(next!!.strict)
+    }
+
     // ----------------------------------------------------------- T5-SLOT soft-bound
 
     /**
