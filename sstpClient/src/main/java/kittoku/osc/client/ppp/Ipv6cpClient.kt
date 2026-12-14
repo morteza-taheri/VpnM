@@ -21,15 +21,24 @@ internal fun isValidPppPeerInterfaceIdentifier(identifier: ByteArray, localIdent
         identifier.any { it != 0.toByte() } &&
         !identifier.contentEquals(localIdentifier)
 
+/** RFC 5072 §4.1 requires the U/L bit to be zero on a generated NAK suggestion. */
+internal fun isValidIpv6cpNakSuggestion(
+    suggested: ByteArray,
+    currentIdentifier: ByteArray,
+    peerIdentifier: ByteArray? = null
+): Boolean =
+    isValidPppPeerInterfaceIdentifier(suggested, currentIdentifier) &&
+        (suggested[0].toInt() and 0x02) == 0 &&
+        (peerIdentifier == null || !suggested.contentEquals(peerIdentifier))
+
 internal fun shouldAdoptIpv6cpNakSuggestion(
     suggested: ByteArray,
     currentIdentifier: ByteArray,
     previousSuggestion: ByteArray?,
     peerIdentifier: ByteArray? = null
 ): Boolean =
-    isValidPppPeerInterfaceIdentifier(suggested, currentIdentifier) &&
-        (previousSuggestion == null || !suggested.contentEquals(previousSuggestion)) &&
-        (peerIdentifier == null || !suggested.contentEquals(peerIdentifier))
+    isValidIpv6cpNakSuggestion(suggested, currentIdentifier, peerIdentifier) &&
+        (previousSuggestion == null || !suggested.contentEquals(previousSuggestion))
 
 internal class Ipv6cpClient(bridge: SharedBridge) : ConfigClient<Ipv6cpConfigureFrame>(Where.IPV6CP, bridge) {
     private val random = SecureRandom()
@@ -158,7 +167,7 @@ internal class Ipv6cpClient(bridge: SharedBridge) : ConfigClient<Ipv6cpConfigure
             suggested.copyInto(bridge.currentIPv6)
         } else {
             // RFC 5072 §4.1: a repeated suggestion requires a newly chosen IID.
-            createFreshLocalIdentifier(listOf(lastPeerRequestIdentifier, suggested))
+            createFreshLocalIdentifier(listOf(bridge.currentIPv6, lastPeerRequestIdentifier, suggested))
                 .copyInto(bridge.currentIPv6)
         }
         lastPeerNakSuggestion = suggested.copyOf()
