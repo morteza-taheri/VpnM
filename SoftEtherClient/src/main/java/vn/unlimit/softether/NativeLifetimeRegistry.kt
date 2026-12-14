@@ -160,7 +160,10 @@ class NativeLifetimeRegistry(
      * completion arriving from an obsolete attempt cannot alter or release a newer
      * attempt's reservation.
      */
-    class Lease internal constructor(internal val attemptId: Long) {
+    class Lease internal constructor(
+        internal val attemptId: Long,
+        internal val strict: Boolean = false,
+    ) {
         override fun toString(): String = "Lease(attempt=$attemptId)"
     }
 
@@ -173,6 +176,9 @@ class NativeLifetimeRegistry(
     private var activeAttemptId = NO_ATTEMPT
 
     private var activePhase = Phase.RESERVED
+
+    /** A strict owner cannot be reclaimed by legacy timeout-based recovery. */
+    private var activeStrict = false
 
     /**
      * True once a reporting deadline expired for [activeAttemptId].
@@ -229,6 +235,8 @@ class NativeLifetimeRegistry(
         var granted: Lease? = null
         synchronized(lock) {
             if (activeAttemptId != NO_ATTEMPT) {
+                // Never let legacy timeout recovery evict an official-engine owner.
+                if (activeStrict) return@synchronized
                 // Fail-closed by default. The soft-bounds are the only exceptions, and they
                 // are siblings — exactly one can fire for a given release because they key
                 // off mutually exclusive phases:
@@ -252,6 +260,7 @@ class NativeLifetimeRegistry(
             lastAttemptId += 1
             activeAttemptId = lastAttemptId
             activePhase = Phase.RESERVED
+            activeStrict = false
             deadlineExpired = false
             teardownRequestedAtMs = 0L
             connectingEnteredAtMs = 0L
@@ -261,6 +270,24 @@ class NativeLifetimeRegistry(
         // call while holding the registry lock.
         forcedReleaseMessage?.let(logSink)
         return granted
+    }
+
+    /**
+     * Acquire the shared process slot without legacy timeout reclamation.
+     * Official Cedar/Mayaqua workers must retain ownership until native teardown
+     * is confirmed; an elapsed connect/teardown deadline is not join evidence.
+     * This method also refuses to evict an unresolved legacy owner.
+     */
+    fun tryAcquireStrict(): Lease? = synchronized(lock) {
+        if (activeAttemptId != NO_ATTEMPT) return@synchronized null
+        lastAttemptId += 1
+        activeAttemptId = lastAttemptId
+        activePhase = Phase.RESERVED
+        activeStrict = true
+        deadlineExpired = false
+        teardownRequestedAtMs = 0L
+        connectingEnteredAtMs = 0L
+        Lease(activeAttemptId, strict = true)
     }
 
     /**
@@ -330,6 +357,7 @@ class NativeLifetimeRegistry(
         if (attemptId != activeAttemptId) return@synchronized false
         activeAttemptId = NO_ATTEMPT
         activePhase = Phase.RESERVED
+        activeStrict = false
         deadlineExpired = false
         true
     }
@@ -347,6 +375,7 @@ class NativeLifetimeRegistry(
         if (activeAttemptId == NO_ATTEMPT) return@synchronized false
         activeAttemptId = NO_ATTEMPT
         activePhase = Phase.RESERVED
+        activeStrict = false
         deadlineExpired = false
         true
     }
@@ -451,6 +480,7 @@ class NativeLifetimeRegistry(
      * @return the audit line to emit, or `null` when the slot was left held.
      */
     private fun forceReleaseIfTimedOutLocked(): String? {
+        if (activeStrict) return null
         if (!deadlineExpired) return null
         if (activePhase != Phase.TEARDOWN) return null
         if (teardownRequestedAtMs == 0L) return null
@@ -460,6 +490,7 @@ class NativeLifetimeRegistry(
         val oldAttemptId = activeAttemptId
         activeAttemptId = NO_ATTEMPT
         activePhase = Phase.RESERVED
+        activeStrict = false
         deadlineExpired = false
         teardownRequestedAtMs = 0L
         connectingEnteredAtMs = 0L
@@ -490,6 +521,7 @@ class NativeLifetimeRegistry(
      * @return the audit line to emit, or `null` when the slot was left held.
      */
     private fun forceReleaseIfConnectingStuckLocked(): String? {
+        if (activeStrict) return null
         if (activePhase != Phase.CONNECTING) return null
         if (connectingEnteredAtMs == 0L) return null
         val heldMs = nowMs() - connectingEnteredAtMs
@@ -498,6 +530,7 @@ class NativeLifetimeRegistry(
         val oldAttemptId = activeAttemptId
         activeAttemptId = NO_ATTEMPT
         activePhase = Phase.RESERVED
+        activeStrict = false
         deadlineExpired = false
         teardownRequestedAtMs = 0L
         connectingEnteredAtMs = 0L
