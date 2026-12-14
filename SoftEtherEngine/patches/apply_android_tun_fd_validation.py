@@ -125,9 +125,57 @@ bool VLanAndroidSetTunFd(VLAN_ANDROID *v, int fd)
     return once(source, old, new, "VLanAndroidSetTunFd implementation")
 
 
+def patch_disconnect(source: str) -> str:
+    source = once(
+        source,
+        "JNIEXPORT void JNICALL\\nJava_org_softether_android_SeNative_nativeDisconnect",
+        "JNIEXPORT jboolean JNICALL\\nJava_org_softether_android_SeNative_nativeDisconnect",
+        "nativeDisconnect JNI result type",
+    )
+    source = once(
+        source,
+        """\tif (v == NULL || v != g_v)
+\t{
+\t\tpthread_mutex_unlock(&g_lock);
+
+\t\treturn;
+\t}""",
+        """\tif (v == NULL || v != g_v)
+\t{
+\t\tpthread_mutex_unlock(&g_lock);
+
+\t\treturn JNI_FALSE;
+\t}""",
+        "nativeDisconnect stale-handle result",
+    )
+    source = once(
+        source,
+        """\t\tif (account != NULL)
+\t\t{
+\t\t\tCiFreeAccount(account);
+\t\t}
+\t}
+
+\tpthread_mutex_unlock(&g_lock);
+}""",
+        """\t\tif (account != NULL)
+\t\t{
+\t\t\tCiFreeAccount(account);
+\t\t}
+\t}
+
+\tpthread_mutex_unlock(&g_lock);
+\treturn JNI_TRUE;
+}""",
+        "nativeDisconnect completed-join result",
+    )
+    return source
+
+
 def patch_jni(source: str) -> str:
     source = once(source, "#include <pthread.h>", "#include <pthread.h>\n#include <fcntl.h>",
                   "fcntl include")
+    source = patch_disconnect(source)
     old = """JNIEXPORT void JNICALL
 Java_org_softether_android_SeNative_nativeSetTunFd(JNIEnv *env, jobject thiz, jlong handle, jint fd)
 {
