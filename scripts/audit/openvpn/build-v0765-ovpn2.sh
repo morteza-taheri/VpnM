@@ -123,7 +123,8 @@ for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
             "$READELF" -h -d -n "$file" 2>&1 || true
             "$NM" -D --defined-only "$file" 2>&1 || true
         done
-    } > "$OUT/artifacts/$ABI/elf-and-hash-report.txt"
+    } > "$BUILD/elf-and-hash-report.txt"
+    cp "$BUILD/elf-and-hash-report.txt" "$OUT/artifacts/$ABI/elf-and-hash-report.txt"
 done
 
 echo "PASS: isolated OpenVPN 2 outputs created under $OUT/artifacts"
