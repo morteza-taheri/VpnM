@@ -6,7 +6,7 @@ import android.app.Service
 import android.net.Network
 
 /**
- * Native-session boundary implemented by the future Cedar/Mayaqua session adapter.
+ * Native-session boundary implemented by the isolated Cedar/Mayaqua JNI adapter.
  *
  * stopAndJoinWorkers() must return true only after every native thread that can
  * resolve a hostname or create an outbound socket has terminated. Returning
@@ -32,8 +32,8 @@ internal interface OfficialSoftEtherNativeSessionLifecycle {
  * from the host's existing validated, non-VPN network-selection callback.
  *
  * This class is intentionally not instantiated by SoftEtherVpnService yet.
- * The native-session interface still needs a real Cedar implementation and a
- * verified worker-stop/join contract before test-service integration.
+ * Its host must supply the real session-scoped TUN release callback and strict
+ * process lease. Production wiring remains blocked on service-level tests.
  */
 internal class OfficialSoftEtherAndroidSessionOwner(
     service: Service,
