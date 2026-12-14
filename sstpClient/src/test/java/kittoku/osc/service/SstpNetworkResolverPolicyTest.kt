@@ -53,5 +53,7 @@ class SstpNetworkResolverPolicyTest {
     fun rejectsMalformedJsonAndWrongFieldTypes() {
         assertNull(parseSstpDnsJson("""{"Status":0,"Answer":[{"type":1,"data":"""))
         assertNull(parseSstpDnsJson("""{"Status":"0","Answer":[{"type":"1","data":"8.8.8.8"}]}"""))
+        assertNull(parseSstpDnsJson("""{"Answer":[{"type":1,"data":"8.8.8.8"}]}"""))
+        assertNull(parseSstpDnsJson("""{"Status":true,"Answer":[{"type":1,"data":"8.8.8.8"}]}"""))
     }
 }
