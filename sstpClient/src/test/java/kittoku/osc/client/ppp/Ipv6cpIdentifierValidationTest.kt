@@ -25,10 +25,11 @@ class Ipv6cpIdentifierValidationTest {
 
     @Test
     fun missingPeerIdentifierMeansIpv6IsNotUsable() {
-        assertFalse(hasUsableIpv6cpPeerIdentifier(null))
-        assertFalse(hasUsableIpv6cpPeerIdentifier(ByteArray(8)))
-        assertFalse(hasUsableIpv6cpPeerIdentifier(bytes(1, 2, 3)))
-        assertTrue(hasUsableIpv6cpPeerIdentifier(bytes(0, 1, 2, 3, 4, 5, 6, 7)))
+        assertFalse(hasUsableIpv6cpPeerIdentifier(null, local))
+        assertFalse(hasUsableIpv6cpPeerIdentifier(ByteArray(8), local))
+        assertFalse(hasUsableIpv6cpPeerIdentifier(bytes(1, 2, 3), local))
+        assertTrue(hasUsableIpv6cpPeerIdentifier(bytes(0, 1, 2, 3, 4, 5, 6, 7), local))
+        assertFalse(hasUsableIpv6cpPeerIdentifier(local, local))
     }
 
     @Test
