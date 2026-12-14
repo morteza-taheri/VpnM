@@ -47,6 +47,37 @@ object SeNative {
     external fun nativeDisconnect(handle: Long)
 
     /**
+     * Installs the packaged official hamcore asset into app-private storage.
+     * Safe to call repeatedly; incomplete files are replaced atomically.
+     */
+    fun ensureHamcoreInstalled(context: Context): File {
+        val hamcore = File(context.filesDir, "hamcore.se2")
+        if (!hamcore.isFile || hamcore.length() == 0L) {
+            val temporary = File(context.filesDir, "hamcore.se2.tmp")
+            try {
+                context.assets.open("hamcore.se2").use { input ->
+                    temporary.outputStream().use { output -> input.copyTo(output) }
+                }
+                check(temporary.isFile && temporary.length() > 0L) {
+                    "Official hamcore.se2 asset is empty"
+                }
+                if (hamcore.exists() && !hamcore.delete()) {
+                    error("Could not replace incomplete hamcore.se2")
+                }
+                check(temporary.renameTo(hamcore)) {
+                    "Could not atomically install hamcore.se2"
+                }
+            } finally {
+                if (temporary.exists()) temporary.delete()
+            }
+        }
+        check(hamcore.isFile && hamcore.length() > 0L) {
+            "Official hamcore.se2 asset was not installed"
+        }
+        return hamcore
+    }
+
+    /**
      * Exercises official CFG JNI only after the same hamcore path setup and
      * Mayaqua/Cedar initialization sequence used by the upstream Android app.
      * No session, socket, VPN permission, or TUN descriptor is created.
@@ -71,29 +102,7 @@ object SeNative {
             loadNativeLibrary()
 
             stage("Preparing official hamcore data…")
-            val hamcore = File(context.filesDir, "hamcore.se2")
-            if (!hamcore.isFile || hamcore.length() == 0L) {
-                val temporary = File(context.filesDir, "hamcore.se2.tmp")
-                try {
-                    context.assets.open("hamcore.se2").use { input ->
-                        temporary.outputStream().use { output -> input.copyTo(output) }
-                    }
-                    check(temporary.isFile && temporary.length() > 0L) {
-                        "Official hamcore.se2 asset is empty"
-                    }
-                    if (hamcore.exists() && !hamcore.delete()) {
-                        error("Could not replace incomplete hamcore.se2")
-                    }
-                    check(temporary.renameTo(hamcore)) {
-                        "Could not atomically install hamcore.se2"
-                    }
-                } finally {
-                    if (temporary.exists()) temporary.delete()
-                }
-            }
-            check(hamcore.isFile && hamcore.length() > 0L) {
-                "Official hamcore.se2 asset was not installed"
-            }
+            val hamcore = ensureHamcoreInstalled(context)
 
             stage("Setting native runtime paths…")
             nativeSetPaths(hamcore.absolutePath, context.cacheDir.absolutePath)
