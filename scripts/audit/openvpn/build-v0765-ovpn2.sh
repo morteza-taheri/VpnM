@@ -91,6 +91,7 @@ for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
         -DANDROID_PLATFORM=android-24 \
         -DCMAKE_BUILD_TYPE=Release \
         -DCMAKE_CXX_STANDARD=23 \
+        -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
         -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$LIB_OUT" \
         -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$BIN_OUT" \
         -DCMAKE_ARCHIVE_OUTPUT_DIRECTORY="$ARCH_OUT" \
@@ -100,6 +101,10 @@ for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
 
     cmake --build "$BUILD" --parallel "$JOBS" --target openvpn libovpnexec.so ovpnutil \
         > "$BUILD/build.log" 2>&1
+
+    [[ -s "$BUILD/compile_commands.json" ]] || die "compile_commands.json missing for $ABI"
+    cp "$BUILD/compile_commands.json" "$OUT/artifacts/$ABI/compile_commands.json"
+    ninja -C "$BUILD" -t commands openvpn > "$OUT/artifacts/$ABI/openvpn-ninja-commands.txt"
 
     for file in libopenvpn.so libovpnutil.so; do
         [[ -s "$LIB_OUT/$file" ]] || die "Expected output missing: $ABI/$file"
@@ -121,6 +126,7 @@ for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
             echo "===== $(basename "$file") ====="
             sha256sum "$file"
             "$READELF" -h -S -l -d -n "$file" 2>&1 || true
+            "$READELF" -p .comment "$file" 2>&1 || true
             "$NM" -D --defined-only "$file" 2>&1 || true
         done
     } > "$BUILD/elf-and-hash-report.txt"
@@ -138,6 +144,7 @@ for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
             echo "===== $file ====="
             sha256sum "$BASELINE_DIR/$file"
             "$READELF" -h -S -l -d -n "$BASELINE_DIR/$file" 2>&1 || true
+            "$READELF" -p .comment "$BASELINE_DIR/$file" 2>&1 || true
             "$NM" -D --defined-only "$BASELINE_DIR/$file" 2>&1 || true
         done
     } > "$BASELINE_REPORT"
