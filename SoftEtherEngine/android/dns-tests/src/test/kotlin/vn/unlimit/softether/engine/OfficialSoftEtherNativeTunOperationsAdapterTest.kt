@@ -61,16 +61,22 @@ class OfficialSoftEtherNativeTunOperationsAdapterTest {
     }
 
     @Test
-    fun nativeAttachRejectionIsNotReportedAsAttached() {
+    fun nativeAttachRejectionDisconnectsBeforeServiceTunRelease() {
         val calls = mutableListOf<String>()
         val adapter = OfficialSoftEtherNativeTunOperationsAdapter(
             currentTunFd = { 77 },
             nativeApi = FakeNativeApi(calls, attachResult = false),
             releaseServiceTun = { calls += "service-release"; true }
         )
+        val coordinator = OfficialSoftEtherTunCoordinator(adapter)
 
-        assertFalse(adapter.attachTunFd(handle = 25, fd = 77))
-        assertEquals(listOf("native-attach:25:77"), calls)
+        assertTrue(coordinator.onSessionStarted(25))
+        assertFalse(coordinator.attachTun(77))
+        assertTrue(coordinator.stop())
+        assertEquals(
+            listOf("native-attach:25:77", "native-disconnect:25", "service-release"),
+            calls
+        )
     }
 
     @Test
