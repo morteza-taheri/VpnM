@@ -642,3 +642,58 @@ class TunOwnershipCoordinatorTest {
         assertEquals(7, tun.ownerSession())
     }
 }
+    @Test
+    fun `TEST J26 - borrowed descriptor cannot be closed until native attach callback returns`() {
+        val tun = coordinator()
+        tun.claim(session = 41)
+        val handle = installed(tun.install(session = 41) { FakeTun("session-41") })
+        val insideAttach = CountDownLatch(1)
+        val finishAttach = CountDownLatch(1)
+        val attachResult = AtomicBoolean(false)
+
+        val attach = Thread {
+            val result = tun.withHandle(41) {
+                insideAttach.countDown()
+                finishAttach.await(5, TimeUnit.SECONDS)
+                !it.closed.get()
+            }
+            attachResult.set(result == true)
+        }
+        attach.start()
+        assertTrue(insideAttach.await(5, TimeUnit.SECONDS))
+
+        val releaseFinished = AtomicBoolean(false)
+        val release = Thread {
+            tun.releaseIfOwnedOrAbsent(41)
+            releaseFinished.set(true)
+        }
+        release.start()
+        Thread.sleep(150)
+        assertFalse("release must wait while the FD is borrowed for native attach", releaseFinished.get())
+
+        finishAttach.countDown()
+        attach.join(5_000)
+        release.join(5_000)
+        assertTrue(attachResult.get())
+        assertTrue(releaseFinished.get())
+        assertEquals(1, handle.closeCount.get())
+        assertFalse(tun.isHeld())
+    }
+
+    @Test
+    fun `TEST J27 - session release treats absence as success but never releases another owner`() {
+        val tun = coordinator()
+        assertTrue(tun.releaseIfOwnedOrAbsent(41))
+
+        tun.claim(41)
+        assertTrue(tun.releaseIfOwnedOrAbsent(41))
+        assertFalse(tun.isHeld())
+
+        tun.claim(42)
+        val live = installed(tun.install(42) { FakeTun("session-42") })
+        assertFalse(tun.releaseIfOwnedOrAbsent(41))
+        assertEquals(0, live.closeCount.get())
+        assertTrue(tun.isHeld())
+        assertTrue(tun.releaseIfOwnedOrAbsent(42))
+        assertEquals(1, live.closeCount.get())
+    }
