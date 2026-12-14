@@ -1,0 +1,99 @@
+#!/usr/bin/env python3
+"""Host tests for the pinned upstream TUN-attachment validation patch."""
+from __future__ import annotations
+import importlib.util
+import pathlib
+import unittest
+
+SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "patches" / "apply_android_tun_fd_validation.py"
+SPEC = importlib.util.spec_from_file_location("tun_fd_validation_patch", SCRIPT)
+MODULE = importlib.util.module_from_spec(SPEC)
+assert SPEC and SPEC.loader
+SPEC.loader.exec_module(MODULE)
+
+
+class TunFdValidationPatchTest(unittest.TestCase):
+    def test_header_changes_contract_to_boolean(self):
+        patched = MODULE.patch_header("void VLanAndroidSetTunFd(VLAN_ANDROID *v, int fd);")
+        self.assertIn("bool VLanAndroidSetTunFd", patched)
+
+    def test_native_adapter_rejects_invalid_fd_and_reports_attach_result(self):
+        source = """// Set the TUN file descriptor
+void VLanAndroidSetTunFd(VLAN_ANDROID *v, int fd)
+{
+	if (v == NULL)
+	{
+		return;
+	}
+
+	if (fd >= 0)
+	{
+		char *buf;
+		UINT dropped = 0;
+		int n;
+
+		fcntl(fd, F_SETFL, fcntl(fd, F_GETFL, 0) | O_NONBLOCK);
+
+		// A reconnect may hand over the *same* interface (the Java side keeps the
+		// VpnService interface while the session is re-dialled), and the kernel has
+		// queued whatever the apps sent while no session was reading. Those packets
+		// predate this session, so drop them here - before the reader thread is
+		// allowed to see the descriptor - instead of pushing a stale burst through a
+		// stack that has not resolved its inner ARP state yet. A fresh interface has
+		// an empty queue, so this costs one EAGAIN.
+		buf = Malloc(ANDROID_TUN_READ_BUF);
+
+		while (dropped < ANDROID_TUN_STALE_DRAIN_MAX)
+		{
+			n = read(fd, buf, ANDROID_TUN_READ_BUF);
+
+			if (n <= 0)
+			{
+				// The fd is non-blocking: n == -1 with EAGAIN/EWOULDBLOCK (or EINTR)
+				// means the queue is drained; n == 0 would mean the fd is gone.
+				break;
+			}
+
+			dropped++;
+		}
+
+		Free(buf);
+
+		if (dropped != 0)
+		{
+			Debug("VLanAndroidSetTunFd(): dropped %u stale TUN packet(s)\\n", dropped);
+		}
+	}
+
+	v->TunFd = fd;
+}"""
+        patched = MODULE.patch_vlandroid(source)
+        self.assertIn("flags = fcntl(fd, F_GETFL, 0)", patched)
+        self.assertIn("errno == EINTR", patched)
+        self.assertIn("errno == EAGAIN || errno == EWOULDBLOCK", patched)
+        self.assertIn("v->TunFd = fd;\n\treturn true;", patched)
+        self.assertIn("if (v == NULL || fd < 0 || v->TunFd >= 0)", patched)
+
+    def test_jni_checks_live_handle_under_disconnect_lock(self):
+        source = """#include <pthread.h>
+JNIEXPORT void JNICALL
+Java_org_softether_android_SeNative_nativeSetTunFd(JNIEnv *env, jobject thiz, jlong handle, jint fd)
+{
+	Debug("set tun fd: %d", fd);
+
+	VLanAndroidSetTunFd((VLAN_ANDROID *)handle, fd);
+}"""
+        patched = MODULE.patch_jni(source)
+        self.assertIn("#include <fcntl.h>", patched)
+        self.assertIn("fcntl(fd, F_GETFD) < 0", patched)
+        self.assertIn("pthread_mutex_lock(&g_lock)", patched)
+        self.assertIn("v == g_v && VLanAndroidSetTunFd(v, fd)", patched)
+        self.assertIn("return attached ? JNI_TRUE : JNI_FALSE;", patched)
+
+    def test_patch_fails_closed_when_upstream_anchor_changes(self):
+        with self.assertRaises(RuntimeError):
+            MODULE.patch_jni("unrelated source")
+
+
+if __name__ == "__main__":
+    unittest.main()
