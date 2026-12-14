@@ -16,10 +16,18 @@
     "modified_files": "All 15 sampled modified files retain the GPLv2-with-additional-terms header. OrbotHelper.java also contains Apache-2.0 notices for portions; preserve those notices.",
     "additional_files": {
       "de/blinkt/openvpn/core/ProfileEncryption.kt": "Header states GPLv2 with additional terms; no upstream path match.",
-      "de/blinkt/openvpn/utils/PropertiesService.java": "No explicit copyright/license header found in the inspected file prefix; origin/license unresolved.",
-      "de/blinkt/openvpn/utils/TotalTraffic.java": "No explicit copyright/license header found in the inspected file prefix; origin/license unresolved."
+      "de/blinkt/openvpn/utils/PropertiesService.java": "No explicit source header. Strong provenance match: byte-identical Git blob to hoang-rio/vpnLib src/main/java/de/blinkt/openvpn/utils/PropertiesService.java at initial commit c168f05d9fcc9fb6f78a398ad2825e83899ac20e (blob 58a6bb172f20654b5aff8e4a30d755901a222a22). The source repository's top-level LICENSE at that commit is GPL-3.0.",
+      "de/blinkt/openvpn/utils/TotalTraffic.java": "No explicit source header. Strong derivation match: source repository hoang-rio/vpnLib initial commit c168f05d9fcc9fb6f78a398ad2825e83899ac20e contains the same path and recognizable base implementation (blob 80df91fbe37bc6a351981fbc64ed2a6686092667); VpnM baseline version is modified (blob 3f8b4d346a51598a0f0a1f2fbe958569b155e1d9). The source repository's top-level LICENSE at that commit is GPL-3.0."
     },
-    "top_level_license_mismatch": "vpnLib/LICENSE is GPLv3 while upstream-derived source headers and upstream doc/LICENSE.txt identify GPLv2 with additional terms. Do not resolve by replacing only the top-level LICENSE."
+    "top_level_license_mismatch": "vpnLib/LICENSE is GPLv3 while upstream-derived source headers and upstream doc/LICENSE.txt identify GPLv2 with additional terms. Do not resolve by replacing only the top-level LICENSE.",
+    "extra_file_origin_assessment": {
+      "source_repository": "https://github.com/hoang-rio/vpnLib",
+      "source_commit": "c168f05d9fcc9fb6f78a398ad2825e83899ac20e",
+      "source_commit_message": "Initial commit",
+      "source_license": "GPL-3.0 (repository LICENSE at source commit)",
+      "confidence": "strong source/derivation evidence; copyright ownership and any separate permission are not independently established",
+      "release_gate": "OPEN: preserve GPL-3.0 provenance for these two files and reconcile it with the GPLv2-with-additional-terms OpenVPN-derived code and existing module license before distribution"
+    }
   },
   "identical": [
     {
