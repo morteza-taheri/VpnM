@@ -68,7 +68,8 @@ internal fun isGlobalSstpIpv4(address: InetAddress): Boolean {
         a == 169 && b[1] == 254 -> false
         a == 172 && b[1] in 16..31 -> false
         a == 192 && b[1] == 168 -> false
-        a == 192 && b[1] == 0 -> false
+        // IANA protocol assignments (192.0.0.0/24) and documentation (192.0.2.0/24); do not reject the entire 192.0.0.0/16.
+        a == 192 && b[1] == 0 && (b[2] == 0 || b[2] == 2) -> false
         // Deprecated 6to4 relay anycast block (RFC 7526).
         a == 192 && b[1] == 88 && b[2] == 99 -> false
         a == 198 && b[1] in 18..19 -> false
