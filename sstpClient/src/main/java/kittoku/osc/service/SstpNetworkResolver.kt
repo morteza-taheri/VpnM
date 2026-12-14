@@ -161,24 +161,25 @@ internal class SstpNetworkResolver(context: Context) {
         }
 
         return try {
-            connection = (network.openConnection(URL(address)) as HttpURLConnection).apply {
+            val activeConnection = (network.openConnection(URL(address)) as HttpURLConnection).apply {
                 connectTimeout = DOH_IO_TIMEOUT_MS
                 readTimeout = remainingTimeoutMillis()
                 requestMethod = "GET"
                 instanceFollowRedirects = false
                 setRequestProperty("Accept", "application/dns-json")
             }
+            connection = activeConnection
             coroutineContext[Job]?.invokeOnCompletion { cause ->
-                if (cause is CancellationException) runCatching { connection?.disconnect() }
+                if (cause is CancellationException) runCatching { activeConnection.disconnect() }
             }
-            connection.readTimeout = remainingTimeoutMillis()
-            if (connection.responseCode !in 200..299) return null
-            BufferedInputStream(connection.inputStream).use { input ->
+            activeConnection.readTimeout = remainingTimeoutMillis()
+            if (activeConnection.responseCode !in 200..299) return null
+            BufferedInputStream(activeConnection.inputStream).use { input ->
                 val bytes = ByteArray(MAX_DOH_RESPONSE_BYTES)
                 var count = 0
                 while (count < bytes.size) {
                     coroutineContext.ensureActive()
-                    connection.readTimeout = remainingTimeoutMillis()
+                    activeConnection.readTimeout = remainingTimeoutMillis()
                     val read = input.read(bytes, count, bytes.size - count)
                     if (read < 0) break
                     if (read > 0) count += read
