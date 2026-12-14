@@ -1586,7 +1586,7 @@ if (sessionPolicy.isRunning) {
     fun withOfficialSessionTunFd(session: Int, attach: (Int) -> Boolean): Boolean {
         return try {
             tunOwnership.withHandle(session) { descriptor ->
-                attach(descriptor.fileDescriptor.let { android.os.ParcelFileDescriptor.dup(it).use { duplicate -> duplicate.fd } })
+                attach(descriptor.fd)
             } == true
         } catch (error: Exception) {
             Log.e(TAG, "Official SoftEther TUN FD attachment failed for session $session", error)
