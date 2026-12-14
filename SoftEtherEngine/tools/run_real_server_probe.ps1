@@ -38,7 +38,6 @@ function Send-SecretToAppPrivateFile {
     $start.RedirectStandardInput = $true
     $start.RedirectStandardOutput = $true
     $start.RedirectStandardError = $true
-    $start.StandardInputEncoding = [Text.UTF8Encoding]::new($false)
     $deviceArgs = if ($Serial) { "-s $Serial " } else { "" }
     $remoteCommand = "cat > files/$FileName"
     $quotedRemoteCommand = [char]34 + $remoteCommand + [char]34
@@ -46,10 +45,12 @@ function Send-SecretToAppPrivateFile {
     $process = [Diagnostics.Process]::new()
     $process.StartInfo = $start
     if (-not $process.Start()) { throw "Could not start adb secret transfer." }
+    $secretBytes = [Text.UTF8Encoding]::new($false).GetBytes($Secret)
     try {
-        $process.StandardInput.Write($Secret)
-        $process.StandardInput.Flush()
+        $process.StandardInput.BaseStream.Write($secretBytes, 0, $secretBytes.Length)
+        $process.StandardInput.BaseStream.Flush()
     } finally {
+        [Array]::Clear($secretBytes, 0, $secretBytes.Length)
         $process.StandardInput.Close()
     }
     $stdout = $process.StandardOutput.ReadToEnd()
