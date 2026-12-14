@@ -126,11 +126,15 @@ bool VLanAndroidSetTunFd(VLAN_ANDROID *v, int fd)
 
 
 def patch_disconnect(source: str) -> str:
-    source = once(
-        source,
-        "JNIEXPORT void JNICALL" + chr(10) + "Java_org.softether.android_SeNative_nativeDisconnect",
-        "JNIEXPORT jboolean JNICALL" + chr(10) + "Java_org.softether.android_SeNative_nativeDisconnect",
-        "nativeDisconnect JNI result type",
+    symbol = "Java_org.softether.android_SeNative_nativeDisconnect"
+    if source.count(symbol) != 1:
+        raise RuntimeError("nativeDisconnect JNI symbol: expected exactly one anchor")
+    symbol_index = source.index(symbol)
+    signature_index = source.rfind("JNIEXPORT void JNICALL", 0, symbol_index)
+    if signature_index < 0:
+        raise RuntimeError("nativeDisconnect JNI signature was not found")
+    source = source[:signature_index] + source[signature_index:].replace(
+        "JNIEXPORT void JNICALL", "JNIEXPORT jboolean JNICALL", 1
     )
     source = once(
         source,
