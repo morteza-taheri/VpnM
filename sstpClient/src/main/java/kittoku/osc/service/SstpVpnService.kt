@@ -466,7 +466,14 @@ class SstpVpnService : VpnService() {
         }
         repeat(2) { attempt ->
             val network = resolver.selectUnderlyingNetwork() ?: return Triple("", "", null)
-            val endpoint = runCatching { resolver.resolve(target, network) }.getOrNull()
+            val endpoint = try {
+                resolver.resolve(target, network)
+            } catch (cancelled: CancellationException) {
+                throw cancelled
+            } catch (error: Exception) {
+                Log.w("SstpVpnService", "Bootstrap resolution failed on selected network", error)
+                null
+            }
             if (resolver.isEligibleNetwork(network)) {
                 return if (proxyEnabled) {
                     Triple("", endpoint?.address.orEmpty(), network)
