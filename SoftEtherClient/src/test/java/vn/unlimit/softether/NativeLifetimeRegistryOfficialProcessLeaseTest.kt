@@ -1,10 +1,10 @@
 package vn.unlimit.softether
 
-import kotlin.test.Test
-import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
-import kotlin.test.assertTrue
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNotNull
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
+import org.junit.Test
 
 class NativeLifetimeRegistryOfficialProcessLeaseTest {
     @Test fun officialLeaseUsesStrictAdmissionAndSurvivesLegacyConnectingTimeout() {
@@ -16,7 +16,7 @@ class NativeLifetimeRegistryOfficialProcessLeaseTest {
         assertFalse(lease.acquire())
         lease.markNativeEntered()
 
-        // The legacy CONNECTING soft bound must not reclaim a strict owner.
+        // Legacy timeout recovery must not reclaim an official strict owner.
         now += NativeLifetimeRegistry.NATIVE_SLOT_FORCE_RELEASE_CONNECTING_AFTER_MS + 1
         assertNull(registry.tryAcquire())
 
@@ -26,7 +26,7 @@ class NativeLifetimeRegistryOfficialProcessLeaseTest {
         assertNotNull(registry.tryAcquire())
     }
 
-    @Test fun officialStrictAcquisitionDoesNotReclaimAnOldLegacyOwner() {
+    @Test fun strictAcquisitionDoesNotReclaimAnOldLegacyOwner() {
         var now = 2_000L
         val registry = NativeLifetimeRegistry(logSink = {}, nowMs = { now })
         val legacy = assertNotNull(registry.tryAcquire())
@@ -35,11 +35,11 @@ class NativeLifetimeRegistryOfficialProcessLeaseTest {
 
         val official = NativeLifetimeRegistryOfficialProcessLease(registry)
         assertFalse(official.acquire())
-        // The strict attempt itself must not mutate or reclaim the legacy owner.
+        // A strict request must not run the legacy force-release path.
         assertNull(registry.tryAcquireStrict())
     }
 
-    @Test fun leaseCanBeAcquiredAgainOnlyAfterItsOwnConfirmedTeardown() {
+    @Test fun anotherOfficialOwnerCanAcquireOnlyAfterConfirmedTeardown() {
         val registry = NativeLifetimeRegistry(logSink = {})
         val first = NativeLifetimeRegistryOfficialProcessLease(registry)
         val second = NativeLifetimeRegistryOfficialProcessLease(registry)
