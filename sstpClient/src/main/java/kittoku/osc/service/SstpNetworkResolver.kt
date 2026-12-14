@@ -87,6 +87,15 @@ internal fun isGlobalSstpIpv4(address: InetAddress): Boolean {
  * physical network cannot be selected, resolution fails closed and the caller
  * must not silently fall back to the process-default network.
  */
+internal fun remainingSstpDohTimeoutMillis(deadlineNanos: Long, nowNanos: Long): Int {
+    val remainingNanos = deadlineNanos - nowNanos
+    if (remainingNanos <= 0L) {
+        throw java.net.SocketTimeoutException("SSTP DoH request exceeded its absolute deadline")
+    }
+    return ((remainingNanos - 1L) / 1_000_000L + 1L)
+        .coerceAtMost(DOH_IO_TIMEOUT_MS.toLong()).toInt()
+}
+
 private const val DOH_IO_TIMEOUT_MS = 4_000
 private const val DOH_REQUEST_DEADLINE_MS = 8_000L
 private const val MAX_DOH_RESPONSE_BYTES = 16 * 1024
@@ -151,14 +160,7 @@ internal class SstpNetworkResolver(context: Context) {
         var connection: HttpURLConnection? = null
         val deadlineNanos = System.nanoTime() + DOH_REQUEST_DEADLINE_MS * 1_000_000L
 
-        fun remainingTimeoutMillis(): Int {
-            val remainingNanos = deadlineNanos - System.nanoTime()
-            if (remainingNanos <= 0L) {
-                throw java.net.SocketTimeoutException("SSTP DoH request exceeded its absolute deadline")
-            }
-            return ((remainingNanos - 1L) / 1_000_000L + 1L)
-                .coerceAtMost(DOH_IO_TIMEOUT_MS.toLong()).toInt()
-        }
+        fun remainingTimeoutMillis(): Int = remainingSstpDohTimeoutMillis(deadlineNanos, System.nanoTime())
 
         return try {
             val activeConnection = (network.openConnection(URL(address)) as HttpURLConnection).apply {
