@@ -13,6 +13,12 @@ import android.net.Network
  * false keeps JNI callback contexts and their owners alive.
  */
 internal interface OfficialSoftEtherNativeSessionLifecycle {
+    /** Reset a prior cancellation before a new lifecycle start is admitted. */
+    fun prepareForStart()
+
+    /** Non-blocking signal; must not wait for the native-session monitor. */
+    fun requestCancellation()
+
     /** May partially start native workers even when it returns false. */
     fun start(): Boolean
 
@@ -104,6 +110,10 @@ internal class OfficialSoftEtherAndroidSessionOwner(
             lifecycle.state != OfficialSoftEtherLifecycleState.FAILED
         ) return false
 
+        // Reset only after the lifecycle has admitted a fresh start. A concurrent
+        // stop can now signal cancellation at any point before native startup.
+        nativeSession.prepareForStart()
+
         val selected = try {
             selectedNetworkProvider()
         } catch (_: Exception) {
@@ -175,7 +185,12 @@ internal class OfficialSoftEtherAndroidSessionOwner(
         }
 
     /** Returns false while native workers or callback ownership remain unresolved. */
-    fun stop(): Boolean = lifecycle.stop()
+    fun stop(): Boolean {
+        // Signal first without waiting for start()'s native monitor. lifecycle.stop()
+        // then serializes behind startup and runs the ordinary join/cleanup barriers.
+        nativeSession.requestCancellation()
+        return lifecycle.stop()
+    }
 
     val state: OfficialSoftEtherLifecycleState
         get() = lifecycle.state
