@@ -18,6 +18,16 @@ import kittoku.osc.unit.ppp.option.OPTION_TYPE_IPCP_IP
 import java.net.Inet4Address
 
 
+/** Reject unspecified, loopback, multicast and reserved IPv4 values for IPCP unicast use. */
+internal fun isValidIpcpUnicastAddress(address: ByteArray): Boolean {
+    if (address.size != 4) return false
+    val first = address[0].toInt() and 0xFF
+    val allZero = address.all { it == 0.toByte() }
+    val limitedBroadcast = address.all { (it.toInt() and 0xFF) == 255 }
+    return !allZero && !limitedBroadcast && first in 1..223 && first != 127
+}
+
+
 internal class IpcpClient(bridge: SharedBridge) : ConfigClient<IpcpConfigureFrame>(Where.IPCP, bridge) {
     private val isDNSRequested = getBooleanPrefValue(OscPrefKey.DNS_DO_REQUEST_ADDRESS, bridge.prefs)
     private var isDNSRejected = false
@@ -82,12 +92,18 @@ internal class IpcpClient(bridge: SharedBridge) : ConfigClient<IpcpConfigureFram
         nak.options.ipOption?.also {
             if (requestedAddress != null) {
                 bridge.controlMailbox.send(ControlMessage(Where.IPCP, Result.ERR_ADDRESS_REJECTED))
-            } else {
+            } else if (isValidIpcpUnicastAddress(it.address)) {
                 it.address.copyInto(bridge.currentIPv4)
+            } else {
+                bridge.controlMailbox.send(ControlMessage(Where.IPv4, Result.ERR_INVALID_ADDRESS))
             }
         }
 
-        nak.options.dnsOption?.also {
+        // Ignore unusable DNS suggestions; IPTerminal will select its safe
+        // family-compatible fallback when no valid IPCP resolver was negotiated.
+        nak.options.dnsOption?.takeIf {
+            isValidIpcpUnicastAddress(it.address)
+        }?.also {
             it.address.copyInto(bridge.currentProposedDNS)
         }
     }
