@@ -54,7 +54,8 @@ TOOLBIN="$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin"
 READELF="$TOOLBIN/llvm-readelf"
 NM="$TOOLBIN/llvm-nm"
 CLANG="$TOOLBIN/clang"
-[[ -x "$READELF" && -x "$NM" && -x "$CLANG" ]] || die "Expected Linux x86_64 LLVM tools not found under $TOOLBIN."
+STRIP="$TOOLBIN/llvm-strip"
+[[ -x "$READELF" && -x "$NM" && -x "$CLANG" && -x "$STRIP" ]] || die "Expected Linux x86_64 LLVM tools not found under $TOOLBIN."
 
 mkdir -p "$OUT"
 {
@@ -151,6 +152,47 @@ for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
             fi
         done
     } > "$OUT/artifacts/$ABI/baseline-comparison.txt"
+
+    # Keep original unstripped outputs above as immutable evidence. Create separate
+    # packaging candidates and inspect them independently; never write to jniLibs.
+    STRIPPED_DIR="$OUT/stripped/$ABI"
+    mkdir -p "$STRIPPED_DIR"
+    for file in libopenvpn.so libovpnexec.so libovpnutil.so "pie_openvpn.$ABI"; do
+        cp "$OUT/artifacts/$ABI/$file" "$STRIPPED_DIR/$file"
+        "$STRIP" --strip-unneeded "$STRIPPED_DIR/$file"
+    done
+    {
+        echo "ABI=$ABI"
+        echo "llvm-strip: $("$STRIP" --version | head -n 1)"
+        for file in "$STRIPPED_DIR/"*; do
+            echo
+            echo "===== $(basename "$file") ====="
+            stat -c 'SIZE_BYTES=%s' "$file"
+            sha256sum "$file"
+            "$READELF" -h -d -n "$file" 2>&1 || true
+            "$NM" -D --defined-only "$file" 2>&1 || true
+        done
+    } > "$STRIPPED_DIR/elf-and-hash-report.txt"
+
+    {
+        echo "ABI=$ABI"
+        for file in libopenvpn.so libovpnexec.so libovpnutil.so; do
+            candidate="$STRIPPED_DIR/$file"
+            echo
+            echo "===== $file ====="
+            echo "baseline_size=$(stat -c %s "$BASELINE_DIR/$file")"
+            echo "stripped_size=$(stat -c %s "$candidate")"
+            if cmp -s "$BASELINE_DIR/$file" "$candidate"; then
+                echo "BYTE_IDENTICAL"
+            else
+                echo "DIFFERENT"
+            fi
+            echo "baseline_dynamic_symbols:"
+            "$NM" -D --defined-only "$BASELINE_DIR/$file" 2>&1 || true
+            echo "stripped_dynamic_symbols:"
+            "$NM" -D --defined-only "$candidate" 2>&1 || true
+        done
+    } > "$STRIPPED_DIR/baseline-comparison.txt"
 done
 
 echo "PASS: isolated OpenVPN 2 outputs created under $OUT/artifacts"
