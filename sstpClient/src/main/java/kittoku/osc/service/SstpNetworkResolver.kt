@@ -187,7 +187,7 @@ internal class SstpNetworkResolver(context: Context) {
                     if (read > 0) count += read
                 }
                 if (count == bytes.size) {
-                    connection.readTimeout = remainingTimeoutMillis()
+                    activeConnection.readTimeout = remainingTimeoutMillis()
                     if (input.read() >= 0) return null
                 }
                 String(bytes, 0, count, Charsets.UTF_8)
