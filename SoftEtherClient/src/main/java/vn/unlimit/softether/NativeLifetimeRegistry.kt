@@ -372,7 +372,7 @@ class NativeLifetimeRegistry(
      * @return true only if an unresolved attempt was actually cleared.
      */
     fun confirmTeardownWithoutLease(): Boolean = synchronized(lock) {
-        if (activeAttemptId == NO_ATTEMPT) return@synchronized false
+        if (activeAttemptId == NO_ATTEMPT || activeStrict) return@synchronized false
         activeAttemptId = NO_ATTEMPT
         activePhase = Phase.RESERVED
         activeStrict = false
