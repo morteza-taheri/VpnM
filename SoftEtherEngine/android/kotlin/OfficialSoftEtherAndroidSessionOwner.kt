@@ -152,11 +152,11 @@ internal class OfficialSoftEtherAndroidSessionOwner(
      * partially published the FD and teardown will join workers before release.
      */
     @Synchronized
-    fun attachTunFd(fd: Int): Boolean {
-        if (lifecycle.state != OfficialSoftEtherLifecycleState.RUNNING || fd < 0) return false
+    fun attachOwnedTunFd(): Boolean {
+        if (lifecycle.state != OfficialSoftEtherLifecycleState.RUNNING) return false
         return try {
             withServiceTunFd { ownedFd ->
-                if (ownedFd != fd) false else nativeSession.attachTunFd(ownedFd)
+                if (ownedFd < 0) false else nativeSession.attachTunFd(ownedFd)
             }
         } catch (_: Throwable) {
             false
