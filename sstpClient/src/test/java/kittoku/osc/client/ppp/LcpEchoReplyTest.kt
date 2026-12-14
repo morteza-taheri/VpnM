@@ -17,7 +17,7 @@ class LcpEchoReplyTest {
         val reply = createLcpEchoReply(request)
 
         assertEquals(request.id, reply.id)
-        assertEquals(request.magicNumber, reply.magicNumber)
+        assertEquals(0, reply.magicNumber)
         assertArrayEquals(request.holder, reply.holder)
     }
 

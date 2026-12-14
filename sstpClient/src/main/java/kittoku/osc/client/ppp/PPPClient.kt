@@ -26,7 +26,8 @@ internal fun protocolRejectWhere(rejectedProtocol: Short): Where =
 internal fun createLcpEchoReply(request: LCPEchoRequest): LCPEchoReply =
     LCPEchoReply().also {
         it.id = request.id
-        it.magicNumber = request.magicNumber
+        // This client does not negotiate the LCP Magic-Number option, so RFC 1661 requires zero.
+        it.magicNumber = 0
         it.holder = request.holder.copyOf()
     }
 
