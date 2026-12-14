@@ -85,6 +85,10 @@ class SstpVpnService : VpnService() {
 
     internal var logWriter: LogWriter? = null
     private var controller: Controller?  = null
+
+    /** Short-lived socket dial target for the current SSTP attempt; TLS always uses HOME_HOSTNAME. */
+    @Volatile
+    internal var bootstrapResolvedIp: String = ""
     private var mWasConnected = false
     private var currentConnectedIp = ""
     private var totalInBytes = 0L
@@ -328,7 +332,10 @@ class SstpVpnService : VpnService() {
                 runBlocking { jobReconnect?.cancelAndJoin() }
                 jobReconnect = null
                 cancelNotification(NOTIFICATION_RECONNECT_ID)
-                controller?.kill(false, null)
+                val previousController = controller
+                controller = null
+                val previousTeardown = previousController?.kill(false, null)
+                bootstrapResolvedIp = ""
                 mWasConnected = false
                 currentConnectedIp = ""
                 prefs.edit()
@@ -348,7 +355,25 @@ class SstpVpnService : VpnService() {
                 // CONNECTED is published only after IPTerminal.establish()
                 // succeeds. Until then the tracker must remain CONNECTING.
                 setRootState(false)
-                initializeClient(generation)
+
+                // Bootstrap DNS belongs to the service boundary. Wait for the
+                // previous SSTP controller's sockets/TUN to be released before
+                // selecting a physical network and resolving the next hostname.
+                scope.launch {
+                    runCatching { previousTeardown?.join() }
+                    if (sessionGeneration.get() != generation) return@launch
+                    val proxyEnabled = getBooleanPrefValue(OscPrefKey.PROXY_DO_USE_PROXY, prefs)
+                    val hostname = getStringPrefValue(OscPrefKey.HOME_HOSTNAME, prefs)
+                    bootstrapResolvedIp = if (proxyEnabled) {
+                        ""
+                    } else {
+                        runCatching { SstpNetworkResolver(this@SstpVpnService).resolve(hostname) }
+                            .getOrNull().orEmpty()
+                    }
+                    if (sessionGeneration.get() == generation) {
+                        initializeClient(generation)
+                    }
+                }
 
                 Service.START_STICKY
             }
@@ -429,7 +454,26 @@ class SstpVpnService : VpnService() {
             return
         }
 
-        initializeClient(beginSessionGeneration())
+        val generation = beginSessionGeneration()
+        bootstrapResolvedIp = ""
+        scope.launch {
+            val proxyEnabled = getBooleanPrefValue(OscPrefKey.PROXY_DO_USE_PROXY, prefs)
+            val hostname = getStringPrefValue(OscPrefKey.HOME_HOSTNAME, prefs)
+            bootstrapResolvedIp = if (proxyEnabled) "" else {
+                runCatching { SstpNetworkResolver(this@SstpVpnService).resolve(hostname) }
+                    .getOrNull().orEmpty()
+            }
+            initializeClientIfCurrentAfterBootstrap(generation)
+        }
+    }
+
+    @Synchronized
+    private fun initializeClientIfCurrentAfterBootstrap(expectedGeneration: Int) {
+        if (sessionGeneration.get() != expectedGeneration) {
+            bootstrapResolvedIp = ""
+            return
+        }
+        initializeClient(expectedGeneration)
     }
 
     private fun resetLogWriterForNewSession() {
