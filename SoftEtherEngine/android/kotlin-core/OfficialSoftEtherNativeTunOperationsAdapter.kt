@@ -10,7 +10,7 @@ package vn.unlimit.softether.engine
  */
 internal interface OfficialSoftEtherNativeTunApi {
     fun setTunFd(handle: Long, fd: Int): Boolean
-    fun disconnect(handle: Long)
+    fun disconnect(handle: Long): Boolean
 }
 
 /**
@@ -46,10 +46,9 @@ internal class OfficialSoftEtherNativeTunOperationsAdapter(
             return false
         }
 
-        // nativeDisconnect is void in JNI. A normal return means the synchronous
-        // native teardown barrier completed; an exception is propagated to the
-        // coordinator, which retains the descriptor and allows a safe retry.
-        nativeApi.disconnect(handle)
+        // JNI returns true only after the exact live handle has been stopped and
+        // VLan/IPv6 workers joined. A stale-handle no-op is not success.
+        if (!nativeApi.disconnect(handle)) return false
         if (attachedHandle == handle) attachedHandle = null
         return true
     }
