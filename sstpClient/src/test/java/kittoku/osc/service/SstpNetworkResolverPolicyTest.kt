@@ -1,0 +1,37 @@
+package kittoku.osc.service
+
+import java.net.InetAddress
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertNotNull
+import org.junit.Test
+
+class SstpNetworkResolverPolicyTest {
+    @Test
+    fun parsesOnlySuccessfulGlobalIpv4ARecords() {
+        val json = """{"Status":0,"Answer":[{"name":"sstp.example","type":28,"data":"2001:db8::1"},{"name":"sstp.example","type":1,"TTL":60,"data":"8.8.8.8"}]}"""
+        assertEquals("8.8.8.8", parseSstpDnsJson(json))
+    }
+
+    @Test
+    fun rejectsNonSuccessDnsResponse() {
+        assertNull(parseSstpDnsJson("""{"Status":3,"Answer":[{"type":1,"data":"8.8.8.8"}]}"""))
+    }
+
+    @Test
+    fun rejectsPrivateAndSpecialPurposeIpv4() {
+        listOf("10.0.0.1", "172.16.0.1", "192.168.1.1", "100.64.0.1", "198.18.0.1", "203.0.113.4")
+            .forEach { value ->
+                assertEquals(value, false, isGlobalSstpIpv4(InetAddress.getByName(value)))
+            }
+    }
+
+    @Test
+    fun acceptsPublicIpv4AndRejectsMalformedDnsData() {
+        assertNotNull(parseSstpIpv4("1.1.1.1"))
+        assertEquals(true, isGlobalSstpIpv4(InetAddress.getByName("1.1.1.1")))
+        assertNull(parseSstpIpv4("256.1.1.1"))
+        assertNull(parseSstpIpv4("1.2.3"))
+        assertNull(parseSstpDnsJson("""{"Status":0,"Answer":[{"type":1,"data":"10.0.0.1"}]}"""))
+    }
+}
