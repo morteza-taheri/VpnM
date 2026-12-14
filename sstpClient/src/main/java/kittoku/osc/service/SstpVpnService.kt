@@ -94,6 +94,9 @@ class SstpVpnService : VpnService() {
     /** Physical network used for both bootstrap resolution and the SSTP transport socket. */
     @Volatile
     internal var bootstrapNetwork: Network? = null
+
+    @Volatile
+    internal var bootstrapProxyResolvedIp: String = ""
     private var mWasConnected = false
     private var currentConnectedIp = ""
     private var totalInBytes = 0L
@@ -342,6 +345,7 @@ class SstpVpnService : VpnService() {
                 val previousTeardown = previousController?.kill(false, null)
                 bootstrapResolvedIp = ""
                 bootstrapNetwork = null
+                bootstrapProxyResolvedIp = ""
                 mWasConnected = false
                 currentConnectedIp = ""
                 prefs.edit()
@@ -372,13 +376,18 @@ class SstpVpnService : VpnService() {
                     val proxyEnabled = getBooleanPrefValue(OscPrefKey.PROXY_DO_USE_PROXY, prefs)
                     val hostname = getStringPrefValue(OscPrefKey.HOME_HOSTNAME, prefs)
                     if (proxyEnabled) {
-                        // Never resolve the destination when a proxy owns that lookup.
+                        // Resolve only the proxy endpoint; the proxy resolves the
+                        // destination hostname inside the CONNECT tunnel.
                         bootstrapResolvedIp = ""
-                        bootstrapNetwork = resolver.selectUnderlyingNetwork()
+                        val proxyHost = getStringPrefValue(OscPrefKey.PROXY_HOSTNAME, prefs)
+                        val endpoint = runCatching { resolver.resolve(proxyHost) }.getOrNull()
+                        bootstrapProxyResolvedIp = endpoint?.address.orEmpty()
+                        bootstrapNetwork = endpoint?.network ?: resolver.selectUnderlyingNetwork()
                     } else {
+                        bootstrapProxyResolvedIp = ""
                         val endpoint = runCatching { resolver.resolve(hostname) }.getOrNull()
                         bootstrapResolvedIp = endpoint?.address.orEmpty()
-                        bootstrapNetwork = endpoint?.network
+                        bootstrapNetwork = endpoint?.network ?: resolver.selectUnderlyingNetwork()
                     }
                     if (sessionGeneration.get() == generation) {
                         initializeClient(generation)
@@ -467,17 +476,22 @@ class SstpVpnService : VpnService() {
         val generation = beginSessionGeneration()
         bootstrapResolvedIp = ""
         bootstrapNetwork = null
+        bootstrapProxyResolvedIp = ""
         scope.launch {
             val resolver = SstpNetworkResolver(this@SstpVpnService)
             val proxyEnabled = getBooleanPrefValue(OscPrefKey.PROXY_DO_USE_PROXY, prefs)
             val hostname = getStringPrefValue(OscPrefKey.HOME_HOSTNAME, prefs)
             if (proxyEnabled) {
                 bootstrapResolvedIp = ""
-                bootstrapNetwork = resolver.selectUnderlyingNetwork()
+                val proxyHost = getStringPrefValue(OscPrefKey.PROXY_HOSTNAME, prefs)
+                val endpoint = runCatching { resolver.resolve(proxyHost) }.getOrNull()
+                bootstrapProxyResolvedIp = endpoint?.address.orEmpty()
+                bootstrapNetwork = endpoint?.network ?: resolver.selectUnderlyingNetwork()
             } else {
+                bootstrapProxyResolvedIp = ""
                 val endpoint = runCatching { resolver.resolve(hostname) }.getOrNull()
                 bootstrapResolvedIp = endpoint?.address.orEmpty()
-                bootstrapNetwork = endpoint?.network
+                bootstrapNetwork = endpoint?.network ?: resolver.selectUnderlyingNetwork()
             }
             initializeClientIfCurrentAfterBootstrap(generation)
         }
