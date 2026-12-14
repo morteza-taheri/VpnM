@@ -76,7 +76,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
 
     @Test fun dnsInstallFailureClearsOnlyPreviouslyInstalledSocketGate() {
         val ops = FakeOperations().apply { dnsInstall = false }
-        val coordinator = OfficialSoftEtherLifecycleCoordinator(ops)
+        val coordinator = createCoordinator(ops)
 
         assertFalse(coordinator.start())
         assertEquals(OfficialSoftEtherLifecycleState.FAILED, coordinator.state)
@@ -85,7 +85,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
 
     @Test fun failedNativeStartStillRequiresStopAndJoinBeforeClear() {
         val ops = FakeOperations().apply { nativeStart = false }
-        val coordinator = OfficialSoftEtherLifecycleCoordinator(ops)
+        val coordinator = createCoordinator(ops)
 
         assertFalse(coordinator.start())
         assertEquals(OfficialSoftEtherLifecycleState.FAILED, coordinator.state)
@@ -100,7 +100,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
 
     @Test fun failedStopJoinRetainsBothCallbackRegistrations() {
         val ops = FakeOperations().apply { nativeStopJoin = false }
-        val coordinator = OfficialSoftEtherLifecycleCoordinator(ops)
+        val coordinator = createCoordinator(ops)
 
         assertTrue(coordinator.start())
         assertFalse(coordinator.stop())
@@ -126,7 +126,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
 
     @Test fun dnsClearFailureRetainsSocketGateUntilRetry() {
         val ops = FakeOperations().apply { dnsClear = false }
-        val coordinator = OfficialSoftEtherLifecycleCoordinator(ops)
+        val coordinator = createCoordinator(ops)
 
         assertTrue(coordinator.start())
         assertFalse(coordinator.stop())
@@ -153,7 +153,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
 
     @Test fun failedSocketClearRetainsSocketOwnershipForRetry() {
         val ops = FakeOperations().apply { socketClear = false }
-        val coordinator = OfficialSoftEtherLifecycleCoordinator(ops)
+        val coordinator = createCoordinator(ops)
 
         assertTrue(coordinator.start())
         assertFalse(coordinator.stop())
@@ -167,7 +167,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
 
     @Test fun stopBeforeStartIsIdempotentAndPreventsLaterStart() {
         val ops = FakeOperations()
-        val coordinator = OfficialSoftEtherLifecycleCoordinator(ops)
+        val coordinator = createCoordinator(ops)
 
         assertTrue(coordinator.stop())
         assertEquals(OfficialSoftEtherLifecycleState.STOPPED, coordinator.state)
@@ -180,7 +180,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
             dnsInstall = false
             socketClear = false
         }
-        val coordinator = OfficialSoftEtherLifecycleCoordinator(ops)
+        val coordinator = createCoordinator(ops)
 
         assertFalse(coordinator.start())
         assertEquals(OfficialSoftEtherLifecycleState.FAILED_RETAINED, coordinator.state)
@@ -230,7 +230,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
                 return true
             }
         }
-        val coordinator = OfficialSoftEtherLifecycleCoordinator(ops)
+        val coordinator = createCoordinator(ops)
         val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
         try {
             val start = pool.submit<Boolean> { coordinator.start() }
@@ -257,7 +257,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
 
     @Test fun cleanDnsInstallFailureCanBeRetried() {
         val ops = FakeOperations().apply { dnsInstall = false }
-        val coordinator = OfficialSoftEtherLifecycleCoordinator(ops)
+        val coordinator = createCoordinator(ops)
 
         assertFalse(coordinator.start())
         assertEquals(OfficialSoftEtherLifecycleState.FAILED, coordinator.state)
@@ -277,7 +277,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
 
     @Test fun cleanNativeStartupFailureCanBeRetried() {
         val ops = FakeOperations().apply { nativeStart = false }
-        val coordinator = OfficialSoftEtherLifecycleCoordinator(ops)
+        val coordinator = createCoordinator(ops)
 
         assertFalse(coordinator.start())
         assertEquals(OfficialSoftEtherLifecycleState.FAILED, coordinator.state)
@@ -298,7 +298,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
 
     @Test fun socketInstallFailureCanBeRetriedWithoutLeakingARegistration() {
         val ops = FakeOperations().apply { socketInstall = false }
-        val coordinator = OfficialSoftEtherLifecycleCoordinator(ops)
+        val coordinator = createCoordinator(ops)
 
         assertFalse(coordinator.start())
         assertEquals(OfficialSoftEtherLifecycleState.FAILED, coordinator.state)
