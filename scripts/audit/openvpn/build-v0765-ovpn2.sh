@@ -273,17 +273,18 @@ for PROBE_ABI in arm64-v8a armeabi-v7a x86 x86_64; do
     CANDIDATE="$PROBE_OUT/libopenvpn-minsizerel-stripped.so"
     [[ -s "$RELEASE" ]] || die "Stripped Release reference missing for $PROBE_ABI."
 
-    compile_total="$(python3 - "$PROBE_OUT/compile_commands.json" <<'PY'
+    read -r compile_total compile_os_db compile_o3_db < <(python3 - "$PROBE_OUT/compile_commands.json" <<'PY'
 import json, sys
 with open(sys.argv[1], encoding="utf-8") as f:
-    print(len(json.load(f)))
+    commands = [entry["command"] if "command" in entry else " ".join(entry["arguments"]) for entry in json.load(f)]
+print(len(commands), sum("-Os" in command.split() for command in commands), sum("-O3" in command.split() for command in commands))
 PY
-)"
-    compile_os="$(grep -c -- '-Os' "$PROBE_OUT/openvpn-ninja-commands.txt" || true)"
-    compile_o3="$(grep -c -- '-O3' "$PROBE_OUT/openvpn-ninja-commands.txt" || true)"
+)
+    compile_os_ninja="$(grep -c -- '-Os' "$PROBE_OUT/openvpn-ninja-commands.txt" || true)"
+    compile_o3_ninja="$(grep -c -- '-O3' "$PROBE_OUT/openvpn-ninja-commands.txt" || true)"
     [[ "$compile_total" -gt 0 ]] || die "Empty compile database for $PROBE_ABI."
-    [[ "$compile_os" -gt 0 ]] || die "No -Os compile commands found for $PROBE_ABI."
-    [[ "$compile_o3" -eq 0 ]] || die "Unexpected -O3 compile commands in MinSizeRel for $PROBE_ABI."
+    [[ "$compile_os_db" -eq "$compile_total" ]] || die "Not every compile database entry uses -Os for $PROBE_ABI ($compile_os_db/$compile_total)."
+    [[ "$compile_o3_db" -eq 0 && "$compile_o3_ninja" -eq 0 ]] || die "Unexpected -O3 compile commands in MinSizeRel for $PROBE_ABI."
 
     TMP_COMPARE="$(mktemp -d)"
     "$NM" -D --defined-only "$RELEASE" 2>/dev/null | awk 'NF >= 3 {print $(NF-1), $NF}' | sort -u > "$TMP_COMPARE/release.symbols"
@@ -313,8 +314,10 @@ PY
         echo "Expected_optimization=Clang -Os"
         echo "ABI=$PROBE_ABI"
         echo "Compile_database_entries=$compile_total"
-        echo "Ninja_commands_with_Os=$compile_os"
-        echo "Ninja_commands_with_O3=$compile_o3"
+        echo "Compile_database_entries_with_Os=$compile_os_db/$compile_total"
+        echo "Compile_database_entries_with_O3=$compile_o3_db"
+        echo "Ninja_commands_with_Os=$compile_os_ninja"
+        echo "Ninja_commands_with_O3=$compile_o3_ninja"
         echo "Release_unstripped_bytes=$(stat -c %s "$OUT/artifacts/$PROBE_ABI/libopenvpn.so")"
         echo "MinSizeRel_unstripped_bytes=$(stat -c %s "$PROBE_OUT/libopenvpn-minsizerel.so")"
         echo "Release_stripped_bytes=$(stat -c %s "$RELEASE")"
