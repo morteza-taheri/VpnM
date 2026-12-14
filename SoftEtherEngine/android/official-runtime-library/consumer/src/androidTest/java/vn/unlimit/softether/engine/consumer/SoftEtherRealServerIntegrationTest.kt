@@ -15,10 +15,6 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.softether.android.SeNative
-import vn.unlimit.softether.engine.OfficialAccountAuthMethod
-import vn.unlimit.softether.engine.OfficialAccountCfgInput
-import vn.unlimit.softether.engine.OfficialSoftEtherAccountCfgFactory
-import vn.unlimit.softether.engine.OfficialSoftEtherCfgNativeApi
 import vn.unlimit.softether.engine.OfficialSoftEtherDnsBackend
 import vn.unlimit.softether.engine.OfficialSoftEtherDnsResolver
 import vn.unlimit.softether.engine.OfficialSoftEtherSocketProtector
@@ -131,39 +127,16 @@ class SoftEtherRealServerIntegrationTest {
             SeNative.nativeCreateCedar()
             Log.i(TAG, "REAL_SERVER_NATIVE_RUNTIME_READY endpoint=$hostname:$port hub=$hubName")
 
-            val nativeApi = object : OfficialSoftEtherCfgNativeApi {
-                override fun nativeCfgDefault(accountName: String): String =
-                    SeNative.nativeCfgDefault(accountName)
-
-                override fun nativeCfgParse(cfg: String): Array<String>? =
-                    SeNative.nativeCfgParse(cfg)
-
-                override fun nativeCfgCompose(triples: Array<String>): String =
-                    SeNative.nativeCfgCompose(triples)
-
-                override fun nativeHashPassword(username: String, password: String): String =
-                    SeNative.nativeHashPassword(username, password)
-
-                override fun nativeEncryptPassword(password: String): String =
-                    SeNative.nativeEncryptPassword(password)
-            }
-            val cfg = OfficialSoftEtherAccountCfgFactory(nativeApi).create(
+            val cfg = SeNative.buildPasswordAccountCfg(
                 accountName = "VpnM real-server integration",
-                input = OfficialAccountCfgInput(
-                    hostname = hostname,
-                    port = port,
-                    hubName = hubName,
-                    username = username,
-                    password = password,
-                    authMethod = OfficialAccountAuthMethod.PASSWORD,
-                    // Test server uses a disposable self-signed certificate.
-                    // Production profiles must use the app's explicit trust policy.
-                    checkServerCert = false,
-                    useEncrypt = true,
-                    useCompress = false,
-                    useIpv4 = true,
-                    useIpv6 = false
-                )
+                hostname = hostname,
+                port = port,
+                hubName = hubName,
+                username = username,
+                password = password,
+                // Test server uses a disposable self-signed certificate.
+                // Production profiles must use the app's explicit trust policy.
+                checkServerCert = false
             )
             assertTrue("Generated integration CFG contains the plaintext password", !cfg.contains(password))
 
