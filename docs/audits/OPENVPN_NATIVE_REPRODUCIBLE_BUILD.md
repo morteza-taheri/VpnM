@@ -176,3 +176,43 @@ These helper scripts are part of the build recipe and must be included in the ex
 | Runtime / traffic-leak qualification | Not started in this experiment | TCP and traffic-leak acceptance remain separate blockers |
 
 No production native object or runtime code was modified. No native source was added to the application build, and no experiment output is packaged by VpnM.
+
+
+## 12. Component-level license findings (pinned upstream revisions)
+
+License files and source headers were inspected at the exact commits in section 2. This is a technical inventory, not a legal opinion; per-file notices and any third-party code nested inside a component still need to be retained and checked before redistribution.
+
+| Component / compiled area | License evidence at pinned revision | Practical implication for this build |
+|---|---|---|
+| OpenVPN for Android Java/app code | `doc/LICENSE.txt` in ics-openvpn: GPL-2.0-or-later with explicit additional terms defining derivative work; separate OpenSSL and Apache-2.0 linking exceptions | The upstream Android app/module is not a permissively licensed drop-in. VpnM's copied Java class hierarchy remains within this licensing review. |
+| OpenVPN 2 native core | `openvpn/COPYING`: GPL-2.0 with OpenSSL linking exception and Apache-2.0 linking exception; `COPYRIGHT.GPL` contains GPL-2.0 text | Preserve the exact exception text and copyright notices. Do not reduce the licensing statement to a bare GPL-2.0 label. |
+| OpenVPN 3 native core | `openvpn3/LICENSE.md` says AGPL-3.0-only or MPL-2.0; inspected `client/ovpncli.cpp` header is `MPL-2.0 OR AGPL-3.0-only WITH openvpn3-openssl-exception` | OpenVPN 3 introduces a distinct licensing path. If relying on MPL-2.0, verify every compiled source file and its header, plus generated SWIG output. If relying on AGPL-3.0-only, include the OpenSSL exception and its corresponding-source obligations. Never assume the OpenVPN 2 exception automatically applies to OpenVPN 3. |
+| OpenSSL | Pinned tree's `NOTICE` contains Apache License 2.0 text | Retain Apache-2.0 text and attribution notices. Confirm the actual OpenSSL source subset and all included third-party notices in the final source bundle. |
+| LZO (vendored by ics-openvpn) | `main/src/main/cpp/lzo/COPYING`: GPL-2.0; OpenVPN 2 `COPYING` also contains an LZO/OpenSSL special exception | Treat the vendored LZO source as GPL-2.0 and preserve the applicable exception/attribution. It is not a permissive dependency. |
+| standalone Asio | `COPYING` points to Boost Software License 1.0; `LICENSE_1_0.txt` supplies the terms | Retain the copyright and Boost license notice. |
+| LZ4 | Repository `LICENSE` distinguishes `lib/` (BSD-2-Clause) from other files (generally GPL-2.0); upstream CMake compiles `lz4/lib/lz4.c` | The compiled LZ4 library source is in the BSD-2-Clause area. Preserve the per-file notices and verify no GPL-only LZ4 program/test sources are pulled into the target. |
+| fmt | Pinned root `LICENSE`: MIT | Retain the copyright and permission notice. |
+| mbedTLS | Pinned tree `LICENSE`: Apache-2.0 | It is an optional path in the reviewed CMake configuration, not the default OpenSSL build. Do not bundle it unless the selected configuration actually compiles/ships it; if enabled, include its Apache notice and inspect its 3rd-party components. |
+
+### 12.1 OpenVPN 3 licensing decision required before integration
+
+The upstream CMake configuration builds `ovpn3` and links it with OpenSSL by default. The source's SPDX header explicitly offers two alternatives:
+- MPL-2.0; or
+- AGPL-3.0-only with the named OpenSSL exception.
+
+This means the project cannot simply mark the entire native engine "GPLv2" or reuse the OpenVPN 2 exception. Before enabling OpenVPN 3 in VpnM, the implementation must choose and document a compliant licensing route, preserve all per-file SPDX/copyright notices, and include the correct license texts and source-offer/source-publication materials. The source bundle should include the exact OpenVPN3 license files and OpenSSL source required by the selected route.
+
+### 12.2 VpnM-specific release blocker remains
+
+The existing `vpnLib/LICENSE` is GPLv3, while its README says its OpenVPN for Android base is GPLv2 and references the upstream project. The upstream's own `doc/LICENSE.txt` also has additional terms about derivative works and linking exceptions. This cannot be reconciled by changing only the top-level LICENSE file. A file-by-file origin and notice audit of the current VpnM `vpnLib` snapshot is still required, including locally modified files and copied Java classes.
+
+## 13. Next implementation constraints
+
+1. Do not import the upstream Android app module. Build a minimal native-only experiment that consumes only the required native source graph.
+2. Decide whether VpnM actually needs OpenVPN 3 in this experiment. The current VpnM runtime inventory lists `libopenvpn.so`, `libovpnexec.so`, and `libovpnutil.so`, but no `libovpn3.so`; this suggests the first reproducibility experiment should target the existing OpenVPN 2/native utility footprint only, unless runtime code proves otherwise.
+3. Keep OpenVPN 3 source pins and licensing analysis documented, but exclude its compilation and SWIG generation from the first OVPN2-only experiment. This avoids adding an AGPL/MPL licensing branch and unrelated SWIG toolchain until a demonstrated product requirement exists.
+4. Preserve all four existing ABIs and VpnM minSdk 24. Do not change packaging or replace the checked-in objects.
+5. Pin the build container by immutable digest and explicitly install/verify NDK, CMake, Ninja, SWIG (only if later required), JDK, and Gradle. The existing mutable `ndk-jdk21` image tag is not a reproducibility pin.
+6. Produce a machine-readable SBOM/license manifest with component commit, compiled file list, license expression, required notice files, and build flags. Validate it against the actual CMake target graph, not merely the list of available submodules.
+
+No runtime code, native binary, or production build configuration was changed by this license audit.
