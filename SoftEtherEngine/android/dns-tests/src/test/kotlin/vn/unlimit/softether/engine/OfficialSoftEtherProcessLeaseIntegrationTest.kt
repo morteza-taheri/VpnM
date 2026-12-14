@@ -30,6 +30,7 @@ class OfficialSoftEtherProcessLeaseIntegrationTest {
         override fun stopAndJoinNativeWorkers() = joinOk.also { calls += "native-join" }
         override fun clearDnsResolver() = clearDnsOk.also { calls += "dns-clear" }
         override fun clearSocketProtection() = true.also { calls += "socket-clear" }
+        override fun releaseNativeRuntime() = true.also { calls += "native-release" }
     }
 
     @Test fun leaseIsAcquiredBeforeCallbacksAndReleasedAfterJoinAndCallbackCleanup() {
@@ -40,7 +41,7 @@ class OfficialSoftEtherProcessLeaseIntegrationTest {
         assertEquals(listOf("acquire", "native-entered", "connected"), lease.calls)
         assertTrue(coordinator.stop())
         assertEquals(listOf("acquire", "native-entered", "connected", "teardown", "release"), lease.calls)
-        assertEquals(listOf("socket-install", "dns-install", "native-start", "native-join", "dns-clear", "socket-clear"), ops.calls)
+        assertEquals(listOf("socket-install", "dns-install", "native-start", "native-join", "dns-clear", "socket-clear", "native-release"), ops.calls)
     }
 
     @Test fun failedNativeJoinRetainsLeaseAndCallbacksUntilRetry() {
