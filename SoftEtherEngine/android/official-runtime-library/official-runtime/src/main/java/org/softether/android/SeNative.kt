@@ -44,7 +44,7 @@ object SeNative {
     external fun nativeConnect(cfg: String, reuseIface: Boolean): Long
 
     /** Stops the native Session and synchronously tears down its Android VLAN workers. */
-    external fun nativeDisconnect(handle: Long)
+    external fun nativeDisconnect(handle: Long): Boolean
 
     /** 0=connecting, 1=fully configured, 2=configuration error, 3=disconnected. */
     external fun nativeGetStatus(handle: Long): Int
