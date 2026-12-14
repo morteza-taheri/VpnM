@@ -137,8 +137,13 @@ A source audit found that upstream `nativeSetTunFd` returned `void` and silently
 The new isolated patch `SoftEtherEngine/patches/apply_android_tun_fd_validation.py` changes the pinned disposable upstream checkout as follows:
 
 - `VLanAndroidSetTunFd` now returns a boolean and rejects null adapters, negative/already-published descriptors, failed `F_GETFL/F_SETFL`, interrupted reads are retried, and unexpected read failures do not publish the fd.
-- JNI checks `F_GETFD`, confirms the supplied handle is still `g_v` while holding `g_lock` (the same lock used by `nativeDisconnect`), and returns `JNI_TRUE` only when the VLan adapter reports successful publication.
-- Kotlin `SeNative.nativeSetTunFd` now returns Boolean. The platform-neutral adapter records the handle as attached only when JNI returns true; a false result is not treated as a successful attach.
-- A host patch test verifies the exact upstream anchors and fail-closed behavior. A Kotlin test covers a native attach rejection.
+- JNI checks `F_GETFD`, confirms the supplied handle is still `g_v` while holding `g_lock` (the same lock used by `nativeDisconnect`), and returns `JNI_TRUE` only when the VLan adapter reports successful publication. The same patch changes `nativeDisconnect` to return `JNI_TRUE` only after `StopSession`, VLan/IPv6 worker joins, Session release and Account release complete; a stale/mismatched handle returns `JNI_FALSE` instead of looking like a successful no-op.
+- Kotlin `SeNative.nativeSetTunFd` and `nativeDisconnect` now return Boolean. The platform-neutral adapter records the handle as attached only when JNI returns true and releases the service TUN only when JNI confirms the exact handle's teardown; false results and exceptions retain ownership for retry.
+- Host patch tests verify the exact upstream anchors and fail-closed behavior. Kotlin tests cover native attach rejection, false disconnect results, exception retries, and descriptor-release ordering.
 
 The patch is applied only in the isolated official JNI CI workspace; the pinned upstream submodule and production source remain unchanged. The JNI build workflow now runs the patch test and applies the patch before compiling both API 24 and API 29 variants. This does not yet prove real-device TUN packet forwarding.
+
+
+## 10. Process-wide ownership requirement
+
+The existing app already has `NativeLifetimeRegistry.process`, a process-wide, fail-closed reservation used by the legacy SoftEther `ConnectionController` to prevent overlapping native operations. The official engine must acquire the same registry before its first Cedar/Mayaqua or session JNI call and retain that lease through confirmed `nativeDisconnect` completion. It must not create a second independent native slot: otherwise a legacy attempt and the official engine could overlap even though each controller is internally serialized. The official owner must release the shared lease only after its exact native handle has returned a confirmed disconnect result and callback/TUN cleanup has completed. A timeout is not release evidence.
