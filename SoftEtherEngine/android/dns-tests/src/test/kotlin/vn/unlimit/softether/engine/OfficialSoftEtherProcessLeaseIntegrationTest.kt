@@ -1,5 +1,7 @@
 package vn.unlimit.softether.engine
 
+import vn.unlimit.softether.contract.OfficialSoftEtherProcessLease
+
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
