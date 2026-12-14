@@ -382,8 +382,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
             sslHostname
         }
         val socketHostname = resolvedIp.ifBlank { configuredSocketHost }
-        val isLiteralHost = configuredSocketHost.matches(Regex("\\d{1,3}(\\.\\d{1,3}){3}")) ||
-            configuredSocketHost.contains(':')
+        val isLiteralHost = kittoku.osc.service.isSstpIpLiteral(configuredSocketHost)
         if (bridge.service.bootstrapNetwork == null) {
             throw java.io.IOException("No eligible physical network is available for SSTP")
         }
