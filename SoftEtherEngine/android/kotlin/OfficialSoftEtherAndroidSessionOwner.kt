@@ -41,7 +41,9 @@ internal class OfficialSoftEtherAndroidSessionOwner(
     private val nativeSession: OfficialSoftEtherNativeSessionLifecycle,
     // No default is intentional: a real owner must be composed with the process-wide
     // strict lease adapter; the no-op lease is reserved for isolated coordinator tests.
-    private val processLease: OfficialSoftEtherProcessLease
+    private val processLease: OfficialSoftEtherProcessLease,
+    // Must release only this session's descriptor via TunOwnershipCoordinator.
+    private val releaseServiceTun: () -> Boolean
 ) {
     private var dnsNetworkState = ScopedDnsNetworkState()
     private var dnsDelegate = NetworkScopedDnsResolver(dnsNetworkState)
@@ -61,6 +63,9 @@ internal class OfficialSoftEtherAndroidSessionOwner(
 
             override fun stopAndJoinNativeWorkers(): Boolean =
                 nativeSession.stopAndJoinWorkers()
+
+            override fun releaseTunDescriptor(): Boolean =
+                releaseServiceTun()
 
             override fun clearDnsResolver(): Boolean {
                 val cleared = dnsResolver.clearAfterNativeWorkersStopped()
