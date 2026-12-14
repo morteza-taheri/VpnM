@@ -22,6 +22,14 @@ import kotlinx.coroutines.launch
 internal fun protocolRejectWhere(rejectedProtocol: Short): Where =
     if (rejectedProtocol == PPP_PROTOCOL_IPv6CP) Where.IPV6CP else Where.PPP
 
+/** Build an RFC-compliant LCP Echo-Reply by reflecting the peer's magic number and data. */
+internal fun createLcpEchoReply(request: LCPEchoRequest): LCPEchoReply =
+    LCPEchoReply().also {
+        it.id = request.id
+        it.magicNumber = request.magicNumber
+        it.holder = request.holder.copyOf()
+    }
+
 internal class PPPClient(val bridge: SharedBridge) {
     internal val mailbox = Channel<Frame>(Channel.BUFFERED)
 
@@ -32,11 +40,7 @@ internal class PPPClient(val bridge: SharedBridge) {
             while (isActive) {
                 when (val received = mailbox.receive()) {
                     is LCPEchoRequest -> {
-                        LCPEchoReply().also {
-                            it.id = received.id
-                            it.holder = "Abura Mashi Mashi".toByteArray(Charsets.US_ASCII)
-                            bridge.sslTerminal!!.send(it.toByteBuffer())
-                        }
+                        bridge.sslTerminal!!.send(createLcpEchoReply(received).toByteBuffer())
                     }
 
                     is LCPEchoReply -> { }
