@@ -655,3 +655,16 @@ This is a promising size result for arm64-v8a, but it is not a production accept
 - Device/runtime/performance qualification: NOT RUN.
 - Licensing/provenance blockers: OPEN.
 - Production integration/replacement: NOT AUTHORIZED / NOT PERFORMED.
+
+
+### 24.4 Independent ELF inspection of the two stripped arm64 files
+
+After extracting the artifact, both the stripped Release file and the MinSizeRel file were independently inspected with `readelf`:
+
+- Both are ELF64, little-endian, AArch64, type DYN.
+- Both have SONAME `libopenvpn.so`.
+- Both have the same ordered dependencies: `libm.so`, `libdl.so`, `libc.so`.
+- Both expose the same program-header classes and flags (PHDR, three LOAD segments, DYNAMIC, GNU_RELRO, GNU_EH_FRAME, GNU_STACK and NOTE); segment offsets and sizes differ with the changed code/data layout.
+- Key section sizes differ, including `.text`, `.rodata`, `.eh_frame` and `.eh_frame_hdr`, as expected from a distinct optimization build. The probe's dynamic-symbol identity result remains IDENTICAL.
+
+This establishes matching architecture, loader identity, dependency set and broad segment structure, not byte-level or full semantic ELF equivalence. The different code and unwind sections make device execution and stack-unwind/error-path testing mandatory before any adoption.
