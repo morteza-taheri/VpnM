@@ -2,6 +2,7 @@ package vn.unlimit.softether.engine
 
 import android.content.Context
 import org.softether.android.SeNative
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Concrete owner for the pinned official Cedar/Mayaqua JNI runtime and one
@@ -22,12 +23,24 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
     private val pollIntervalMillis: Long = 250L
 ) : OfficialSoftEtherNativeSessionLifecycle {
     private val lock = Any()
+    // Set by stop() without acquiring lock: startup currently polls while holding it.
+    private val cancellationRequested = AtomicBoolean(false)
     private val appContext = context.applicationContext
     private var runtimeReleasePending = false
     private var nativeHandle: Long? = null
     private var connected = false
     private var tunAttachAttempted = false
     private var negotiatedAddresses: OfficialSoftEtherNegotiatedAddresses? = null
+
+    /** Reset cancellation only when the owner has admitted a fresh lifecycle start. */
+    override fun prepareForStart() {
+        cancellationRequested.set(false)
+    }
+
+    /** Non-blocking: safe to call while start() owns [lock]. */
+    override fun requestCancellation() {
+        cancellationRequested.set(true)
+    }
 
     /**
      * Initializes Mayaqua/Cedar and starts the official Session.
@@ -38,7 +51,7 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
      * stopAndJoinWorkers -> callback barriers -> releaseRuntime sequence.
      */
     override fun start(): Boolean = synchronized(lock) {
-        if (runtimeReleasePending || nativeHandle != null) return@synchronized false
+        if (runtimeReleasePending || nativeHandle != null || cancellationRequested.get()) return@synchronized false
 
         try {
             SeNative.loadNativeLibrary()
@@ -51,7 +64,7 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
             SeNative.nativeCreateCedar()
 
             val cfg = accountCfgProvider()
-            if (cfg.isBlank()) return@synchronized false
+            if (cfg.isBlank() || cancellationRequested.get()) return@synchronized false
 
             require(useIpv4 || useIpv6) { "At least one IP family must be enabled" }
             require(connectTimeoutMillis > 0L && pollIntervalMillis > 0L) {
@@ -64,8 +77,11 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
             // Publish ownership before polling: timeout, cancellation or a
             // native status error must still flow through disconnect/join.
             nativeHandle = handle
+            // The handle is now owned even if cancellation raced with nativeConnect.
+            if (cancellationRequested.get()) return@synchronized false
             val deadline = System.nanoTime() + connectTimeoutMillis * 1_000_000L
             while (System.nanoTime() < deadline) {
+                if (cancellationRequested.get()) return@synchronized false
                 when (SeNative.nativeGetStatus(handle)) {
                     1 -> {
                         val mapped = OfficialSoftEtherNegotiatedAddressMapper.map(
