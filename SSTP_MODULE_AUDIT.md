@@ -666,3 +666,15 @@ All changes remain isolated to `audit/sstp-module-wiring`; no merge to `main`, n
 - The callback performs no DNS or network I/O on the callback thread; it dispatches the decision to the service IO scope. It matches the exact network retained for the active SSTP transport, not arbitrary network ordering.
 - This review is source-level only. It does not prove Wi-Fi/mobile handover on OEM devices, callback delivery behavior on API 24/25, or actual reconnect success against an SSTP endpoint. Those remain physical-device acceptance gates.
 - No production engine switch, merge to `main`, or changes to the SoftEther/OpenVPN branches were made.
+
+
+## Final caller-boundary review (2026-12-14)
+
+- Reviewed the manual Detail connection path against the Auto Mode adapter and the service-owned bootstrap contract. Both now submit the original hostname/profile and clear the legacy resolved-IP preference; the service selects the physical network and resolves the transport target. TLS identity remains the configured hostname.
+- Found and fixed one remaining nullable-metadata crash in the manual SSTP path: `countryShort` is optional in `VPNGateConnection`, but the SSTP preference writer force-unwrapped it. The manual path now normalizes a missing country code to an empty string, matching Auto Mode's null-safe behavior. This metadata is descriptive only and must not block a tunnel attempt.
+- Rechecked the root Gradle wiring: `:sstpClient` is included as a library module and `:app` has an explicit project dependency; the module manifest contributes the VPN service and Quick Settings tile declarations. No standalone SSTP launcher activity is required for the integrated app.
+- Latest pre-fix CI run 2068 / commit `2da196470ae96bf5dffb0ed7f9f18419e4e26c6a` passed all listed unit-test, split-routing/SSTP/SoftEther test, instrumentation-compilation, Pro Debug, Pro Release and ARM64-compatible Release build steps. The caller null-safety patch is a newer commit and requires its own CI result.
+- The branch is currently 374 commits ahead and 1 commit behind `main` by GitHub's compare endpoint; it is intentionally left unmerged. The one-behind state is not reconciled as part of this SSTP audit because doing so would mix unrelated production changes into the isolated audit branch.
+- End-to-end acceptance remains open: no known-good MS-SSTP endpoint test or real-device network packet-path validation is claimed. API 24/25, current Android, proxy, split routing, DNS bootstrap and physical-network handover remain device gates.
+
+No merge, release publication, or production engine change was performed.
