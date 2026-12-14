@@ -86,9 +86,13 @@ internal class OfficialSoftEtherTunCoordinator(
      * the remaining ownership state.
      */
     fun stop(): Boolean = synchronized(lock) {
-        if (state == OfficialSoftEtherTunState.NO_SESSION ||
-            state == OfficialSoftEtherTunState.STOPPED
-        ) return@synchronized true
+        if (state == OfficialSoftEtherTunState.NO_SESSION) {
+            // A stop request before native startup is terminal: a late session
+            // callback must not adopt a handle after the service has torn down.
+            state = OfficialSoftEtherTunState.STOPPED
+            return@synchronized true
+        }
+        if (state == OfficialSoftEtherTunState.STOPPED) return@synchronized true
 
         val handle = nativeHandle
         if (handle != null) {
