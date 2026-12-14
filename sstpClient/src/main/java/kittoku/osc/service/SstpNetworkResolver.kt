@@ -94,10 +94,15 @@ internal class SstpNetworkResolver(context: Context) {
         "https://dns.google/resolve",
     )
 
-    suspend fun resolve(hostname: String): SstpResolvedEndpoint? = withContext(Dispatchers.IO) {
+    suspend fun resolve(hostname: String): SstpResolvedEndpoint? {
+        val network = selectUnderlyingNetwork() ?: return null
+        return resolve(hostname, network)
+    }
+
+    /** Resolve only on the caller-selected network; never switch implicitly. */
+    suspend fun resolve(hostname: String, network: Network): SstpResolvedEndpoint? = withContext(Dispatchers.IO) {
         val host = hostname.trim()
         if (host.isEmpty() || isIpLiteral(host)) return@withContext null
-        val network = selectUnderlyingNetwork() ?: return@withContext null
         coroutineContext.ensureActive()
 
         val system = runCatching {
@@ -112,6 +117,14 @@ internal class SstpNetworkResolver(context: Context) {
             parseSstpDnsJson(body)?.let { return@withContext SstpResolvedEndpoint(it, network) }
         }
         null
+    }
+
+    /** Re-check immediately before publishing a bootstrap result to the service. */
+    fun isEligibleNetwork(network: Network): Boolean {
+        if (connectivity.allNetworks.none { it == network }) return false
+        val caps = connectivity.getNetworkCapabilities(network) ?: return false
+        return caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+            caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
     }
 
     fun selectUnderlyingNetwork(): Network? {
