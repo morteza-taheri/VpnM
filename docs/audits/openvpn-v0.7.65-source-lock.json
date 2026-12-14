@@ -103,7 +103,30 @@
   },
   "integrity": {
     "gitlink_commits_verified_from_upstream_tree": true,
-    "baseline_elf_sha256": "not yet measured",
-    "baseline_elf_metadata": "not yet collected"
+    "baseline_elf_sha256": "collected for all 12 baseline ELF files in CI run 49250033804; full values recorded in artifact baseline/*/elf-and-hash-report.txt",
+    "baseline_elf_metadata": "collected for all 12 baseline ELF files in CI run 49250033804",
+    "first_build": {
+      "workflow_run_id": 49250033804,
+      "commit": "18359b297a6865493618d652cc1d5a8b0a9f4c87",
+      "conclusion": "success",
+      "artifact_id": 16733322268,
+      "artifact_name": "openvpn-v0765-ovpn2-native-audit",
+      "artifact_sha256": "5a5f598589efc548e45322a75c57e1756637193a039ac015bf161623d2eb53be",
+      "artifact_size_bytes": 189137248,
+      "output_matrix": [
+        "arm64-v8a",
+        "armeabi-v7a",
+        "x86",
+        "x86_64"
+      ],
+      "per_abi_outputs": [
+        "libopenvpn.so",
+        "libovpnexec.so",
+        "libovpnutil.so"
+      ],
+      "byte_identical_to_baseline": false,
+      "elf_identity": "ELF class/machine, SONAME, NEEDED entries and dynamic exported symbol sets match baseline for all 12 corresponding objects",
+      "next_gate": "repeat clean build; investigate retained debug/symbol sections and stripped-output comparison"
+    }
   }
 }
