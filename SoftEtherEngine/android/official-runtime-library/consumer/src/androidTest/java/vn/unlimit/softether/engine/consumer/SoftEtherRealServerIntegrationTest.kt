@@ -157,6 +157,20 @@ class SoftEtherRealServerIntegrationTest {
             )
             assertTrue("Generated integration CFG contains the plaintext password", !cfg.contains(password))
 
+            // Do not let a static-IP profile accidentally satisfy the
+            // CONFIG_OK gate and be reported as a DHCP success.
+            val cfgTriples = SeNative.nativeCfgParse(cfg)
+                ?: throw AssertionError("Official parser rejected the real-server CFG")
+            assertTrue("Real-server CFG triples are malformed", cfgTriples.isNotEmpty() && cfgTriples.size % 3 == 0)
+            val cfgValues = cfgTriples.toList().chunked(3)
+                .associate { triple -> triple[0] to triple[2] }
+            val androidOptions = "AccountDatabase/Account0/AndroidOptions/"
+            assertTrue("Real-server probe must explicitly request IPv4", cfgValues[androidOptions + "UseIPv4"] == "true")
+            assertTrue("Real-server probe must explicitly use DHCP, not static IPv4", cfgValues[androidOptions + "IPv4Mode"] == "dhcp")
+            assertTrue("Real-server probe must disable IPv6 for this DHCP acceptance gate", cfgValues[androidOptions + "UseIPv6"] == "false")
+            assertTrue("Official SeCfgLoadAccount rejected the real-server CFG", SeNative.nativeCfgLoadAccount(cfg))
+
+            Log.i(TAG, "REAL_SERVER_DHCP_PROFILE_VALIDATED")
             Log.i(TAG, "REAL_SERVER_NATIVE_CONNECT_BEGIN")
             handle = SeNative.nativeConnect(cfg, false)
             assertTrue("Official nativeConnect rejected the real-server account CFG", handle != 0L)
