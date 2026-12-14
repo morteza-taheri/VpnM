@@ -23,6 +23,13 @@ internal const val PPP_NEGOTIATION_TIMEOUT = PPP_REQUEST_INTERVAL * PPP_REQUEST_
 internal fun consumePppRequestBudget(remainingRequests: Int): Int? =
     if (remainingRequests > 0) remainingRequests - 1 else null
 
+/** Ignore stale or duplicate Configure responses without disturbing an open negotiation. */
+internal fun shouldIgnoreClientConfigureResponse(
+    isClientReady: Boolean,
+    receivedIdentifier: Byte,
+    outstandingIdentifier: Byte
+): Boolean = isClientReady || receivedIdentifier != outstandingIdentifier
+
 
 internal abstract class ConfigClient<T: Frame>(private val where: Where, protected val bridge: SharedBridge) {
     internal val mailbox = Channel<T>(Channel.BUFFERED)
@@ -106,15 +113,10 @@ internal abstract class ConfigClient<T: Frame>(private val where: Where, protect
                         isServerReady = true
                     }
                 } else {
-                    if (isClientReady) {
-                        isClientReady = false
-
-                        if (!sendClientRequest()) return@launch
-
-                        continue
-                    }
-
-                    if (received.id != requestID) {
+                    // Configure responses are meaningful only for the outstanding
+                    // request. Duplicate ACKs and stale NAK/Reject frames must not
+                    // restart negotiation or consume the bounded retry budget.
+                    if (shouldIgnoreClientConfigureResponse(isClientReady, received.id, requestID)) {
                         continue
                     }
 
