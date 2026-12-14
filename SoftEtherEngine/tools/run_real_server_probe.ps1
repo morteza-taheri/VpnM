@@ -113,6 +113,12 @@ try {
 
     Write-Host "Device: $Serial | Android API $sdk | ABI $abi"
     Write-Host "Target: $HostName ($ServerIPv4):$Port | Hub: $Hub | User: $Username"
+    Write-Host "Removing any older probe install to avoid debug-signature conflicts..."
+    foreach ($oldPackage in @($package, "$package.test")) {
+        if ($Serial) { & adb -s $Serial uninstall $oldPackage 2>$null | Out-Null }
+        else { & adb uninstall $oldPackage 2>$null | Out-Null }
+    }
+
     Write-Host "Installing isolated SoftEther real-server probe APKs..."
     Invoke-Adb @("install", "-r", $appApk) | Out-Host
     Invoke-Adb @("install", "-r", $testApk) | Out-Host
