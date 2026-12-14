@@ -52,7 +52,6 @@ import vn.unlimit.vpngate.BuildConfig
 import vn.unlimit.vpngate.R
 import vn.unlimit.vpngate.models.SstpPortKind
 import vn.unlimit.vpngate.models.VPNGateConnection
-import vn.unlimit.vpngate.network.SstpHostResolver
 import vn.unlimit.vpngate.repository.VpnServerRepository
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -977,13 +976,6 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
         }
 
         lifecycleScope.launch {
-            val resolvedAddress = withContext(Dispatchers.IO) {
-                if (prefs.getBoolean(OscPrefKey.PROXY_DO_USE_PROXY.toString(), false)) {
-                    null
-                } else {
-                    runCatching { SstpHostResolver.resolve(connection.calculateHostName) }.getOrNull()
-                }
-            }
             if (attemptId != sstpConnectAttemptId ||
                 isFinishing || isDestroyed ||
                 mVpnGateConnection?.calculateHostName != connection.calculateHostName
@@ -1009,7 +1001,8 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
                 putString(OscPrefKey.HOME_USERNAME.toString(), "vpn")
                 putString(OscPrefKey.HOME_PASSWORD.toString(), "vpn")
                 putString(OscPrefKey.SSL_PORT.toString(), connection.sstpConnectPort.toString())
-                putString(OscPrefKey.HOME_HOSTNAME_IP.toString(), resolvedAddress.orEmpty())
+                // The SSTP service now resolves against its selected physical Network.
+                putString(OscPrefKey.HOME_HOSTNAME_IP.toString(), "")
                 putStringSet(OscPrefKey.ROUTE_EXCLUDED_APPS.toString(), excludedPackageNames)
                 putBoolean(OscPrefKey.PPP_IPv6_ENABLED.toString(), true)
                 putString(OscPrefKey.HOME_ULA_V6.toString(), Ipv6Ula.getOrDerive(this@DetailActivity))
