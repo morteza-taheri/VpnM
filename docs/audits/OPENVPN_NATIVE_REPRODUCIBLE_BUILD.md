@@ -449,3 +449,70 @@ The stripped candidates will be assessed against baseline for file size, ELF hea
 - Java/Kotlin provenance and licensing blockers: OPEN.
 - Device/runtime connectivity and traffic-leak tests: NOT RUN.
 - Production integration: NOT AUTHORIZED / NOT PERFORMED.
+
+## 21. Stripped candidate inspection and audit-script correction (2026-12-14)
+
+The first stripped-candidate CI run completed successfully:
+
+- Workflow run: [49260890664](https://github.com/morteza-taheri/VpnM/actions/runs/49260890664)
+- Commit: `fcffa9eccde17060a447fb76c3ac80d3cdcd449b`
+- Artifact ID: `16737829725`
+- Artifact size: 201,197,599 bytes
+- Artifact SHA-256: `81aabe7650e67fd04cbd081231dc75080b3f237d9b8785ab8aacf4cefbe1a5df`
+
+The artifact was downloaded and inspected. All four ABIs contain separate stripped copies for the three native objects and the PIE executable. The following checks were independently performed on the extracted files:
+
+- Exported dynamic symbol identity (symbol type + name, deliberately ignoring relocated symbol addresses): exact match for all 12 baseline/candidate object pairs. Counts for `libopenvpn.so`: 10,280 / 10,208 / 10,212 / 10,253 for arm64-v8a / armeabi-v7a / x86 / x86_64; `libovpnutil.so`: five each; `libovpnexec.so`: no defined dynamic exports.
+- ELF class, machine, SONAME (where present), and ordered `DT_NEEDED` entries: match on all 12 pairs.
+- Stripped candidate files contain no `.debug_*`, `.symtab`, or `.strtab` sections.
+- The `libovpnexec.so` / `pie_openvpn.*` pair remains an ELF PIE executable, not a shared library.
+
+### 21.1 Stripped file sizes versus frozen baseline
+
+| ABI | Object | Baseline bytes | Stripped candidate bytes | Difference |
+|---|---|---:|---:|---:|
+| arm64-v8a | libopenvpn.so | 6,661,536 | 6,983,424 | +4.83% |
+| arm64-v8a | libovpnexec.so | 4,032 | 4,032 | 0.00% |
+| arm64-v8a | libovpnutil.so | 4,496 | 4,488 | -0.18% |
+| armeabi-v7a | libopenvpn.so | 4,423,804 | 4,558,444 | +3.04% |
+| armeabi-v7a | libovpnexec.so | 2,844 | 2,840 | -0.14% |
+| armeabi-v7a | libovpnutil.so | 3,316 | 3,312 | -0.12% |
+| x86 | libopenvpn.so | 6,261,516 | 6,296,012 | +0.55% |
+| x86 | libovpnexec.so | 2,876 | 2,872 | -0.14% |
+| x86 | libovpnutil.so | 3,716 | 3,648 | -1.83% |
+| x86_64 | libopenvpn.so | 7,618,368 | 7,810,824 | +2.53% |
+| x86_64 | libovpnexec.so | 3,944 | 3,944 | 0.00% |
+| x86_64 | libovpnutil.so | 4,544 | 4,536 | -0.18% |
+
+This confirms that retained debug/symbol sections explained much of the unstripped size increase, but not all of it. The stripped `libopenvpn.so` remains 0.55% to 4.83% larger than the frozen baseline. The historical baseline's exact source/compiler/linker provenance is still unknown, so the remaining difference cannot yet be attributed to one cause. The pinned source uses OpenSSL 4.0.2; source-level and linker-layout differences remain subjects for the next comparison. Matching exported names and dependencies is necessary but not sufficient to establish behavioral equivalence.
+
+### 21.2 Comparison-script correction and artifact hygiene
+
+The first comparison report printed full `nm` lines, including symbol addresses, and consequently labeled files DIFFERENT even when the exported symbol identities were identical. This was a comparator defect, not a missing-symbol result. The build script was corrected to compare normalized symbol type/name pairs and to report ELF identity/dependency comparison separately:
+
+- Script correction commit: `5471073595aa505af7b8db374ff3c89388455119`
+- Workflow artifact packaging correction commit: `f85d44e159e84ebba63b6daa2636b738a881c39b`
+
+The first artifact also included the entire CMake intermediate/object tree, unnecessarily inflating the ZIP to about 201 MB. The workflow now uploads only native outputs, stripped outputs, baseline reports, toolchain evidence, and relevant build/configure logs. The corrected script and reduced artifact packaging are being re-run in CI; that run must pass before the revised report generator is considered validated.
+
+### 21.3 Licensing origin follow-up
+
+The two Java files without upstream path matches were traced to their first appearance in the VpnM Git history:
+
+- `PropertiesService.java` — first added in commit `3cc7b8aae6b1ab8aa0e8d7c0f76e7ebcaba3b895`.
+- `TotalTraffic.java` — first added in the same commit.
+
+Both files were added without copyright or license headers. Their exact paths do not exist in the inspected `schwabe/ics-openvpn@ee574f6ff65703e09c1a1f6c2d9243d7940f3f8d` history. The initial VpnM addition commit does not identify an upstream source or author/licensor for the code. The files are therefore **unresolved**, not automatically covered by the GPLv3 text merely because that text is present in `vpnLib/LICENSE`. Their provenance must be established from the original app/source package or by confirming authorship and licensing with the rights holder.
+
+The upstream `doc/LICENSE.txt` at v0.7.65 expressly describes the OpenVPN for Android code as GPL version 2 with additional terms concerning derivative works, plus separate linking exceptions. The VpnM module's GPLv3 file does not erase those per-file upstream notices. This remains a release-compliance blocker; no license file was changed.
+
+### 21.4 Current gate status
+
+- Stripped dynamic symbol identity: PASS (12/12).
+- Stripped ELF architecture and runtime dependency identity: PASS (12/12).
+- Debug/symbol-section removal: PASS (all stripped candidates).
+- Stripped `libopenvpn.so` size parity: NOT MET (all four ABIs remain larger).
+- Corrected comparator and reduced-artifact workflow: CI re-run pending.
+- Two unmatched Java file origins/licenses: UNRESOLVED.
+- Runtime/JNI/device connectivity and traffic-leak qualification: NOT RUN.
+- Production integration or replacement: NOT AUTHORIZED / NOT PERFORMED.
