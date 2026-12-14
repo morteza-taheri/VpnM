@@ -147,6 +147,7 @@ internal class Controller(
                     return@launch
                 }
 
+                bridge.isLcpOpened = true
                 incomingManager!!.unregisterMailbox(it)
             }
 

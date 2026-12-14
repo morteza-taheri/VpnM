@@ -19,6 +19,8 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 
+internal fun shouldReplyToLcpEcho(isLcpOpened: Boolean): Boolean = isLcpOpened
+
 internal fun protocolRejectWhere(rejectedProtocol: Short): Where =
     if (rejectedProtocol == PPP_PROTOCOL_IPv6CP) Where.IPV6CP else Where.PPP
 
@@ -41,7 +43,10 @@ internal class PPPClient(val bridge: SharedBridge) {
             while (isActive) {
                 when (val received = mailbox.receive()) {
                     is LCPEchoRequest -> {
-                        bridge.sslTerminal!!.send(createLcpEchoReply(received).toByteBuffer())
+                        // RFC 1661: Echo-Request is answered only while LCP is Opened.
+                        if (shouldReplyToLcpEcho(bridge.isLcpOpened)) {
+                            bridge.sslTerminal!!.send(createLcpEchoReply(received).toByteBuffer())
+                        }
                     }
 
                     is LCPEchoReply -> { }
