@@ -615,3 +615,31 @@ This section records a source-level review of the current VpnM integration. It i
 ### Decision / scope
 
 The next code change must implement this design behind an internal testable interface, with injected network-selection and transport seams. Do not perform a broad resolver rewrite until the Android API 24–25 behavior and `VpnService.protect()` interaction are covered by tests. Keep all work on `audit/sstp-module-wiring`; do not merge to `main` or alter the production engine or SoftEther branch.
+
+
+## Service-owned physical-network bootstrap implementation (2026-12-14)
+
+Implementation has now started on this branch, following the source-audit findings above.
+
+### Changes made
+
+- Added `sstpClient/.../SstpNetworkResolver.kt` so DNS policy lives in the SSTP module/service boundary rather than the app module.
+- The resolver selects an Android `Network` with both `NET_CAPABILITY_INTERNET` and `NET_CAPABILITY_NOT_VPN`; system A-record lookup uses `Network.getAllByName()`, and DoH HTTP requests use `Network.openConnection()`. There is no process-default DNS/HTTP fallback inside this resolver.
+- The resolver returns the address together with the exact `Network` used. The SSTP service retains both only in volatile, per-session state; the legacy `HOME_HOSTNAME_IP` preference is no longer consumed by `SSLTerminal`.
+- Manual and Auto Mode callers no longer perform DNS resolution or persist a dial address. They configure the hostname/profile and let the service own bootstrap.
+- Quick Settings Tile already starts the same service, so it now follows the service-owned resolver path instead of a separate app-side path.
+- In proxy mode, the service resolves only the configured proxy endpoint; it does not directly resolve the SSTP destination. The HTTP CONNECT request continues to use the original SSTP hostname.
+- Before TCP connect, `SSLTerminal` binds the transport socket to the selected `Network`, then calls `VpnService.protect()`. TLS SNI and hostname verification continue to use the original hostname. If no eligible physical network or usable hostname/proxy address is available, the attempt fails explicitly instead of silently switching to the process-default resolver.
+- Results are computed locally and published only after the service session-generation check, preventing a late DNS result from an older connection attempt from overwriting a newer attempt.
+- Removed the obsolete app-module resolver and its duplicate tests. Added JVM policy tests for DNS JSON parsing, public IPv4 filtering and malformed/private answers.
+
+### Current validation status and remaining gates
+
+- GitHub Actions run for the current head is pending; no build or test pass is claimed yet.
+- Device validation is still required on API 24/25 and a current Android release, including Wi-Fi-to-mobile handover, proxy and direct SSTP, DNS packet-path verification, and confirmation that `Network.bindSocket()` and `VpnService.protect()` cooperate on OEM builds.
+- The current implementation deliberately fails the connection if the selected `Network` disappears before socket binding; automatic one-time network reselection/retry is not implemented yet.
+- The bootstrap operation is tied to the service session generation, but explicit cancellation of the in-flight HTTP connection on a superseding connect still needs dedicated instrumentation. The bounded HTTP connect/read timeouts limit the wait.
+- Manual replacement of a different VPN service still depends on its existing teardown orchestration before SSTP service start; the SSTP service now waits for its own previous controller teardown, not every other VPN implementation's completion callback.
+- No real SSTP endpoint interoperability test has been run. CI cannot establish end-to-end VPN connectivity or absence of DNS leaks.
+
+All changes remain isolated to `audit/sstp-module-wiring`; no merge to `main`, no production-engine change, and no SoftEther branch modification.
