@@ -96,3 +96,15 @@ The concrete isolated implementation in `OfficialSoftEtherNativeSessionLifecycle
 A concrete isolated implementation now exists in `OfficialSoftEtherNativeSessionLifecycleImpl`: it loads the official JNI library, installs hamcore paths, arms partial-init cleanup before entering Mayaqua, initializes Mayaqua/Cedar, creates the Cedar runtime, obtains a CFG from an injected provider, stores the returned Session handle, synchronously disconnects it, and delegates final cleanup to `SeNative.nativeRelease()` only after the coordinator has cleared both callback gates. A failed disconnect retains the handle; a failed runtime release keeps the release obligation armed for retry. The implementation is included in the standalone official-runtime library source set.
 
 This implementation has not yet passed the current Android CI run or a device-level exercise through `OfficialSoftEtherAndroidSessionOwner`. It still does not create the service-owned TUN, compose the `OfficialSoftEtherTunCoordinator` with the service's actual `TunOwnershipCoordinator`, or integrate with `SoftEtherVpnService`. The new `attachTunFd(fd)` method is only a guarded JNI boundary; it is not yet wired to a real descriptor owner. The direct instrumentation probe still exercises JNI lifecycle separately. Therefore this checkpoint closes the missing concrete native init/connect/disconnect/release adapter, but does not establish a working VPN tunnel or authorize production service wiring.
+
+
+## Session-owned TUN bridge contract — 2026-12-14
+
+The existing app-side `TunOwnershipCoordinator<ParcelFileDescriptor>` now exposes two narrowly scoped operations for the isolated engine:
+
+- `withHandle(session, action)` pins the exact descriptor owner under the coordinator monitor while the bounded JNI FD-attach callback executes. A concurrent claim/release cannot close or replace the descriptor during attachment. The callback must not re-enter TUN ownership methods.
+- `releaseIfOwnedOrAbsent(session)` is idempotent for an absent descriptor and refuses to touch a descriptor owned by another session.
+
+`SoftEtherVpnService.withOfficialSessionTunFd(session, attach)` passes the service-owned `ParcelFileDescriptor.fd` directly while pinned; it deliberately does not duplicate-and-close an FD (which would leave JNI with an invalid integer). `releaseOfficialSessionTun(session)` delegates to the session-safe release operation. The isolated Android owner now accepts an atomic `withServiceTunFd` callback rather than a racy read-then-attach FD supplier.
+
+Host JVM tests cover attach-vs-release serialization and absent/foreign-owner release behavior. This is a bridge API, not service composition: the current production `ConnectionController` still does not instantiate the official owner or call the bridge. The official session's negotiated address data still needs to be consumed by a development-only `VpnService.Builder` path, and the full start/stop ordering must be integrated without disturbing the legacy engine. Do not enable production wiring or switch engines.
