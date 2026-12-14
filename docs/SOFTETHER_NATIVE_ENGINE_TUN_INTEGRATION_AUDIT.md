@@ -214,3 +214,29 @@ A dedicated Android library module now owns the single public contract:
 - `NativeLifetimeRegistryOfficialProcessLease` implements the shared public contract while continuing to reserve `NativeLifetimeRegistry.process` through `tryAcquireStrict()`.
 
 This resolves the contract type-identity/module-boundary issue, but it does not yet make the official runtime part of the production app. The next validation gate is the CI run for the module refactor and the three additional lifecycle tests. After CI passes, the next engineering step is to define the production Gradle dependency direction for the official runtime facade and implement a concrete native session owner without changing `SoftEtherVpnService` startup/shutdown behavior prematurely.
+
+
+## 15. Pro Release and next integration design — 2026-12-14
+
+The push-triggered Android CI run for commit `cb51a18d4e4716e1e2acb25cb06659bc127c7117` has completed successfully (run `49308424971`). The `build-pro` job confirms:
+
+- Unit tests and split-routing/SoftEther tests passed.
+- SoftEther instrumentation APK compilation and artifact upload passed.
+- Pro Debug APK assembly passed.
+- ARM64-compatible Pro Debug APK assembly passed.
+- Pro Release APK assembly and signed ARM64-compatible Pro Release APK build passed.
+- Signed Pro APK artifact upload passed.
+
+The run produced these non-expired artifacts: `vpnm-pro-arm64-android8-release-apk`, `apk-pro`, `vpnm-pro-debug-apk`, `vpnm-pro-arm64-android8-debug-apk`, `softether-instrumentation-apks`, and `unit-test-reports`. These are CI artifacts, not a published GitHub Release. This confirms the previously pending Release build is complete; it does not change the native-tunnel acceptance status.
+
+A new architecture decision record, `docs/SOFTETHER_OFFICIAL_SESSION_TUN_DESIGN.md`, now specifies the single-owner model, start/stop ordering, Gradle dependency direction, TUN descriptor borrowing, service-destruction barrier, and required device test matrix.
+
+### Additional lifecycle finding
+
+The existing `OfficialSoftEtherLifecycleCoordinator` enforces strict process-lease acquisition, native worker stop/join, DNS/socket callback clearing, and lease confirmation. However, it currently has no explicit `releaseNativeRuntime` operation between callback clearing and process-lease confirmation. The official runtime facade exposes `nativeRelease()`, so this missing stage must be represented and tested before a concrete runtime owner is composed. It must be idempotent and must not run until the exact Session has stopped and both callback gates have cleared.
+
+### Current gate
+
+The next code change should be the lifecycle-contract extension for explicit Cedar/Mayaqua runtime release, with failure-retention and retry tests. Only after that contract passes should the native session implementation be composed into the Android owner. The root Gradle module boundary must be refactored one-way; the standalone POC cannot simply be included unchanged because it compiles selected `SoftEtherClient` sources into its own AAR.
+
+No production service wiring, engine switch, or `main` change was made in this checkpoint.
