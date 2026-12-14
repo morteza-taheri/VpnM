@@ -34,4 +34,13 @@ class NetworkRecoveryPolicyTest {
     fun firstConnectionFailureDoesNotEnterReconnectLoop() {
         assertEquals(false, shouldRequestSstpReconnect(true, false))
     }
+
+    @Test
+    fun safeExceptionTraceOmitsPotentiallySensitiveExceptionMessage() {
+        val secretLikeMessage = "proxy password=do-not-log"
+        val trace = formatSafeSstpExceptionTrace(IllegalStateException(secretLikeMessage))
+
+        assertEquals(false, trace.contains(secretLikeMessage))
+        assertEquals(true, trace.contains(IllegalStateException::class.java.name))
+    }
 }
