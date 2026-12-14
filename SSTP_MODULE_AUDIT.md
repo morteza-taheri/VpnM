@@ -656,3 +656,13 @@ All changes remain isolated to `audit/sstp-module-wiring`; no merge to `main`, n
 - During initial bootstrap, the existing pinned-network validation and one-time reselection retry remain responsible for recovery; callback events do not start a competing controller while no established tunnel exists.
 - This is loss-driven recovery, not proof of seamless default-route migration. If the previous physical network remains eligible while Android prefers another network, this observer intentionally does not force a handover yet.
 - CI/device validation for these latest callback changes is pending. No real endpoint or OEM device test is claimed.
+
+
+## Physical-network callback CI and reconnect-path review (2026-12-14)
+
+- Callback implementation HEAD `28c594094ffaea8e9d509d2a4d6b32ed659f0071` completed GitHub Actions run `49236989442` with conclusion **SUCCESS**; the `build-pro` job completed successfully for that exact SHA.
+- Source review confirmed that `Controller.kill(true, null)` enters the existing teardown path. Reconnection remains governed by the controller's captured `RECONNECTION_ENABLED` setting and remaining `RECONNECTION_LIFE`; when unavailable, the controller closes the current service generation instead of retrying indefinitely.
+- Duplicate loss callbacks are coalesced by `networkRecoveryPending`. A concurrent user CONNECT advances the session generation and resets the guard; a concurrent teardown is serialized by the controller's destruction mutex. The callback is unregistered before the service scope is cancelled in `onDestroy`.
+- The callback performs no DNS or network I/O on the callback thread; it dispatches the decision to the service IO scope. It matches the exact network retained for the active SSTP transport, not arbitrary network ordering.
+- This review is source-level only. It does not prove Wi-Fi/mobile handover on OEM devices, callback delivery behavior on API 24/25, or actual reconnect success against an SSTP endpoint. Those remain physical-device acceptance gates.
+- No production engine switch, merge to `main`, or changes to the SoftEther/OpenVPN branches were made.
