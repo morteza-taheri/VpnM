@@ -176,3 +176,26 @@ The isolated `OfficialSoftEtherLifecycleCoordinator` now accepts an `OfficialSof
 A failed native join, callback cleanup, or lease release leaves the lifecycle in `FAILED_RETAINED` and retains ownership for retry. Failures in lease phase-marker calls also prevent reporting a successful start; a failed native-entry marker prevents JNI startup entirely. The Android composition `OfficialSoftEtherAndroidSessionOwner` now requires an explicit lease dependency; it has no default no-op lease. The coordinator has no default lease implementation: every caller, including tests, must pass an explicit lease implementation. The Android owner therefore cannot be accidentally instantiated with an implicit no-op reservation.
 
 Four new integration tests cover acquisition ordering, retained ownership after failed join, retry after failed lease release, and rejection before any callback/native work. The concrete `NativeLifetimeRegistryOfficialProcessLease` adapter now bridges the contract to `NativeLifetimeRegistry.process.tryAcquireStrict()` and has tests proving strict-vs-legacy admission and release-after-confirmed-teardown. The isolated Android owner still is not instantiated with that adapter by `SoftEtherVpnService`; the remaining module/composition and service-shutdown work is still a production integration blocker. This is a lifecycle/adapter checkpoint, not production integration.
+
+
+## 13. Strict lease adapter and build verification — 2026-12-14
+
+The Android-side bridge `NativeLifetimeRegistryOfficialProcessLease` is now implemented in `SoftEtherClient`. It uses the existing process singleton and strict admission path; it does not allocate a second registry. Its JVM tests cover: strict ownership surviving the legacy CONNECTING soft bound, strict acquisition refusing an unresolved legacy owner, and a second official owner being admitted only after the first owner's matching confirmed teardown.
+
+Verification on commit `0955b2368a16882abeb42d07f0862f6f9c755057`:
+
+- Main Android CI: **SUCCESS**. Both `Unit tests` and `Split-routing and SoftEther unit tests` passed; instrumentation test APKs compiled and were uploaded; Pro Debug and signed Pro Release APK assembly completed.
+- Official JNI library build-inclusion POC: **SUCCESS** for API 24 and API 29; Cedar/Mayaqua/VpnM JNI build, native export verification, AAR packaging, and consumer APK packaging passed for both targets.
+- Official Android compatibility probes: **SUCCESS** for API 24 and API 29.
+- Isolated socket-protector, native DNS callback-gate, network-scoped DNS, and Android DNS adapter compilation steps passed in Android CI.
+
+An earlier CI run failed while compiling the new adapter test because JUnit `assertNotNull` returns `Unit`, not the asserted value. The test now uses an explicit Elvis failure expression to obtain a non-null `Lease`; the subsequent complete Android CI run above passed. The failed run is retained as diagnostic history and is not the current branch status.
+
+### Remaining hard blockers before any production/service wiring
+
+1. There is still no real `OfficialSoftEtherNativeSessionLifecycle` backed by the official Cedar/Mayaqua `nativeConnect`/`nativeDisconnect` lifecycle. The current Android owner takes an injected interface and remains a prototype.
+2. `OfficialSoftEtherAndroidSessionOwner` and the process-lease interface are currently compiled in an isolated POC source composition. The production Gradle module boundary, visibility, and dependency direction must be designed explicitly before service construction; the `NativeLifetimeRegistryOfficialProcessLease` adapter currently lives in `SoftEtherClient` and is not packaged into the standalone JNI POC.
+3. `SoftEtherVpnService.onDestroy()` still releases legacy TUN ownership before asynchronous legacy controller destruction. This is not a valid shutdown order for the official VLanAndroid runtime. Do not route official ownership through that path.
+4. No real server negotiation, TUN packet forwarding, DNS over the selected physical network, IPv6 traffic, network handover, or device shutdown/restart test has yet validated the combined official session owner.
+
+Therefore the build/test results prove the adapter contract and isolated JNI packaging compile, but **do not** authorize enabling the official engine in the app. Keep the current production engine untouched until the real native session owner, module composition, service shutdown barrier, and device-level traffic tests are complete and explicitly approved.
