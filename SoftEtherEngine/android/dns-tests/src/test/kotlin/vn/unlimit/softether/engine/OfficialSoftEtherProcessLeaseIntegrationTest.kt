@@ -60,7 +60,7 @@ class OfficialSoftEtherProcessLeaseIntegrationTest {
 
         ops.releaseTunOk = true
         assertTrue(coordinator.stop())
-        assertEquals(1, ops.calls.count { it == "tun-release" && ops.calls.indexOf(it) >= 0 })
+        assertEquals(2, ops.calls.count { it == "tun-release" })
         assertEquals(listOf("socket-install", "dns-install", "native-start", "native-join", "tun-release", "tun-release", "dns-clear", "socket-clear", "native-release"), ops.calls)
         assertEquals(1, lease.calls.count { it == "release" })
     }
