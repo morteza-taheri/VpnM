@@ -26,7 +26,6 @@ android {
                         '**/OfficialSoftEtherNativeTunOperationsAdapter.kt',
                         '**/OfficialSoftEtherTunCoordinator.kt',
                         '**/OfficialSoftEtherLifecycleCoordinator.kt',
-                        '**/OfficialSoftEtherProcessLease.kt',
                         '**/OfficialSoftEtherAndroidSessionOwner.kt',
                         '**/OfficialSoftEtherSocketProtector.kt',
                         '**/OfficialSoftEtherDnsResolver.kt',
@@ -40,5 +39,6 @@ android {
 
 
 dependencies {
+    implementation project(':lease-contract')
     implementation 'androidx.annotation:annotation:1.9.1'
 }
