@@ -8,10 +8,12 @@ import kotlin.test.assertTrue
 class OfficialSoftEtherNativeTunOperationsAdapterTest {
     private class FakeNativeApi(
         private val calls: MutableList<String>,
-        var failDisconnectOnce: Boolean = false
+        var failDisconnectOnce: Boolean = false,
+        var attachResult: Boolean = true
     ) : OfficialSoftEtherNativeTunApi {
-        override fun setTunFd(handle: Long, fd: Int) {
+        override fun setTunFd(handle: Long, fd: Int): Boolean {
             calls += "native-attach:$handle:$fd"
+            return attachResult
         }
 
         override fun disconnect(handle: Long) {
@@ -59,6 +61,19 @@ class OfficialSoftEtherNativeTunOperationsAdapterTest {
     }
 
     @Test
+    fun nativeAttachRejectionIsNotReportedAsAttached() {
+        val calls = mutableListOf<String>()
+        val adapter = OfficialSoftEtherNativeTunOperationsAdapter(
+            currentTunFd = { 77 },
+            nativeApi = FakeNativeApi(calls, attachResult = false),
+            releaseServiceTun = { calls += "service-release"; true }
+        )
+
+        assertFalse(adapter.attachTunFd(handle = 25, fd = 77))
+        assertEquals(listOf("native-attach:25:77"), calls)
+    }
+
+    @Test
     fun nativeDisconnectExceptionRetainsAttachmentUntilRetrySucceeds() {
         val calls = mutableListOf<String>()
         val adapter = OfficialSoftEtherNativeTunOperationsAdapter(
@@ -95,7 +110,7 @@ class OfficialSoftEtherNativeTunOperationsAdapterTest {
     fun failedNativeAttachStillDisconnectsBeforeServiceRelease() {
         val calls = mutableListOf<String>()
         val api = object : OfficialSoftEtherNativeTunApi {
-            override fun setTunFd(handle: Long, fd: Int) {
+            override fun setTunFd(handle: Long, fd: Int): Boolean {
                 calls += "native-attach:$handle:$fd"
                 error("simulated partial JNI attach failure")
             }
