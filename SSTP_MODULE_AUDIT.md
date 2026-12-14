@@ -678,3 +678,11 @@ All changes remain isolated to `audit/sstp-module-wiring`; no merge to `main`, n
 - End-to-end acceptance remains open: no known-good MS-SSTP endpoint test or real-device network packet-path validation is claimed. API 24/25, current Android, proxy, split routing, DNS bootstrap and physical-network handover remain device gates.
 
 No merge, release publication, or production engine change was performed.
+
+
+## DNS answer special-purpose range correction (2026-12-14)
+
+- A second-pass inspection of the service-owned resolver found that its public IPv4 filter rejected private, shared-address, protocol-assignment, documentation, benchmarking and reserved ranges, but omitted the deprecated 192.88.99.0/24 6to4 relay anycast block (RFC 7526).
+- Added an explicit rejection for 192.88.99.0/24 and extended `SstpNetworkResolverPolicyTest` with a representative address from that block. This keeps the resolver's “global unicast only” policy consistent with its audit documentation and prevents this deprecated relay range from being selected as an SSTP transport target.
+- CI for the manual country-metadata null-safety change was still running when this follow-up was committed. The resolver/test changes require the newer branch run to complete before their validation can be marked PASS.
+
