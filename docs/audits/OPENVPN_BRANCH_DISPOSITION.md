@@ -56,3 +56,33 @@ The current pinned v0.7.65 build is a reproducibility/provenance baseline becaus
 - Native reproducible-build branch: sole active OpenVPN audit continuation.
 - Production replacement: not approved.
 - Release acceptance: not complete; TCP, handover exposure, licensing/provenance, and device qualification remain blockers.
+
+
+## Diagnostic addendum — TCP startup hang (2026-12-14)
+
+A source-path review was performed against the frozen `audit/openvpn-module-wiring` baseline after the physical acceptance report recorded a TCP endpoint socket in ESTABLISHED state but no OpenVPN protocol output.
+
+Confirmed startup sequence in VpnM's OpenVPN 2 path:
+
+1. `OpenVPNService.startOpenVPN()` creates and binds the management LocalServerSocket and starts its accept/read thread.
+2. `VPNLaunchHelper.buildOpenvpnArgv()` launches the packaged PIE executable with `--config stdin`.
+3. `OpenVPNThread` starts the child process and exposes its stdin through a FutureTask.
+4. The service serializes the generated profile/configuration to the child stdin.
+5. The management thread handles the local management protocol and ancillary socket descriptors, including PROTECTFD.
+
+This ordering is consistent with the intended management-client startup design. Static inspection alone does not explain the reported TCP hang and does not establish whether the child reached TLS, sent a ClientHello, received server bytes, or stalled before OpenVPN initialization. No speculative source change is justified.
+
+### Required controlled reproduction evidence
+
+For the exact same profile and endpoint, compare VpnM with a known-good OpenVPN client and collect a synchronized, sanitized timeline:
+
+- child PID, executable path, ABI, process start time, thread count, exit state and CPU time;
+- native stdout lines and management events, with credentials, private keys, tokens and remote-controlled sensitive values redacted;
+- profile transport directives and resolved endpoint/port (secrets removed);
+- socket state plus packet capture sufficient to identify whether client payload leaves the device and whether server payload returns;
+- whether the management socket accepted the child, received `>INFO`, `>STATE`, `NEED-OK` or `PROTECTFD` events, and whether the TUN interface was requested;
+- timestamps for process launch, config write completion, TCP connect, first client payload, first server payload, TLS negotiation and timeout/teardown.
+
+Test at least two independently verified TCP OpenVPN endpoints. Use the same profile on the reference client to separate endpoint/profile failure from VpnM integration behavior. Do not update the OpenVPN core or replace native binaries until this comparison identifies a plausible fault domain.
+
+**Disposition:** TCP startup hang remains a confirmed physical acceptance failure with an unknown root cause. Source-path review completed; reproduction and packet-level diagnosis remain pending tester/device evidence.
