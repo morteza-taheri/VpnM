@@ -73,7 +73,7 @@ internal fun isGlobalSstpIpv4(address: InetAddress): Boolean {
  *
  * This class intentionally has no process-default DNS/HTTP fallback: if a
  * physical network cannot be selected, resolution fails closed and the caller
- * may retain the stack's legacy hostname path.
+ * must not silently fall back to the process-default network.
  */
 internal data class SstpResolvedEndpoint(val address: String, val network: Network)
 
@@ -93,7 +93,7 @@ internal class SstpNetworkResolver(context: Context) {
         coroutineContext.ensureActive()
 
         val system = runCatching {
-            network.getAllByName(host).firstOrNull(::isGlobalIpv4)?.hostAddress
+            network.getAllByName(host).firstOrNull(::isGlobalSstpIpv4)?.hostAddress
         }.getOrNull()
         if (system != null) return@withContext SstpResolvedEndpoint(system, network)
 
