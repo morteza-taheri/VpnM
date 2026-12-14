@@ -512,7 +512,7 @@ The upstream `doc/LICENSE.txt` at v0.7.65 expressly describes the OpenVPN for An
 - Stripped ELF architecture and runtime dependency identity: PASS (12/12).
 - Debug/symbol-section removal: PASS (all stripped candidates).
 - Stripped `libopenvpn.so` size parity: NOT MET (all four ABIs remain larger).
-- Corrected comparator and reduced-artifact workflow: CI re-run pending.
+- Corrected comparator and reduced-artifact workflow: PASS (workflow run `49289357697`; four ABIs).
 - Two unmatched Java file origins/licenses: UNRESOLVED.
 - Runtime/JNI/device connectivity and traffic-leak qualification: NOT RUN.
 - Production integration or replacement: NOT AUTHORIZED / NOT PERFORMED.
@@ -527,3 +527,69 @@ The v0.7.65 `NativeUtils.java` declarations were checked against the actual expo
 - `NativeUtils` loads `ovpnutil`; the OpenVPN 2 engine itself is launched as a separate PIE process through the `libovpnexec.so` packaged executable. This distinction must be preserved in runtime qualification.
 
 This is a static contract check only. It does not replace a device test that loads `ovpnutil`, invokes the three used JNI methods, launches the PIE executable, and verifies process/descriptor lifecycle.
+
+## 22. Corrected four-ABI stripped build — final artifact verification (2026-12-14)
+
+The corrected build script and reduced artifact workflow completed successfully:
+
+- Workflow: [49289357697](https://github.com/morteza-taheri/VpnM/actions/runs/49289357697)
+- Build commit: `0349a4e24157b5f9c55040aafc65f04d9b22776f`
+- Artifact ID: `16751962158`
+- Artifact name: `openvpn-v0765-ovpn2-native-audit`
+- Artifact size: `49,109,630` bytes
+- Artifact SHA-256: `55bc53ad40e22cffcab0c77365dd46c61067fbbca98ab8c85f9efb6a5f3b93c3`
+
+The downloaded ZIP was independently opened and inspected. It contains 61 entries, all four ABI directories, unstripped outputs, stripped outputs, per-ABI ELF/hash reports, corrected baseline-comparison reports, toolchain/source evidence, and build/configure logs. The artifact contains no full CMake object/intermediate tree. Artifact SHA-256 matches the GitHub artifact digest.
+
+### 22.1 Corrected comparison results
+
+All 12 stripped candidate pairs report both `DYNAMIC_SYMBOL_IDENTITY=PASS` and `ELF_ABI_AND_DEPENDENCIES=PASS`. This covers three native objects for each of four ABIs. The comparison script now normalizes dynamic symbols to type/name and correctly matches the ELF `DT_NEEDED` / `SONAME` entries. All four per-ABI reports were inspected after extraction.
+
+| ABI | Object | Baseline bytes | Stripped candidate bytes | Difference |
+|---|---|---:|---:|---:|
+| arm64-v8a | libopenvpn.so | 6,661,536 | 6,983,424 | +4.83% |
+| arm64-v8a | libovpnexec.so | 4,032 | 4,032 | 0.00% |
+| arm64-v8a | libovpnutil.so | 4,496 | 4,488 | -0.18% |
+| armeabi-v7a | libopenvpn.so | 4,423,804 | 4,558,444 | +3.04% |
+| armeabi-v7a | libovpnexec.so | 2,844 | 2,840 | -0.14% |
+| armeabi-v7a | libovpnutil.so | 3,316 | 3,312 | -0.12% |
+| x86 | libopenvpn.so | 6,261,516 | 6,296,012 | +0.55% |
+| x86 | libovpnexec.so | 2,876 | 2,872 | -0.14% |
+| x86 | libovpnutil.so | 3,716 | 3,648 | -1.83% |
+| x86_64 | libopenvpn.so | 7,618,368 | 7,810,824 | +2.53% |
+| x86_64 | libovpnexec.so | 3,944 | 3,944 | 0.00% |
+| x86_64 | libovpnutil.so | 4,544 | 4,536 | -0.18% |
+
+The stripped candidates have no debug, `.symtab`, or `.strtab` sections. The executable remains ELF PIE. The `libopenvpn.so` size mismatch remains open and requires a source/compiler/linker comparison; matching symbols and dependencies does not prove runtime equivalence.
+
+### 22.2 Stripped output SHA-256
+
+| ABI | Object | SHA-256 |
+|---|---|---|
+| arm64-v8a | libopenvpn.so | `249704aaaa5feec59134b0f95aa14cf01d37a0fd22d036ce26d42d260c218cdf` |
+| arm64-v8a | libovpnexec.so | `af06754cc2a3f544e0f43be7ce29a09b8cd920e2b9992a71de31e84b0821efd2` |
+| arm64-v8a | libovpnutil.so | `995f489373291b34412694bf3ead10cbd5804b5c081c6bf8411e0a40a240e4e0` |
+| armeabi-v7a | libopenvpn.so | `b3920b9b477e7b7c091a83fb9b6fb6950f95a24d478ec0794f4b9a9b8e75b1ba` |
+| armeabi-v7a | libovpnexec.so | `066d28470c9e797e5b2c3191555286633cfe807f7869d4191c602dab3b019711` |
+| armeabi-v7a | libovpnutil.so | `e6d0cc4f60f5c2bd9549e075d95088582d02b4729def037d770d6d30813dd37b` |
+| x86 | libopenvpn.so | `572bbcf09ad34aab5d55332fc29523de82dc179195f4b53ce66f9b5ff666c742` |
+| x86 | libovpnexec.so | `00ee2ebe683e1e189942977b474719235b500e96515202fcf26b63627a5126d7` |
+| x86 | libovpnutil.so | `9bee627503c253e68c70967f5e21d0c0988ba36d5a8645ce1a947fa7730c5793` |
+| x86_64 | libopenvpn.so | `9eec5c56ee837c4937fe401d55abace5dcc1dc789a8762840ea5d0799bcc0b8a` |
+| x86_64 | libovpnexec.so | `afb369eda4c7908931fa9ef13b7e719d4fba3727b0364220ba2dce3989acd916` |
+| x86_64 | libovpnutil.so | `27e7bb99be3719da7582a8bccfb8064906393319ddd90eb557c1597a5f1befbd` |
+
+### 22.3 Gate status after final artifact
+
+- Four-ABI clean native build: PASS.
+- Four-ABI stripped output generation: PASS.
+- Dynamic symbol identity: PASS (12/12).
+- ELF architecture and runtime dependency identity: PASS (12/12).
+- Reduced artifact contents and digest: PASS.
+- Stripped `libopenvpn.so` size parity: NOT MET (4/4).
+- Exact historical baseline compiler/linker provenance: UNRESOLVED.
+- Two unmatched Java source origins/licensing: UNRESOLVED.
+- Runtime/JNI/device connectivity, TUN, reconnect, and traffic-leak tests: NOT RUN.
+- Production integration/replacement: NOT AUTHORIZED / NOT PERFORMED.
+
+The stripped-candidate generation and static ELF comparison gate is now complete. The overall OpenVPN acceptance audit is not complete; licensing, binary size/provenance, and device runtime qualification remain blocking gates.
