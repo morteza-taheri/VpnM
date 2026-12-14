@@ -29,7 +29,7 @@ class NativeLifetimeRegistryOfficialProcessLeaseTest {
     @Test fun strictAcquisitionDoesNotReclaimAnOldLegacyOwner() {
         var now = 2_000L
         val registry = NativeLifetimeRegistry(logSink = {}, nowMs = { now })
-        val legacy = assertNotNull(registry.tryAcquire())
+        val legacy = registry.tryAcquire() ?: error("Legacy lease was not granted")
         registry.markNativeEntered(legacy)
         now += NativeLifetimeRegistry.NATIVE_SLOT_FORCE_RELEASE_CONNECTING_AFTER_MS + 1
 
