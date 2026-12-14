@@ -232,62 +232,112 @@ for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
 
 done
 
-# Controlled size-only experiment: arm64-v8a MinSizeRel (-Os).
-# This is evidence only; it is not the Release candidate and is never copied
-# into the application JNI directory.
-PROBE_ABI="arm64-v8a"
-PROBE_BUILD="$OUT/size-probe-build/$PROBE_ABI"
-PROBE_LIB_OUT="$PROBE_BUILD/build/intermediates/cmake/skeleton/audit-minsize/obj/$PROBE_ABI"
-PROBE_BIN_OUT="$PROBE_BUILD/bin/$PROBE_ABI"
-PROBE_ARCH_OUT="$PROBE_BUILD/lib/$PROBE_ABI"
-mkdir -p "$PROBE_LIB_OUT" "$PROBE_BIN_OUT" "$PROBE_ARCH_OUT" "$OUT/size-probe/$PROBE_ABI"
+# Controlled size-only experiment: MinSizeRel (-Os) for all four ABIs.
+# Each ABI has an isolated build/output tree. These are evidence-only candidates;
+# they are never copied into application JNI directories.
+for PROBE_ABI in arm64-v8a armeabi-v7a x86 x86_64; do
+    PROBE_BUILD="$OUT/size-probe-build/$PROBE_ABI"
+    PROBE_LIB_OUT="$PROBE_BUILD/build/intermediates/cmake/skeleton/audit-minsize/obj/$PROBE_ABI"
+    PROBE_BIN_OUT="$PROBE_BUILD/bin/$PROBE_ABI"
+    PROBE_ARCH_OUT="$PROBE_BUILD/lib/$PROBE_ABI"
+    PROBE_OUT="$OUT/size-probe/$PROBE_ABI"
+    mkdir -p "$PROBE_LIB_OUT" "$PROBE_BIN_OUT" "$PROBE_ARCH_OUT" "$PROBE_OUT"
 
-cmake -S "$CPP" -B "$PROBE_BUILD" -G Ninja \
-    -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
-    -DANDROID_NDK="$NDK" \
-    -DANDROID_ABI="$PROBE_ABI" \
-    -DANDROID_PLATFORM=android-24 \
-    -DCMAKE_BUILD_TYPE=MinSizeRel \
-    -DCMAKE_CXX_STANDARD=23 \
-    -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
-    -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$PROBE_LIB_OUT" \
-    -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$PROBE_BIN_OUT" \
-    -DCMAKE_ARCHIVE_OUTPUT_DIRECTORY="$PROBE_ARCH_OUT" \
-    -DOPENVPN2MBED=OFF \
-    -DOPENVPN3OSSL=ON \
-    > "$PROBE_BUILD/configure.log" 2>&1
+    cmake -S "$CPP" -B "$PROBE_BUILD" -G Ninja \
+        -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+        -DANDROID_NDK="$NDK" \
+        -DANDROID_ABI="$PROBE_ABI" \
+        -DANDROID_PLATFORM=android-24 \
+        -DCMAKE_BUILD_TYPE=MinSizeRel \
+        -DCMAKE_CXX_STANDARD=23 \
+        -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+        -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$PROBE_LIB_OUT" \
+        -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$PROBE_BIN_OUT" \
+        -DCMAKE_ARCHIVE_OUTPUT_DIRECTORY="$PROBE_ARCH_OUT" \
+        -DOPENVPN2MBED=OFF \
+        -DOPENVPN3OSSL=ON \
+        > "$PROBE_BUILD/configure.log" 2>&1
 
-cmake --build "$PROBE_BUILD" --parallel "$JOBS" --target openvpn \
-    > "$PROBE_BUILD/build.log" 2>&1
+    cmake --build "$PROBE_BUILD" --parallel "$JOBS" --target openvpn \
+        > "$PROBE_BUILD/build.log" 2>&1
 
-[[ -s "$PROBE_LIB_OUT/libopenvpn.so" ]] || die "MinSizeRel probe output missing."
-cp "$PROBE_LIB_OUT/libopenvpn.so" "$OUT/size-probe/$PROBE_ABI/libopenvpn-minsizerel.so"
-cp "$PROBE_BUILD/compile_commands.json" "$OUT/size-probe/$PROBE_ABI/compile_commands.json"
-ninja -C "$PROBE_BUILD" -t commands openvpn > "$OUT/size-probe/$PROBE_ABI/openvpn-ninja-commands.txt"
-cp "$PROBE_LIB_OUT/libopenvpn.so" "$OUT/size-probe/$PROBE_ABI/libopenvpn-minsizerel-stripped.so"
-"$STRIP" --strip-unneeded "$OUT/size-probe/$PROBE_ABI/libopenvpn-minsizerel-stripped.so"
+    [[ -s "$PROBE_LIB_OUT/libopenvpn.so" ]] || die "MinSizeRel output missing for $PROBE_ABI."
+    cp "$PROBE_LIB_OUT/libopenvpn.so" "$PROBE_OUT/libopenvpn-minsizerel.so"
+    cp "$PROBE_BUILD/compile_commands.json" "$PROBE_OUT/compile_commands.json"
+    ninja -C "$PROBE_BUILD" -t commands openvpn > "$PROBE_OUT/openvpn-ninja-commands.txt"
+    cp "$PROBE_LIB_OUT/libopenvpn.so" "$PROBE_OUT/libopenvpn-minsizerel-stripped.so"
+    "$STRIP" --strip-unneeded "$PROBE_OUT/libopenvpn-minsizerel-stripped.so"
 
-{
-    echo "Experiment=MinSizeRel"
-    echo "Expected optimization=Clang -Os"
-    echo "ABI=$PROBE_ABI"
-    echo "Release_unstripped_bytes=$(stat -c %s "$OUT/artifacts/$PROBE_ABI/libopenvpn.so")"
-    echo "MinSizeRel_unstripped_bytes=$(stat -c %s "$OUT/size-probe/$PROBE_ABI/libopenvpn-minsizerel.so")"
-    echo "Release_stripped_bytes=$(stat -c %s "$OUT/stripped/$PROBE_ABI/libopenvpn.so")"
-    echo "MinSizeRel_stripped_bytes=$(stat -c %s "$OUT/size-probe/$PROBE_ABI/libopenvpn-minsizerel-stripped.so")"
-    echo "Release_sha256=$(sha256sum "$OUT/stripped/$PROBE_ABI/libopenvpn.so" | awk '{print $1}')"
-    echo "MinSizeRel_sha256=$(sha256sum "$OUT/size-probe/$PROBE_ABI/libopenvpn-minsizerel-stripped.so" | awk '{print $1}')"
-    echo "Dynamic symbol identity:"
-    "$NM" -D --defined-only "$OUT/stripped/$PROBE_ABI/libopenvpn.so" 2>/dev/null | awk 'NF >= 3 {print $(NF-1), $NF}' | sort -u > "$PROBE_BUILD/release.symbols"
-    "$NM" -D --defined-only "$OUT/size-probe/$PROBE_ABI/libopenvpn-minsizerel-stripped.so" 2>/dev/null | awk 'NF >= 3 {print $(NF-1), $NF}' | sort -u > "$PROBE_BUILD/minsize.symbols"
-    if cmp -s "$PROBE_BUILD/release.symbols" "$PROBE_BUILD/minsize.symbols"; then
-        echo "Dynamic_symbols=IDENTICAL"
+    RELEASE="$OUT/stripped/$PROBE_ABI/libopenvpn.so"
+    CANDIDATE="$PROBE_OUT/libopenvpn-minsizerel-stripped.so"
+    [[ -s "$RELEASE" ]] || die "Stripped Release reference missing for $PROBE_ABI."
+
+    compile_total="$(python3 - "$PROBE_OUT/compile_commands.json" <<'PY'
+import json, sys
+with open(sys.argv[1], encoding="utf-8") as f:
+    print(len(json.load(f)))
+PY
+)"
+    compile_os="$(grep -c -- '-Os' "$PROBE_OUT/openvpn-ninja-commands.txt" || true)"
+    compile_o3="$(grep -c -- '-O3' "$PROBE_OUT/openvpn-ninja-commands.txt" || true)"
+    [[ "$compile_total" -gt 0 ]] || die "Empty compile database for $PROBE_ABI."
+    [[ "$compile_os" -gt 0 ]] || die "No -Os compile commands found for $PROBE_ABI."
+    [[ "$compile_o3" -eq 0 ]] || die "Unexpected -O3 compile commands in MinSizeRel for $PROBE_ABI."
+
+    TMP_COMPARE="$(mktemp -d)"
+    "$NM" -D --defined-only "$RELEASE" 2>/dev/null | awk 'NF >= 3 {print $(NF-1), $NF}' | sort -u > "$TMP_COMPARE/release.symbols"
+    "$NM" -D --defined-only "$CANDIDATE" 2>/dev/null | awk 'NF >= 3 {print $(NF-1), $NF}' | sort -u > "$TMP_COMPARE/minsize.symbols"
+    if diff -u "$TMP_COMPARE/release.symbols" "$TMP_COMPARE/minsize.symbols" > "$TMP_COMPARE/symbols.diff"; then
+        symbol_status="IDENTICAL"
     else
-        echo "Dynamic_symbols=DIFFERENT"
-        diff -u "$PROBE_BUILD/release.symbols" "$PROBE_BUILD/minsize.symbols" || true
+        symbol_status="DIFFERENT"
     fi
-    "$READELF" -h -S -l -d "$OUT/size-probe/$PROBE_ABI/libopenvpn-minsizerel-stripped.so"
-} > "$OUT/size-probe/$PROBE_ABI/size-probe-report.txt" 2>&1
 
-echo "PASS: isolated OpenVPN 2 outputs created under $OUT/artifacts"
+    {
+        "$READELF" -h "$RELEASE" | grep -E 'Class:|Data:|Type:|Machine:'
+        "$READELF" -d "$RELEASE" | grep -E '\(NEEDED\)|\(SONAME\)' | sed -E 's/^[[:space:]]*//'
+    } > "$TMP_COMPARE/release.elf"
+    {
+        "$READELF" -h "$CANDIDATE" | grep -E 'Class:|Data:|Type:|Machine:'
+        "$READELF" -d "$CANDIDATE" | grep -E '\(NEEDED\)|\(SONAME\)' | sed -E 's/^[[:space:]]*//'
+    } > "$TMP_COMPARE/minsize.elf"
+    if diff -u "$TMP_COMPARE/release.elf" "$TMP_COMPARE/minsize.elf" > "$TMP_COMPARE/elf.diff"; then
+        elf_status="IDENTICAL"
+    else
+        elf_status="DIFFERENT"
+    fi
+
+    {
+        echo "Experiment=MinSizeRel"
+        echo "Expected_optimization=Clang -Os"
+        echo "ABI=$PROBE_ABI"
+        echo "Compile_database_entries=$compile_total"
+        echo "Ninja_commands_with_Os=$compile_os"
+        echo "Ninja_commands_with_O3=$compile_o3"
+        echo "Release_unstripped_bytes=$(stat -c %s "$OUT/artifacts/$PROBE_ABI/libopenvpn.so")"
+        echo "MinSizeRel_unstripped_bytes=$(stat -c %s "$PROBE_OUT/libopenvpn-minsizerel.so")"
+        echo "Release_stripped_bytes=$(stat -c %s "$RELEASE")"
+        echo "MinSizeRel_stripped_bytes=$(stat -c %s "$CANDIDATE")"
+        echo "Release_sha256=$(sha256sum "$RELEASE" | awk '{print $1}')"
+        echo "MinSizeRel_sha256=$(sha256sum "$CANDIDATE" | awk '{print $1}')"
+        echo "Dynamic_symbols=$symbol_status"
+        echo "ELF_header_and_dependencies=$elf_status"
+        echo
+        echo "===== MinSizeRel ELF details ====="
+        "$READELF" -h -S -l -d -n "$CANDIDATE"
+        if [[ "$symbol_status" == "DIFFERENT" ]]; then
+            echo
+            echo "===== Dynamic symbol differences ====="
+            cat "$TMP_COMPARE/symbols.diff"
+        fi
+        if [[ "$elf_status" == "DIFFERENT" ]]; then
+            echo
+            echo "===== ELF identity/dependency differences ====="
+            cat "$TMP_COMPARE/elf.diff"
+        fi
+    } > "$PROBE_OUT/size-probe-report.txt" 2>&1
+    rm -rf "$TMP_COMPARE"
+done
+
+echo "PASS: isolated OpenVPN 2 Release and MinSizeRel outputs created for four ABIs under $OUT"
 echo "No production jniLibs directory was modified."
