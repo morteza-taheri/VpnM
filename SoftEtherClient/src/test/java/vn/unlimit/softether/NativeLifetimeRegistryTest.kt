@@ -449,6 +449,24 @@ class NativeLifetimeRegistryTest {
     }
 
     @Test
+    fun strictTeardownLeaseCannotBeClearedByLegacyForceReleaseOrLeaseLessRelease() {
+        val clock = FakeClock(1_000_000L)
+        val registry = softBoundRegistry(clock)
+        val strict = registry.tryAcquireStrict()
+        assertNotNull(strict)
+        registry.markNativeEntered(strict)
+        registry.markTeardownRequested(strict)
+        registry.markDeadlineExpired(strict)
+
+        clock.now += NativeLifetimeRegistry.NATIVE_SLOT_FORCE_RELEASE_AFTER_MS * 2
+        assertNull(registry.tryAcquire())
+        assertFalse(registry.forceReleaseStaleTeardown())
+        assertFalse(registry.confirmTeardownWithoutLease())
+        assertTrue(registry.isHeldBy(strict))
+        assertEquals(NativeLifetimeRegistry.Phase.TEARDOWN, registry.activePhase())
+    }
+
+    @Test
     fun strictAcquisitionCannotEvictLegacyOwnerPastSoftBound() {
         val clock = FakeClock(1_000_000L)
         val registry = softBoundRegistry(clock)
