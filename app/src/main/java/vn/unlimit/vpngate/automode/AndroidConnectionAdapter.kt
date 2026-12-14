@@ -31,7 +31,6 @@ import vn.unlimit.softether.model.Route
 import vn.unlimit.vpngate.App
 import vn.unlimit.vpngate.BuildConfig
 import vn.unlimit.vpngate.models.VPNGateConnection
-import vn.unlimit.vpngate.network.SstpHostResolver
 import vn.unlimit.vpngate.state.GlobalVpnTracker
 import vn.unlimit.vpngate.utils.AppConfig
 import vn.unlimit.vpngate.utils.DataUtil
@@ -155,33 +154,13 @@ class AndroidConnectionAdapter(
         // eligibility requires a locally available profile, and this connect
         // path never invokes the manual/on-demand profile downloader.
 
-        // v1.0.87: MS-SSTP needs an address, not only a name.
-        //
-        // The SSTP stack resolves its own hostname through the system resolver,
-        // which is exactly what a censoring network poisons. Resolving here —
-        // system DNS first, then DNS-over-HTTPS — and handing the stack the
-        // address removes that single point of failure while leaving SNI and
-        // certificate verification on the hostname. Runs off the main thread
-        // and never throws; null means "not resolved", which restores the
-        // previous behaviour.
-        val sstpProxyEnabled = PreferenceManager.getDefaultSharedPreferences(context)
-            .getBoolean(OscPrefKey.PROXY_DO_USE_PROXY.toString(), false)
-        val sstpAddress = if (protocol == AutoModeProtocol.MS_SSTP && !sstpProxyEnabled) {
-            runCatching { SstpHostResolver.resolve(conn.calculateHostName) }.getOrNull()
-        } else {
-            // A configured proxy resolves the target hostname itself. Avoid a
-            // direct DNS/DoH lookup that would be unnecessary and leak the
-            // destination outside the user's proxy path.
-            null
-        }
-
         withContext(Dispatchers.Main) {
             when (protocol) {
                 AutoModeProtocol.SOFTETHER_TCP -> connectSoftEther(conn, useTcp = true)
                 AutoModeProtocol.SOFTETHER_UDP -> connectSoftEther(conn, useTcp = false)
                 AutoModeProtocol.OPENVPN_TCP -> connectOpenVpn(conn, useUdp = false)
                 AutoModeProtocol.OPENVPN_UDP -> connectOpenVpn(conn, useUdp = true)
-                AutoModeProtocol.MS_SSTP -> connectSstp(conn, sstpAddress)
+                AutoModeProtocol.MS_SSTP -> connectSstp(conn)
                 AutoModeProtocol.L2TP_IPSEC -> {
                     // L2TP/IPsec needs the OS Settings UI; not automatable in background.
                     Log.w(TAG, "L2TP connect is not automatable in background")
@@ -967,7 +946,7 @@ class AndroidConnectionAdapter(
         }
     }
 
-    private fun connectSstp(conn: VPNGateConnection, resolvedAddress: String? = null) {
+    private fun connectSstp(conn: VPNGateConnection) {
         if (VpnService.prepare(context) != null) {
             Log.w(TAG, "VPN permission not granted; cannot connect in background")
             throw AutoModeController.VpnPermissionMissingException()
@@ -983,9 +962,8 @@ class AndroidConnectionAdapter(
             .putString(OscPrefKey.HOME_USERNAME.toString(), "vpn")
             .putString(OscPrefKey.HOME_PASSWORD.toString(), "vpn")
             .putString(OscPrefKey.SSL_PORT.toString(), conn.sstpConnectPort.toString())
-            // v1.0.87: written on EVERY SSTP connect, including the empty value,
-            // so a stale address from a previous server can never be dialled.
-            .putString(OscPrefKey.HOME_HOSTNAME_IP.toString(), resolvedAddress.orEmpty())
+            // Service-owned network bootstrap; never persist a resolved IP.
+            .putString(OscPrefKey.HOME_HOSTNAME_IP.toString(), "")
             .putStringSet(OscPrefKey.ROUTE_EXCLUDED_APPS.toString(), excludedPackageNames)
             .apply()
         SplitRoutingSettings.applySstp(dataUtil, context)
