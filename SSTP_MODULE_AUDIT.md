@@ -732,3 +732,24 @@ This pass reviewed the current parser call chain from the TLS application buffer
 ### Validation status
 
 The latest resolver/filter CI run `49346098038` was still pending at the time of this review; its jobs endpoint had not yet published jobs. This pass therefore does not upgrade the branch's CI status. No real endpoint, device packet-path, API 24–25 or current-Android acceptance result is claimed.
+
+
+## Sixth-pass controller failure and diagnostic-log hardening (2026-12-14)
+
+### Fixed: unexpected pre-connect exceptions could bypass the first-dial reconnect guard
+
+- The normal protocol failure path already requests automatic reconnect only when the service session had previously reached CONNECTED.
+- The coroutine exception handler used a different path and previously passed the raw Auto Reconnect preference to `kill()`. An unexpected exception during TLS/bootstrap-adjacent setup or PPP negotiation could therefore schedule a retry even when the first tunnel had never connected.
+- The exception handler now uses the same `shouldRequestSstpReconnect(enabled, wasConnected)` policy as the normal failure path. A first-dial failure no longer enters a reconnect loop through the uncaught-exception path.
+- Added regression coverage for the shared first-connection policy; the existing `firstConnectionFailureDoesNotEnterReconnectLoop` test covers the negative case.
+
+### Fixed: exception messages could be persisted in diagnostic logs
+
+- The handler's Logcat frame logger omitted exception messages, but the file log additionally used `throwable.stackTraceToString()`, which includes the exception message and nested cause messages.
+- TLS and proxy exceptions can include endpoint-related or credential-derived text. The file diagnostic now records only the exception class and stack frames, excluding message/cause text.
+- Added `formatSafeSstpExceptionTrace` and a regression test with a secret-like exception message to ensure that message is absent from persisted diagnostics.
+
+### Validation boundary
+
+- These are source and unit-test changes on the audit branch. Their GitHub Actions run must complete against the latest code commit before they are marked CI-validated.
+- No live endpoint, physical-device, DNS packet capture or API 24–25 acceptance test is claimed.
