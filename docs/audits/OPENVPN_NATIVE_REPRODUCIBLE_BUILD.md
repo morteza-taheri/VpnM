@@ -216,3 +216,48 @@ The existing `vpnLib/LICENSE` is GPLv3, while its README says its OpenVPN for An
 6. Produce a machine-readable SBOM/license manifest with component commit, compiled file list, license expression, required notice files, and build flags. Validate it against the actual CMake target graph, not merely the list of available submodules.
 
 No runtime code, native binary, or production build configuration was changed by this license audit.
+
+
+## 14. Correct historical source baseline: ics-openvpn v0.7.65
+
+The VpnM `vpnLib/README.md` explicitly identifies its source as `schwabe/ics-openvpn/tree/v0.7.65`. The exact tag ref resolves to commit:
+
+`ee574f6ff65703e09c1a1f6c2d9243d7940f3f8d`
+
+The tag's actual Git tree was inspected. Its seven native source gitlinks are:
+
+| Component | Repository path in v0.7.65 | Exact gitlink commit |
+|---|---|---|
+| OpenVPN 2 | `schwabe/openvpn` | `566ebc9f23259f5d55a8cc763c761073090f0595` |
+| OpenVPN 3 | `schwabe/openvpn3` | `c4f61851e119dbe4cd57521a7ff4b0e5805fa65e` |
+| OpenSSL | `schwabe/platform_external_openssl` | `19a1b558a09892381199b2d1484fe1c0ba6d76cf` |
+| mbedTLS | `Mbed-TLS/mbedtls` | `b1c8e41ae3b36a9a88e0cbee10ed38a577b54726` |
+| standalone Asio | `chriskohlhoff/asio` | `8806a6803cde7054c3049d3666d3ec36786568c5` |
+| LZ4 | `lz4/lz4` | `5ff839680134437dbf4678f3d0c7b371d84f4964` |
+| fmt | `fmtlib/fmt` | `1be298e1bd68957e4cd352e1f676f00e07dcfb57` |
+
+Important correction to the experiment strategy: section 2's v0.7.69 dependency pins remain a useful newer upstream comparison, but they are **not** the historical dependency set documented by VpnM's vpnLib. Reconstructing VpnM should start from v0.7.65 and its gitlinks above, not from v0.7.69. The shared Asio, mbedTLS, LZ4, and fmt commits happen to match; OpenVPN 2, OpenVPN 3, and OpenSSL do not.
+
+### 14.1 v0.7.65 build configuration
+
+The v0.7.65 `main/build.gradle.kts` confirms:
+- NDK version: `30.0.14904198`.
+- compileSdk 37, minSdk 23, targetSdk 37.
+- CMake is enabled through `externalNativeBuild`, but no explicit CMake version is set in that module script.
+- ABI split includes `x86`, `x86_64`, `armeabi-v7a`, and `arm64-v8a`.
+- Java source/target compatibility is 17.
+- It defines separate `ovpn23` and `ovpn2` product flavors. The `ovpn2` flavor sets `BuildConfig.openvpn3=false`.
+- SWIG generation is registered for variants and creates OpenVPN 3 Java bindings. The native CMake file can build `ovpn3` when the non-skeleton variant is selected, but the OpenVPN 2 flavor is a distinct app implementation path.
+
+This aligns with VpnM's three checked-in native library names and its process-based `OpenVPNThread` execution path. VpnM's `NativeUtils` loads `ovpnutil`, exposes OpenVPN 2 and OpenVPN 3 version metadata methods, while the baseline JNI directory contains no `libovpn3.so`. The current runtime inventory therefore supports an **OpenVPN 2-first** experiment: `libopenvpn.so`, the PIE executable `libovpnexec.so`, and `libovpnutil.so`. The version metadata method alone is not evidence that OpenVPN 3 core is shipped or used.
+
+### 14.2 Source reconstruction priority
+
+1. Freeze v0.7.65 and its exact seven gitlinks as the historical reconstruction target.
+2. Build only the `ovpn2` native footprint initially; do not compile OpenVPN 3 or generate SWIG bindings unless VpnM runtime evidence demonstrates a dependency.
+3. Inspect the old pinned OpenSSL CMake helper at `19a1b558a09892381199b2d1484fe1c0ba6d76cf`; do not reuse the newer v0.7.69 OpenSSL helper.
+4. Record the exact CMake binary/version from a pinned build image or an explicit Gradle/CI installation. v0.7.65 itself pins the NDK but does not set a CMake version in the inspected module script.
+5. Preserve VpnM's minSdk 24, even though upstream v0.7.65 permits API 23.
+6. Keep the current binary SHA-256 and ELF inspection gate open. The v0.7.65 source lineage is now documented, but no evidence yet ties the currently checked-in binary bytes to that source commit or to a specific compiler/linker configuration.
+
+The v0.7.69 pin set in section 2 is retained as a forward-upgrade comparison baseline only. No production files or native binaries were changed.
