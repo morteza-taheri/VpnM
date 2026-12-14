@@ -46,6 +46,12 @@ object SeNative {
     /** Stops the native Session and synchronously tears down its Android VLAN workers. */
     external fun nativeDisconnect(handle: Long)
 
+    /** 0=connecting, 1=fully configured, 2=configuration error, 3=disconnected. */
+    external fun nativeGetStatus(handle: Long): Int
+
+    /** Human-readable native Session / Android VLAN status for diagnostics. */
+    external fun nativeGetStatusText(handle: Long): String
+
     /**
      * Installs the packaged official hamcore asset into app-private storage.
      * Safe to call repeatedly; incomplete files are replaced atomically.
