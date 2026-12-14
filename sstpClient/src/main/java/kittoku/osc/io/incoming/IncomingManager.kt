@@ -61,6 +61,8 @@ internal const val MIN_CONTROL_PACKET_SIZE = 9
 /** SEC-F13: SSTP control header = version(2) + length(2) + type(2) + count(2). */
 internal const val MIN_SSTP_CONTROL_HEADER_SIZE = 8
 
+internal fun shouldRunPppEchoMonitoring(isLcpOpened: Boolean): Boolean = isLcpOpened
+
 
 private const val SSTP_ECHO_INTERVAL = 20_000L
 private const val PPP_ECHO_INTERVAL = 20_000L
@@ -99,6 +101,11 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
 
     internal fun markSstpActivity() {
         sstpTimer.tick()
+    }
+
+    internal fun markLcpOpened() {
+        bridge.isLcpOpened = true
+        pppTimer.tick()
     }
 
     internal fun markPppActivity() {
@@ -156,7 +163,7 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
                     return@launch
                 }
 
-                if (!pppTimer.checkAlive()) {
+                if (shouldRunPppEchoMonitoring(bridge.isLcpOpened) && !pppTimer.checkAlive()) {
                     bridge.controlMailbox.send(
                         ControlMessage(Where.PPP, Result.ERR_TIMEOUT)
                     )
