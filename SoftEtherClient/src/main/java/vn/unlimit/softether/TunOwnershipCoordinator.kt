@@ -213,6 +213,33 @@ class TunOwnershipCoordinator<T : Any>(
         synchronized(lock) { discardLocked() }
     }
 
+
+    /**
+     * Execute a short descriptor operation while ownership and descriptor lifetime
+     * are pinned under the same monitor. Intended for native FD attachment: service
+     * teardown cannot close/replace the ParcelFileDescriptor until [action] returns.
+     * The action must be bounded and must not call back into this coordinator.
+     */
+    fun <R> withHandle(session: Int, action: (T) -> R): R? = synchronized(lock) {
+        if (session == NO_SESSION || session != descriptorOwner) return@synchronized null
+        val current = handle ?: return@synchronized null
+        action(current)
+    }
+
+    /**
+     * Idempotent session-scoped release for lifecycle adapters. Absence is success;
+     * a different live owner's descriptor is never touched.
+     */
+    fun releaseIfOwnedOrAbsent(session: Int): Boolean = synchronized(lock) {
+        if (session == NO_SESSION) return@synchronized false
+        if (descriptorOwner != NO_SESSION && descriptorOwner != session) {
+            return@synchronized false
+        }
+        if (descriptorOwner == session) discardLocked()
+        else if (installer == session) installer = NO_SESSION
+        true
+    }
+
     /** True while a descriptor is registered as a live service resource. */
     fun isHeld(): Boolean = synchronized(lock) { handle != null }
 
