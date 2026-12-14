@@ -161,3 +161,18 @@ A strict lease path has therefore been added to the same registry:
 - Legacy acquisition/recovery semantics remain unchanged for non-strict leases.
 
 The new registry tests exercise strict-vs-legacy admission in both directions, both timeout phases, explicit reclamation, and lease-less release. The official session owner is still not wired to this lease; that remains a required integration step before any service-level rollout.
+
+
+## 12. Strict lease lifecycle contract — 2026-12-14
+
+The isolated `OfficialSoftEtherLifecycleCoordinator` now accepts an `OfficialSoftEtherProcessLease` contract. Its ordering is explicit:
+
+1. Acquire the process lease before installing either callback gate or entering native code.
+2. Mark native entry immediately before `startNativeSession` and mark the lease connected only after startup succeeds.
+3. Mark teardown before stopping native workers.
+4. Require `stopAndJoinNativeWorkers` to succeed before clearing DNS/socket callback gates.
+5. Confirm/release the process lease only after worker joins and both callback cleanups succeed.
+
+A failed native join, callback cleanup, or lease release leaves the lifecycle in `FAILED_RETAINED` and retains ownership for retry. Failures in lease phase-marker calls also prevent reporting a successful start; a failed native-entry marker prevents JNI startup entirely. The Android composition `OfficialSoftEtherAndroidSessionOwner` now requires an explicit lease dependency; it has no default no-op lease. The coordinator's no-op default remains limited to platform-neutral unit/probe construction and must not be used by an Android session owner.
+
+Four new integration tests cover acquisition ordering, retained ownership after failed join, retry after failed lease release, and rejection before any callback/native work. A follow-up concrete adapter from `NativeLifetimeRegistry.process.tryAcquireStrict()` is still required, and the owner remains isolated from `SoftEtherVpnService`. This is a lifecycle contract/test checkpoint, not production integration.
