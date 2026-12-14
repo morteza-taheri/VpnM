@@ -635,11 +635,24 @@ Implementation has now started on this branch, following the source-audit findin
 
 ### Current validation status and remaining gates
 
-- GitHub Actions run for the current head is pending; no build or test pass is claimed yet.
+- GitHub Actions passed for commit 79cc3991ba85e38047df23e5f961f982e9c9f8fe (run 49232723063). Subsequent network-callback commits are newer and require their own CI result.
 - Device validation is still required on API 24/25 and a current Android release, including Wi-Fi-to-mobile handover, proxy and direct SSTP, DNS packet-path verification, and confirmation that `Network.bindSocket()` and `VpnService.protect()` cooperate on OEM builds.
-- The current implementation deliberately fails the connection if the selected `Network` disappears before socket binding; automatic one-time network reselection/retry is not implemented yet.
-- The bootstrap operation is tied to the service session generation. A superseding connect cancels the prior bootstrap job, and the resolver registers a cancellation hook to disconnect an in-flight DoH connection; device instrumentation is still needed to verify cancellation behavior on OEM Android networking stacks.
+- Bootstrap now pins each resolve attempt to one selected `Network`, verifies that network again before publishing the result, and retries once on a newly selected eligible network if the original network disappears during resolution.
+- A service-owned `ConnectivityManager.NetworkCallback` is registered for physical networks with INTERNET + NOT_VPN capabilities. If the exact network currently backing an established SSTP session is lost or ceases to satisfy those capabilities, the service requests one controlled controller teardown/reconnect through the existing reconnection policy. Duplicate loss notifications are coalesced with an atomic guard. The callback is unregistered during service destruction.
+- This callback does not yet treat every default-route preference change as a handover when the previously selected physical network remains available and eligible. A device-level Wi-Fi/mobile transition matrix is required before claiming seamless handover.
+- The bootstrap operation is tied to the service session generation. A superseding connect cancels the prior bootstrap job, and the resolver registers a cancellation hook to disconnect an in-flight DoH connection. Network-loss callbacks act only on the current session's selected network; device instrumentation is still needed to verify cancellation and reconnect behavior on OEM Android networking stacks.
 - Manual replacement of a different VPN service still depends on its existing teardown orchestration before SSTP service start; the SSTP service now waits for its own previous controller teardown, not every other VPN implementation's completion callback.
 - No real SSTP endpoint interoperability test has been run. CI cannot establish end-to-end VPN connectivity or absence of DNS leaks.
 
 All changes remain isolated to `audit/sstp-module-wiring`; no merge to `main`, no production-engine change, and no SoftEther branch modification.
+
+
+## Physical-network loss observer (2026-12-14)
+
+- Added a service-lifetime `ConnectivityManager.NetworkCallback` using a `NetworkRequest` constrained to `NET_CAPABILITY_INTERNET` and `NET_CAPABILITY_NOT_VPN`, so VPN networks are not treated as eligible underlays.
+- `onLost` and loss of either required capability are matched against the exact `bootstrapNetwork` currently used by the SSTP transport.
+- For an established session, the callback requests `Controller.kill(isReconnectionRequested = true)` once; the existing controller/service reconnect lifecycle then performs teardown and a fresh service-owned bootstrap. An atomic pending flag coalesces duplicate callback events and is reset when a new bootstrap result is installed or a user starts a new session.
+- The callback is unregistered in `onDestroy`; registration/unregistration failures are logged rather than crashing the VPN service.
+- During initial bootstrap, the existing pinned-network validation and one-time reselection retry remain responsible for recovery; callback events do not start a competing controller while no established tunnel exists.
+- This is loss-driven recovery, not proof of seamless default-route migration. If the previous physical network remains eligible while Android prefers another network, this observer intentionally does not force a handover yet.
+- CI/device validation for these latest callback changes is pending. No real endpoint or OEM device test is claimed.
