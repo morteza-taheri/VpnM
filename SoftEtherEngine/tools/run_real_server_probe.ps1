@@ -28,6 +28,37 @@ function Invoke-Adb {
 
 $plainPassword = $null
 $passwordPointer = [IntPtr]::Zero
+$secretFileName = "vpnm-real-server-password.tmp"
+
+function Send-SecretToAppPrivateFile {
+    param([string]$PackageName, [string]$FileName, [string]$Secret)
+    $start = [Diagnostics.ProcessStartInfo]::new()
+    $start.FileName = "adb"
+    $start.UseShellExecute = $false
+    $start.RedirectStandardInput = $true
+    $start.RedirectStandardOutput = $true
+    $start.RedirectStandardError = $true
+    $start.StandardInputEncoding = [Text.UTF8Encoding]::new($false)
+    $deviceArgs = if ($Serial) { "-s $Serial " } else { "" }
+    $remoteCommand = "cat > files/$FileName"
+    $quotedRemoteCommand = [char]34 + $remoteCommand + [char]34
+    $start.Arguments = "$deviceArgs shell run-as $PackageName sh -c $quotedRemoteCommand"
+    $process = [Diagnostics.Process]::new()
+    $process.StartInfo = $start
+    if (-not $process.Start()) { throw "Could not start adb secret transfer." }
+    try {
+        $process.StandardInput.Write($Secret)
+        $process.StandardInput.Flush()
+    } finally {
+        $process.StandardInput.Close()
+    }
+    $stdout = $process.StandardOutput.ReadToEnd()
+    $stderr = $process.StandardError.ReadToEnd()
+    $process.WaitForExit()
+    if ($process.ExitCode -ne 0) {
+        throw "Secure app-private password transfer failed: $stderr $stdout"
+    }
+}
 try {
     if (-not (Get-Command adb -ErrorAction SilentlyContinue)) {
         throw "adb was not found. Install Android Platform Tools and add adb.exe to PATH."
@@ -86,6 +117,9 @@ try {
     Invoke-Adb @("install", "-r", $testApk) | Out-Host
     Invoke-Adb @("logcat", "-c") | Out-Null
 
+    Write-Host "Transferring the disposable password through adb stdin into app-private storage..."
+    Send-SecretToAppPrivateFile -PackageName $package -FileName $secretFileName -Secret $plainPassword
+
     Write-Host "Running real SoftEther authentication + IPv4 DHCP integration test..."
     $testArgs = @(
         "shell", "am", "instrument", "-w",
@@ -95,13 +129,14 @@ try {
         "-e", "port", "$Port",
         "-e", "hub", $Hub,
         "-e", "username", $Username,
-        "-e", "password", $plainPassword,
+        "-e", "password_file", $secretFileName,
         $runner
     )
     if ($Serial) { $output = & adb -s $Serial @testArgs 2>&1 }
     else { $output = & adb @testArgs 2>&1 }
     $exitCode = $LASTEXITCODE
     $output | Tee-Object -FilePath $logFile | Out-Host
+    Invoke-Adb @("shell", "run-as", $package, "rm", "-f", "files/$secretFileName") | Out-Null
 
     $logcat = if ($Serial) {
         & adb -s $Serial logcat -d -v threadtime 2>&1
@@ -130,6 +165,9 @@ catch {
     exit 1
 }
 finally {
+    if ($secretFileName -and $package -and (Get-Command adb -ErrorAction SilentlyContinue)) {
+        try { Invoke-Adb @("shell", "run-as", $package, "rm", "-f", "files/$secretFileName") | Out-Null } catch { }
+    }
     if ($passwordPointer -ne [IntPtr]::Zero) {
         [Runtime.InteropServices.Marshal]::ZeroFreeBSTR($passwordPointer)
     }
