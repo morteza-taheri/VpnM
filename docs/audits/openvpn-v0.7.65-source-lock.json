@@ -127,6 +127,22 @@
       "byte_identical_to_baseline": false,
       "elf_identity": "ELF class/machine, SONAME, NEEDED entries and dynamic exported symbol sets match baseline for all 12 corresponding objects",
       "next_gate": "repeat clean build; investigate retained debug/symbol sections and stripped-output comparison"
+    },
+    "reproducibility": {
+      "status": "PASS",
+      "first_workflow_run": 49250033804,
+      "second_workflow_run": 49256552762,
+      "compared_binary_outputs": 16,
+      "identical_binary_outputs": 16,
+      "different_binary_outputs": 0,
+      "comparison_method": "SHA-256 of each extracted binary file from independently downloaded workflow artifacts",
+      "note": "The two ZIP container digests differ; all extracted native binary outputs match byte-for-byte."
+    },
+    "stripped_candidates": {
+      "status": "PENDING",
+      "script_commit": "61b0a5a8d5e3e77eab362291f6df0423ca52661e",
+      "workflow_run": 49260688292,
+      "method": "Separate llvm-strip --strip-unneeded copies; original unstripped outputs retained; no production jniLibs writes."
     }
   }
 }
