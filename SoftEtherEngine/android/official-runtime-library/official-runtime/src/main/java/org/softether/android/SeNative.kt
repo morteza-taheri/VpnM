@@ -66,7 +66,7 @@ object SeNative {
      * The VpnService remains the descriptor owner and must keep it open until
      * nativeDisconnect(handle) has stopped and joined the VLan packet-pump workers.
      */
-    external fun nativeSetTunFd(handle: Long, fd: Int)
+    external fun nativeSetTunFd(handle: Long, fd: Int): Boolean
 
     /** Drops the native bridge's cached hub DHCP/IPv6 answers after a full stop. */
     external fun nativeResetAddressCache()
