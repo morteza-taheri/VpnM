@@ -262,3 +262,47 @@ A further teardown gap was closed in `OfficialSoftEtherLifecycleCoordinator`: af
 JVM tests now assert the order `native join → TUN release → DNS clear → socket clear → native runtime release → strict lease confirmation`, including failed TUN release and retry.
 
 This is still an isolated composition boundary. The service has not yet supplied its real `TunOwnershipCoordinator` callback, established the TUN, or invoked `attachTunFd()` from a session-scoped service path. No production service wiring or engine switch has occurred. CI for the current changes is pending.
+
+
+## 17. Full Android CI result and start-cancellation audit — 2026-12-14
+
+The push-triggered Android CI run for commit `aa3ca729f9c8f2f766a4013bac46051e7a4e11b2` (run `49362624157`) is now complete:
+
+- Isolated socket-protector lifecycle tests: passed.
+- Native DNS callback-gate lifecycle tests: passed.
+- Network-scoped DNS tests and Android adapter compilation: passed.
+- Unit tests and split-routing/SoftEther tests: passed.
+- SoftEther Android instrumentation APK compilation and upload: passed.
+- Pro Debug APK, ARM64-compatible Debug APK, Pro Release APK, and signed ARM64-compatible Pro APK: built and uploaded successfully.
+- GitHub Release publishing, AAB bundling, and per-ABI release publishing steps were skipped. No release was published.
+
+The run uploaded the following non-expired artifacts (all expire 2027-03-14):
+
+- `softether-instrumentation-apks` — artifact ID `16797470245`.
+- `vpnm-pro-arm64-android8-release-apk` — artifact ID `16797006262`.
+- `vpnm-pro-arm64-android8-debug-apk` — artifact ID `16796755704`.
+- `apk-pro` — artifact ID `16797736481`.
+- `vpnm-pro-debug-apk` — artifact ID `16796595697`.
+- `unit-test-reports` — artifact ID `16796375827`.
+
+These are CI artifacts, not a public release and not evidence of a successful live VPN session.
+
+### Newly identified cancellation race
+
+A source-level review of `OfficialSoftEtherNativeSessionLifecycleImpl.start()` and `OfficialSoftEtherLifecycleCoordinator` found that startup currently holds the native-session monitor while calling `nativeConnect` and polling status. The coordinator also serializes `start()` under its own lock and explicitly returns false when `stop()` arrives in `STARTING`.
+
+Consequently, a service stop/cancellation request during connection setup cannot currently request cancellation through the owner. It may be delayed until the startup operation returns (up to the configured connection deadline), and a naive concurrent stop must not be treated as successful teardown. This is a correctness gap for service destruction and reconnect races, even though the existing lifecycle unit tests pass.
+
+Required correction before service composition:
+
+1. Add a non-blocking cancellation signal that can be set while startup is in progress without acquiring the native-session monitor.
+2. Check the signal before native initialization, immediately after `nativeConnect` publishes a handle, and during every status-poll iteration.
+3. Ensure a published handle remains owned and is disconnected/joined by the normal cleanup path; cancellation must never clear callbacks or release TUN/runtime/lease early.
+4. Give the lifecycle coordinator an explicit STARTING-cancellation transition. It must wait for the start operation to reach a safe checkpoint and then execute the ordinary teardown barriers; a false return from a concurrent stop is not a completed shutdown.
+5. Add deterministic tests for cancellation before JNI entry, while polling, immediately after handle publication, and cancellation racing with a successful status transition.
+
+### Test-host boundary reconfirmed
+
+The consumer POC currently declares `NativeSessionProbeService`, an ordinary Android `Service` used only to expose a loopback callback counter. Its manifest does not declare a `VpnService`, VPN service permission, or foreground VPN service type. The real-server instrumentation test explicitly documents that it does not establish TUN. Thus the successful instrumentation APK compilation must not be described as VpnService/TUN integration.
+
+The next implementation checkpoint is the cancellation-safe lifecycle transition and its tests. After that, build a dedicated test-only `VpnService` host in the isolated official-runtime module, with its own explicit test package and strict lease, and exercise negotiated address → `Builder.establish()` → borrowed FD attach → worker-join-before-close. Keep the existing production `SoftEtherVpnService`, production source sets, and `main` unchanged until real-device bidirectional traffic tests pass.
