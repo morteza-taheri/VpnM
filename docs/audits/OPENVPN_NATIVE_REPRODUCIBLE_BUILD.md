@@ -261,3 +261,28 @@ This aligns with VpnM's three checked-in native library names and its process-ba
 6. Keep the current binary SHA-256 and ELF inspection gate open. The v0.7.65 source lineage is now documented, but no evidence yet ties the currently checked-in binary bytes to that source commit or to a specific compiler/linker configuration.
 
 The v0.7.69 pin set in section 2 is retained as a forward-upgrade comparison baseline only. No production files or native binaries were changed.
+
+
+## 15. Historical v0.7.65 OpenSSL and native target details
+
+The OpenSSL submodule from the v0.7.65 gitlink was inspected separately (not the newer v0.7.69 pin).
+
+- Its `include/openssl/opensslv.h` identifies **OpenSSL 4.0.2**, release date 2026-08-25.
+- Its `openssl.cmake` enables ASM and builds static `crypto` and `ssl` targets from explicitly enumerated source lists (`SSLLIBTYPE=STATIC` in the parent CMake).
+- The helper applies architecture-specific assembly/feature definitions for all four Android ABIs, including ARM, x86, and x86_64 paths. It also defines `OPENSSL_THREADS`, `OPENSSL_PIC`, `OPENSSL_BUILDING_OPENSSL`, and other target flags.
+- The OpenVPN 2 target sets `OPENSSL_API_COMPAT=0x11000000L`, then links `crypto`, `ssl`, LZO, and LZ4. This API compatibility macro is not a substitute for actually compiling against the pinned OpenSSL 4.0.2 headers.
+- The OpenSSL CMake helper contains a long explicit source inventory, including provider and legacy-provider sources. It must be preserved as a pinned upstream input rather than replaced by a system OpenSSL package or a floating package-manager version.
+
+The v0.7.65 CMake graph also defines `osslutil` and `osslspeedtest` targets in addition to the three JNI files currently present in VpnM's baseline directory. The first isolated build must record all generated targets and then explain why any generated target is or is not part of the packaged VpnM runtime. Do not silently discard extra outputs or add them to VpnM packaging.
+
+### 15.1 Source-lock artifact
+
+A machine-readable lock manifest was added:
+
+`docs/audits/openvpn-v0.7.65-source-lock.json`
+
+It records the exact v0.7.65 source commit, seven submodule commit pins, vendored LZO parent snapshot, first-phase OpenVPN 2 scope, four-ABI matrix, NDK pin, OpenSSL version, and still-unmeasured binary integrity fields. It is an audit lock only; it does not yet change the app build or check out source into production paths.
+
+### 15.2 Updated next gate
+
+The correct next engineering step is now a disposable, isolated checkout/build of the v0.7.65 source graph using NDK 30.0.14904198 and a newly pinned CMake version. The build should target the OpenVPN 2 native outputs only, retain all four ABIs, and produce a full artifact manifest (compiler identity, CMake/Ninja/JDK versions, exact commands, environment, output SHA-256, ELF headers, SONAME/NEEDED, symbols, and build IDs). Compare this to the VpnM baseline only after the baseline binaries can be obtained and hashed. No app integration or runtime replacement is authorized by this audit step.
