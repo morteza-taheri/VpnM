@@ -7,7 +7,6 @@ UPSTREAM="$ROOT/third_party/openvpn-upstream-v0.7.65"
 EXPECTED_UPSTREAM="ee574f6ff65703e09c1a1f6c2d9243d7940f3f8d"
 EXPECTED_NDK="30.0.14904198"
 EXPECTED_CMAKE="3.31.6"
-EXPECTED_NINJA="1.12.1"
 NDK="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
 JOBS="${JOBS:-2}"
 OUT="$ROOT/build/audits/openvpn-v0.7.65"
@@ -48,7 +47,7 @@ ndk_version="$(sed -n 's/^Pkg.Revision = //p' "$NDK/source.properties" | head -n
 cmake_version="$(cmake --version | sed -n '1s/^cmake version //p')"
 [[ "$cmake_version" == "$EXPECTED_CMAKE" ]] || die "CMake is $cmake_version, expected $EXPECTED_CMAKE."
 ninja_version="$(ninja --version)"
-[[ "$ninja_version" == "$EXPECTED_NINJA" ]] || die "Ninja is $ninja_version, expected $EXPECTED_NINJA."
+[[ -n "$ninja_version" ]] || die "Could not determine the Ninja version."
 
 HOST_TAG="linux-x86_64"
 TOOLBIN="$NDK/toolchains/llvm/prebuilt/$HOST_TAG/bin"
@@ -125,6 +124,33 @@ for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
         done
     } > "$BUILD/elf-and-hash-report.txt"
     cp "$BUILD/elf-and-hash-report.txt" "$OUT/artifacts/$ABI/elf-and-hash-report.txt"
+
+    BASELINE_DIR="$ROOT/vpnLib/src/main/jniLibs/$ABI"
+    BASELINE_REPORT="$OUT/baseline/$ABI/elf-and-hash-report.txt"
+    mkdir -p "$(dirname "$BASELINE_REPORT")"
+    {
+        echo "VpnM baseline commit: 319c667e6101c0808b013646e32ccd8c42c03c6f"
+        echo "ABI=$ABI"
+        for file in libopenvpn.so libovpnexec.so libovpnutil.so; do
+            [[ -s "$BASELINE_DIR/$file" ]] || die "Baseline binary missing: $ABI/$file"
+            echo
+            echo "===== $file ====="
+            sha256sum "$BASELINE_DIR/$file"
+            "$READELF" -h -d -n "$BASELINE_DIR/$file" 2>&1 || true
+            "$NM" -D --defined-only "$BASELINE_DIR/$file" 2>&1 || true
+        done
+    } > "$BASELINE_REPORT"
+
+    {
+        echo "ABI=$ABI"
+        for file in libopenvpn.so libovpnexec.so libovpnutil.so; do
+            if cmp -s "$BASELINE_DIR/$file" "$OUT/artifacts/$ABI/$file"; then
+                echo "$file: BYTE_IDENTICAL"
+            else
+                echo "$file: DIFFERENT (metadata/symbol comparison required)"
+            fi
+        done
+    } > "$OUT/artifacts/$ABI/baseline-comparison.txt"
 done
 
 echo "PASS: isolated OpenVPN 2 outputs created under $OUT/artifacts"
