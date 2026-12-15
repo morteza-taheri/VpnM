@@ -40,6 +40,7 @@ Java_org_softether_android_SeNative_nativeConnect
 		MacToStr(macstr, sizeof(macstr), v->MacAddress);
 	}
 
+	v->Account = acc;
 	s = NewClientSessionEx(cedar, &option, &auth, VLanAndroidGetPacketAdapter(v), acc);
 
 	if (s == NULL)
@@ -98,6 +99,30 @@ class NativeConnectCancellationPatchTest(unittest.TestCase):
         self.assertLess(begin, start.index("if (cancellationRequested.get())", begin))
         self.assertIn("external fun nativeRequestConnectCancellation()", facade)
         self.assertIn("if (nativeLibraryLoaded) runCatching { nativeRequestConnectCancellation() }", facade)
+
+    def test_cancellation_after_account_is_attached_unwinds_adapter_before_account(self):
+        patched = MODULE.patch_source(FIXTURE)
+        account_attach = patched.index("v->Account = acc;")
+        cancel_guard = patched.index("if (SeConnectCancelled())", account_attach)
+        adapter_free = patched.index("VLanAndroidFree(v);", cancel_guard)
+        account_free = patched.index("CiFreeAccount(acc);", adapter_free)
+        session_create = patched.index("s = NewClientSessionEx", cancel_guard)
+        self.assertLess(account_attach, cancel_guard)
+        self.assertLess(cancel_guard, adapter_free)
+        self.assertLess(adapter_free, account_free)
+        self.assertLess(account_free, session_create)
+
+    def test_post_start_cancel_joins_adapter_before_releasing_session_reference(self):
+        patched = MODULE.patch_source(FIXTURE)
+        start = patched.index("if (!VLanAndroidStart(v))")
+        cancel = patched.index("if (SeConnectCancelled())", start)
+        stop = patched.index("StopSession(s);", cancel)
+        adapter_free = patched.index("VLanAndroidFree(v);", stop)
+        session_release = patched.index("ReleaseSession(s);", adapter_free)
+        account_free = patched.index("CiFreeAccount(acc);", session_release)
+        self.assertLess(stop, adapter_free)
+        self.assertLess(adapter_free, session_release)
+        self.assertLess(session_release, account_free)
 
     def test_patch_fails_closed_if_upstream_anchor_changes(self):
         with self.assertRaises(RuntimeError):
