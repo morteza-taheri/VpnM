@@ -102,6 +102,8 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
     private var isSoftEtherConnected = false
     /** Owner token for the manual SoftEther session launched by this Activity. */
     private var softEtherSessionOwnerToken: String? = null
+    /** Owner token for the manual SSTP session launched by this Activity. */
+    private var sstpSessionOwnerToken: String? = null
 
     @Volatile
     private var isSoftEtherConnecting = false
@@ -326,6 +328,23 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
             NotificationPolicy.applyNotificationPreferences(dataUtil, this)
         }
         val intent = Intent(applicationContext, SstpVpnService::class.java).setAction(action)
+        if (action == ACTION_VPN_CONNECT) {
+            val ownerToken = UUID.randomUUID().toString()
+            sstpSessionOwnerToken = ownerToken
+            intent.putExtra(SstpVpnService.EXTRA_SESSION_OWNER_TOKEN, ownerToken)
+        } else if (action == ACTION_VPN_DISCONNECT) {
+            val expectedOwner = sstpSessionOwnerToken
+                ?: SstpVpnService.getPersistedSessionOwnerToken(applicationContext)
+            if (expectedOwner.isNullOrBlank()) {
+                Log.w(TAG, "Skipping manual SSTP disconnect: no session owner is known")
+                return
+            }
+            sstpSessionOwnerToken = expectedOwner
+            intent.putExtra(SstpVpnService.EXTRA_EXPECTED_SESSION_OWNER_TOKEN, expectedOwner)
+        } else {
+            Log.w(TAG, "Ignoring unknown SSTP service action: $action")
+            return
+        }
         if (action == ACTION_VPN_CONNECT && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             applicationContext.startForegroundService(intent)
         } else {
