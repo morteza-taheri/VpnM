@@ -336,3 +336,24 @@ A second engine-specific slice has been added:
 - Implementation commits include `20cdedc4`, `be9720fb`, `a7ccbd7b`, `d27a5dc0`, `85df6e61`, `4881c187`, `bd3255eb`, `9509bf50`, `19c91689`, `b93cdf32`.
 
 **Still not closed:** this combined SSTP code has not yet been built by CI or exercised on a device. The OpenVPN engine remains unprotected: its notification action, service Intent, Binder `stopVPN(false)`, and `ProfileManager.setConntectedVpnProfileDisconnected()` path still need owner-aware handling. AM-015 remains **PARTIALLY IMPLEMENTED / NOT CLOSED**.
+
+### AM-015 — OpenVPN owner-token integration (implementation in progress)
+
+The third engine now has an owner-aware implementation slice:
+
+- Added `OpenVpnSessionOwnerPolicy` and five JVM tests; added JUnit to `vpnLib`.
+- `VPNLaunchHelper.startOpenVpnWithOwner()` stamps a fresh UUID into every app-launched OpenVPN session. The legacy helper delegates to it, so existing helper callers also carry a token.
+- `OpenVPNService` persists/restores the owner, admits it only after profile lookup, permission validation, and the no-replace gate, and requires an exact expected owner for service disconnect Intents.
+- The notification disconnect action captures the current token and uses a token-specific URI/PendingIntent identity.
+- Added AIDL `stopVPNForSession(boolean, String)`. The old tokenless Binder `stopVPN(boolean)` now fails closed. Manual Activity disconnect uses the new Binder method (or an owner-scoped service Intent if not bound).
+- Auto Mode stores the OpenVPN owner, attaches it to teardown Intents, and checks persisted ownership before publishing DISCONNECTING. Its prior unguarded `ProfileManager.setConntectedVpnProfileDisconnected()` mutation was removed; the service now performs that mutation only inside matching-owner terminal cleanup.
+- The standard `OpenVPNThread` captures its creation token and reports process exit with that token, so an old process thread cannot retire a replacement owner's profile state.
+- Representative commits: `7e083a84`, `ee7d5ac9`, `9c31bca2`, `3a2e6f4d`, `18707517`, `b8e81bd9`, `fe2cde28`, `dcec5b6a`, `9260f275`, `21520f82`, `afcdc4fe`, `6e8a6c4f`, `f4612f4d`, `55c906a5`, `c5d417e3`, `20f2a619`.
+
+**Remaining verification and limits:**
+- The optional/reflection-loaded OpenVPN 3 management backend was not present as a source file in the repository tree inspected here; its terminal callback/owner propagation still needs confirmation.
+- All repository call sites of the old Binder stop API and direct OpenVPN service starts must be exhaustively checked. The tokenless Binder API intentionally refuses stops; any remaining caller must migrate.
+- The combined branch HEAD has not yet completed CI. The earlier CI success `49500044101` tested SHA `1b97e0dc`, before SSTP and OpenVPN runtime wiring; it does not validate this combined implementation.
+- No physical-device race tests have yet been run for stale notification clicks, Binder stops, service recreation, replacement during startup, or late process exit.
+
+AM-015 is now **IMPLEMENTED IN THREE ENGINE SLICES, BUT NOT VERIFIED / NOT CLOSED**. Keep the branch isolated; do not merge to `main` until the final CI and device acceptance matrix passes.
