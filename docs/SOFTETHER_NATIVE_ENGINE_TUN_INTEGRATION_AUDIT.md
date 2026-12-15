@@ -410,3 +410,24 @@ Correction: the owner now keeps a per-instance sticky `AtomicBoolean` cancellati
 An owner instance is intentionally not restartable after cancellation. A retry must construct a fresh owner/session lifecycle rather than clearing a cancellation signal on an object whose teardown may already be queued.
 
 Validation: this source correction is committed as `1a4d22776e1310b19e6d877ef10e7abad3c34dc5`. The API 24 probe (`49495011449`), API 29 probe (`49495011360`), and dual-API JNI build (`49495011315`) all completed successfully for the preceding service revision. They do **not** validate this new owner change. A fresh Android CI run and a deterministic regression test for cancellation immediately before/during `prepareForStart()` remain required. No production wiring or `main` merge has occurred.
+
+
+## 22. Service-level sticky stop admission gate — 2026-12-15
+
+A final service-boundary race remained after the owner-level sticky cancellation fix: onDestroy() or an explicit STOP could arrive while the service was waiting for a validated physical underlay, before an OfficialSoftEtherAndroidSessionOwner existed. In that interval, owner?.requestCancellation() was a no-op; the startup task could later wake and begin native connection after the service had been asked to stop.
+
+Correction in the isolated test service:
+
+- Added a service-lifetime sticky stopRequested atomic gate. Both explicit STOP and onDestroy() close startup admission before attempting owner cancellation.
+- Both stop paths count down networkReady, so a startup task blocked on the underlay wait is woken immediately rather than sleeping until the full network timeout.
+- startTunnel() checks the gate before doing work and again after the network wait.
+- The newly constructed owner is published, then the service gate is checked again before owner.start(). This publication/recheck pattern closes both orderings: if stop wins before publication, startup sees the sticky gate; if stop wins after publication, the stop callback sees the owner and sends its sticky cancellation signal. If the callback lands between publication and the recheck, the owner's own sticky cancellation flag prevents the native prepare/reset from erasing it.
+- Added host-side structural regression tests covering stop admission, network-wait wakeup, ordering before native start, and destroy before owner availability.
+
+The gate is intentionally one-way for a service instance. A stopped service instance cannot be reused for another start; Android should create a fresh service lifecycle.
+
+### Validation and remaining limits
+
+The source and regression test are committed on feature/softether-native-engine as service commit 69b8119c7759d1d55bb27e4c71a91f1bd43c9439 and test commit 5901e25129c3cb50f400552911f933d5ea362bd5. A fresh CI run is still required to compile the Android service and execute the new test. These checks do not prove nativeConnect interruption, live server connectivity, TUN packet forwarding, DNS correctness, IPv6 behavior, or underlay-loss recovery.
+
+No production service wiring, engine switch, merge to main, or real-server success claim has occurred.
