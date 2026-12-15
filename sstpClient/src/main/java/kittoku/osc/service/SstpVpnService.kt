@@ -792,10 +792,20 @@ class SstpVpnService : VpnService() {
         logWriter?.close()
         logWriter = null
 
-        controller?.kill(false, null)
+        // Do not cancel the service scope while Controller.kill() is still
+        // running in it. onDestroy() can be reached outside the normal
+        // disconnect path; cancelling immediately here used to cancel the
+        // very coroutine responsible for closing SSTP clients and terminals.
+        val stoppingController = controller
         controller = null
-
-        scope.cancel()
+        val teardownJob = stoppingController?.kill(false, null)
+        if (teardownJob != null) {
+            teardownJob.invokeOnCompletion {
+                scope.cancel()
+            }
+        } else {
+            scope.cancel()
+        }
 
         setRootState(false)
         prefs.unregisterOnSharedPreferenceChangeListener(listener)
