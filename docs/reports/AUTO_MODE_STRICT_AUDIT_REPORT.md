@@ -113,7 +113,7 @@ Review the Auto Mode state machine, Android connection adapter, candidate/protoc
 - Evidence: AM-010 corrected the normal protocol loop, but the fast path has its own deadline and still created `fastStartedAt` before the network snapshot, Connecting-state publication, and watcher arming. The same local setup delay could therefore skip `adapter.connect()` and misclassify a server that was never dialled.
 - Remediation: move the fast-path attempt timestamp/deadline to immediately after `setState(Connecting)` and `armTunnelWatch()`, matching the normal path.
 - Regression test: `fastPathStartsTimeoutAfterLocalStateAndWatcherPreparation()` pins the required source ordering so this separate path cannot drift back.
-- Commits: controller fix `0dd0676f325f2ae9c49e203e2ff9510483a5136f`; regression test `95e409a56f56f09dee4412c310d33e7b550d0837`.
+- Commits: controller commits `0dd0676f325f2ae9c49e203e2ff9510483a5136f` and `0b319bfb8a88d6d1aa2083c23e4f370052f05425`; regression-test commits `95e409a56f56f09dee4412c310d33e7b550d0837` and `4f1de7a69c8570f4711efc61c34486f88f9f20a8`.
 - Validation: pending CI; no physical-device claim.
 
 ## Strict acceptance criteria
@@ -219,3 +219,5 @@ AM-011 closes the NATIVE_BUSY recovery sub-path: a network can disappear while t
 ## Tenth remediation — align known-good fast-path timeout
 
 AM-012 applies the same actual-dial timeout boundary to the separate known-good fast path. Its test pins the order of Connecting-state publication, watcher arming, and timestamp creation. CI remains pending.
+
+AM-012 refinement: the fast-path timeout provider is now read before starting the clock as well, matching the normal loop's ordering and excluding provider-read latency from the attempt budget. Test ordering assertion updated accordingly.
