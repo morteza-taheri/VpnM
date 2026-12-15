@@ -1434,6 +1434,8 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
         if (!sessionPolicy.beginTeardown(resourcesLive = !teardownComplete)) {
             if (teardownComplete && NativeLifetimeRegistry.process.isAdmissible()) {
                 clearSessionOwnerIfCurrent(tearingDownOwner)
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+                stopSelf()
             }
             // R1 (v1.0.11 audit §2.5): the upstream trigger that issues a second,
             // re-entrant teardown for an attempt already in TEARDOWN was UNKNOWN — no
