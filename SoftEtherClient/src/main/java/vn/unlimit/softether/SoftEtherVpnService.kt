@@ -1008,6 +1008,10 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
             Log.e(TAG, "Refusing SoftEther start because its owner token could not be committed")
             return
         }
+        // Replace any prior session's notification action immediately after owner
+        // admission; its PendingIntent is now bound to this exact logical session.
+        runCatching { updateNotification(getString(R.string.softether_connecting), true) }
+            .onFailure { Log.w(TAG, "Could not refresh owner-scoped notification: ${it.message}") }
 
         if (sessionPolicy.isRunning) {
             Log.w(TAG, "Clearing stale running flag: no controller, TUN or job is live")
