@@ -434,6 +434,10 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             synchronized (mProcessLock) {
                 mProcessThread = null;
             }
+            // The matching owner has reached terminal cleanup. Do not retain a
+            // management object from the retired process: a later same-service
+            // launch must not try to stop or reconnect through that stale backend.
+            mManagement = null;
             VpnStatus.removeByteCountListener(this);
             unregisterDeviceStateReceiver(mDeviceStateReceiver);
             mDeviceStateReceiver = null;
