@@ -43,6 +43,18 @@ class EapResponseCacheTest {
     }
 
     @Test
+    fun exactRetransmissionWithoutCachedResponseIsRecognizedAndNotReprocessed() {
+        val cache = EapResponseCache()
+        val request = byteArrayOf(1, 9, 0, 5, 26)
+
+        assertEquals(false, cache.isExactDuplicateRequest(request))
+        assertEquals(null, cache.beginRequest(request, 9))
+        assertEquals(true, cache.isExactDuplicateRequest(request))
+        assertEquals(null, cache.beginRequest(request, 9))
+        assertEquals(false, cache.isExactDuplicateRequest(byteArrayOf(1, 10, 0, 5, 26)))
+    }
+
+    @Test
     fun cachedResponsesAreDefensiveCopies() {
         val cache = EapResponseCache()
         val request = byteArrayOf(1, 1)

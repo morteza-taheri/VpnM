@@ -63,6 +63,10 @@ internal class EapResponseCache {
     fun hasConflictingIdentifier(identifier: Byte, request: ByteArray): Boolean =
         lastRequestIdentifier == identifier && lastRequest?.contentEquals(request) != true
 
+    /** True when the packet is byte-for-byte identical to the most recent Request. */
+    fun isExactDuplicateRequest(request: ByteArray): Boolean =
+        lastRequest?.contentEquals(request) == true
+
     /** Returns the cached response for an exact retransmission, if available. */
     fun beginRequest(request: ByteArray, identifier: Byte? = null): ByteArray? {
         if (lastRequest?.contentEquals(request) == true) {
@@ -103,10 +107,16 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
                             // exact retransmission may reuse the previous Identifier.
                             continue
                         }
+                        val isExactRetransmission = responseCache.isExactDuplicateRequest(requestBytes)
                         val cachedResponse = responseCache.beginRequest(requestBytes, received.id)
                         outstandingRequestIdentifier = received.id
-                        if (cachedResponse != null) {
-                            bridge.sslTerminal!!.send(ByteBuffer.wrap(cachedResponse))
+                        if (isExactRetransmission) {
+                            // A duplicate with a cached response replays it; one whose
+                            // original was ignored/malformed has no response to replay
+                            // and must not be dispatched a second time.
+                            if (cachedResponse != null) {
+                                bridge.sslTerminal!!.send(ByteBuffer.wrap(cachedResponse))
+                            }
                             outstandingRequestIdentifier = null
                             continue
                         }
