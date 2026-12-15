@@ -29,7 +29,8 @@ class LocalSocketAncillaryDescriptorTest {
             client.connect(
                 LocalSocketAddress(socketName, LocalSocketAddress.Namespace.ABSTRACT)
             )
-            accepted = server.accept()
+            val peer = server.accept()
+            accepted = peer
 
             client.setFileDescriptorsForSend(
                 arrayOf(firstPipe[0].fileDescriptor, secondPipe[0].fileDescriptor)
@@ -38,10 +39,10 @@ class LocalSocketAncillaryDescriptorTest {
             client.outputStream.flush()
 
             val payload = ByteArray(1)
-            assertEquals(1, accepted.inputStream.read(payload))
+            assertEquals(1, peer.inputStream.read(payload))
             assertEquals(0x5a, payload[0].toInt() and 0xff)
 
-            received = accepted.ancillaryFileDescriptors
+            received = peer.ancillaryFileDescriptors
             assertEquals("both SCM_RIGHTS descriptors must be delivered", 2, received?.size)
             assertTrue("first received descriptor must be valid", received!![0].valid())
             assertTrue("second received descriptor must be valid", received!![1].valid())
