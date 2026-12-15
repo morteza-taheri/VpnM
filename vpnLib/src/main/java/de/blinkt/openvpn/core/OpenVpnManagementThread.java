@@ -42,6 +42,10 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     private volatile LocalSocket mSocket;
     private VpnProfile mProfile;
     private OpenVPNService mOpenVPNService;
+    // Bound descriptors received from the native peer but not yet consumed by PROTECTFD.
+    // Linux SCM_RIGHTS permits at most 253 descriptors in one message; retain that
+    // as the per-session ceiling so a peer cannot grow this queue without bound.
+    static final int MAX_PENDING_MANAGEMENT_FDS = 253;
     private LinkedList<FileDescriptor> mFDList = new LinkedList<>();
     private volatile LocalServerSocket mServerSocket;
     private final Object mSocketLifecycleLock = new Object();
@@ -317,8 +321,10 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                 } catch (IOException e) {
                     VpnStatus.logException("Error reading fds from socket", e);
                 }
-                if (fds != null) {
-                    Collections.addAll(mFDList, fds);
+                if (fds != null && !enqueueAncillaryFileDescriptors(fds)) {
+                    VpnStatus.logError("OpenVPN exceeded the pending management descriptor limit; stopping this session");
+                    stopOpenVPN();
+                    return;
                 }
 
                 String input = new String(buffer, 0, numbytesread, "UTF-8");
@@ -377,11 +383,44 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         closeSocketQuietly(owner);
     }
 
+    static boolean isPendingFileDescriptorCountAllowed(int pendingCount, int incomingCount) {
+        return pendingCount >= 0 && incomingCount >= 0
+                && incomingCount <= MAX_PENDING_MANAGEMENT_FDS
+                && pendingCount <= MAX_PENDING_MANAGEMENT_FDS - incomingCount;
+    }
+
+    /**
+     * Queue only a bounded number of descriptors received over SCM_RIGHTS.
+     * If the peer exceeds the limit, close the entire incoming batch; the
+     * runner's finally block will retire descriptors already queued.
+     */
+    private boolean enqueueAncillaryFileDescriptors(FileDescriptor[] received) {
+        int incomingCount = 0;
+        for (FileDescriptor fd : received) {
+            if (fd != null)
+                incomingCount++;
+        }
+        if (!isPendingFileDescriptorCountAllowed(mFDList.size(), incomingCount)) {
+            for (FileDescriptor fd : received) {
+                if (fd != null)
+                    fdClose(fd);
+            }
+            return false;
+        }
+        for (FileDescriptor fd : received) {
+            if (fd != null)
+                mFDList.addLast(fd);
+        }
+        return true;
+    }
+
     /** Closes descriptors received over SCM_RIGHTS that OpenVPN never requested. */
     private void closePendingFileDescriptors() {
         FileDescriptor fd;
-        while ((fd = mFDList.pollFirst()) != null) {
-            fdClose(fd);
+        while (!mFDList.isEmpty()) {
+            fd = mFDList.pollFirst();
+            if (fd != null)
+                fdClose(fd);
         }
     }
 
