@@ -53,6 +53,7 @@ Java_org_softether_android_SeNative_nativeConnect
 	// the account-owned session reference when the session halts. Taking it
 	// here keeps the reference balance so that the disconnect-side
 	// ReleaseSession is the last one (double-free otherwise).
+	v->Session = s;
 	AddRef(s->ref);
 
 	if (!VLanAndroidStart(v))
