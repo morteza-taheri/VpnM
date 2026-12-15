@@ -226,41 +226,70 @@ class SoftEtherRealServerIntegrationTest {
                 "REAL_SERVER_AUTH_DHCP_PASS dnsCallbacks=${dnsCalls.get()} socketCallbacks=${service.socketCallbackCount()}"
             )
         } finally {
-            try {
-                if (handle != 0L) {
-                    SeNative.nativeDisconnect(handle)
-                    SeNative.nativeDisconnect(handle)
+            var workersStopped = handle == 0L
+            var cleanupFailure: Throwable? = null
+
+            // nativeDisconnect is a one-shot handle teardown, not an idempotent
+            // probe. Never call it twice and never release callbacks/runtime if
+            // the native VLan/IPv6 workers cannot be proven joined.
+            if (handle != 0L) {
+                workersStopped = runCatching { SeNative.nativeDisconnect(handle) }
+                    .onFailure { cleanupFailure = it }
+                    .getOrDefault(false)
+                if (workersStopped) handle = 0L
+                else if (cleanupFailure == null) {
+                    cleanupFailure = AssertionError(
+                        "nativeDisconnect did not confirm worker termination; retaining callback/runtime ownership"
+                    )
                 }
-            } finally {
-                try {
-                    if (initAttempted) {
-                        SeNative.nativeRelease()
-                        SeNative.nativeRelease()
-                    }
-                } finally {
-                    // Native workers are stopped before callback admission is closed.
-                    try {
-                        if (dnsInstalled) {
-                            assertTrue(
-                                "DNS callback lifetime barrier failed after real-server disconnect",
-                                dnsResolver.clearAfterNativeWorkersStopped()
-                            )
-                        }
-                    } finally {
-                        try {
-                            if (socketInstalled) {
-                                assertTrue(
-                                    "Socket callback lifetime barrier failed after real-server disconnect",
-                                    protector.clearAfterNativeWorkersStopped()
-                                )
-                            }
-                        } finally {
-                            callbacksClosed = true
-                            runCatching { context.unbindService(connection) }
-                            passwordFile.delete()
-                        }
+            }
+
+            if (workersStopped) {
+                // Match the production lifecycle contract: join workers, clear
+                // callback gates, then release process-global Cedar/Mayaqua.
+                if (dnsInstalled) {
+                    val cleared = runCatching {
+                        dnsResolver.clearAfterNativeWorkersStopped()
+                    }.onFailure { cleanupFailure = it }.getOrDefault(false)
+                    if (cleared) dnsInstalled = false
+                    else if (cleanupFailure == null) {
+                        cleanupFailure = AssertionError("DNS callback lifetime barrier failed")
                     }
                 }
+                if (socketInstalled) {
+                    val cleared = runCatching {
+                        protector.clearAfterNativeWorkersStopped()
+                    }.onFailure { cleanupFailure = it }.getOrDefault(false)
+                    if (cleared) socketInstalled = false
+                    else if (cleanupFailure == null) {
+                        cleanupFailure = AssertionError("Socket callback lifetime barrier failed")
+                    }
+                }
+
+                callbacksClosed = !dnsInstalled && !socketInstalled
+                if (callbacksClosed && initAttempted) {
+                    runCatching { SeNative.nativeRelease() }
+                        .onSuccess { initAttempted = false }
+                        .onFailure { cleanupFailure = it }
+                }
+                if (callbacksClosed) {
+                    runCatching { context.unbindService(connection) }
+                }
+            } else {
+                // Deliberately retain the service binding and callback gates:
+                // native code may still invoke them after a failed join.
+                callbacksClosed = false
+            }
+
+            passwordFile.delete()
+            if (cleanupFailure != null) {
+                throw AssertionError("Fail-closed real-server teardown failed", cleanupFailure)
+            }
+            if (!workersStopped || !callbacksClosed || initAttempted) {
+                throw AssertionError(
+                    "Real-server teardown incomplete: workersStopped=$workersStopped " +
+                        "callbacksClosed=$callbacksClosed runtimeReleasePending=$initAttempted"
+                )
             }
         }
 
