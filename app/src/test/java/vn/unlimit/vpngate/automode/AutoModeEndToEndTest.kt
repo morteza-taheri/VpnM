@@ -236,12 +236,14 @@ class AutoModeEndToEndTest {
         val fastPath = source.indexOf("// BLOCK v1.0.75 (C3/D-5)")
         val connectingState = source.indexOf("setState(", fastPath)
         val watcherArm = source.indexOf("adapter.armTunnelWatch(fastProtocol)", connectingState)
-        val timeoutRead = source.indexOf("val fastTimeoutMs = attemptTimeoutMs()", watcherArm)
+        val networkGuard = source.indexOf("stopForNetworkLoss(\"before fast-path dial\", runEpoch)", watcherArm)
+        val timeoutRead = source.indexOf("val fastTimeoutMs = attemptTimeoutMs()", networkGuard)
         val dialStart = source.indexOf("val fastStartedAt = System.currentTimeMillis()", timeoutRead)
         val deadline = source.indexOf("val fastDeadlineMs = fastStartedAt + fastTimeoutMs", dialStart)
 
         assertTrue("fast-path Connecting state must precede watcher arming", fastPath >= 0 && connectingState > fastPath && watcherArm > connectingState)
-        assertTrue("timeout setting must be read before starting the attempt clock", timeoutRead > watcherArm && dialStart > timeoutRead)
+        assertTrue("fast path must re-check connectivity after local setup", networkGuard > watcherArm)
+        assertTrue("timeout setting must be read before starting the attempt clock", timeoutRead > networkGuard && dialStart > timeoutRead)
         assertTrue("fast-path deadline must derive from the actual dial start", deadline > dialStart)
     }
 
