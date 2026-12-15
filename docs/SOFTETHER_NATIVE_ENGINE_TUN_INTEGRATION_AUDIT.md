@@ -431,3 +431,22 @@ The gate is intentionally one-way for a service instance. A stopped service inst
 The source and regression test are committed on feature/softether-native-engine as service commit 69b8119c7759d1d55bb27e4c71a91f1bd43c9439 and test commit 5901e25129c3cb50f400552911f933d5ea362bd5. A fresh CI run is still required to compile the Android service and execute the new test. These checks do not prove nativeConnect interruption, live server connectivity, TUN packet forwarding, DNS correctness, IPv6 behavior, or underlay-loss recovery.
 
 No production service wiring, engine switch, merge to main, or real-server success claim has occurred.
+
+
+## 23. Native connect cancellation checkpoints — 2026-12-15
+
+The pinned upstream Android JNI implementation confirms that nativeConnect() performs synchronous setup and starts the SoftEther Session / VLan workers; the ongoing network negotiation then proceeds on native worker threads. A Java Future timeout or Thread.interrupt() cannot safely terminate code that may still own Cedar/Mayaqua objects, a SESSION, a VLAN_ANDROID adapter, or callback contexts.
+
+A lock-free native cancellation flag was added at the JNI boundary:
+
+- nativeBeginConnectCancellationWindow() opens a fresh one-shot cancellation window immediately before nativeConnect().
+- nativeRequestConnectCancellation() sets the flag using compiler atomic built-ins and does not acquire the session teardown mutex. The lifecycle adapter forwards requestCancellation() to this JNI signal when the library is loaded; its managed AtomicBoolean remains authoritative if JNI is not yet available.
+- nativeConnect() checks the flag on entry, after Account CFG parsing, before and after VLAN allocation, before Session creation, after taking the Session ownership reference, and after VLanAndroidStart() before publishing the handle.
+- When cancellation is observed after partial allocation, the patch unwinds only the objects already created. For a started Session the dependency order is StopSession -> VLanAndroidFree (stop/join packet workers) -> ReleaseSession -> CiFreeAccount. Pre-Session paths free the VLAN adapter and account without attempting Session teardown.
+- Kotlin checks cancellation immediately after opening the native cancellation window and again after nativeConnect() returns. This covers the reset/request race and the final native-handle publication window; if the handle was returned despite a late cancellation, normal coordinator teardown retains ownership and joins it.
+
+This is deliberately a **safe-checkpoint cancellation mechanism**, not asynchronous interruption of arbitrary native instructions. If a specific native constructor or startup routine blocks internally without returning to a checkpoint, the atomic flag cannot preempt that call. In that case the Java owner must continue retaining the lifecycle and wait for the native call to return before cleanup. A hard upper bound on every upstream native startup call has not been established.
+
+Regression coverage was added in SoftEtherEngine/tests/test_android_connect_cancellation_patch.py and wired into the API 24/API 29 probes and the standalone JNI consumer build. The API 24 probe's test stage and the standalone JNI workflow's source-level tests passed on the current branch revision; native compilation and APK packaging were still running at the time this section was recorded. No live server/device packet-flow test is implied.
+
+No production service wiring, engine switch, merge to main, or real-server success claim has occurred.
