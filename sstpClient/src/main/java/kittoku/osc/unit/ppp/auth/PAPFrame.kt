@@ -45,23 +45,38 @@ internal class PAPAuthenticateRequest : PAPFrame() {
         }
 
     override fun read(buffer: ByteBuffer) {
-        readHeader(buffer)
+        var parsedId: ByteArray? = null
+        var parsedPassword: ByteArray? = null
+        try {
+            readHeader(buffer)
 
-        if (buffer.remaining() < 2) {
-            throw ParsingDataUnitException()
-        }
+            if (buffer.remaining() < 2) {
+                throw ParsingDataUnitException()
+            }
 
-        val idLength = buffer.get().toIntAsUByte()
-        if (buffer.remaining() < idLength + 1) {
-            throw ParsingDataUnitException()
-        }
-        idFiled = ByteArray(idLength).also { buffer.get(it) }
+            val idLength = buffer.get().toIntAsUByte()
+            if (buffer.remaining() < idLength + 1) {
+                throw ParsingDataUnitException()
+            }
+            parsedId = ByteArray(idLength).also { buffer.get(it) }
 
-        val passwordLength = buffer.get().toIntAsUByte()
-        if (buffer.remaining() != passwordLength) {
-            throw ParsingDataUnitException()
+            val passwordLength = buffer.get().toIntAsUByte()
+            if (buffer.remaining() != passwordLength) {
+                throw ParsingDataUnitException()
+            }
+            parsedPassword = ByteArray(passwordLength).also { buffer.get(it) }
+
+            // Publish both fields only after the entire PAP payload validates.
+            idFiled = parsedId
+            passwordFiled = parsedPassword
+            parsedId = null
+            parsedPassword = null
+        } finally {
+            // A truncated/malformed packet must not strand a partially parsed
+            // peer-id or password in an abandoned frame object.
+            parsedId?.fill(0)
+            parsedPassword?.fill(0)
         }
-        passwordFiled = ByteArray(passwordLength).also { buffer.get(it) }
     }
 
     override fun write(buffer: ByteBuffer) {
