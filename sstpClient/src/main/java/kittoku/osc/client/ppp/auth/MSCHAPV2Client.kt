@@ -165,7 +165,7 @@ internal fun calculateMSCHAPV2MasterKey(passwordHashHash: ByteArray, ntResponse:
     }
 }
 
-private fun <T> withPasswordHash(password: String, block: (ByteArray) -> T): T {
+internal fun <T> withPasswordHash(password: String, block: (ByteArray) -> T): T {
     val passwordBytes = password.toByteArray(Charsets.UTF_16LE)
     try {
         val passwordHash = hashMd4(passwordBytes)
@@ -179,7 +179,7 @@ private fun <T> withPasswordHash(password: String, block: (ByteArray) -> T): T {
     }
 }
 
-private fun <T> withPasswordHashHash(password: String, block: (ByteArray) -> T): T {
+internal fun <T> withPasswordHashHash(password: String, block: (ByteArray) -> T): T {
     val passwordBytes = password.toByteArray(Charsets.UTF_16LE)
     try {
         val passwordHash = hashMd4(passwordBytes)
