@@ -104,6 +104,8 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
     private var softEtherSessionOwnerToken: String? = null
     /** Owner token for the manual SSTP session launched by this Activity. */
     private var sstpSessionOwnerToken: String? = null
+    /** Owner token for the manual OpenVPN session launched by this Activity. */
+    private var openVpnSessionOwnerToken: String? = null
 
     @Volatile
     private var isSoftEtherConnecting = false
@@ -1256,13 +1258,27 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
     }
 
     private fun stopVpn() {
-        ProfileManager.setConntectedVpnProfileDisconnected(this)
-        if (mVPNService != null) {
-            try {
-                mVPNService!!.stopVPN(false)
-            } catch (e: RemoteException) {
-                VpnStatus.logException(e)
+        val expectedOwner = openVpnSessionOwnerToken
+            ?: OpenVPNService.getPersistedSessionOwnerToken(this)
+        if (expectedOwner.isNullOrBlank()) {
+            Log.w(TAG, "Skipping manual OpenVPN disconnect: no session owner is known")
+            return
+        }
+        openVpnSessionOwnerToken = expectedOwner
+        try {
+            if (mVPNService != null) {
+                // The Binder service validates the exact owner before mutating
+                // user-disconnect or global profile state.
+                mVPNService!!.stopVPNForSession(false, expectedOwner)
+            } else {
+                val intent = Intent(this, OpenVPNService::class.java).apply {
+                    action = OpenVPNService.DISCONNECT_VPN
+                    putExtra(OpenVPNService.EXTRA_EXPECTED_SESSION_OWNER_TOKEN, expectedOwner)
+                }
+                startService(intent)
             }
+        } catch (e: RemoteException) {
+            VpnStatus.logException(e)
         }
     }
 
@@ -1294,7 +1310,8 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
         try {
             if (resultCode == RESULT_OK) {
                 if (requestCode == START_VPN_PROFILE) {
-                    VPNLaunchHelper.startOpenVpn(vpnProfile, baseContext, null, true)
+                    openVpnSessionOwnerToken =
+                        VPNLaunchHelper.startOpenVpnWithOwner(vpnProfile, baseContext, null, true)
                 }
                 if (requestCode == START_VPN_SSTP) {
                     connectSSTPVPN()
