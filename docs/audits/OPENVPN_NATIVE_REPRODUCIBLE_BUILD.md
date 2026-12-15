@@ -800,3 +800,32 @@ These are application CI/build checks. They do not exercise the newly built audi
 - Production integration/replacement: NOT AUTHORIZED / NOT PERFORMED.
 
 **Disposition:** retain MinSizeRel as an evidence-backed, four-ABI size candidate only. Do not promote or copy it into production JNI directories. The next build must repeat the same commit independently and compare all output hashes; runtime/device qualification and licensing remain separate acceptance blockers.
+
+## 26. Java/Kotlin provenance and license cross-check (2026-12-15)
+
+A targeted follow-up checked the previously identified fork-origin files against the public source history.
+
+### 26.1 Direct source matches
+
+- `vpnLib/src/main/java/de/blinkt/openvpn/utils/PropertiesService.java` is byte-for-byte identical to `hoang-rio/vpnLib` at its initial commit `c168f05d9fcc9fb6f78a398ad2825e83899ac20e` (2024-07-12).
+- `TotalTraffic.java` in VpnM retains the same package, public traffic API, persistence helper calls, and substantial structure as the corresponding file in that same upstream fork commit. VpnM adds synchronization, saturated arithmetic, immediate persistence, and stale-lifetime repair logic. It is a modified descendant, not a byte-identical copy.
+- The VpnM file history places `PropertiesService.java` in the initial imported library snapshot (commit `3cc7b8aae6b1ab8aa0e8d7c0f76e7ebcaba3b895`, 2026-09-08); the `TotalTraffic.java` file was subsequently modified in traffic-accounting work (merge commit `9e45ac64f53cbaf821ddb38c71da99635b85c8b2`, 2026-12-08).
+
+### 26.2 License text comparison
+
+The pinned OpenVPN for Android source at `ee574f6ff65703e09c1a1f6c2d9243d7940f3f8d` contains `doc/LICENSE.txt`. It states GPL version 2 **or, at the recipient's option, any later version**, and includes specific additional permissions for linking with OpenSSL and Apache-2.0-licensed libraries.
+
+The `hoang-rio/vpnLib` repository includes a GPL-3.0 license, and VpnM's `vpnLib/LICENSE` is also GPL-3.0. Because the upstream OpenVPN Android license permits a later GPL version, the mere presence of GPL-3.0-covered fork files does not by itself establish a GPLv2-versus-GPLv3 version conflict. That is a narrower and more accurate conclusion than treating the license versions alone as incompatible.
+
+However, this does not complete the compliance review. The exact origin and applicable notices for every copied/modified file still need to be represented accurately; the upstream OpenSSL/Apache linking exceptions and third-party component licenses must be retained where applicable. A repository-level GPL-3.0 file is not, by itself, a substitute for per-component attribution, modification notices, source-offer obligations, and a review of the distributed APK's complete dependency/license set.
+
+### 26.3 Current disposition
+
+- Exact `PropertiesService.java` origin: IDENTIFIED (hoang-rio/vpnLib initial commit).
+- `TotalTraffic.java` lineage: STRONG SOURCE-LINEAGE MATCH; modified in VpnM.
+- Upstream OpenVPN Android license: GPL-2.0-or-later with explicit linking exceptions.
+- VpnM vpnLib license declaration: GPL-3.0.
+- Obvious GPL version-number conflict: NOT ESTABLISHED by the evidence reviewed.
+- Complete file-by-file attribution, exception preservation, third-party license inventory, and distribution compliance: STILL OPEN; requires a complete notice/SBOM review.
+
+This section records technical provenance evidence, not legal advice or a legal determination. Do not remove or rewrite license notices as a shortcut. Preserve the upstream license text and exceptions while completing the component inventory.
