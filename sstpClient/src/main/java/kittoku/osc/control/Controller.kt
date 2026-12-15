@@ -32,6 +32,7 @@ import kittoku.osc.unit.sstp.SSTP_MESSAGE_TYPE_CALL_ABORT
 import kittoku.osc.unit.sstp.SSTP_MESSAGE_TYPE_CALL_DISCONNECT
 import kittoku.osc.unit.sstp.SSTP_MESSAGE_TYPE_CALL_DISCONNECT_ACK
 import kotlinx.coroutines.CoroutineExceptionHandler
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
@@ -64,6 +65,7 @@ internal class Controller(
     private var jobMain: Job? = null
 
     private val mutex = Mutex()
+    private val killLock = Any()
     private var destructionJob: Job? = null
 
     private val isReconnectionEnabled = getBooleanPrefValue(OscPrefKey.RECONNECTION_ENABLED, bridge.prefs)
@@ -335,51 +337,56 @@ internal class Controller(
         }
     }
 
-    internal fun kill(isReconnectionRequested: Boolean, cleanup: (suspend () -> Unit)?): Job? {
-        Log.d("SSTPController", "kill() called, isReconnectionRequested=$isReconnectionRequested")
-        
-        if (!mutex.tryLock()) {
-            Log.d("SSTPController", "kill(): Failed to acquire lock, returning existing destructionJob")
-            return destructionJob
-        }
+    internal fun kill(isReconnectionRequested: Boolean, cleanup: (suspend () -> Unit)?): Job? =
+        synchronized(killLock) {
+            Log.d("SSTPController", "kill() called, isReconnectionRequested=$isReconnectionRequested")
 
-        destructionJob = bridge.service.scope.launch {
-            // BLOCK v1.0.77 (deep-review fix): the lock taken by tryLock() above
-            // was NEVER released. The first teardown therefore held it forever,
-            // so every later kill() fell into the `!tryLock()` branch and
-            // returned a stale (possibly completed) destructionJob instead of
-            // cleaning up — a reconnect could leave the previous session's
-            // resources behind. The lock is now released when this cleanup ends,
-            // success or failure, so a later teardown always gets a real chance.
-            try {
-            Log.d("SSTPController", "kill(): Launching cleanup job")
-            observer?.close()
-
-            jobMain?.cancel()
-            Log.d("SSTPController", "kill(): jobMain cancelled")
-            cancelClients()
-
-            cleanup?.invoke()
-            Log.d("SSTPController", "kill(): cleanup invoked")
-
-            closeTerminals()
-
-            if (isReconnectionRequested && isReconnectionAvailable) {
-                Log.d("SSTPController", "kill(): Triggering reconnection")
-                bridge.service.launchJobReconnect()
-            } else {
-                Log.d("SSTPController", "kill(): Closing service bridge")
-                // BLOCK v1.0.78: only the CURRENT session may stop the service.
-                bridge.service.closeIfCurrent(generation)
+            if (!mutex.tryLock()) {
+                Log.d("SSTPController", "kill(): Failed to acquire lock, returning existing destructionJob")
+                return@synchronized destructionJob
             }
-            } finally {
-                runCatching { mutex.unlock() }
-                destructionJob = null
+
+            // Publish the job before it can execute. Without LAZY + killLock, a
+            // second kill() could observe the mutex as locked in the small window
+            // between tryLock() and assignment, receive null, and let onDestroy()
+            // cancel the very scope needed by the first cleanup coroutine.
+            lateinit var cleanupJob: Job
+            cleanupJob = bridge.service.scope.launch(start = CoroutineStart.LAZY) {
+                try {
+                    Log.d("SSTPController", "kill(): Launching cleanup job")
+                    observer?.close()
+
+                    jobMain?.cancel()
+                    Log.d("SSTPController", "kill(): jobMain cancelled")
+                    cancelClients()
+
+                    cleanup?.invoke()
+                    Log.d("SSTPController", "kill(): cleanup invoked")
+
+                    closeTerminals()
+
+                    if (isReconnectionRequested && isReconnectionAvailable) {
+                        Log.d("SSTPController", "kill(): Triggering reconnection")
+                        bridge.service.launchJobReconnect()
+                    } else {
+                        Log.d("SSTPController", "kill(): Closing service bridge")
+                        // BLOCK v1.0.78: only the CURRENT session may stop the service.
+                        bridge.service.closeIfCurrent(generation)
+                    }
+                } finally {
+                    // Clear the published job before unlocking the mutex. Both
+                    // operations share killLock so no caller can observe a locked
+                    // mutex paired with a null/stale destructionJob.
+                    synchronized(killLock) {
+                        if (destructionJob === cleanupJob) destructionJob = null
+                        runCatching { mutex.unlock() }
+                    }
+                }
             }
+            destructionJob = cleanupJob
+            cleanupJob.start()
+            cleanupJob
         }
-        
-        return destructionJob
-    }
 
     private fun cancelClients() {
         lcpClient?.cancel()
