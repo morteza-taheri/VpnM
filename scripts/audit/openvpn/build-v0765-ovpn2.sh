@@ -276,6 +276,55 @@ for PROBE_ABI in arm64-v8a armeabi-v7a x86 x86_64; do
     cp "$PROBE_LIB_OUT/libopenvpn.so" "$PROBE_OUT/libopenvpn-minsizerel-stripped.so"
     "$STRIP" --strip-unneeded "$PROBE_OUT/libopenvpn-minsizerel-stripped.so"
 
+    # Independent clean rebuild in a distinct CMake build/output tree. This is
+    # deliberately a second configure+compile, not an incremental rebuild.
+    REPRO_BUILD="$OUT/size-probe-repro-build/$PROBE_ABI"
+    REPRO_LIB_OUT="$REPRO_BUILD/build/intermediates/cmake/skeleton/audit-minsize-repro/obj/$PROBE_ABI"
+    REPRO_BIN_OUT="$REPRO_BUILD/bin/$PROBE_ABI"
+    REPRO_ARCH_OUT="$REPRO_BUILD/lib/$PROBE_ABI"
+    REPRO_OUT="$OUT/size-probe-repro/$PROBE_ABI"
+    mkdir -p "$REPRO_LIB_OUT" "$REPRO_BIN_OUT" "$REPRO_ARCH_OUT" "$REPRO_OUT"
+
+    cmake -S "$CPP" -B "$REPRO_BUILD" -G Ninja \\
+        -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \\
+        -DANDROID_NDK="$NDK" \\
+        -DANDROID_ABI="$PROBE_ABI" \\
+        -DANDROID_PLATFORM=android-24 \\
+        -DCMAKE_BUILD_TYPE=MinSizeRel \\
+        -DCMAKE_CXX_STANDARD=23 \\
+        -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \\
+        -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$REPRO_LIB_OUT" \\
+        -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$REPRO_BIN_OUT" \\
+        -DCMAKE_ARCHIVE_OUTPUT_DIRECTORY="$REPRO_ARCH_OUT" \\
+        -DOPENVPN2MBED=OFF \\
+        -DOPENVPN3OSSL=ON \\
+        > "$REPRO_BUILD/configure.log" 2>&1
+    cmake --build "$REPRO_BUILD" --parallel "$JOBS" --target openvpn \\
+        > "$REPRO_BUILD/build.log" 2>&1
+    [[ -s "$REPRO_LIB_OUT/libopenvpn.so" ]] || die "Independent MinSizeRel output missing for $PROBE_ABI."
+    cp "$REPRO_LIB_OUT/libopenvpn.so" "$REPRO_OUT/libopenvpn-minsizerel-repro.so"
+    cp "$REPRO_LIB_OUT/libopenvpn.so" "$REPRO_OUT/libopenvpn-minsizerel-repro-stripped.so"
+    "$STRIP" --strip-unneeded "$REPRO_OUT/libopenvpn-minsizerel-repro-stripped.so"
+    sha_primary_unstripped="$(sha256sum "$PROBE_OUT/libopenvpn-minsizerel.so" | awk '{print $1}')"
+    sha_repro_unstripped="$(sha256sum "$REPRO_OUT/libopenvpn-minsizerel-repro.so" | awk '{print $1}')"
+    sha_primary_stripped="$(sha256sum "$PROBE_OUT/libopenvpn-minsizerel-stripped.so" | awk '{print $1}')"
+    sha_repro_stripped="$(sha256sum "$REPRO_OUT/libopenvpn-minsizerel-repro-stripped.so" | awk '{print $1}')"
+    [[ "$sha_primary_unstripped" == "$sha_repro_unstripped" ]] || die "Independent unstripped MinSizeRel build is not reproducible for $PROBE_ABI."
+    [[ "$sha_primary_stripped" == "$sha_repro_stripped" ]] || die "Independent stripped MinSizeRel build is not reproducible for $PROBE_ABI."
+    {
+        echo "ABI=$PROBE_ABI"
+        echo "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH"
+        echo "Primary_unstripped_sha256=$sha_primary_unstripped"
+        echo "Independent_unstripped_sha256=$sha_repro_unstripped"
+        echo "Unstripped_byte_identity=PASS"
+        echo "Primary_stripped_sha256=$sha_primary_stripped"
+        echo "Independent_stripped_sha256=$sha_repro_stripped"
+        echo "Stripped_byte_identity=PASS"
+        echo "Unstripped_bytes=$(stat -c %s "$PROBE_OUT/libopenvpn-minsizerel.so")"
+        echo "Stripped_bytes=$(stat -c %s "$PROBE_OUT/libopenvpn-minsizerel-stripped.so")"
+    } > "$REPRO_OUT/reproducibility-report.txt"
+    rm -rf "$UPSTREAM/main/build/ovpnassets"
+
     RELEASE="$OUT/stripped/$PROBE_ABI/libopenvpn.so"
     CANDIDATE="$PROBE_OUT/libopenvpn-minsizerel-stripped.so"
     [[ -s "$RELEASE" ]] || die "Stripped Release reference missing for $PROBE_ABI."
