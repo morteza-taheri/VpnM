@@ -708,7 +708,9 @@ class SstpVpnService : VpnService() {
                 it.setContentIntent(contentPendingIntent)
             }
             it.setSmallIcon(R.drawable.ic_notification)
-            it.addAction(R.drawable.ic_baseline_close_24, getString(R.string.disconnect), disconnectPendingIntent)
+            if (!notificationOwner.isNullOrBlank()) {
+                it.addAction(R.drawable.ic_baseline_close_24, getString(R.string.disconnect), disconnectPendingIntent)
+            }
         }.build()
     }
 
