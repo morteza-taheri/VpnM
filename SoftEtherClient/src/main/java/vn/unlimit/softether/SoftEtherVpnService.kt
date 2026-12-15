@@ -381,7 +381,7 @@ class SoftEtherVpnService : VpnService() {
     }
     private val mWasConnected: Boolean get() = sessionPolicy.wasConnected
 
-    private fun admitSessionOwner(token: String): Boolean = synchronized(ownerLock) {
+    private fun admitSessionOwner(token: String, onAdmitted: () -> Unit): Boolean = synchronized(ownerLock) {
         if (token.isBlank()) return@synchronized false
         if (!ownerPreferences.edit().putString(SESSION_OWNER_KEY, token).commit()) {
             Log.e(TAG, "Could not persist SoftEther session owner; refusing start")
@@ -392,6 +392,9 @@ class SoftEtherVpnService : VpnService() {
             return@synchronized false
         }
         currentSessionOwnerToken = token
+        // The lifecycle generation changes atomically with owner admission. A
+        // callback from the old generation can no longer race between these steps.
+        onAdmitted()
         true
     }
 
@@ -992,8 +995,11 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
         }
 
 // All ordinary admission gates and the native lease have succeeded. Install
-        // durable ownership now, before session callbacks or native work can begin.
-        if (!admitSessionOwner(ownerToken)) {
+        // durable ownership and advance the lifecycle generation as one atomic admission.
+        var session = 0
+        if (!admitSessionOwner(ownerToken) {
+                session = sessionPolicy.onSessionStart()
+            }) {
             NativeLifetimeRegistry.process.confirmTeardown(nativeLease)
             Log.e(TAG, "Refusing SoftEther start because its owner token could not be committed")
             return
@@ -1020,7 +1026,7 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
         // identity. It is captured by the onStateChange closure below so a
         // callback from an obsolete controller can be recognised and dropped
         // instead of being published into the session that replaced it.
-        val session = sessionPolicy.onSessionStart()
+        // [session] was allocated atomically with owner admission above.
         // Stage 2F-F.28J: this session now owns TUN establishment.
         //
         // Claiming here — before the connect coroutine is launched — is what closes
@@ -1106,7 +1112,7 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
                         // exactly like onStateChange above.
                         //
                         // onError is the MORE destructive of the two: it calls
-                        // stopVpn(disconnectByError = true), which broadcasts
+                        // stopVpn(disconnectByError = true, expectedSessionGeneration = session), which broadcasts
                         // ERROR, cancels the current connectionJob, snapshots and
                         // nulls the current controller, closes the current
                         // vpnInterface and can stopSelf(). Before this guard, a
@@ -1122,7 +1128,7 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
                         Log.e(TAG, "VPN Error: $error")
                         // updateNotification(getString(R.string.softether_disconnected_by_error))
                         mIsUserDisconnect = false
-                        stopVpn(disconnectByError = true)
+                        stopVpn(disconnectByError = true, expectedSessionGeneration = session)
                     },
                     onTrafficUpdate = { snapshot ->
                         // Traffic is accounting data, not merely presentation.
@@ -1349,17 +1355,25 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
         return if (frames.isEmpty()) "<none>" else frames.joinToString(" <- ")
     }
 
-    private fun stopVpn(disconnectByError: Boolean = false, suppliedAttemptId: Int = 0) {
+    private fun stopVpn(
+        disconnectByError: Boolean = false,
+        suppliedAttemptId: Int = 0,
+        expectedSessionGeneration: Int? = null,
+    ) {
+        // Linearize session validation with new-session admission. A callback that
+        // passed an earlier check but arrives after replacement is rejected here.
+        val (tearingDown, tearingDownOwner) = synchronized(ownerLock) {
+            if (expectedSessionGeneration != null &&
+                !sessionPolicy.isCurrentSession(expectedSessionGeneration)
+            ) {
+                Log.w(TAG, "Ignoring teardown from obsolete SoftEther session $expectedSessionGeneration")
+                return
+            }
+            sessionPolicy.sessionGeneration to sessionOwnerPolicy.currentOwner()
+        }
         // A rate-limited non-terminal update posted before this stop must not
         // fire afterwards and overwrite the terminal state (S2).
         cancelPendingStateUpdate()
-        // Stage 2F-F.28A-REVIEW: the session being torn down. Teardown finishes
-        // asynchronously, so this identity is what stops a late completion from
-        // acting on a session that has since been replaced.
-        val tearingDown = sessionPolicy.sessionGeneration
-        // Capture the owner before asynchronous cleanup. Never read the current owner
-        // at completion time: a replacement session may already have been admitted.
-        val tearingDownOwner = sessionOwnerPolicy.currentOwner()
 
         // Stage 2F-F.28AA: identify *this teardown attempt*. The session generation above
         // cannot do this job, because one session can be stopped several times — the first
