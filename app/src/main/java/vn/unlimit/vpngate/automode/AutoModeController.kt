@@ -1514,12 +1514,19 @@ enum class AttemptOutcome {
      * stack, publish the no-network state, and let the existing retry owner
      * resume the run when connectivity returns.
      */
-    private suspend fun stopForNetworkLoss(stage: String) {
+    private suspend fun stopForNetworkLoss(stage: String, expectedEpoch: Int) {
         adapter.log("[AUTO] Physical internet lost $stage; cancelling current attempt without server penalty")
         withContext(NonCancellable) { adapter.disconnect() }
+        // A stop may arrive while teardown is non-cancellable. Do not publish
+        // ERROR_NO_NETWORK over the user's Disconnected state or arm a retry
+        // using the post-stop epoch.
+        if (sessionEpoch.get() != expectedEpoch) {
+            adapter.log("[AUTO] Network-loss handling superseded by user stop")
+            return
+        }
         setState(AutoModeState.Error(ERROR_NO_NETWORK))
         job = null
-        scheduleNetworkRetry()
+        scheduleNetworkRetry(expectedEpoch)
     }
 
     /**
@@ -1545,7 +1552,11 @@ enum class AttemptOutcome {
     internal fun startNetworkRetryIfCurrentForTests(expectedEpoch: Int): Boolean =
         startNetworkRetryIfCurrent(expectedEpoch)
 
-    private fun scheduleNetworkRetry() {
+    private fun scheduleNetworkRetry(expectedEpoch: Int = sessionEpoch.get()) {
+        if (sessionEpoch.get() != expectedEpoch) {
+            adapter.log("[AUTO] Session ended before network retry could be armed")
+            return
+        }
         if (!autoReconnectEnabled()) {
             adapter.log("[AUTO] No network; Auto-Reconnect is off, not waiting for it")
             return
@@ -1557,7 +1568,7 @@ enum class AttemptOutcome {
         // `isActive` check below and the `start()` call has no suspension
         // point — a stop landing there left the retry free to reconnect the
         // tunnel the user had just disconnected.
-        val epoch = sessionEpoch.get()
+        val epoch = expectedEpoch
         networkRetryJob = scope.launch {
             adapter.log(
                 "[AUTO] No network; waiting up to ${NETWORK_RETRY_WINDOW_MS / 60_000} min " +
@@ -1854,7 +1865,7 @@ enum class AttemptOutcome {
         }
         if (!autoReconnectEnabled() || !isNetworkAvailable()) {
             adapter.log("[AUTO] Recovery deferred: auto-reconnect disabled or network unavailable")
-            scheduleNetworkRetry()
+            scheduleNetworkRetry(epoch)
             return
         }
 
@@ -2804,6 +2815,10 @@ enum class AttemptOutcome {
     }
 
     private suspend fun runAutoMode() {
+        // Deferred network-retry decisions belong to this exact run. If a user
+        // stops while an attempt/teardown is unwinding, the old run must not
+        // capture the new epoch and schedule a fresh connection.
+        val runEpoch = sessionEpoch.get()
         // v1.0.54 (§1.6.46) PART 1 / R-1: `skipInFlight` is NOT cleared here.
         // This coroutine is the replacement run a Connected-branch skip
         // published, and until its first `setState` the machine still reads
@@ -2831,7 +2846,7 @@ enum class AttemptOutcome {
             adapter.log("[AUTO] No network available; stopping before any attempt")
             setState(AutoModeState.Error(ERROR_NO_NETWORK))
             job = null
-            scheduleNetworkRetry()
+            scheduleNetworkRetry(runEpoch)
             return
         }
         adapter.log("[AUTO] Protocols (priority) = ${priorities.joinToString(" > ") { it.id }}")
@@ -3040,7 +3055,7 @@ enum class AttemptOutcome {
                 // now cancels the fast attempt (neutral history), and the server
                 // is skipped for this run as an explicit user request.
                 if (!isNetworkAvailable()) {
-                    stopForNetworkLoss("during fast-path connection")
+                    stopForNetworkLoss("during fast-path connection", runEpoch)
                     return
                 }
                 val fastSkipped = skipRequested.get()
@@ -3255,7 +3270,7 @@ enum class AttemptOutcome {
                 adapter.log("[AUTO] Network lost; stopping before the next attempt")
                 setState(AutoModeState.Error(ERROR_NO_NETWORK))
                 job = null
-                scheduleNetworkRetry()
+                scheduleNetworkRetry(runEpoch)
                 return
             }
 
@@ -3521,7 +3536,7 @@ enum class AttemptOutcome {
 
                 if (!currentCoroutineContext().isActive) return
                 if (!isNetworkAvailable()) {
-                    stopForNetworkLoss("during protocol attempt")
+                    stopForNetworkLoss("during protocol attempt", runEpoch)
                     return
                 }
 
@@ -3862,7 +3877,7 @@ enum class AttemptOutcome {
                     }
                     if (!currentCoroutineContext().isActive) return
                     if (!isNetworkAvailable()) {
-                        stopForNetworkLoss("during native-slot recovery attempt")
+                        stopForNetworkLoss("during native-slot recovery attempt", runEpoch)
                         return
                     }
                     if (retryOutcome == AttemptOutcome.TUNNEL_UP) {
@@ -4154,7 +4169,7 @@ enum class AttemptOutcome {
                 }
                 if (!autoReconnectEnabled() || !isNetworkAvailable()) {
                     adapter.log("[AUTO] Fresh cycle deferred: auto-reconnect disabled or no network")
-                    scheduleNetworkRetry()
+                    scheduleNetworkRetry(epoch)
                     return@launch
                 }
                 // A new cycle: nothing is "already tried" any more.
