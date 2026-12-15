@@ -4251,24 +4251,6 @@ enum class AttemptOutcome {
     }
 
     /**
-     * Clear [recoveryJob] when it is the coroutine calling this, so the
-     * [start] that follows does not cancel the job it is running inside.
-     *
-     * `startLocked()` cancels any pending recovery before launching a run.
-     * That is correct for a user press, but when the recovery coroutine itself
-     * is the caller the cancel lands on the calling coroutine. It happens to be
-     * harmless today (the coroutine is already returning), but it makes the
-     * restart depend on that coincidence. Detaching first removes the
-     * dependency.
-     */
-    private suspend fun detachSelfFromRecoverySlot() {
-        val self = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
-        synchronized(transitionLock) {
-            if (recoveryJob != null && recoveryJob === self) recoveryJob = null
-        }
-    }
-
-    /**
      * F.29: the token that makes a success record idempotent.
      *
      * `run|ip|hostname|protocol` — unique per attempt because one run visits each
