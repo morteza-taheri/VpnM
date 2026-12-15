@@ -112,6 +112,10 @@ jobs:
         working-directory: official-softether
         run: python3 ../vpnm/SoftEtherEngine/patches/apply_android_connect_cancellation.py --upstream .
 
+      - name: Apply VpnM safe-boundary nativeConnect cancellation hooks
+        working-directory: official-softether
+        run: python3 ../vpnm/SoftEtherEngine/patches/apply_android_connect_cancellation.py --upstream .
+
       - name: Apply VpnM outbound socket protection hooks to Mayaqua
         working-directory: official-softether
         run: python3 ../vpnm/SoftEtherEngine/patches/apply_android_socket_protector.py --upstream . --vpnm-root ../vpnm
