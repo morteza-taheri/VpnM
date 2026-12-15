@@ -532,3 +532,28 @@ All three were reported unexpired when inspected; their configured expiry is 202
 This checkpoint proves that the corrected ownership-anchor patch passes its source regression tests and that the patched official JNI bridge compiles and packages for API 24 and API 29. It also verifies the separate API 24 compatibility APK build. It does **not** prove cancellation can preempt an arbitrary blocking native function, nor does it prove a live authenticated server session, a physical-device TUN attachment, bidirectional packet forwarding, DNS through the tunnel, IPv6 behavior, or underlay-loss recovery.
 
 The runtime remains isolated on `feature/softether-native-engine`. No production service wiring, engine switch, or merge to `main` has occurred.
+
+
+## 27. Upstream VLanAndroidFree ownership contract — cancellation cleanup review — 2026-12-15
+
+The pinned upstream implementation of `VLanAndroidFree()` was re-read at commit `5be682bda753b65a24b9ee87edf336a105a9a87a` to validate the cancellation patch's cleanup sequence. The function:
+
+- sets the adapter halt flag and disconnects its DHCP wakeup tubes;
+- stops and joins the IPv6 gate thread;
+- waits for and releases the main VLan worker thread, if one exists;
+- frees the IPC object, socket reference, tube references and adapter-owned error string;
+- finally frees the `VLAN_ANDROID` allocation.
+
+It does **not** call `ReleaseSession()`, `CiFreeAccount()`, or free the `v->Session` / `v->Account` pointers. Those are separately owned by the JNI/session lifecycle. This confirms that the cancellation patch must keep both Session and Account alive while `VLanAndroidFree()` joins adapter workers, then release them afterwards.
+
+The patched post-Session cancellation paths use the required order:
+
+`StopSession(s) → VLanAndroidFree(v) → ReleaseSession(s) → CiFreeAccount(acc)`
+
+The pre-Session path after `v->Account = acc` uses:
+
+`VLanAndroidFree(v) → CiFreeAccount(acc)`
+
+because no Session exists yet. The upstream `NewClientSessionEx()` failure path and the `VLanAndroidStart()` failure path were also compared: both already have their own explicit cleanup branches, and the new cancellation guards do not replace or bypass those failure branches.
+
+This is a pinned-source ownership audit, not a runtime race test. The JNI cancellation remains cooperative at explicit checkpoints; native worker termination and object destruction still require successful `nativeDisconnect` / join confirmation. No physical-device or live-server acceptance is implied.
