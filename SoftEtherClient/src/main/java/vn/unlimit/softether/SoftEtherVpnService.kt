@@ -1059,6 +1059,7 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
             var controllerCreated = false
             val releaseLeaseIfUnclaimed = {
                 if (!controllerCreated && NativeLifetimeRegistry.process.confirmTeardown(nativeLease)) {
+                    clearSessionOwnerIfCurrent(ownerToken)
                     Log.w(
                         TAG,
                         "Released native slot for session $session: no controller was created, " +
@@ -1409,7 +1410,9 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
         val teardownComplete =
             controller == null && !tunOwnership.isHeld() && connectionJob == null
         if (!sessionPolicy.beginTeardown(resourcesLive = !teardownComplete)) {
-            if (teardownComplete) clearSessionOwnerIfCurrent(tearingDownOwner)
+            if (teardownComplete && NativeLifetimeRegistry.process.isAdmissible()) {
+                clearSessionOwnerIfCurrent(tearingDownOwner)
+            }
             // R1 (v1.0.11 audit §2.5): the upstream trigger that issues a second,
             // re-entrant teardown for an attempt already in TEARDOWN was UNKNOWN — no
             // instrumentation named the caller, so the ~1 s vs ~1 min window variance
@@ -1543,7 +1546,9 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
             // in-process native handle left to await; the restored durable token can
             // be retired after this empty teardown. If a controller remains unresolved,
             // retain ownership so the same caller can retry its stop.
-            if (nativeConfirmed || currentController == null) {
+            if (nativeConfirmed ||
+                (currentController == null && NativeLifetimeRegistry.process.isAdmissible())
+            ) {
                 clearSessionOwnerIfCurrent(tearingDownOwner)
             }
             // Stage 2F-F.28A-REVIEW: never stop the service on behalf of a
