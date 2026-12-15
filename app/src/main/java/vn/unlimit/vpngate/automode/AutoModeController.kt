@@ -1594,8 +1594,14 @@ enum class AttemptOutcome {
 
     /** Test seam for stale recovery admission. */
     @androidx.annotation.VisibleForTesting
-    internal suspend fun startRecoveryIfCurrentForTests(expectedEpoch: Int): Boolean =
-        startRecoveryIfCurrent(expectedEpoch, prepare = {})
+    internal suspend fun startRecoveryIfCurrentForTests(
+        expectedEpoch: Int,
+        additionalGuard: () -> Boolean = { true },
+    ): Boolean = startRecoveryIfCurrent(
+        expectedEpoch = expectedEpoch,
+        additionalGuard = additionalGuard,
+        prepare = {},
+    )
 
     private fun scheduleNetworkRetry(expectedEpoch: Int = sessionEpoch.get()) {
         if (sessionEpoch.get() != expectedEpoch) {
