@@ -945,3 +945,18 @@ The generic PPP Configure state machine already correlated ACK/NAK/Reject identi
 **Scope:** this is generic Configure response correlation used by IPCP and IPv6CP (and other ConfigClient users). It does not replace full RFC state-machine interoperability testing against diverse PPP peers.
 
 **Validation status:** source and unit tests committed; latest branch-head CI must complete before this pass is marked CI-verified.
+
+
+## Twenty-first-pass PPP Configure response subset ordering and multiplicity (2026-12-15)
+
+### Hardened: NAK and Reject options must be an ordered, one-to-one subset
+
+A standards cross-check of RFC 1661 §§5.3–5.4 identified a gap in the twentieth-pass correlation check. It verified that each returned option type or byte sequence appeared somewhere in the outstanding request, but did not preserve the request's option order or account for multiplicity. A peer could therefore repeat a single requested option in a response, or reorder response options, and still pass validation.
+
+**Change:** both Configure-Nak and Configure-Reject are now matched as ordered, one-to-one subsequences of the outstanding request. Configure-Nak may change option values, and repeated option types remain supported only when the original request contains corresponding repeated instances. Configure-Reject must match the exact bytes of each corresponding requested option. Unrequested, reordered, malformed, over-repeated, or altered Reject options are discarded without advancing negotiation.
+
+**Standards basis:** RFC 1661 §5.3 requires the Configure-Nak options to retain the request order while allowing multiple instances only for option types that support them; §5.4 requires Configure-Reject options to be an unchanged subset in request order. <Cite refs={["turn621691search0","turn621691search3"]}/>
+
+**Regression coverage:** expanded `ConfigClientResponseOptionValidationTest` for reordered responses, duplicate response options, repeated request option instances, malformed payloads, and exact Reject echo matching.
+
+**Validation status:** source, tests, and this audit entry are committed together. The new branch-head CI run must complete before this pass is considered CI-verified. No live SSTP server or physical-device test is implied.

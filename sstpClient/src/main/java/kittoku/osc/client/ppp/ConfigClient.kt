@@ -46,24 +46,46 @@ private fun splitConfigureOptions(options: ByteArray): List<ByteArray>? {
     return parsed
 }
 
-/** A Configure-Nak may only propose options present in our outstanding request. */
-internal fun areConfigureNakOptionsSubset(requestOptions: ByteArray, nakOptions: ByteArray): Boolean {
-    if (nakOptions.isEmpty()) return false
+/**
+ * Match response options as an ordered, one-to-one subset of the request.
+ * PPP Configure-Nak may alter option values, while Configure-Reject must
+ * echo the complete option bytes exactly.
+ */
+private fun areOrderedConfigureOptionsSubset(
+    requestOptions: ByteArray,
+    responseOptions: ByteArray,
+    requireExactBytes: Boolean
+): Boolean {
+    if (responseOptions.isEmpty()) return false
     val requested = splitConfigureOptions(requestOptions) ?: return false
-    val proposed = splitConfigureOptions(nakOptions) ?: return false
-    val requestedTypes = requested.map { it[0] }.toSet()
-    return proposed.isNotEmpty() && proposed.all { it[0] in requestedTypes }
+    val response = splitConfigureOptions(responseOptions) ?: return false
+    if (response.isEmpty()) return false
+
+    var requestIndex = 0
+    for (responseOption in response) {
+        while (requestIndex < requested.size) {
+            val requestOption = requested[requestIndex]
+            val matches = if (requireExactBytes) {
+                requestOption.contentEquals(responseOption)
+            } else {
+                requestOption[0] == responseOption[0]
+            }
+            if (matches) break
+            requestIndex++
+        }
+        if (requestIndex >= requested.size) return false
+        requestIndex++
+    }
+    return true
 }
 
-/** Configure-Reject must echo exact option bytes that appeared in our request. */
-internal fun areConfigureRejectOptionsSubset(requestOptions: ByteArray, rejectOptions: ByteArray): Boolean {
-    if (rejectOptions.isEmpty()) return false
-    val requested = splitConfigureOptions(requestOptions) ?: return false
-    val rejected = splitConfigureOptions(rejectOptions) ?: return false
-    return rejected.isNotEmpty() && rejected.all { rejectedOption ->
-        requested.any { it.contentEquals(rejectedOption) }
-    }
-}
+/** A Configure-Nak may only modify requested options, preserving order and multiplicity. */
+internal fun areConfigureNakOptionsSubset(requestOptions: ByteArray, nakOptions: ByteArray): Boolean =
+    areOrderedConfigureOptionsSubset(requestOptions, nakOptions, requireExactBytes = false)
+
+/** Configure-Reject must echo an ordered, one-to-one subset of requested option bytes. */
+internal fun areConfigureRejectOptionsSubset(requestOptions: ByteArray, rejectOptions: ByteArray): Boolean =
+    areOrderedConfigureOptionsSubset(requestOptions, rejectOptions, requireExactBytes = true)
 
 
 internal abstract class ConfigClient<T: Frame>(private val where: Where, protected val bridge: SharedBridge) {
