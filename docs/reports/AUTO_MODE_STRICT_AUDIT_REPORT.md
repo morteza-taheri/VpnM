@@ -86,6 +86,16 @@ Review the Auto Mode state machine, Android connection adapter, candidate/protoc
 - Commits: controller fix `53a81a9486fed9edb2ea4089c92a1fba52e3ae80`; regression test `008b9731698c8ba314a32e721b3f703bd58fba37`.
 - Validation: pending CI; no physical-device claim.
 
+### AM-010 — Local pre-dial work could consume the endpoint timeout and falsely wedge an undialled server
+- Severity: MEDIUM
+- File: `app/src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt`
+- Area: per-protocol deadline creation versus `setState(Connecting)` and `armTunnelWatch()`.
+- Evidence: the protocol deadline was created before publishing the Connecting state and arming the tunnel watcher. Both are local preparation steps. If a synchronous state observer or watcher setup consumed the remaining budget, `withTimeoutOrNull(0)` would skip `adapter.connect()`; the resulting `TIMED_OUT` outcome could then enter the server-wedge path even though the endpoint was never dialled.
+- Remediation: start the protocol deadline immediately after state publication and watcher arming, at the actual dial boundary. The attempt history start timestamp now uses that same boundary.
+- Regression test: `localConnectingStatePublicationDoesNotConsumeProtocolDialTimeout()` injects a 450 ms local Connecting observer delay against a 300 ms test timeout, then asserts that the adapter still dials, the tunnel connects, and no server wedge is recorded.
+- Commits: controller fix `c0913c649dada9b377a954300ce360cac25bac90`; regression test `e38aad828eb09037fb8e9fa52fa4570bc8c84fb1`.
+- Validation: pending CI; no physical-device claim.
+
 ## Strict acceptance criteria
 
 1. Every attempt has one terminal outcome: connected, endpoint/native failure, timeout, local configuration/data failure, permission refusal, cancellation, network loss, or native-slot refusal.
@@ -177,3 +187,7 @@ The first CI run at `c4f20b6a155ff4f28c1a96f03e14bd71ac7f618d` failed during tes
 ## Seventh remediation — protocol-boundary network guard
 
 AM-009 was found while tracing exception paths: a local connect exception advances to the next protocol, and previously that `continue` bypassed the network check after tunnel waiting. Commit `53a81a9486fed9edb2ea4089c92a1fba52e3ae80` adds a physical-network check before every protocol dial. Commit `008b9731698c8ba314a32e721b3f703bd58fba37` adds a behavioral regression test for the exact exception/offline interleaving. The test and full CI run are pending; this change remains isolated on the audit branch.
+
+## Eighth remediation — start timeout at actual protocol dial
+
+AM-010 moves the per-protocol deadline and attempt-start timestamp to immediately after Connecting-state publication and watcher arming. This prevents local setup latency from being misclassified as endpoint timeout. Regression coverage is committed; CI is pending.
