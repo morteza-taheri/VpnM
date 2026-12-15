@@ -115,3 +115,5 @@ Commit `b13e160ff1f3efee362b1d51429c32b3583b50b7` binds network-loss retry sched
 Commit `a13b096989a287898189fd12f5c83db861017bf0` adds a regression source-contract test for this ownership rule.
 
 The new tests still need execution in CI; source-contract assertions do not prove all thread interleavings.
+
+The session-epoch remediation was further tightened in `567731641c4ff37e64991b4e0a1af76d2dff3f9c`: `stopForNetworkLoss()` now publishes `ERROR_NO_NETWORK` and clears the run slot under `transitionLock`, so a user stop cannot be overwritten by a late terminal-state update after the epoch check. Commit `1a15ae680cd937f04927f5e91b15e82bd9dc263b` adds a regression source-contract check for this atomic publication.
