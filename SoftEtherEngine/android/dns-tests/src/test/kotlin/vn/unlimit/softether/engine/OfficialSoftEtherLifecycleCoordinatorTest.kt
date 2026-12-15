@@ -488,4 +488,90 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         assertTrue(confirmed)
     }
 
+
+    @Test fun cancellationDuringNativeStartFailsStartAndRunsFullCleanup() {
+        val enteredNativeStart = java.util.concurrent.CountDownLatch(1)
+        val allowNativeStartToReturn = java.util.concurrent.CountDownLatch(1)
+        val cancellationRequested = java.util.concurrent.atomic.AtomicBoolean(false)
+        val calls = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val ops = object : OfficialSoftEtherLifecycleOperations {
+            override fun installSocketProtection(): Boolean {
+                calls += "install-socket"
+                return true
+            }
+            override fun installDnsResolver(): Boolean {
+                calls += "install-dns"
+                return true
+            }
+            override fun startNativeSession(): Boolean {
+                calls += "start-native-enter"
+                enteredNativeStart.countDown()
+                check(allowNativeStartToReturn.await(5, java.util.concurrent.TimeUnit.SECONDS))
+                calls += "start-native-exit"
+                return !cancellationRequested.get()
+            }
+            override fun stopAndJoinNativeWorkers(): Boolean {
+                calls += "stop-join-native"
+                return true
+            }
+            override fun clearDnsResolver(): Boolean {
+                calls += "clear-dns"
+                return true
+            }
+            override fun clearSocketProtection(): Boolean {
+                calls += "clear-socket"
+                return true
+            }
+            override fun releaseNativeRuntime(): Boolean {
+                calls += "release-runtime"
+                return true
+            }
+        }
+        val coordinator = createCoordinator(ops)
+        val pool = java.util.concurrent.Executors.newFixedThreadPool(2)
+        try {
+            val start = pool.submit<Boolean> { coordinator.start() }
+            assertTrue(enteredNativeStart.await(5, java.util.concurrent.TimeUnit.SECONDS))
+
+            // Mirrors the owner's lock-free cancellation signal: it must be
+            // writable while coordinator.start() is inside native startup.
+            cancellationRequested.set(true)
+            allowNativeStartToReturn.countDown()
+
+            assertFalse(start.get(5, java.util.concurrent.TimeUnit.SECONDS))
+            assertEquals(OfficialSoftEtherLifecycleState.FAILED, coordinator.state)
+            assertEquals(
+                listOf(
+                    "install-socket", "install-dns", "start-native-enter",
+                    "start-native-exit", "stop-join-native", "clear-dns",
+                    "clear-socket", "release-runtime"
+                ),
+                calls.toList()
+            )
+            assertTrue(coordinator.stop())
+            assertEquals(OfficialSoftEtherLifecycleState.STOPPED, coordinator.state)
+        } finally {
+            allowNativeStartToReturn.countDown()
+            pool.shutdownNow()
+        }
+    }
+
+    @Test fun cancellationDoesNotReleaseResourcesWhenNativeJoinFails() {
+        val cancellationRequested = java.util.concurrent.atomic.AtomicBoolean(true)
+        val ops = object : FakeOperations() {
+            override fun startNativeSession(): Boolean = !cancellationRequested.get()
+        }
+        // A cancelled start can still have partially entered native code.
+        // Model that partial-start obligation and make join fail closed.
+        ops.nativeStart = true
+        ops.nativeStopJoin = false
+        val coordinator = createCoordinator(ops)
+
+        assertFalse(coordinator.start())
+        assertEquals(OfficialSoftEtherLifecycleState.FAILED_RETAINED, coordinator.state)
+        assertFalse(ops.calls.contains("clear-dns"))
+        assertFalse(ops.calls.contains("clear-socket"))
+        assertTrue(ops.calls.contains("stop-join-native"))
+    }
+
 }
