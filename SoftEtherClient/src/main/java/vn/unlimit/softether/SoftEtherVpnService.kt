@@ -671,7 +671,6 @@ class SoftEtherVpnService : VpnService() {
 
         when (intent?.action) {
             ACTION_CONNECT -> {
-                mIsUserDisconnect = false
                 val config = IntentCompat.getParcelableExtra(intent, EXTRA_CONFIG, ConnectionConfig::class.java)
 
                 if (config != null) {
@@ -1003,6 +1002,7 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
         var session = 0
         if (!admitSessionOwner(ownerToken) {
                 session = sessionPolicy.onSessionStart()
+                mIsUserDisconnect = false
             }) {
             NativeLifetimeRegistry.process.confirmTeardown(nativeLease)
             Log.e(TAG, "Refusing SoftEther start because its owner token could not be committed")
