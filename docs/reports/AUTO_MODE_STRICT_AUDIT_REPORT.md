@@ -455,3 +455,20 @@ Commit: `85c9f20b9736ddc2f648f529930534a1779f1e44`.
 ### Validation status
 
 These are source-level lifecycle corrections. CI for the two commits is pending; physical-device validation has not been performed. The audit remains open, and this branch is not merged into `main`.
+
+
+### OpenVPN: management socket shutdown is now instance-scoped
+
+The management-thread review exposed two additional lifecycle defects:
+
+- `stopOpenVPN()` broadcast SIGINT to a process-wide static list. A stale management instance could therefore affect a replacement session, while the list itself had a registration race: teardown could run before the new management thread inserted itself.
+- Shutdown closed only the connected `LocalSocket`. If the native process had not connected yet, the management thread could remain blocked in `LocalServerSocket.accept()`. Also, EOF returned from `run()` before the old active-list removal code, retaining dead instances.
+
+Shutdown is now scoped to the exact `OpenVpnManagementThread` object held by the service. It closes the connected socket, listening server socket, and local endpoint, including the pre-accept state. Socket references are volatile for cross-thread visibility; `run()` performs socket cleanup in `finally`, including EOF; and management-interface setup failure also releases partially-created endpoints. The process-wide active list was removed.
+
+Commits:
+- `4ed3371f91fbce037680120d452c823cdcf23569`
+- `fb2bd18e68e559ac95ca061ab45b153165c57d2a`
+- `f595154ac43cd69ec117d6ab55dacb293465240b`
+
+CI is pending for these changes. Physical-device validation remains outstanding.
