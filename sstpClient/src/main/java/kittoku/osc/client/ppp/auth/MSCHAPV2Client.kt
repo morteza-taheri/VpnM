@@ -96,11 +96,21 @@ internal fun calculateMSCHAPV2ChallengeHash(
 ): ByteArray {
     require(peerChallenge.size == 16 && authenticatorChallenge.size == 16)
     val challengeUsername = normalizeMSCHAPV2ChallengeUsername(username)
-    return MessageDigest.getInstance("SHA-1").let {
-        it.update(peerChallenge)
-        it.update(authenticatorChallenge)
-        it.update(challengeUsername.toByteArray(Charsets.US_ASCII))
-        it.digest().copyOfRange(0, 8)
+    val usernameBytes = challengeUsername.toByteArray(Charsets.US_ASCII)
+    val fullDigest = try {
+        MessageDigest.getInstance("SHA-1").let {
+            it.update(peerChallenge)
+            it.update(authenticatorChallenge)
+            it.update(usernameBytes)
+            it.digest()
+        }
+    } finally {
+        usernameBytes.fill(0)
+    }
+    return try {
+        fullDigest.copyOfRange(0, 8)
+    } finally {
+        fullDigest.fill(0)
     }
 }
 
@@ -145,17 +155,26 @@ internal fun calculateMSCHAPV2AuthenticatorResponse(
         "697465726174696F6E"
     ).toHexByteArray()
 
-    val firstDigest = MessageDigest.getInstance("SHA-1").let {
-        it.update(passwordHashHash)
-        it.update(ntResponse)
-        it.update(magic1)
-        it.digest()
-    }
-    return MessageDigest.getInstance("SHA-1").let {
-        it.update(firstDigest)
-        it.update(challenge)
-        it.update(magic2)
-        it.digest()
+    try {
+        val firstDigest = MessageDigest.getInstance("SHA-1").let {
+            it.update(passwordHashHash)
+            it.update(ntResponse)
+            it.update(magic1)
+            it.digest()
+        }
+        try {
+            return MessageDigest.getInstance("SHA-1").let {
+                it.update(firstDigest)
+                it.update(challenge)
+                it.update(magic2)
+                it.digest()
+            }
+        } finally {
+            firstDigest.fill(0)
+        }
+    } finally {
+        magic1.fill(0)
+        magic2.fill(0)
     }
 }
 
@@ -165,11 +184,20 @@ internal fun calculateMSCHAPV2MasterKey(passwordHashHash: ByteArray, ntResponse:
         "5468697320697320746865204D505045",
         "204D6173746572204B6579"
     ).toHexByteArray()
-    return MessageDigest.getInstance("SHA-1").let {
-        it.update(passwordHashHash)
-        it.update(ntResponse)
-        it.update(magic)
-        it.digest().copyOfRange(0, 16)
+    try {
+        val fullDigest = MessageDigest.getInstance("SHA-1").let {
+            it.update(passwordHashHash)
+            it.update(ntResponse)
+            it.update(magic)
+            it.digest()
+        }
+        try {
+            return fullDigest.copyOfRange(0, 16)
+        } finally {
+            fullDigest.fill(0)
+        }
+    } finally {
+        magic.fill(0)
     }
 }
 
