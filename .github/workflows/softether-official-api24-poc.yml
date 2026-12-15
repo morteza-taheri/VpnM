@@ -29,6 +29,10 @@ jobs:
           path: vpnm
           persist-credentials: false
 
+      - name: Run service cancellation admission regression tests
+        working-directory: vpnm
+        run: python3 SoftEtherEngine/tests/test_android_service_cancellation_gate.py
+
       - name: Checkout official SoftEther source
         uses: actions/checkout@v7
         with:
