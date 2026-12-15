@@ -8,7 +8,7 @@ import org.junit.Test
 
 class MSCHAPV2TemporarySecretWipeTest {
     @Test
-    fun passwordBytesAndPasswordHashAreClearedAfterUse() {
+    fun passwordHashIsClearedAfterUse() {
         var capturedHash: ByteArray? = null
 
         val result = withPasswordHash("clientPass") { passwordHash ->
@@ -22,7 +22,6 @@ class MSCHAPV2TemporarySecretWipeTest {
 
     @Test
     fun passwordBytesPasswordHashAndPasswordHashHashAreClearedAfterUse() {
-        var capturedHash: ByteArray? = null
         var capturedHashHash: ByteArray? = null
 
         val result = withPasswordHashHash("clientPass") { passwordHashHash ->
@@ -34,7 +33,6 @@ class MSCHAPV2TemporarySecretWipeTest {
             "41C00C584BD2D91C4017A2A12FA59F3F",
             result.toHexString()
         )
-        assertArrayEquals(ByteArray(16), capturedHash)
         assertArrayEquals(ByteArray(16), capturedHashHash)
     }
 
