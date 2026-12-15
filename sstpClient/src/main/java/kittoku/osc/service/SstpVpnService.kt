@@ -479,7 +479,9 @@ class SstpVpnService : VpnService() {
     private val sessionGeneration = java.util.concurrent.atomic.AtomicInteger(0)
 
     /** Starts a new session generation; every older one becomes stale. */
-    internal fun beginSessionGeneration(): Int = sessionGeneration.incrementAndGet()
+    internal fun beginSessionGeneration(): Int = synchronized(ownerLock) {
+        sessionGeneration.incrementAndGet()
+    }
 
     /** Stops the service only if [generation] is still the live session. */
     internal fun closeIfCurrent(generation: Int) = synchronized(ownerLock) {
