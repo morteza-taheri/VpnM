@@ -95,8 +95,12 @@ internal abstract class ChapClient(protected val bridge: SharedBridge) {
 
     protected suspend fun sendResponse(response: ChapResponse) {
         val bytes = response.toByteBuffer().array()
-        responseCache.storeResponse(bytes)
-        bridge.sslTerminal!!.send(ByteBuffer.wrap(bytes.copyOf()))
+        try {
+            responseCache.storeResponse(bytes)
+            bridge.sslTerminal!!.send(ByteBuffer.wrap(bytes.copyOf()))
+        } finally {
+            bytes.fill(0)
+        }
     }
 
         protected abstract suspend fun responseChallenge(challenge: ChapChallenge)
