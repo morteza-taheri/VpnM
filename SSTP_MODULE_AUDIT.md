@@ -1190,3 +1190,21 @@ This pass inspected the current branch implementations of `SstpClient`, `Incomin
 4. Add delayed/duplicate/out-of-order live-peer test coverage where possible; retain physical-device validation for API 24–25 and current Android.
 
 **Validation status:** the preceding network-recovery documentation commit `475e7fea9bc86d84a732ad5fb55b1250e0f189cc` completed Android CI successfully (run `49548803587`). This 31st pass is a source review only and is not yet CI-verified as a new commit. No physical-device or live SSTP-server test is implied.
+
+
+## Thirty-second-pass MS-CHAPv2 secret-buffer cleanup implementation (2026-12-15)
+
+### Source changes applied on this audit branch
+
+The credential-lifetime hardening item from the 31st pass has now been implemented:
+
+- Introduced `MSCHAPV2SecretBuffers` to own the client-side server challenge, client challenge and 24-byte NT response buffers. Its `clear()` operation zero-fills all three arrays and is safe to call repeatedly.
+- `MSCHAPV2Client.clearSecrets()` delegates to that owner. Challenge generation, response calculation, authenticator verification and HLAK derivation now consistently use the owned buffers.
+- The CHAP/MS-CHAPv2 path clears the buffers in a `finally` block after the terminal Success processing (including failed server-proof verification), and immediately on peer Failure.
+- The EAP-MSCHAPv2 path clears after server-proof verification/HLAK derivation and response transmission, on inner MS-CHAPv2 Failure, and on verification failure.
+- Both generic CHAP and EAP authentication clients now expose a protected cleanup hook. Their cancellation path invokes it only after the authentication coroutine has completed, preventing a concurrent wipe while that coroutine is still using the buffers. EAP outer Failure also invokes the cleanup hook immediately.
+- Added `MSCHAPV2SecretBufferCleanupTest` to verify all three arrays are zero-filled and cleanup is idempotent.
+
+**Scope note:** the test directly verifies the buffer owner and idempotence. The CHAP/EAP lifecycle call sites were source-reviewed; coroutine cancellation ordering is guarded by `Job.invokeOnCompletion`. This unit test does not simulate an Android service or a live PPP peer. Immutable preference-backed username/password Strings and packet copies already handed to the TLS send path cannot be reliably zeroed in place; no claim is made that all copies held by the JVM/provider are erased.
+
+**Validation status:** source changes and the cleanup unit test are committed on `audit/sstp-module-wiring`. Intermediate CI runs were cancelled by the workflow's branch concurrency policy as subsequent commits superseded them. The final branch-head CI result must be checked before marking this implementation CI-verified. No physical-device or live-server validation is implied.
