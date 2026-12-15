@@ -423,3 +423,12 @@ AM-015 is now **IMPLEMENTED IN THREE ENGINE SLICES, BUT NOT VERIFIED / NOT CLOSE
 - The latest completed CI before these two changes is run `49544255538` at SHA `0fd9750a` and passed. It does **not** validate these new code commits; fresh CI is required.
 - SoftEther's process-wide native lease remains intentionally fail-closed until native teardown is confirmed. Its bounded forced-release policies are explicitly marked as forced/unconfirmed and must not be represented as proof that native code stopped.
 - AM-015 remains **OPEN / NOT ACCEPTED** pending CI for the latest code HEAD, source-level verification of the optional OpenVPN 3 backend's owner callback (its implementation is absent from this repository), and physical-device lifecycle/race tests.
+
+
+### AM-015 — OpenVPN start-vs-service-destruction admission race (2026-12-15)
+
+- A lifecycle interleaving remained after making `onDestroy()` null-safe: startup could pass owner admission and construct its backend, then Android could call `onDestroy()` while `mProcessThread` was still null. The old destroy path would return; startup could subsequently call `Thread.start()` and launch VPN work against a destroyed Service instance.
+- Added a service-destroyed latch guarded by `mSessionOwnerLock`. Final process-thread creation now takes the owner lock and process lock in the same order as `onDestroy()` and terminal cleanup, and rechecks both service liveness and exact owner identity before starting the thread. If the service is already destroyed or the owner has retired, the pending start is rejected and only its matching owner cleanup is attempted.
+- Commit: `1bc3de4b`.
+- The preceding CI run `49552999731` completed successfully for the combined SSTP scope-ordering and OpenVPN null-safe-destroy changes at report SHA `a7a8bed7`. It does not include this new start-admission change; fresh CI is required.
+- Static lifecycle review only; no claim of physical-device race validation. AM-015 remains **OPEN / NOT ACCEPTED**.
