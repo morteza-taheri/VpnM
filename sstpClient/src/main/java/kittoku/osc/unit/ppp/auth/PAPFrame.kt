@@ -45,6 +45,7 @@ internal class PAPAuthenticateRequest : PAPFrame() {
         }
 
     override fun read(buffer: ByteBuffer) {
+        clearSensitiveData()
         var parsedId: ByteArray? = null
         var parsedPassword: ByteArray? = null
         try {
