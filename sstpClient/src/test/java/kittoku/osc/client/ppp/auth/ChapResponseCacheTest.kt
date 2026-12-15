@@ -33,6 +33,18 @@ class ChapResponseCacheTest {
     }
 
     @Test
+    fun recognizesExactChallengeRetransmissionEvenWithoutCachedResponse() {
+        val cache = ChapResponseCache()
+        val challenge = byteArrayOf(1, 7, 0, 8, 16, 1, 2, 3)
+
+        assertEquals(false, cache.isExactDuplicateChallenge(challenge))
+        assertEquals(null, cache.beginChallenge(challenge))
+        assertEquals(true, cache.isExactDuplicateChallenge(challenge))
+        assertEquals(null, cache.beginChallenge(challenge))
+        assertEquals(false, cache.isExactDuplicateChallenge(byteArrayOf(1, 8, 0, 8, 16, 1, 2, 3)))
+    }
+
+    @Test
     fun clearsCachedChallengeAndResponseAfterAuthentication() {
         val cache = ChapResponseCache()
         val challenge = byteArrayOf(1, 1, 0, 8, 16, 1, 2, 3)

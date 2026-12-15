@@ -1036,3 +1036,16 @@ CHAP and EAP retain the most recent challenge/request and response bytes so that
 **Limitations:** this wipes only the mutable arrays owned by these caches. It cannot erase copies already made by TLS/provider internals, immutable Kotlin credential strings, or packet copies retained elsewhere by the runtime.
 
 **Validation status:** source and tests committed; branch-head CI is required. No live SSTP server or physical-device interoperability test is implied.
+
+
+## Twenty-seventh-pass CHAP duplicate Challenge without a cached Response (2026-12-15)
+
+### Fixed: a repeated CHAP Challenge could re-run a handler that had produced no Response
+
+CHAP's response cache replayed an exact retransmission when a response was available. If the first copy was rejected by the MS-CHAPv2 challenge validator and produced no response, an identical Challenge was treated as a new challenge and the handler ran again, potentially emitting repeated error/control messages while teardown was beginning.
+
+**Change:** the cache now exposes exact Challenge identity independently of response lookup. The dispatcher treats every exact retransmission as a duplicate: it replays the cached response if present, otherwise discards the duplicate without invoking the challenge handler again.
+
+**Regression coverage:** ChapResponseCacheTest.recognizesExactChallengeRetransmissionEvenWithoutCachedResponse verifies first-seen/duplicate classification, the no-response case, and a different Challenge identifier.
+
+**Validation status:** source and test committed; latest branch-head CI is required. No live SSTP server or physical-device interoperability test is implied.

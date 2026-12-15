@@ -19,8 +19,11 @@ internal class ChapResponseCache {
     private var lastChallenge: ByteArray? = null
     private var lastResponse: ByteArray? = null
 
+    fun isExactDuplicateChallenge(challenge: ByteArray): Boolean =
+        lastChallenge?.contentEquals(challenge) == true
+
     fun beginChallenge(challenge: ByteArray): ByteArray? {
-        if (lastChallenge?.contentEquals(challenge) == true) {
+        if (isExactDuplicateChallenge(challenge)) {
             return lastResponse?.copyOf()
         }
         lastChallenge?.fill(0)
@@ -61,9 +64,14 @@ internal abstract class ChapClient(protected val bridge: SharedBridge) {
                 when(received) {
                     is ChapChallenge -> {
                         val challengeBytes = received.toByteBuffer().array()
+                        val isExactRetransmission = responseCache.isExactDuplicateChallenge(challengeBytes)
                         val cachedResponse = responseCache.beginChallenge(challengeBytes)
-                        if (cachedResponse != null) {
-                            bridge.sslTerminal!!.send(ByteBuffer.wrap(cachedResponse))
+                        if (isExactRetransmission) {
+                            // Replay a response if one exists; otherwise discard the
+                            // duplicate rather than re-running a failed challenge handler.
+                            if (cachedResponse != null) {
+                                bridge.sslTerminal!!.send(ByteBuffer.wrap(cachedResponse))
+                            }
                             continue
                         }
                         challengeID = received.id
