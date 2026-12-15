@@ -1,0 +1,34 @@
+package kittoku.osc.unit.ppp.auth
+
+import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
+import org.junit.Test
+
+class PAPFrameCleanupTest {
+    @Test
+    fun clearsCredentialFieldsFromParsedPapRequest() {
+        val request = PAPAuthenticateRequest().also {
+            it.idFiled = byteArrayOf(0x75, 0x73, 0x65, 0x72)
+            it.passwordFiled = byteArrayOf(0x70, 0x77)
+        }
+
+        request.clearSensitiveData()
+
+        assertEquals(0, request.idFiled.size)
+        assertEquals(0, request.passwordFiled.size)
+    }
+
+    @Test
+    fun cleanupIsIdempotent() {
+        val request = PAPAuthenticateRequest().also {
+            it.idFiled = byteArrayOf(1, 2)
+            it.passwordFiled = byteArrayOf(3, 4)
+        }
+
+        request.clearSensitiveData()
+        request.clearSensitiveData()
+
+        assertArrayEquals(byteArrayOf(), request.idFiled)
+        assertArrayEquals(byteArrayOf(), request.passwordFiled)
+    }
+}
