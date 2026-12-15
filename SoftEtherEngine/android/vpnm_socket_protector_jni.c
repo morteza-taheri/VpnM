@@ -272,3 +272,29 @@ Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpLo
     /* Callback reachability is measured independently by the bound Service. */
     return JNI_TRUE;
 }
+
+/*
+ * Deterministic wiring probe for the patched ephemeral UDP constructors.
+ * NewUDP4/NewUDP6 create a port-0 socket, which is the exact outbound UDP
+ * path protected by apply_android_socket_protector.py. The Java Service
+ * measures callback reachability; bind failure after protection is harmless.
+ */
+JNIEXPORT jboolean JNICALL
+Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunUdpLoopbackProbe(
+    JNIEnv *env, jobject thiz, jboolean ipv6)
+{
+    SOCK *sock;
+
+    (void)env;
+    (void)thiz;
+
+    sock = ipv6 == JNI_TRUE ? NewUDP6(0, NULL) : NewUDP4(0, NULL);
+    if (sock != NULL)
+    {
+        Disconnect(sock);
+        ReleaseSock(sock);
+    }
+
+    /* Callback reachability is measured independently by the bound Service. */
+    return JNI_TRUE;
+}
