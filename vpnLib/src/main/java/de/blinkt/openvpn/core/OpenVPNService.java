@@ -989,6 +989,11 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                 endVpnService(ownerToken);
                 return;
             }
+            if (!(mOpenVPN3 instanceof Runnable)) {
+                VpnStatus.logError("OpenVPN 3 backend does not expose a Runnable process lifecycle; refusing to start");
+                endVpnService(ownerToken);
+                return;
+            }
             processThread = (Runnable) mOpenVPN3;
             mManagement = mOpenVPN3;
         } else {
