@@ -86,7 +86,7 @@ internal fun calculateSstpCompoundMac(
     try {
         val mac = Mac.getInstance(macName)
         mac.init(SecretKeySpec(hlak, macName))
-        cmk = mac.doFinal(cmkInput).copyOf(outputLength)
+        cmk = mac.doFinal(cmkInput)
         mac.init(SecretKeySpec(cmk, macName))
         return mac.doFinal(zeroMacCallConnectedPacket)
     } finally {
