@@ -36,6 +36,8 @@ class AutoModeNetworkGuardTest {
         val connects = mutableListOf<Pair<String?, AutoModeProtocol>>()
         val failing = mutableSetOf<String>()
         var throwOnProtocol: AutoModeProtocol? = null
+        var returnNativeBusyOnFirstOutcome = false
+        var onNativeSlotRelease: (() -> Boolean)? = null
 
         /** Fired with the running connect count, so a test can flip state mid-run. */
         var onConnect: ((Int) -> Unit)? = null
@@ -64,6 +66,9 @@ class AutoModeNetworkGuardTest {
             protocol: AutoModeProtocol,
             timeoutMs: Long,
         ): AutoModeController.AttemptOutcome {
+            if (returnNativeBusyOnFirstOutcome && connects.size == 1) {
+                return AutoModeController.AttemptOutcome.NATIVE_BUSY
+            }
             val online = awaitUntilOnline
             if (online != null) {
                 val deadline = System.nanoTime() + timeoutMs * 1_000_000
@@ -76,6 +81,9 @@ class AutoModeNetworkGuardTest {
                 AutoModeController.AttemptOutcome.TIMED_OUT
             }
         }
+
+        override suspend fun awaitNativeSlotRelease(timeoutMs: Long): Boolean =
+            onNativeSlotRelease?.invoke() ?: true
 
         override fun log(message: String) {
             logs += message
@@ -183,6 +191,38 @@ class AutoModeNetworkGuardTest {
         assertTrue("expected the server to connect after local setup delay, got $terminal", terminal is AutoModeState.Connected)
         assertEquals("the endpoint must actually be dialled", 1, adapter.connects.size)
         assertEquals("pre-dial UI delay must not create a server wedge", 0, c.wedgeCountFor(candidate))
+        scope.cancel()
+    }
+
+    @Test
+    fun networkLossDuringNativeSlotWaitStopsBeforeRecoveryDial() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val adapter = RecordingAdapter()
+        adapter.returnNativeBusyOnFirstOutcome = true
+        var online = true
+        adapter.onNativeSlotRelease = {
+            online = false
+            true
+        }
+        val candidate = server("s1")
+        val c = controller(
+            scope = scope,
+            adapter = adapter,
+            servers = listOf(candidate),
+            isNetworkAvailable = { online },
+            autoReconnectEnabled = { false },
+        )
+
+        c.start()
+        val terminal = c.awaitTerminal()
+
+        assertTrue("expected no-network terminal, got $terminal", terminal is AutoModeState.Error)
+        assertEquals(AutoModeController.ERROR_NO_NETWORK, (terminal as AutoModeState.Error).message)
+        assertEquals(
+            "network loss during slot wait must prevent the recovery dial",
+            1,
+            adapter.connects.size,
+        )
         scope.cancel()
     }
 
