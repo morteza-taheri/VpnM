@@ -116,6 +116,16 @@ Review the Auto Mode state machine, Android connection adapter, candidate/protoc
 - Commits: controller commits `0dd0676f325f2ae9c49e203e2ff9510483a5136f` and `0b319bfb8a88d6d1aa2083c23e4f370052f05425`; regression-test commits `95e409a56f56f09dee4412c310d33e7b550d0837` and `4f1de7a69c8570f4711efc61c34486f88f9f20a8`.
 - Validation: pending CI; no physical-device claim.
 
+### AM-013 — Fast path lacked a final connectivity check before its dial
+- Severity: HIGH
+- File: `app/src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt`
+- Area: known-good fast-path setup between Connecting-state publication and `adapter.connect()`.
+- Evidence: the normal protocol loop now checks connectivity at its protocol boundary, but the fast path is a separate dial path. It previously checked connectivity only after the connect/wait sequence. A physical network loss during fast-path local preparation could therefore still launch the fast-path connection while offline.
+- Remediation: after arming the fast-path tunnel watcher and immediately before reading the timeout/starting the dial clock, re-check connectivity and route loss through `stopForNetworkLoss()`.
+- Regression test: `fastPathStartsTimeoutAfterLocalStateAndWatcherPreparation()` now also pins the presence/order of the pre-dial network guard.
+- Commits: controller fix `9d6bd88e84fe0604eb98e0c94b9694b38c568f1c`; test update `a58d17ca0074802a6dc1cc7c3062abdab943b555`.
+- Validation: pending CI; no physical-device claim.
+
 ## Strict acceptance criteria
 
 1. Every attempt has one terminal outcome: connected, endpoint/native failure, timeout, local configuration/data failure, permission refusal, cancellation, network loss, or native-slot refusal.
@@ -221,3 +231,7 @@ AM-011 closes the NATIVE_BUSY recovery sub-path: a network can disappear while t
 AM-012 applies the same actual-dial timeout boundary to the separate known-good fast path. Its test pins the order of Connecting-state publication, watcher arming, and timestamp creation. CI remains pending.
 
 AM-012 refinement: the fast-path timeout provider is now read before starting the clock as well, matching the normal loop's ordering and excluding provider-read latency from the attempt budget. Test ordering assertion updated accordingly.
+
+## Eleventh remediation — fast-path connectivity boundary
+
+AM-013 adds the same just-before-dial physical-network check to the known-good fast path, which is outside the normal protocol loop. Its source-order regression assertion now checks this guard as well as the timeout boundary. CI remains pending.
