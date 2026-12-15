@@ -263,9 +263,9 @@ for PROBE_ABI in arm64-v8a armeabi-v7a x86 x86_64; do
         -DANDROID_PLATFORM=android-24 \
         -DCMAKE_BUILD_TYPE=MinSizeRel \
         -DCMAKE_CXX_STANDARD=23 \
-        -DCMAKE_C_FLAGS_MINSIZEREL="-fdebug-compilation-dir=." \
-        -DCMAKE_CXX_FLAGS_MINSIZEREL="-fdebug-compilation-dir=." \
-        -DCMAKE_ASM_FLAGS_MINSIZEREL="-fdebug-compilation-dir=." \
+        -DCMAKE_C_FLAGS_MINSIZEREL="-Os -DNDEBUG -fdebug-compilation-dir=." \
+        -DCMAKE_CXX_FLAGS_MINSIZEREL="-Os -DNDEBUG -fdebug-compilation-dir=." \
+        -DCMAKE_ASM_FLAGS_MINSIZEREL="-Os -DNDEBUG -fdebug-compilation-dir=." \
         -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
         -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$PROBE_LIB_OUT" \
         -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$PROBE_BIN_OUT" \
@@ -305,9 +305,9 @@ for PROBE_ABI in arm64-v8a armeabi-v7a x86 x86_64; do
         -DANDROID_PLATFORM=android-24 \
         -DCMAKE_BUILD_TYPE=MinSizeRel \
         -DCMAKE_CXX_STANDARD=23 \
-        -DCMAKE_C_FLAGS_MINSIZEREL="-fdebug-compilation-dir=." \
-        -DCMAKE_CXX_FLAGS_MINSIZEREL="-fdebug-compilation-dir=." \
-        -DCMAKE_ASM_FLAGS_MINSIZEREL="-fdebug-compilation-dir=." \
+        -DCMAKE_C_FLAGS_MINSIZEREL="-Os -DNDEBUG -fdebug-compilation-dir=." \
+        -DCMAKE_CXX_FLAGS_MINSIZEREL="-Os -DNDEBUG -fdebug-compilation-dir=." \
+        -DCMAKE_ASM_FLAGS_MINSIZEREL="-Os -DNDEBUG -fdebug-compilation-dir=." \
         -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
         -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$REPRO_LIB_OUT" \
         -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$REPRO_BIN_OUT" \
