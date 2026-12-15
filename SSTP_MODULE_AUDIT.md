@@ -1035,7 +1035,7 @@ CHAP and EAP retain the most recent challenge/request and response bytes so that
 
 **Limitations:** this wipes only the mutable arrays owned by these caches. It cannot erase copies already made by TLS/provider internals, immutable Kotlin credential strings, or packet copies retained elsewhere by the runtime.
 
-**Validation status:** source and tests committed; branch-head CI is required. No live SSTP server or physical-device interoperability test is implied.
+**Validation status:** CI run `49513084423` for branch head `bddafb38d928e55fe77c419b2c1e53eb2ebc6eab` completed successfully. Unit tests, SSTP/Split-routing/SoftEther tests, instrumentation-test compilation, Debug APK builds and signed ARM64 Release APK build all passed. No live SSTP server or physical-device interoperability test is implied.
 
 
 ## Twenty-seventh-pass CHAP duplicate Challenge without a cached Response (2026-12-15)
@@ -1048,4 +1048,29 @@ CHAP's response cache replayed an exact retransmission when a response was avail
 
 **Regression coverage:** ChapResponseCacheTest.recognizesExactChallengeRetransmissionEvenWithoutCachedResponse verifies first-seen/duplicate classification, the no-response case, and a different Challenge identifier.
 
-**Validation status:** source and test committed; latest branch-head CI is required. No live SSTP server or physical-device interoperability test is implied.
+**Validation status:** CI run `49513084423` for branch head `bddafb38d928e55fe77c419b2c1e53eb2ebc6eab` completed successfully. Unit tests, SSTP/Split-routing/SoftEther tests, instrumentation-test compilation, Debug APK builds and signed ARM64 Release APK build all passed. No live SSTP server or physical-device interoperability test is implied.
+
+
+## Twenty-eighth-pass IPCP and IPv6CP negotiation review (2026-12-15)
+
+### Reviewed: address-option validation, interface-identifier negotiation and malformed option handling
+
+A focused source review covered `IpcpClient`, `Ipv6cpClient`, PPP option parsing and the existing regression tests.
+
+**IPCP findings**
+- Known IPCP option types are singular within one Configure packet. The shared option parser rejects duplicate known options and verifies that each option consumes exactly its declared length.
+- Peer IP-Address options are rejected when unspecified, loopback, multicast, Class-E/reserved or limited-broadcast. RFC1918 addresses remain accepted. The current policy also accepts IPv4 link-local addresses; this is explicitly covered by `IpcpAddressValidationTest` and has not been changed without interoperability evidence.
+- Client Configure-Nak address suggestions are validated before adoption. Invalid DNS suggestions are ignored so the existing resolver fallback remains available.
+- A peer's zero IP-Address option is not ACKed as `0.0.0.0`. The client currently rejects it because it has no authoritative server-side address to suggest. This is a deliberate interoperability-sensitive policy and remains a live-server verification item.
+
+**IPv6CP findings**
+- Interface identifiers must be exactly 64 bits, non-zero and distinct from the local identifier.
+- Locally generated identifiers clear the RFC 5072 U/L bit and are forced non-zero, including the all-zero random-source edge case.
+- A peer's invalid identifier receives a stable NAK suggestion for retransmission. Generated suggestions are non-zero, have the U/L bit clear, and avoid collisions with both endpoints.
+- A repeated client-side NAK suggestion is not adopted again; a fresh identifier is generated. If the peer omits its identifier, the client prompts once and then permits IPv6CP to finish without claiming that IPv6 is usable. The existing service fallback policy handles the absence of a usable peer identifier.
+
+**Decision:** no source change was justified by this review. The parser and state checks already enforce the reviewed invariants, and changing IPCP link-local or zero-address behavior without a real server trace could reduce compatibility.
+
+**Regression coverage inspected:** `IpcpAddressValidationTest`, `IPv6CPPeerIdentifierValidationTest`, `Ipv6cpIdentifierValidationTest`, `IPv6CPInterfaceIdentifierTest`, `IPv6CPStaleMessagePolicyTest`, and the shared option-pack parser tests.
+
+**Validation status:** the current code at `bddafb38d928e55fe77c419b2c1e53eb2ebc6eab` passed CI run `49513084423`, including unit tests and SSTP-specific tests. This review does not establish live-server interoperability, physical-device behavior, or complete RFC conformance.
