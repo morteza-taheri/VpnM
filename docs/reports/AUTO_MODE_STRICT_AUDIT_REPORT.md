@@ -586,3 +586,30 @@ No additional defect was found in this narrow publication/completion sequence. T
 - No physical-device race campaign or real-server SSTP acceptance was performed during this pass.
 
 AM-015 therefore remains **OPEN / NOT ACCEPTED**. The audit branch remains separate; no merge to `main` was performed.
+
+## 2026-12-15 — AM-016: fresh-install policy alignment (in progress)
+
+Scope remains Auto Mode only. No OpenVPN, SSTP, or SoftEther engine internals were changed.
+
+### Agreed fresh-install policy
+
+The latest explicit operator decision supersedes older historical defaults in this report and in the legacy specification:
+
+- Protocol priority: **SoftEther UDP → MS-SSTP → OpenVPN UDP**.
+- Fresh-install attempt timeout: **8 seconds**.
+- Supported timeout range remains **5–30 seconds**.
+- TCP variants and other protocols are not part of this default order.
+- Existing explicitly stored user profiles remain authoritative; an explicitly empty profile remains empty and must not silently enable protocols.
+
+### Changes made on this branch
+
+- Aligned global/UNKNOWN, Wi-Fi, and Cellular fresh-install protocol defaults to the agreed three-protocol order in `DataUtil`.
+- Aligned the production controller fallback timeout to 8,000 ms and the DataUtil fresh-install fallback to 8 seconds.
+- Updated regression tests that pinned stale 12-second and previous protocol-order assumptions, including the controller, native-busy, DataUtil defaults, stale-key, and collector contract tests.
+- No settings migration overwrites a stored profile: per-network profiles still take precedence; if absent, a previously stored legacy/global profile is migrated verbatim (including explicit empty values); only when neither exists is the fresh-install default returned.
+
+### Validation
+
+The first CI run after the initial implementation exposed stale tests that still asserted the former 12-second default and old Cellular order. Those failures were not hidden or waived. The assertions were corrected to match the agreed policy. One unrelated collector regression test also contained the old 12-second source assertion and was updated.
+
+**Current state:** awaiting a clean CI run for the complete follow-up commit set. This phase is not closed until all relevant unit tests pass and the resulting branch head is verified. Device-level Auto Mode acceptance remains outstanding.
