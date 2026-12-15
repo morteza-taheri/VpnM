@@ -45,7 +45,8 @@ public class OpenVPNThread implements Runnable {
     private OutputStream mOutputStream;
 
     private String[] mArgv;
-    private Process mProcess;
+    private volatile Process mProcess;
+    private volatile boolean mStopRequested;
     private String mNativeDir;
     private String mTmpDir;
     private OpenVPNService mService;
@@ -62,8 +63,17 @@ public class OpenVPNThread implements Runnable {
         mStreamFuture = new FutureTask<>(() -> mOutputStream);
     }
 
+    /**
+     * Request process termination even when startup has not reached ProcessBuilder.start()
+     * yet. The post-start check closes the race where a stop arrives before mProcess is
+     * published; the volatile process reference closes the opposite race.
+     */
     public void stopProcess() {
-        mProcess.destroy();
+        mStopRequested = true;
+        Process process = mProcess;
+        if (process != null) {
+            process.destroy();
+        }
     }
 
     void setReplaceConnection()
@@ -134,6 +144,12 @@ public class OpenVPNThread implements Runnable {
         pb.redirectErrorStream(true);
         try {
             mProcess = pb.start();
+            // stopProcess() may have been called before ProcessBuilder.start()
+            // returned. Re-check after publishing the process so that early stop
+            // requests cannot be lost during startup.
+            if (mStopRequested) {
+                mProcess.destroy();
+            }
             // Close the output, since we don't need it
 
             InputStream in = mProcess.getInputStream();
