@@ -261,19 +261,10 @@ jobs:
           grep -F "android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" "$RUNNER_TEMP/consumer-manifest.txt"
           grep -F "isolated SoftEther native-engine acceptance test" "$RUNNER_TEMP/consumer-manifest.txt"
           mkdir -p "$RUNNER_TEMP/consumer-dex"
-          for dex in $(unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?\\.dex
-        uses: actions/upload-artifact@v4
-        with:
-          name: softether-official-runtime-api${{ matrix.api }}-arm64
-          path: |
-            vpnm/SoftEtherEngine/android/official-runtime-library/official-runtime/build/outputs/aar/*.aar
-            vpnm/SoftEtherEngine/android/official-runtime-library/consumer/build/outputs/apk/debug/*.apk
-            vpnm/SoftEtherEngine/android/official-runtime-library/consumer/build/outputs/apk/androidTest/debug/*.apk
-            ${{ runner.temp }}/official-runtime-libs/jni/**
-          if-no-files-found: error
-          retention-days: 14
-); do
-            unzip -p "$APK" "$dex" >> "$RUNNER_TEMP/consumer-dex/all.dex"
+          for dex in classes.dex classes2.dex classes3.dex classes4.dex classes5.dex classes6.dex classes7.dex classes8.dex classes9.dex classes10.dex; do
+            if unzip -Z1 "$APK" | grep -Fxq "$dex"; then
+              unzip -p "$APK" "$dex" >> "$RUNNER_TEMP/consumer-dex/all.dex"
+            fi
           done
           for class in \
             'Lvn/unlimit/softether/engine/OfficialSoftEtherTestVpnService;' \
