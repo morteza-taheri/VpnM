@@ -140,7 +140,11 @@ class AndroidConnectionAdapter(
     override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol) {
         currentProtocol = protocol
         NotificationPolicy.applyNotificationPreferences(dataUtil, context)
-        val conn = candidate.payload as? VPNGateConnection ?: return
+        val conn = candidate.payload as? VPNGateConnection
+            ?: throw IllegalArgumentException(
+                "Auto Mode candidate has no valid VPNGateConnection payload " +
+                    "(host=${candidate.hostname}, ip=${candidate.ip})",
+            )
         // Publish the attempt into the app-wide tunnel state *before* touching a
         // service. Pressing Connect means CONNECTING, not CONNECTED: only the
         // stack's own "tunnel is up" signal may promote this to CONNECTED, so
@@ -806,7 +810,13 @@ class AndroidConnectionAdapter(
         val serverPort = conn.seTcpPort
         val serverName = conn.getName(!useTcp, true)
         val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
-        val serverHost = if (useDomain) conn.calculateHostName else conn.ip ?: return
+        val serverHost = if (useDomain) {
+            conn.calculateHostName.takeIf { it.isNotBlank() }
+                ?: throw IllegalArgumentException("SoftEther candidate has no usable hostname")
+        } else {
+            conn.ip?.takeIf { it.isNotBlank() }
+                ?: throw IllegalArgumentException("SoftEther candidate has no IP while domain dialing is disabled")
+        }
 
         // Stage 2F-F.28AL-AUTOCONNECT-BUG-FIX (BUG 3): plumb the user's
         // per-attempt timeout into the native connect so the parallel race is
@@ -942,7 +952,11 @@ class AndroidConnectionAdapter(
             dataUtil.setStringSetting(DataUtil.LAST_CONNECT_METHOD, "openvpn")
             dataUtil.lastVPNConnection = conn
         } catch (e: Exception) {
+            // This is a local profile/launch failure, not a remote-server timeout.
+            // Propagate it so AutoModeController records a neutral local failure,
+            // tears down safely, and advances without waiting out the tunnel deadline.
             Log.e(TAG, "OpenVPN profile build failed", e)
+            throw e
         }
     }
 
