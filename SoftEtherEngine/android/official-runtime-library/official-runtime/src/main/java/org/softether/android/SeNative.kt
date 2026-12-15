@@ -40,6 +40,17 @@ object SeNative {
     external fun nativeHashPassword(user: String, pass: String): String
     external fun nativeEncryptPassword(pass: String): String
 
+    /** Opens a fresh lock-free native cancellation window before nativeConnect. */
+    external fun nativeBeginConnectCancellationWindow()
+
+    /** Lock-free signal observed by nativeConnect at safe ownership boundaries. */
+    external fun nativeRequestConnectCancellation()
+
+    /** Best-effort JNI forwarding; the managed cancellation flag remains authoritative. */
+    fun requestConnectCancellationIfLoaded() {
+        if (nativeLibraryLoaded) runCatching { nativeRequestConnectCancellation() }
+    }
+
     /** Starts the pinned official Android VLAN/Session path; returns its native handle. */
     external fun nativeConnect(cfg: String, reuseIface: Boolean): Long
 
