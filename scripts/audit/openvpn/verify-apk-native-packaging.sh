@@ -63,6 +63,11 @@ for abi in "${ABIS[@]}"; do
     unzip -p "$APK" "$entry" > "$tmp/$abi-$lib"
     [[ -s "$tmp/$abi-$lib" ]] || fail "Empty APK entry: $entry"
     check_elf "$tmp/$abi-$lib" "$abi" "$lib"
+    baseline="vpnLib/src/main/jniLibs/$abi/$lib"
+    [[ -s "$baseline" ]] || fail "Tracked production baseline is missing: $baseline"
+    cmp -s "$baseline" "$tmp/$abi-$lib" ||
+      fail "APK payload differs from the tracked production baseline: $entry"
+    pass "$entry matches the tracked production binary byte-for-byte"
     printf '%s  %s\n' "$(sha256sum "$tmp/$abi-$lib" | awk '{print $1}')" "$entry"
   done
 
@@ -71,6 +76,11 @@ for abi in "${ABIS[@]}"; do
   unzip -p "$APK" "$assets_entry" > "$tmp/$abi-pie_openvpn"
   [[ -s "$tmp/$abi-pie_openvpn" ]] || fail "Empty APK asset: $assets_entry"
   check_elf "$tmp/$abi-pie_openvpn" "$abi" "pie_openvpn asset"
+  baseline_asset="vpnLib/src/main/assets/pie_openvpn.$abi"
+  [[ -s "$baseline_asset" ]] || fail "Tracked legacy executable asset is missing: $baseline_asset"
+  cmp -s "$baseline_asset" "$tmp/$abi-pie_openvpn" ||
+    fail "APK legacy executable asset differs from the tracked baseline: $assets_entry"
+  pass "$assets_entry matches the tracked production asset byte-for-byte"
   printf '%s  %s\n' "$(sha256sum "$tmp/$abi-pie_openvpn" | awk '{print $1}')" "$assets_entry"
 
   # The JNI bridge must export the exact symbols declared by NativeUtils.
