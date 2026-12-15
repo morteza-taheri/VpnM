@@ -529,3 +529,14 @@ Commits:
 - `850b44cbaf68426b08f82460e85088e7c8344bf7`
 
 CI is pending for these source changes. This is source-level lifecycle correction only; no physical-device test has been run.
+
+
+## SSTP: mutex release when a lazy teardown job is cancelled before first execution
+
+The previous SSTP fix published a lazy `destructionJob` before starting it, closing the concurrent-observer race. A further coroutine-lifecycle pass found a narrower remaining case: if the parent service scope is cancelled after the lazy child is created but before its body starts, the child's body-level `finally` is never entered. The controller mutex could then remain locked and `destructionJob` could remain stale.
+
+Cleanup is now attached with `Job.invokeOnCompletion` after publishing the job and before starting it. A completion handler also runs when a lazy child is cancelled before its body executes, so the matching job reference is cleared and the mutex is released in that case as well as after normal completion or an exception.
+
+Commit: `eff70d3f3d69eaac13c00520613747f2688cfb6c`.
+
+CI is pending for the latest OpenVPN and SSTP source changes.
