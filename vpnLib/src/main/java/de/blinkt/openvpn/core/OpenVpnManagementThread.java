@@ -47,7 +47,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     private final Object mSocketLifecycleLock = new Object();
     private volatile boolean mWaitingForRelease = false;
     private long mLastHoldRelease = 0;
-    private LocalSocket mServerSocketLocal;
+    private LocalSocket mServerSocketOwner;
     private int maxAccMessageSize = 1200;
 
     private volatile pauseReason lastPauseReason = pauseReason.noNetwork;
@@ -121,13 +121,13 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         // Retire socket ownership atomically with listener publication. This
         // closes the startup window where stop() could miss a listener that
         // was still being bound and had not yet been assigned to mServerSocket.
-        final LocalSocket untransferredSocket;
+        final LocalSocket managementSocketOwner;
         final LocalServerSocket serverSocket;
         final LocalSocket acceptedSocket;
         synchronized (mSocketLifecycleLock) {
             mShuttingDown = true;
-            untransferredSocket = mServerSocketLocal;
-            mServerSocketLocal = null;
+            managementSocketOwner = mServerSocketOwner;
+            mServerSocketOwner = null;
             serverSocket = mServerSocket;
             mServerSocket = null;
             acceptedSocket = mSocket;
@@ -154,7 +154,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         }
         closeSocketQuietly(acceptedSocket);
         closeServerSocketQuietly(serverSocket);
-        closeSocketQuietly(untransferredSocket);
+        closeSocketQuietly(managementSocketOwner);
         return sendCMD;
     }
 
@@ -169,13 +169,13 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                 closeSocketQuietly(localSocket);
                 return false;
             }
-            mServerSocketLocal = localSocket;
+            mServerSocketOwner = localSocket;
         }
 
         int tries = 8;
         while (tries > 0 && !localSocket.isBound()) {
             synchronized (mSocketLifecycleLock) {
-                if (mShuttingDown || mServerSocketLocal != localSocket) {
+                if (mShuttingDown || mServerSocketOwner != localSocket) {
                     closeSocketQuietly(localSocket);
                     return false;
                 }
@@ -187,7 +187,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                 tries--;
                 if (tries == 0) {
                     VpnStatus.logException("Could not bind management socket after retries", e);
-                    closeUntransferredManagementSocket(localSocket);
+                    closeManagementSocketOwner(localSocket);
                     return false;
                 }
 
@@ -196,7 +196,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                     Thread.sleep(300);
                 } catch (InterruptedException interrupted) {
                     Thread.currentThread().interrupt();
-                    closeUntransferredManagementSocket(localSocket);
+                    closeManagementSocketOwner(localSocket);
                     return false;
                 }
             }
@@ -204,24 +204,26 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
 
         if (!localSocket.isBound()) {
             VpnStatus.logError("Could not bind OpenVPN management socket");
-            closeUntransferredManagementSocket(localSocket);
+            closeManagementSocketOwner(localSocket);
             return false;
         }
 
         synchronized (mSocketLifecycleLock) {
-            if (mShuttingDown || mServerSocketLocal != localSocket) {
+            if (mShuttingDown || mServerSocketOwner != localSocket) {
                 closeSocketQuietly(localSocket);
                 return false;
             }
             try {
                 // Transfer descriptor ownership only after checking shutdown
                 // under the publication lock.
+                // LocalServerSocket(FileDescriptor) does not own or close the
+                // supplied descriptor. Retain the LocalSocket as the real owner
+                // until accept completes or shutdown retires this listener.
                 mServerSocket = new LocalServerSocket(localSocket.getFileDescriptor());
-                mServerSocketLocal = null;
                 return true;
             } catch (IOException e) {
                 VpnStatus.logException(e);
-                mServerSocketLocal = null;
+                mServerSocketOwner = null;
                 closeSocketQuietly(localSocket);
                 return false;
             }
@@ -231,12 +233,12 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
      * Closes the LocalSocket only while its descriptor has not been transferred
      * to a LocalServerSocket.
      */
-    private void closeUntransferredManagementSocket(LocalSocket expectedSocket) {
+    private void closeManagementSocketOwner(LocalSocket expectedSocket) {
         boolean shouldClose;
         synchronized (mSocketLifecycleLock) {
-            shouldClose = mServerSocketLocal == expectedSocket;
+            shouldClose = mServerSocketOwner == expectedSocket;
             if (shouldClose)
-                mServerSocketLocal = null;
+                mServerSocketOwner = null;
         }
         if (shouldClose)
             closeSocketQuietly(expectedSocket);
@@ -267,12 +269,19 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         //	mSocket.setSoTimeout(5); // Setting a timeout cannot be that bad
 
         String pendingInput = "";
+        LocalServerSocket listener = null;
+        LocalSocket listenerOwner = null;
         try {
-            // Capture the exact listener before accept. stopOpenVPN() may
-            // retire and close it concurrently, but must not redirect this
-            // runner to a replacement session's listener.
-            LocalServerSocket listener = mServerSocket;
-            if (listener == null || mShuttingDown)
+            // Capture both the listener wrapper and its actual FD owner before
+            // accept. The wrapper created from a supplied FileDescriptor does
+            // not own that descriptor.
+            synchronized (mSocketLifecycleLock) {
+                if (mShuttingDown)
+                    return;
+                listener = mServerSocket;
+                listenerOwner = mServerSocketOwner;
+            }
+            if (listener == null || listenerOwner == null)
                 return;
             LocalSocket acceptedSocket = listener.accept();
             synchronized (mSocketLifecycleLock) {
@@ -285,13 +294,13 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             InputStream instream = acceptedSocket.getInputStream();
 
 
-            // Close the exact listener accepted by this runner. stopOpenVPN()
-            // may already have retired the shared field and set mServerSocket
-            // to null; dereferencing that field here races with shutdown.
-            closeServerSocketQuietly(listener);
+            // Retire this exact listener and close its actual FD owner. A
+            // LocalServerSocket built from a supplied FileDescriptor cannot
+            // close that descriptor itself.
+            closeManagementListener(listener, listenerOwner);
 
             // Closing one of the two sockets also closes the other
-            //mServerSocketLocal.close();
+            //mServerSocketOwner.close();
             managmentCommand("version 3\n");
 
             while (true) {
@@ -325,7 +334,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             // management instance's sockets and any ancillary descriptors
             // that were received but never consumed by a PROTECTFD command.
             closeSocketQuietly(mSocket);
-            closeServerSocketQuietly(mServerSocket);
+            closeManagementListener(listener, listenerOwner);
             closePendingFileDescriptors();
         }
     }
@@ -348,6 +357,22 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         } catch (IOException ignored) {
             // The listener may already have been closed after accept().
         }
+    }
+
+    /**
+     * Retires only the listener/owner pair captured by this management runner.
+     * Closing the LocalServerSocket wrapper alone is insufficient because its
+     * FileDescriptor constructor does not own the supplied descriptor.
+     */
+    private void closeManagementListener(LocalServerSocket listener, LocalSocket owner) {
+        synchronized (mSocketLifecycleLock) {
+            if (mServerSocket == listener)
+                mServerSocket = null;
+            if (mServerSocketOwner == owner)
+                mServerSocketOwner = null;
+        }
+        closeServerSocketQuietly(listener);
+        closeSocketQuietly(owner);
     }
 
     /** Closes descriptors received over SCM_RIGHTS that OpenVPN never requested. */
