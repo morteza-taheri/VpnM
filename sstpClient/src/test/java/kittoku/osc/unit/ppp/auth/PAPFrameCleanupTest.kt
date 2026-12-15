@@ -7,13 +7,17 @@ import org.junit.Test
 class PAPFrameCleanupTest {
     @Test
     fun clearsCredentialFieldsFromParsedPapRequest() {
+        val username = byteArrayOf(0x75, 0x73, 0x65, 0x72)
+        val password = byteArrayOf(0x70, 0x77)
         val request = PAPAuthenticateRequest().also {
-            it.idFiled = byteArrayOf(0x75, 0x73, 0x65, 0x72)
-            it.passwordFiled = byteArrayOf(0x70, 0x77)
+            it.idFiled = username
+            it.passwordFiled = password
         }
 
         request.clearSensitiveData()
 
+        assertArrayEquals(byteArrayOf(0, 0, 0, 0), username)
+        assertArrayEquals(byteArrayOf(0, 0), password)
         assertEquals(0, request.idFiled.size)
         assertEquals(0, request.passwordFiled.size)
     }
