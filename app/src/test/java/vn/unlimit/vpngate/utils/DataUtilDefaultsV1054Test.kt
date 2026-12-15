@@ -83,8 +83,8 @@ class DataUtilDefaultsV1054Test {
     /**
      * BLOCK v1.0.75 PART D1 — one test per shipped default. Auto-Reconnect is
      * ON for a fresh install; the server-list interval is 24 h (daily)
-     * ([vn.unlimit.vpngate.ServerListUpdaterTest] pins that one); the attempt
-     * per-server Auto Mode budget is 8 s clamped to 8..30 ([DataUtilTimeoutRangeTest]); the
+     * ([vn.unlimit.vpngate.ServerListUpdaterTest] pins that one); the per-attempt Auto Mode timeout defaults to 8 s and is clamped to 5..30
+     * ([DataUtilTimeoutRangeTest]); the
      * emergency default source is pinned by [vn.unlimit.vpngate.db.EmergencyDefaultSeedTest].
      */
     @Test
