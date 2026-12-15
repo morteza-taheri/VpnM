@@ -400,3 +400,13 @@ A native-side cancellation primitive or a proven bounded native-connect timeout 
 The GitHub Actions run `49488454725` was inspected: its `build-pro` job completed successfully, including socket-protector lifecycle tests, native DNS callback-gate tests, network-scoped DNS tests, unit tests, split-routing/SoftEther tests, instrumentation APK compilation, and Debug/Release APK assembly. This run is a baseline result for the commit it tested; it does not certify the service changes above.
 
 The service changes are committed on `feature/softether-native-engine`. A fresh CI run for the resulting source revision and deterministic tests for callback ordering plus destroy-during-connect / destroy-during-TUN-attach are still required. No live server/device packet-flow test has been run. No production service wiring, engine switch, or merge to `main` has occurred.
+
+## 21. Sticky cancellation at the Android owner boundary — 2026-12-15
+
+A further startup race was found during the post-CI source review. `OfficialSoftEtherAndroidSessionOwner.start()` called `nativeSession.prepareForStart()`, which resets the native cancellation flag. A stop/revoke/destroy signal arriving after the owner was published but immediately before this reset could therefore be erased, allowing startup to enter JNI despite the earlier cancellation request.
+
+Correction: the owner now keeps a per-instance sticky `AtomicBoolean` cancellation flag. `requestCancellation()` sets this flag before forwarding the non-blocking signal to the native adapter. `start()` checks it both before and immediately after `prepareForStart()`. This closes the cancellation-before-reset window; a cancellation arriving after the second check is still forwarded to the native adapter and is observed by its pre-JNI guard or subsequent cancellation checks.
+
+An owner instance is intentionally not restartable after cancellation. A retry must construct a fresh owner/session lifecycle rather than clearing a cancellation signal on an object whose teardown may already be queued.
+
+Validation: this source correction is committed as `1a4d22776e1310b19e6d877ef10e7abad3c34dc5`. The API 24 probe (`49495011449`), API 29 probe (`49495011360`), and dual-API JNI build (`49495011315`) all completed successfully for the preceding service revision. They do **not** validate this new owner change. A fresh Android CI run and a deterministic regression test for cancellation immediately before/during `prepareForStart()` remain required. No production wiring or `main` merge has occurred.
