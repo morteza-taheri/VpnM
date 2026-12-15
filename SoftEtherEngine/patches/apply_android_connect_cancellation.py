@@ -186,7 +186,6 @@ Java_org_softether_android_SeNative_nativeConnect""",
 		VLanAndroidFree(v);
 		ReleaseSession(s);
 		CiFreeAccount(acc);
-		v->Account = NULL;
 		return 0;
 	}
 
