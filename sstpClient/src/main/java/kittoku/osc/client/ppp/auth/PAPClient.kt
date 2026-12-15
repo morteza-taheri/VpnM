@@ -14,6 +14,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 
+internal fun canProcessPapAuthenticationFrame(authenticationComplete: Boolean): Boolean =
+    !authenticationComplete
+
 internal class PAPClient(private val bridge: SharedBridge) {
     internal val mailbox = Channel<PAPFrame>(Channel.BUFFERED)
     private var jobAuth: Job? = null
@@ -21,22 +24,25 @@ internal class PAPClient(private val bridge: SharedBridge) {
     internal fun launchJobAuth() {
         jobAuth = bridge.service.scope.launch(bridge.handler) {
             val currentID = bridge.allocateNewFrameID()
+            var isAuthenticationComplete = false
 
             sendPAPRequest(currentID)
 
             while (isActive) {
                 val received = mailbox.receive()
-
+                if (!canProcessPapAuthenticationFrame(isAuthenticationComplete)) continue
                 if (received.id != currentID) continue
 
                 when (received.code) {
                     PAP_CODE_AUTHENTICATE_ACK -> {
+                        isAuthenticationComplete = true
                         bridge.controlMailbox.send(
                             ControlMessage(Where.PAP, Result.PROCEEDED)
                         )
                     }
 
                     PAP_CODE_AUTHENTICATE_NAK -> {
+                        isAuthenticationComplete = true
                         bridge.controlMailbox.send(
                             ControlMessage(Where.PAP, Result.ERR_AUTHENTICATION_FAILED)
                         )
