@@ -12,6 +12,14 @@ Review the Auto Mode state machine, Android connection adapter, candidate/protoc
 
 ## Initial findings
 
+### AM-006 — Disabling Auto-Reconnect while offline did not revoke an armed retry
+- Severity: MEDIUM-HIGH
+- File: `app/src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt`
+- Area: `scheduleNetworkRetry()`.
+- Evidence: the setting was checked only when the retry was first armed. If the user disabled Auto-Reconnect during the offline wait and connectivity later returned, the already-running retry could still dial.
+- Remediation: re-read the live setting on every retry poll and again inside the atomic retry-admission lock. Added a JVM test that arms a retry, disables the setting while offline, restores connectivity, and asserts that no server is dialled.
+
+
 ### AM-005 — Old run can arm a retry using a post-stop epoch
 - Severity: HIGH
 - File: `app/src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt`
@@ -69,8 +77,8 @@ Review the Auto Mode state machine, Android connection adapter, candidate/protoc
 
 - Branch creation: complete.
 - Static review: in progress.
-- Code changes: adapter remediation `a2ad96dc760b8157e457a0d2b1453098fde51a9c`; atomic retry admission `4a347f616ef28b601f683357f9bb90080d947ad3`; originating-epoch propagation `b13e160ff1f3efee362b1d51429c32b3583b50b7`.
-- Regression guards committed in `3563ce4de3ddb9a0ff9a382a5470e1ead30dc6b7`, `72c51047ce8d17a714aeb2427e5baa42e3821401`, and `a13b096989a287898189fd12f5c83db861017bf0`.
+- Code changes: adapter remediation `a2ad96dc760b8157e457a0d2b1453098fde51a9c`; atomic retry admission `4a347f616ef28b601f683357f9bb90080d947ad3`; originating-epoch propagation `b13e160ff1f3efee362b1d51429c32b3583b50b7`; live Auto-Reconnect revocation `a6872ddaa78b641d5d4cf20e971c7f6488baeb1a`.
+- Regression guards committed in `3563ce4de3ddb9a0ff9a382a5470e1ead30dc6b7`, `72c51047ce8d17a714aeb2427e5baa42e3821401`, `a13b096989a287898189fd12f5c83db861017bf0`, and `7c7ac66b2904524e4e9dc16f97a2c43ec03847c4`.
 - Android CI for the latest commit: queued/pending at time of this report; the prior run was cancelled when the follow-up commit arrived.
 - Automated tests: not yet confirmed passing.
 - Physical device tests: not run.
@@ -117,3 +125,9 @@ Commit `a13b096989a287898189fd12f5c83db861017bf0` adds a regression source-contr
 The new tests still need execution in CI; source-contract assertions do not prove all thread interleavings.
 
 The session-epoch remediation was further tightened in `567731641c4ff37e64991b4e0a1af76d2dff3f9c`: `stopForNetworkLoss()` now publishes `ERROR_NO_NETWORK` and clears the run slot under `transitionLock`, so a user stop cannot be overwritten by a late terminal-state update after the epoch check. Commit `1a15ae680cd937f04927f5e91b15e82bd9dc263b` adds a regression source-contract check for this atomic publication.
+
+## Fourth remediation — live Auto-Reconnect preference
+
+Commit `a6872ddaa78b641d5d4cf20e971c7f6488baeb1a` re-reads the Auto-Reconnect preference during the offline wait and checks it again at atomic retry admission. Disabling the feature while waiting now revokes the already-armed retry.
+
+Commit `7c7ac66b2904524e4e9dc16f97a2c43ec03847c4` adds a behavioral JVM test that changes the preference while offline, restores connectivity, and verifies that no server is dialled.
