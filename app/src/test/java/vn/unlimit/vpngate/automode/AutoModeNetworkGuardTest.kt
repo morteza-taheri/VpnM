@@ -35,6 +35,7 @@ class AutoModeNetworkGuardTest {
         val logs = mutableListOf<String>()
         val connects = mutableListOf<Pair<String?, AutoModeProtocol>>()
         val failing = mutableSetOf<String>()
+        var throwOnProtocol: AutoModeProtocol? = null
 
         /** Fired with the running connect count, so a test can flip state mid-run. */
         var onConnect: ((Int) -> Unit)? = null
@@ -43,6 +44,7 @@ class AutoModeNetworkGuardTest {
             connects += candidate.hostname to protocol
             logs += "connect:${candidate.hostname}"
             onConnect?.invoke(connects.size)
+            if (protocol == throwOnProtocol) throw IllegalStateException("synthetic local launch failure")
         }
 
         override suspend fun disconnect() {
@@ -153,6 +155,42 @@ class AutoModeNetworkGuardTest {
             "the run must say why it stopped: ${adapter.logs}",
             adapter.logs.any { it.contains("No network available; stopping before any attempt") },
         )
+    }
+
+    // A local exception advances to the next protocol. That transition must
+    // still honour a physical network loss detected after the failed dial.
+    @Test
+    fun networkLossAfterConnectExceptionStopsBeforeNextProtocol() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val adapter = RecordingAdapter()
+        adapter.throwOnProtocol = AutoModeProtocol.SOFTETHER_UDP
+        var online = true
+        adapter.onConnect = { online = false }
+        val candidate = server("s1")
+        val c = AutoModeController(
+            scope = scope,
+            adapter = adapter,
+            protocolPriorityProvider = {
+                listOf(AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_TCP)
+            },
+            serverProvider = { listOf(candidate) },
+            attemptTimeoutMsProvider = { 300L },
+            isNetworkAvailable = { online },
+            wedgeTracker = WedgeTracker(),
+        )
+
+        c.start()
+        val terminal = c.awaitTerminal()
+
+        assertTrue("expected no-network terminal, got $terminal", terminal is AutoModeState.Error)
+        assertEquals(AutoModeController.ERROR_NO_NETWORK, (terminal as AutoModeState.Error).message)
+        assertEquals(
+            "the second protocol must not be dialled after the first throws while offline",
+            listOf(AutoModeProtocol.SOFTETHER_UDP),
+            adapter.connects.map { it.second },
+        )
+        assertEquals("local exception + network loss must not wedge the server", 0, c.wedgeCountFor(candidate))
+        scope.cancel()
     }
 
     // ── T-NEW-39b ────────────────────────────────────────────────────────────
