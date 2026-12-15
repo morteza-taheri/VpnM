@@ -296,4 +296,26 @@ class AutoModeNetworkGuardTest {
         )
     }
 
+    @Test
+    fun networkLossTerminalPublicationMustBeAtomicWithUserStop() {
+        val sourceFile = java.io.File(
+            "src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt",
+        )
+        assertTrue("AutoModeController.kt must be readable from the app module test CWD", sourceFile.exists())
+        val source = sourceFile.readText()
+        val lossHandlerStart = source.indexOf("private suspend fun stopForNetworkLoss")
+        val retryAdmissionStart = source.indexOf("private fun startNetworkRetryIfCurrent")
+        assertTrue("network-loss handler must be present", lossHandlerStart >= 0)
+        assertTrue("retry admission must follow network-loss handler", retryAdmissionStart > lossHandlerStart)
+        val lossHandler = source.substring(lossHandlerStart, retryAdmissionStart)
+
+        assertTrue(
+            "terminal state publication and job release must share transitionLock with stop()",
+            lossHandler.contains("synchronized(transitionLock)") &&
+                lossHandler.contains("sessionEpoch.get() != expectedEpoch") &&
+                lossHandler.contains("setState(AutoModeState.Error(ERROR_NO_NETWORK))") &&
+                lossHandler.contains("job = null"),
+        )
+    }
+
 }
