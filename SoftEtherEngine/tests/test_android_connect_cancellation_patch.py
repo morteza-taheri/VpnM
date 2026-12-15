@@ -94,7 +94,8 @@ class NativeConnectCancellationPatchTest(unittest.TestCase):
         start = lifecycle[lifecycle.index("override fun start(): Boolean"):]
         self.assertIn("SeNative.requestConnectCancellationIfLoaded()", request)
         self.assertIn("SeNative.nativeBeginConnectCancellationWindow()", start)
-        begin = start.index("nativeBeginConnectCancellationWindow")\n        self.assertLess(begin, start.index("if (cancellationRequested.get())", begin))
+        begin = start.index("nativeBeginConnectCancellationWindow")
+        self.assertLess(begin, start.index("if (cancellationRequested.get())", begin))
         self.assertIn("external fun nativeRequestConnectCancellation()", facade)
         self.assertIn("if (nativeLibraryLoaded) runCatching { nativeRequestConnectCancellation() }", facade)
 
