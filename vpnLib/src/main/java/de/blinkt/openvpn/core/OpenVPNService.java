@@ -692,10 +692,20 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                 VpnStatus.logWarning("Ignoring stale/missing OpenVPN Binder owner token");
                 return false;
             }
-            mIsUserDisconnect = true;
             OpenVPNManagement management = getManagement();
-            if (management != null)
-                return management.stopVPN(replaceConnection);
+            if (management != null) {
+                boolean stopRequested = management.stopVPN(replaceConnection);
+                if (stopRequested) {
+                    mIsUserDisconnect = true;
+                } else {
+                    // The management backend reports false when it could not
+                    // signal a live process. Do not leave a durable owner (or
+                    // user-disconnect flag) attached to a process that is
+                    // already absent.
+                    endVpnService(expectedOwnerToken);
+                }
+                return stopRequested;
+            }
 
             // The service may still be constructing its management channel.
             // Queue the owner-scoped stop behind startOpenVPN on the command
@@ -707,7 +717,12 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                         return;
                     OpenVPNManagement currentManagement = getManagement();
                     if (currentManagement != null) {
-                        currentManagement.stopVPN(replaceConnection);
+                        boolean stopRequested = currentManagement.stopVPN(replaceConnection);
+                        if (stopRequested) {
+                            mIsUserDisconnect = true;
+                        } else {
+                            endVpnService(expectedOwnerToken);
+                        }
                     } else {
                         endVpnService(expectedOwnerToken);
                     }
