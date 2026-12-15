@@ -21,7 +21,7 @@ class MSCHAPV2TemporarySecretWipeTest {
     }
 
     @Test
-    fun passwordBytesPasswordHashAndPasswordHashHashAreClearedAfterUse() {
+    fun passwordHashHashIsClearedAfterUse() {
         var capturedHashHash: ByteArray? = null
 
         val result = withPasswordHashHash("clientPass") { passwordHashHash ->
