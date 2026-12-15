@@ -410,8 +410,7 @@ class DataUtil(context: Context?) {
      *
      * v1.0.54 (§1.6.47) PART 2.4 (operator requirement): when **nothing** is
      * stored — a fresh install, or an upgrade that never touched the profile —
-     * the default is SoftEther TCP then SoftEther UDP, both enabled, in that
-     * order. Before this, an unset profile read as an EMPTY list, and an empty
+     * the fresh-install default is SoftEther UDP, MS-SSTP, then OpenVPN UDP. Before this, an unset profile read as an EMPTY list, and an empty
      * list is the contract for "the user disabled every protocol", so Auto
      * Connect refused to start on a fresh install. The two states are now
      * distinct:
@@ -857,8 +856,8 @@ class DataUtil(context: Context?) {
         /** Fresh-install cellular default follows the agreed three-protocol priority. */
         val DEFAULT_AUTO_PROTOCOL_PRIORITY_CELLULAR: List<AutoModeProtocol> = listOf(
             AutoModeProtocol.SOFTETHER_UDP,
-            AutoModeProtocol.OPENVPN_UDP,
             AutoModeProtocol.MS_SSTP,
+            AutoModeProtocol.OPENVPN_UDP,
         )
 
         /**
