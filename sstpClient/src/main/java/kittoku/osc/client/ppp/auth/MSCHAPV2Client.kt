@@ -206,6 +206,63 @@ internal fun <T> withPasswordHashHash(password: String, block: (ByteArray) -> T)
     }
 }
 
+internal fun calculateMSCHAPV2Hlak(masterKey: ByteArray): ByteArray {
+    require(masterKey.size == 16)
+    val magic2 = sum(
+        "4F6E2074686520636C69656E74207369",
+        "64652C20746869732069732074686520",
+        "73656E64206B65793B206F6E20746865",
+        "2073657276657220736964652C206974",
+        "20697320746865207265636569766520",
+        "6B65792E"
+    ).toHexByteArray()
+    val magic3 = sum(
+        "4F6E2074686520636C69656E74207369",
+        "64652C20746869732069732074686520",
+        "72656365697665206B65793B206F6E20",
+        "7468652073657276657220736964652C",
+        "206974206973207468652073656E6420",
+        "6B65792E"
+    ).toHexByteArray()
+    val pad1 = ByteArray(40)
+    val pad2 = ByteArray(40) { 0xF2.toByte() }
+
+    fun deriveKey(magic: ByteArray): ByteArray {
+        val digest = MessageDigest.getInstance("SHA-1")
+        digest.update(masterKey)
+        digest.update(pad1)
+        digest.update(magic)
+        digest.update(pad2)
+        val fullDigest = digest.digest()
+        return try {
+            fullDigest.copyOfRange(0, 16)
+        } finally {
+            fullDigest.fill(0)
+        }
+    }
+
+    try {
+        // RFC 3079's Magic2 is the client-side send key; Magic3 is
+        // the client-side receive key. SSTP Client HLAK preserves that order.
+        val masterSendKey = deriveKey(magic2)
+        try {
+            val masterReceiveKey = deriveKey(magic3)
+            try {
+                return masterSendKey + masterReceiveKey
+            } finally {
+                masterReceiveKey.fill(0)
+            }
+        } finally {
+            masterSendKey.fill(0)
+        }
+    } finally {
+        magic2.fill(0)
+        magic3.fill(0)
+        pad1.fill(0)
+        pad2.fill(0)
+    }
+}
+
 internal class MSCHAPV2Client(private val bridge: SharedBridge) {
     private val serverChallenge = ByteArray(16)
     private val clientChallenge = ByteArray(16)
@@ -262,51 +319,7 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
             var sendKey: ByteArray? = null
             var receiveKey: ByteArray? = null
             try {
-                val magic2 = sum(
-                    "4F6E2074686520636C69656E74207369",
-                    "64652C20746869732069732074686520",
-                    "73656E64206B65793B206F6E20746865",
-                    "2073657276657220736964652C206974",
-                    "20697320746865207265636569766520",
-                    "6B65792E"
-                ).toHexByteArray()
-                val magic3 = sum(
-                    "4F6E2074686520636C69656E74207369",
-                    "64652C20746869732069732074686520",
-                    "72656365697665206B65793B206F6E20",
-                    "7468652073657276657220736964652C",
-                    "206974206973207468652073656E6420",
-                    "6B65792E"
-                ).toHexByteArray()
-
-                val pad1 = sum(
-                    "00000000000000000000000000000000",
-                    "00000000000000000000000000000000",
-                    "0000000000000000"
-                ).toHexByteArray()
-                val pad2 = sum(
-                    "F2F2F2F2F2F2F2F2F2F2F2F2F2F2F2F2",
-                    "F2F2F2F2F2F2F2F2F2F2F2F2F2F2F2F2",
-                    "F2F2F2F2F2F2F2F2"
-                ).toHexByteArray()
-
-                val derivedSendKey = MessageDigest.getInstance("SHA-1").let { digest ->
-                    digest.update(masterKey)
-                    digest.update(pad1)
-                    digest.update(magic2)
-                    digest.update(pad2)
-                    digest.digest().copyOfRange(0, 16)
-                }
-                sendKey = derivedSendKey
-                val derivedReceiveKey = MessageDigest.getInstance("SHA-1").let { digest ->
-                    digest.update(masterKey)
-                    digest.update(pad1)
-                    digest.update(magic3)
-                    digest.update(pad2)
-                    digest.digest().copyOfRange(0, 16)
-                }
-                receiveKey = derivedReceiveKey
-                bridge.hlak = derivedSendKey + derivedReceiveKey
+                bridge.hlak = calculateMSCHAPV2Hlak(masterKey)
             } finally {
                 sendKey?.fill(0)
                 receiveKey?.fill(0)
