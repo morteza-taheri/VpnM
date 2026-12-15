@@ -231,10 +231,10 @@ class AndroidConnectionAdapter(
          */
         override fun requestDisconnect() {
             val protocol = currentProtocol ?: return
-            reportDisconnectingIfCurrentOwner(protocol)
-            if (!teardownDispatched.compareAndSet(false, true)) return
             val expectedOwnerToken = softEtherSessionOwnerToken
             val expectedSstpOwnerToken = sstpSessionOwnerToken
+            reportDisconnectingIfCurrentOwner(protocol, expectedOwnerToken, expectedSstpOwnerToken)
+            if (!teardownDispatched.compareAndSet(false, true)) return
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 dispatchDisconnectIntents(
                     protocol,
@@ -303,9 +303,12 @@ class AndroidConnectionAdapter(
         override fun requestRecoveryTeardown() {
             // This recovery hook exists specifically for an unresolved SoftEther native
             // operation. Never fan it out to the other VPN engines.
-            reportDisconnectingIfCurrentOwner(AutoModeProtocol.SOFTETHER_TCP)
-            val teardownAttemptId = SoftEtherVpnService.nextTeardownAttemptId()
             val expectedOwnerToken = softEtherSessionOwnerToken
+            reportDisconnectingIfCurrentOwner(
+                AutoModeProtocol.SOFTETHER_TCP,
+                expectedSoftEtherOwnerToken = expectedOwnerToken,
+            )
+            val teardownAttemptId = SoftEtherVpnService.nextTeardownAttemptId()
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 dispatchDisconnectIntents(
                     AutoModeProtocol.SOFTETHER_TCP,
@@ -317,7 +320,19 @@ class AndroidConnectionAdapter(
 
         private val teardownDispatched = java.util.concurrent.atomic.AtomicBoolean(false)
 
-        private fun reportDisconnectingIfCurrentOwner(protocol: AutoModeProtocol) {
+        private fun reportDisconnectingIfCurrentOwner(
+            protocol: AutoModeProtocol,
+            expectedSoftEtherOwnerToken: String? = softEtherSessionOwnerToken,
+            expectedSstpOwnerToken: String? = sstpSessionOwnerToken,
+        ) {
+            val targets = disconnectTargetsFor(protocol)
+            if (AutoModeDisconnectTarget.SOFTETHER in targets &&
+                SoftEtherVpnService.getPersistedSessionOwnerToken(context) != expectedSoftEtherOwnerToken
+            ) return
+            if (AutoModeDisconnectTarget.SSTP in targets &&
+                SstpVpnService.getPersistedSessionOwnerToken(context) != expectedSstpOwnerToken
+            ) return
+
             val trackedProtocol = GlobalVpnTracker.vpnState.value.protocol
             if (shouldPublishDisconnectingFor(protocol, trackedProtocol)) {
                 GlobalVpnTracker.reportDisconnecting()
@@ -326,13 +341,11 @@ class AndroidConnectionAdapter(
 
         override suspend fun disconnect() {
             val protocol = currentProtocol ?: return
-            // Mark the teardown first so anything asking "is a connection in
-            // flight?" during the gap sees DISCONNECTING rather than a stale
-            // CONNECTED. The services' own callbacks finish the job by moving the
-            // state to DISCONNECTED.
-            reportDisconnectingIfCurrentOwner(protocol)
             val expectedOwnerToken = softEtherSessionOwnerToken
             val expectedSstpOwnerToken = sstpSessionOwnerToken
+            // Do not mutate tracker state for a stale attempt whose engine owner
+            // has already changed. The service repeats the authoritative check.
+            reportDisconnectingIfCurrentOwner(protocol, expectedOwnerToken, expectedSstpOwnerToken)
 
             // SoftEther owns the process-wide native lifetime registry and has a
             // correlated teardown-completion signal. Other engines have their own
