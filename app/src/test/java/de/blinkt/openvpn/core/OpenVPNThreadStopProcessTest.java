@@ -78,6 +78,22 @@ public class OpenVPNThreadStopProcessTest {
     }
 
     @Test
+    public void stopBeforeProcessPublicationUnblocksStdinWaiter() {
+        OpenVPNThread runner = new OpenVPNThread(null, new String[0], "", "");
+        runner.stopProcess();
+
+        try {
+            runner.getOpenVPNStdin();
+            fail("Expected stop request to cancel the pending stdin hand-off");
+        } catch (ExecutionException expected) {
+            assertTrue(expected.getCause() instanceof CancellationException);
+        } catch (InterruptedException unexpected) {
+            Thread.currentThread().interrupt();
+            fail("Unexpected interruption");
+        }
+    }
+
+    @Test
     public void failedNativeProcessStartupCompletesStdinFutureExceptionally() {
         OpenVPNThread.StdinFuture future =
                 new OpenVPNThread.StdinFuture(ByteArrayOutputStream::new);
