@@ -2758,13 +2758,10 @@ val sstp = AutoModeCandidate(
      * T-NEW-1 (D-1): the documented default, the Settings default and the
      * pure-JVM fallback all agree on one figure.
      *
-     * Before v1.0.31 three figures described this one setting — 25 s in
-     * `DEFAULT_ATTEMPT_TIMEOUT_MS`, 8 s in `DataUtil`, 5 s in the spec — and
-     * nothing pinned any of them, so the drift was invisible to CI. This pins
-     * the two that are reachable from the JVM; the spec figure is asserted by
-     * §6.7 R5 / §6.8 themselves. (v1.0.46: the *range floor* moved 5 → 8;
-     * v1.0.52: the *default* moved 12 → 8; **v1.0.70 (REQ-TIMEOUT-001):
-     * default 8 s, range 5..30**.)
+     * The approved contract is 8 s on a fresh install, with a 5..30 s
+     * supported range. This pins the controller fallback and DataUtil's
+     * stored-preference fallback to the same value, so they cannot drift
+     * independently again.
      */
     @Test
     fun defaultAttemptTimeoutMatchesTheSettingsDefault() {
@@ -2784,8 +2781,8 @@ val sstp = AutoModeCandidate(
             dataUtil.contains(".coerceIn(5, 30)"),
         )
         assertFalse(
-            "the stale 8 s default must not survive in DataUtil: $dataUtil",
-            dataUtil.contains("SETTING_AUTO_MODE_TIMEOUT_SECONDS, 8)"),
+            "the obsolete 12 s fallback must not survive in DataUtil: $dataUtil",
+            dataUtil.contains("SETTING_AUTO_MODE_TIMEOUT_SECONDS, 12)"),
         )
     }
 
