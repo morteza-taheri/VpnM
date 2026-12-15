@@ -337,18 +337,19 @@ class AndroidConnectionAdapter(
             expectedOpenVpnOwnerToken: String? = openVpnSessionOwnerToken,
         ) {
             val targets = disconnectTargetsFor(protocol)
-            if (AutoModeDisconnectTarget.SOFTETHER in targets &&
-                (expectedSoftEtherOwnerToken.isNullOrBlank() ||
-                    SoftEtherVpnService.getPersistedSessionOwnerToken(context) != expectedSoftEtherOwnerToken)
-            ) return
-            if (AutoModeDisconnectTarget.SSTP in targets &&
-                (expectedSstpOwnerToken.isNullOrBlank() ||
-                    SstpVpnService.getPersistedSessionOwnerToken(context) != expectedSstpOwnerToken)
-            ) return
-            if (AutoModeDisconnectTarget.OPENVPN in targets &&
-                (expectedOpenVpnOwnerToken.isNullOrBlank() ||
-                    OpenVPNService.getPersistedSessionOwnerToken(context) != expectedOpenVpnOwnerToken)
-            ) return
+            if (targets.any {
+                    it == AutoModeDisconnectTarget.SOFTETHER ||
+                        it == AutoModeDisconnectTarget.SSTP ||
+                        it == AutoModeDisconnectTarget.OPENVPN
+                }
+            ) {
+                // These engines validate the exact owner token inside their service.
+                // Do not optimistically mutate GlobalVpnTracker here: a replacement
+                // could be admitted between a SharedPreferences pre-check and service
+                // receipt, making a stale request appear to disconnect the new owner.
+                // The accepted service teardown publishes its own terminal state.
+                return
+            }
 
             val trackedProtocol = GlobalVpnTracker.vpnState.value.protocol
             if (shouldPublishDisconnectingFor(protocol, trackedProtocol)) {
