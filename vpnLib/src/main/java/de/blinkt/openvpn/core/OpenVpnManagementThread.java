@@ -319,7 +319,12 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                 try {
                     fds = acceptedSocket.getAncillaryFileDescriptors();
                 } catch (IOException e) {
-                    VpnStatus.logException("Error reading fds from socket", e);
+                    // Losing ancillary data makes the FIFO association between
+                    // PROTECTFD requests and received descriptors unknowable.
+                    // Do not continue the management stream in a desynchronized state.
+                    VpnStatus.logException("Could not receive management descriptors; stopping session", e);
+                    stopOpenVPN();
+                    return;
                 }
                 if (fds != null && !enqueueAncillaryFileDescriptors(fds)) {
                     VpnStatus.logError("OpenVPN exceeded the pending management descriptor limit; stopping this session");
