@@ -297,3 +297,11 @@ A further source-level pass established an important constraint for the SoftEthe
 This admission rule is especially important for SoftEther because `startVpn()` has multiple early refusal paths and an independent process-wide native-slot lease. It also applies conceptually to OpenVPN and SSTP: the owner must become current at the accepted session transition, not merely when an Intent is received.
 
 **Implementation status:** design and entry-point audit only; no service has yet been changed to enforce owner tokens. AM-015 remains **FOUND, NOT FIXED**. The next source change should begin with a pure, deterministic owner-state policy and service-level tests for accept/refuse/compare-and-clear, then integrate each engine without weakening its existing admission or native-lifecycle gates.
+
+### AM-015 — SoftEther owner-policy seam added; runtime wiring still open
+
+- Added `SoftEtherSessionOwnerPolicy` as a pure JVM-testable policy separate from the existing lifecycle generation and teardown-attempt IDs.
+- The policy rejects missing/blank/mismatched expected owners, installs a new owner only when the caller reports successful admission, and compare-and-clears so late cleanup for session N cannot erase session N+1.
+- Added six JVM tests covering rejected admission, blank tokens, exact-owner matching, stale cleanup, idempotent matching cleanup, and restoration of a persisted owner value.
+- Commits: policy `177862c95c53e573f5f8242cf7381fc0b3aa6341`; tests `901d3920987313fecd7347cd5fba8a5d898ec023`.
+- **Important limitation:** this is only the policy seam. `SoftEtherVpnService`, Auto Mode adapter, manual Activity path, notification PendingIntent, and durable SharedPreferences integration have not yet been wired to it. Therefore AM-015 remains **FOUND, NOT FIXED**; no destructive command is yet protected by this new policy. The tests do not establish service integration or Android lifecycle correctness.
