@@ -293,6 +293,46 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         return false;
     }
 
+    /**
+     * Stop or retire only the session currently owning the service. Must be called
+     * with mSessionOwnerLock held.
+     */
+    private boolean stopOwnedSessionLocked(boolean replaceConnection, String expectedOwnerToken) {
+        if (mSessionOwnerPolicy == null || !mSessionOwnerPolicy.owns(expectedOwnerToken)) {
+            VpnStatus.logWarning("Ignoring stale/missing OpenVPN stop owner token");
+            return false;
+        }
+
+        OpenVPNManagement management = getManagement();
+        boolean stopRequested = management != null && management.stopVPN(replaceConnection);
+        if (stopRequested) {
+            mIsUserDisconnect = true;
+            return true;
+        }
+
+        // Management exists before its LocalSocket client connects. In that interval
+        // managmentCommand() returns false even though the OpenVPN subprocess may be
+        // starting or running. A false management write is not proof that it is absent.
+        Thread processThread;
+        synchronized (mProcessLock) {
+            processThread = mProcessThread;
+        }
+        if (processThread != null && processThread.isAlive()) {
+            Runnable process = mOpenVPNThread;
+            if (process instanceof OpenVPNThread) {
+                ((OpenVPNThread) process).stopProcess();
+                mIsUserDisconnect = true;
+                VpnStatus.logWarning("Management channel not ready; stopped the owning OpenVPN 2 process directly");
+                return true;
+            }
+            VpnStatus.logWarning("Management stop was not confirmed while the OpenVPN process thread is alive; retaining session ownership");
+            return false;
+        }
+
+        endVpnService(expectedOwnerToken);
+        return false;
+    }
+
     public boolean stopVPNForSession(boolean replaceConnection, String expectedOwnerToken) throws RemoteException {
         synchronized (mSessionOwnerLock) {
             if (mSessionOwnerPolicy == null || !mSessionOwnerPolicy.owns(expectedOwnerToken)) {
@@ -302,9 +342,6 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             if (getManagement() != null) {
                 return stopOwnedSessionLocked(replaceConnection, expectedOwnerToken);
             }
-
-            // The service may still be constructing its management channel. Queue the
-            // owner-scoped stop behind startOpenVPN on the command thread.
             mCommandHandler.post(() -> {
                 synchronized (mSessionOwnerLock) {
                     if (mSessionOwnerPolicy == null || !mSessionOwnerPolicy.owns(expectedOwnerToken))
@@ -628,6 +665,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
 
             synchronized (mProcessLock) {
                 mOpenVPNThread = processThread;
+                mOpenVPNThread = processThread;
                 mProcessThread = new Thread(processThread, "OpenVPNProcessThread");
                 mProcessThread.start();
             }
@@ -682,12 +720,8 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             if (mProcessThread != null) {
                 if (mOpenVPNThread instanceof OpenVPNThread) {
                     // Interrupt alone cannot unblock Process.getInputStream().readLine().
-                    // Destroy the exact old subprocess as well, especially when its
-                    // management socket was not ready to accept SIGINT.
                     ((OpenVPNThread) mOpenVPNThread).stopProcess();
                 } else if (mProcessThread.isAlive()) {
-                    // The reflection-loaded OpenVPN 3 runner is not present here; do
-                    // not claim its native stop was confirmed from a Java interrupt.
                     VpnStatus.logWarning("Force-stop requested for optional OpenVPN backend; process termination is not directly verifiable");
                 }
                 mProcessThread.interrupt();
