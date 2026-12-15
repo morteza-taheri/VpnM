@@ -1106,3 +1106,45 @@ A source-level review covered `IPTerminal`, `OutgoingManager`, `IncomingManager`
 **Decision:** no confirmed source defect was found in this pass. Buffer sizing and current caller ranges are consistent; teardown has explicit descriptor closure and join ordering; route expansion is bounded. The remaining uncertainties depend on Android runtime behavior or user-selected split-route policy and must be tested rather than guessed.
 
 **Validation status:** branch-head commit `9cee86db82d6c372a092a0e7a3ff9b1807721513` passed CI run `49544720900`. The `build-pro` job completed successfully, including unit tests, SSTP/Split-routing/SoftEther tests, app and SoftEther instrumentation-test compilation, Pro Debug APK assembly, ARM64-compatible Debug APK assembly, and signed ARM64 Pro Release APK build. This source review does not imply that a physical device or a live SSTP server was tested.
+
+
+
+## Thirtieth-pass network failure, physical-network binding and reconnect recovery review (2026-12-15)
+
+### Reviewed: bootstrap network selection, DNS/DoH cancellation, socket binding, loss callbacks, reconnect generation and teardown
+
+A source-level review covered `SstpVpnService`, `SstpNetworkResolver`, `NetworkRecoveryPolicy`, `NetworkObserver`, `SSLTerminal`, `Controller`, and `NetworkRecoveryPolicyTest`.
+
+**Bootstrap and network-selection findings**
+- Bootstrap chooses an eligible Android `Network` with both INTERNET and NOT_VPN capabilities, preferring the active physical network. Resolution is performed through that exact `Network`; there is no process-default DNS/HTTP fallback.
+- A DNS/DoH lookup is bounded by an absolute eight-second request deadline, bounded response size, per-operation timeouts, and coroutine cancellation. Cancellation disconnects the active HTTP connection and is rethrown rather than converted into an ordinary DNS miss.
+- Before publishing a bootstrap result, the service rechecks that the selected network still exists and remains eligible. If it became ineligible during resolution, the selection is retried once; a stale result is not installed.
+- If a selected network remains eligible but name resolution returns no usable address, the service currently proceeds with an empty resolved target. `SSLTerminal` then rejects an unresolved hostname rather than falling back to the process default. The ordinary controller failure/reconnect policy handles that failure; this is fail-closed, not a DNS-leak fallback.
+
+**Transport binding and TLS findings**
+- `SSLTerminal` requires a service-selected physical network and a resolved dial target (unless the configured transport host is already an IP literal).
+- The TCP socket is registered with its owner before setup, bound to the exact network used for bootstrap resolution, and protected with `VpnService.protect()` before connect. A failed bind or protect operation closes/fails the attempt rather than silently moving it to another network.
+- TCP connect, TLS handshake/read, proxy/SSTP HTTP setup and the overall setup path have bounded timeouts. Socket closure is used to interrupt setup during teardown; `closeAndJoin()` waits for the setup coroutine to observe closure.
+- The original configured hostname remains the TLS peer identity for SNI/hostname verification even when the transport socket dials a resolved IP.
+
+**Loss detection and recovery findings**
+- The service registers a physical-network callback filtered to INTERNET + NOT_VPN. It reacts to loss of the exact bootstrap network and to that network losing either required capability; unrelated network loss is ignored.
+- Recovery is requested only after the current session has established a tunnel, and duplicate requests are coalesced with an atomic pending flag. This prevents a bootstrap-time failure from being misclassified as a dropped established tunnel.
+- Recovery uses the existing controller teardown path. The controller stops the observer and orchestration, cancels data-plane workers, closes TLS/TUN resources, and only then schedules the generation-bound reconnect when retry policy permits.
+- Reconnect reselects a physical network and resolves again. The old resolved IP/network are cleared before bootstrap, and generation checks prevent an old teardown/retry from replacing a newer user-requested session.
+- Explicit user disconnect and a new CONNECT request retain precedence over a pending recovery: the former does not request reconnect, while the latter advances the session generation and cancels stale work.
+- The recovery callback is unregistered during service destruction. Network-observer callbacks are serialized with observer close and cannot publish stale status after closure.
+
+**Regression coverage inspected**
+- `NetworkRecoveryPolicyTest` covers unrelated network loss, loss before tunnel establishment, duplicate-recovery coalescing, selected-network loss after establishment, reconnect-enabled/disabled behavior, first-dial failure behavior, and safe exception-trace formatting.
+- `SstpNetworkResolverPolicyTest` covers resolver policy and bounded timeout calculations. The service/network callback and actual Android socket-binding behavior are not exercised by these pure JVM tests.
+
+**Decision:** no confirmed source defect was established in this pass; no speculative source change was made. The selected-network binding, fail-closed DNS behavior, duplicate recovery suppression, and generation-bound reconnect flow are consistent in the reviewed call chain.
+
+**Remaining validation gates**
+1. Add Android instrumentation coverage for Wi-Fi loss with cellular fallback, cellular loss with Wi-Fi fallback, capability loss while the network object remains present, and rapid Wi-Fi/mobile transitions.
+2. Verify on API 24–25 and current Android that a socket bound to the selected `Network` and protected by `VpnService` remains outside any pre-existing VPN and that teardown interrupts blocked TLS/socket I/O.
+3. Verify rapid repeated loss/available events while a reconnect is already queued, including explicit user disconnect or a new manual CONNECT during teardown. Confirm exactly one retry owner and no stale controller can stop the replacement session.
+4. Run real SSTP endpoint tests across Wi-Fi/mobile handover, proxy/no-proxy, IPv4-only/dual-stack and split-routing configurations. CI/JVM tests cannot establish these runtime properties.
+
+**Validation status:** source and tests were inspected on `audit/sstp-module-wiring`. CI run `49548173622` for commit `0698e0dab574ac9a2c3202e06eb79018c01e95ce` was still in progress at the time of this review; this pass is not marked CI-verified. No physical-device or live-server test is implied.
