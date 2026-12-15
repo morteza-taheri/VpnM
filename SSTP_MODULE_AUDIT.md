@@ -805,10 +805,10 @@ The settings validator previously accepted every configured PPP MTU in the gener
 
 ### Fixed: received PPP DATA frames were not bounded by the negotiated local MRU
 
-`IncomingManager` used a fixed receive-buffer ceiling based on `MAX_MRU`, but did not enforce the MRU value negotiated through the local LCP Configure-Request. After the peer NAKed the requested MRU and `LCPClient` reduced `bridge.currentMRU`, a peer could still send PPP DATA frames larger than the negotiated Information-field limit (up to the larger aggregate receive-buffer bound).
+`IncomingManager` used a fixed receive-buffer ceiling based on `MAX_MRU`, but did not enforce the MRU value negotiated through the local LCP Configure-Request. After the peer NAKed the requested MRU and `LCPClient` reduced `bridge.currentMRU`, a peer could still send PPP DATA frames larger than the applicable receive ceiling (up to the larger aggregate receive-buffer bound). RFC 1661 §6.1 also requires an implementation to keep receiving at least the default 1500-octet Information field even when it requests a smaller MRU.
 
-**Change:** added `isWithinNegotiatedPppMru(frameSize, negotiatedMru)` and apply it to every SSTP DATA frame before dispatching PPP control or IP payloads. The eight-byte SSTP/PPP prefix is excluded from the Information-field count. Oversized frames now fail with `ERR_INVALID_PACKET_SIZE` before parser dispatch or TUN writes.
+**Change:** added `isWithinNegotiatedPppMru(frameSize, negotiatedMru)` and apply it to every SSTP DATA frame before dispatching PPP control or IP payloads. The eight-byte SSTP/PPP prefix is excluded from the Information-field count. The enforced ceiling is `max(1500, negotiated local MRU)`, preserving the RFC 1661 receive floor while respecting larger negotiated values. Oversized frames now fail with `ERR_INVALID_PACKET_SIZE` before parser dispatch or TUN writes.
 
-**Regression coverage:** `IPPacketValidationTest` now checks the exact negotiated-MRU boundary, one byte over, an undersized frame, and an invalid negative MRU.
+**Regression coverage:** `IPPacketValidationTest` checks the mandatory 1500-byte floor when the configured MRU is lower, one byte over that floor, a larger negotiated MRU, an undersized frame, and an invalid negative MRU.
 
 **Validation status:** source and test changes are committed. The current Android CI result must be checked against the final branch tree; a prior run on an earlier commit does not verify this addition.
