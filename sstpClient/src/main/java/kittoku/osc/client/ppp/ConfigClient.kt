@@ -33,6 +33,38 @@ internal fun shouldIgnoreClientConfigureResponse(
 internal fun areConfigureAckOptionsIdentical(requestOptions: ByteArray, ackOptions: ByteArray): Boolean =
     requestOptions.contentEquals(ackOptions)
 
+private fun splitConfigureOptions(options: ByteArray): List<ByteArray>? {
+    val parsed = mutableListOf<ByteArray>()
+    var offset = 0
+    while (offset < options.size) {
+        if (options.size - offset < 2) return null
+        val length = options[offset + 1].toInt() and 0xFF
+        if (length < 2 || length > options.size - offset) return null
+        parsed += options.copyOfRange(offset, offset + length)
+        offset += length
+    }
+    return parsed
+}
+
+/** A Configure-Nak may only propose options present in our outstanding request. */
+internal fun areConfigureNakOptionsSubset(requestOptions: ByteArray, nakOptions: ByteArray): Boolean {
+    if (nakOptions.isEmpty()) return false
+    val requested = splitConfigureOptions(requestOptions) ?: return false
+    val proposed = splitConfigureOptions(nakOptions) ?: return false
+    val requestedTypes = requested.map { it[0] }.toSet()
+    return proposed.isNotEmpty() && proposed.all { it[0] in requestedTypes }
+}
+
+/** Configure-Reject must echo exact option bytes that appeared in our request. */
+internal fun areConfigureRejectOptionsSubset(requestOptions: ByteArray, rejectOptions: ByteArray): Boolean {
+    if (rejectOptions.isEmpty()) return false
+    val requested = splitConfigureOptions(requestOptions) ?: return false
+    val rejected = splitConfigureOptions(rejectOptions) ?: return false
+    return rejected.isNotEmpty() && rejected.all { rejectedOption ->
+        requested.any { it.contentEquals(rejectedOption) }
+    }
+}
+
 
 internal abstract class ConfigClient<T: Frame>(private val where: Where, protected val bridge: SharedBridge) {
     internal val mailbox = Channel<T>(Channel.BUFFERED)
@@ -141,11 +173,23 @@ internal abstract class ConfigClient<T: Frame>(private val where: Where, protect
                         }
 
                         LCP_CODE_CONFIGURE_NAK -> {
+                            val nakOptions = received.toByteBuffer().let { frame ->
+                                frame.array().copyOfRange(12, frame.limit())
+                            }
+                            if (!areConfigureNakOptionsSubset(outstandingRequestOptions, nakOptions)) {
+                                continue
+                            }
                             tryAcceptClientNak(received)
                             if (!sendClientRequest()) return@launch
                         }
 
                         LCP_CODE_CONFIGURE_REJECT -> {
+                            val rejectOptions = received.toByteBuffer().let { frame ->
+                                frame.array().copyOfRange(12, frame.limit())
+                            }
+                            if (!areConfigureRejectOptionsSubset(outstandingRequestOptions, rejectOptions)) {
+                                continue
+                            }
                             tryAcceptClientReject(received)
                             if (!sendClientRequest()) return@launch
                         }
