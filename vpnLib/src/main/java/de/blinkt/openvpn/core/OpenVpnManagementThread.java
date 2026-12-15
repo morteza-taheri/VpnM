@@ -248,6 +248,11 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
      * @return true if command have been sent
      */
     public synchronized boolean managmentCommand(String cmd) {
+        // stopOpenVPN() publishes shutdown before acquiring this monitor to
+        // send SIGINT. Reject every ordinary command that starts after that
+        // publication; the stop path writes SIGINT directly under this monitor.
+        if (mShuttingDown)
+            return false;
         try {
             LocalSocket socket = mSocket;
             if (socket != null) {
