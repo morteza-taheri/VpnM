@@ -549,7 +549,8 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
                 calls.toList()
             )
             assertTrue(coordinator.stop())
-            assertEquals(OfficialSoftEtherLifecycleState.STOPPED, coordinator.state)
+            // A fully cleaned failed start remains FAILED (and retryable); stop is idempotent.
+            assertEquals(OfficialSoftEtherLifecycleState.FAILED, coordinator.state)
         } finally {
             allowNativeStartToReturn.countDown()
             pool.shutdownNow()
