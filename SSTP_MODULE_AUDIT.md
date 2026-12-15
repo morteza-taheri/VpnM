@@ -1257,3 +1257,31 @@ The incoming dispatcher owns one coroutine and routes parsed SSTP/PPP frames thr
 - These tests are pure JVM unit tests. They do not simulate scheduler-level races under Android Dispatchers or a live SSTP server. API 24–25 and physical peer validation remain required.
 
 **Validation status:** source and unit-test changes are committed on audit/sstp-module-wiring. The latest branch-head CI run must complete before this pass is CI-verified. No main-branch merge or production SoftEther engine change was made.
+
+
+## Thirty-fourth-pass mailbox ownership and PAP terminal-state review (2026-12-15)
+
+### CI regression diagnosis
+
+The first CI run after adding `IncomingMailboxRegistrationTest` failed during Kotlin test compilation, not during SSTP production compilation or execution. The test imported `kotlin.test` symbols, but this Android library module exposes JUnit 4 (`org.junit`) directly and does not declare the Kotlin test artifact. The test imports were corrected to the same JUnit 4 convention used by the module's existing tests. The earlier source/test run for the mailbox helper itself had passed before that test file was added; the later failure is attributed to the test dependency mismatch.
+
+### Mailbox registration ownership
+
+- IncomingManager mailbox references are now volatile so the single incoming dispatcher observes phase changes published by the controller.
+- Registration and identity-checked unregistration are serialized under one private lock. This closes the writer race that volatile alone cannot prevent: an old phase must not clear a replacement mailbox between a read and a write.
+- The identity helper is covered by tests for old-owner unregister, current-owner unregister, and repeated unregister when no mailbox is installed.
+- The producer is stopped and joined before final mailbox references are nulled, preserving the existing shutdown ordering.
+
+### PAP duplicate terminal-result defect
+
+A protocol-state gap was found in PAP: unlike CHAP and EAP, PAP's authentication coroutine continued treating matching ACK/NAK frames as actionable after the first terminal result. If duplicate matching results were already queued before the controller unregistered the PAP mailbox, they could emit duplicate `Where.PAP` control results and interfere with the next PPP phase.
+
+PAP now marks the exchange terminal on the first matching ACK or NAK and ignores all subsequently dequeued authentication frames. A small state predicate and JUnit tests cover pre-terminal acceptance and post-terminal suppression. The frame identifier check remains in place.
+
+### Remaining boundaries
+
+- Mailbox registration locking protects writers; volatile references provide visibility to the dispatcher. It does not make dispatch-and-send an atomic transaction with phase replacement. Because the incoming dispatcher is a single coroutine and the controller only advances a phase after its result, any frame already dispatched to the old mailbox is handled by that phase's terminal-state guard or is discarded on client cancellation.
+- This pass does not claim a full multi-threaded stress test or live peer validation. CI must complete on the final branch head.
+- No changes were made to main or to the production SoftEther engine.
+
+**Validation note:** the failure on run 2507 was specifically unresolved `kotlin.test` imports in the newly added mailbox test. The imports have been changed to JUnit 4; the PAP terminal-state tests and serialized mailbox-writer changes are included in the current branch head and await CI confirmation.
