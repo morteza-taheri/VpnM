@@ -330,6 +330,24 @@ class AndroidConnectionAdapter(
                 return
             }
 
+            // A connect request may have been refused before the service admitted its
+            // owner (for example, native-slot busy). In that case there is no session
+            // belonging to this adapter to tear down, and waiting for a completion that
+            // the service correctly refuses to emit would waste the full timeout.
+            // This is only a fast-path observation; the service still performs the
+            // authoritative compare at command receipt to close the race.
+            if (expectedOwnerToken.isNullOrBlank() ||
+                SoftEtherVpnService.getPersistedSessionOwnerToken(context) != expectedOwnerToken
+            ) {
+                log("[AUTO] SoftEther teardown skipped: this attempt no longer owns the service")
+                if (softEtherSessionOwnerToken == expectedOwnerToken) {
+                    softEtherSessionOwnerToken = null
+                }
+                lastTeardownOutcome = null
+                if (currentProtocol == protocol) currentProtocol = null
+                return
+            }
+
             // Stage 2F-F.28 Fix G: replace the fixed `delay(200)` with an actual
             // lifecycle completion signal.
             //
