@@ -1526,7 +1526,13 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
                     outcome = completionOutcome,
                 ),
             )
-            if (nativeConfirmed) clearSessionOwnerIfCurrent(tearingDownOwner)
+            // With no controller after process/service recreation there is no
+            // in-process native handle left to await; the restored durable token can
+            // be retired after this empty teardown. If a controller remains unresolved,
+            // retain ownership so the same caller can retry its stop.
+            if (nativeConfirmed || currentController == null) {
+                clearSessionOwnerIfCurrent(tearingDownOwner)
+            }
             // Stage 2F-F.28A-REVIEW: never stop the service on behalf of a
             // session that has already been replaced. onDestroy() destroys
             // whatever `controller` currently holds and closes the current TUN,
