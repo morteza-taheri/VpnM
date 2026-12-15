@@ -85,4 +85,24 @@ class AutoModeDisconnectScopeTest {
         )
     }
 
+    @Test
+    fun skipKeepsAttemptOwnerUntilSuspendingTeardownCanConfirmRelease() {
+        val sourceFile = java.io.File(
+            "src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt",
+        )
+        assertEquals(true, sourceFile.exists())
+        val source = sourceFile.readText()
+        val start = source.indexOf("fun skipCurrent()")
+        val end = source.indexOf("private var activeTunnelWait", start)
+        assertEquals(true, start >= 0 && end > start)
+        val skip = source.substring(start, end)
+        assertEquals(true, skip.contains("val protocol = currentProtocol"))
+        assertEquals(true, skip.contains("dispatchDisconnectIntents(protocol)"))
+        assertEquals(
+            "skip must not clear ownership before controller.disconnect() awaits teardown",
+            false,
+            skip.contains("currentProtocol = null"),
+        )
+    }
+
 }
