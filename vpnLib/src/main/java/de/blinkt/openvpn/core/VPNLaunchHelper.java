@@ -15,6 +15,7 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.util.Arrays;
 import java.util.Vector;
+import java.util.UUID;
 
 import de.blinkt.openvpn.R;
 import de.blinkt.openvpn.VpnProfile;
@@ -100,15 +101,27 @@ public class VPNLaunchHelper {
     }
 
 
-    public static void startOpenVpn(VpnProfile startprofile, Context context, String startReason, boolean replace_running_vpn) {
+    /**
+     * Launch one logical OpenVPN session and return the opaque owner token that
+     * must accompany every caller-issued disconnect for this session.
+     */
+    public static String startOpenVpnWithOwner(VpnProfile startprofile, Context context,
+                                               String startReason, boolean replace_running_vpn) {
+        String ownerToken = UUID.randomUUID().toString();
         Intent startVPN = startprofile.getStartServiceIntent(context, startReason, replace_running_vpn);
-        if (startVPN != null) {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
-                //noinspection NewApi
-                context.startForegroundService(startVPN);
-            else
-                context.startService(startVPN);
+        if (startVPN == null)
+            return null;
 
-        }
+        startVPN.putExtra(OpenVPNService.EXTRA_SESSION_OWNER_TOKEN, ownerToken);
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
+            context.startForegroundService(startVPN);
+        else
+            context.startService(startVPN);
+        return ownerToken;
+    }
+
+    /** Backwards-compatible entry point; it still stamps an owner token. */
+    public static void startOpenVpn(VpnProfile startprofile, Context context, String startReason, boolean replace_running_vpn) {
+        startOpenVpnWithOwner(startprofile, context, startReason, replace_running_vpn);
     }
 }
