@@ -39,9 +39,14 @@ class OfficialSoftEtherSocketProtector {
     /** Exercises Mayaqua's patched IPv4 TCP connector against loopback only. */
     external fun nativeRunTcpLoopbackProbe(): Boolean
 
+    /** Exercises the patched ephemeral UDP4 or UDP6 constructor (port zero). */
+    external fun nativeRunUdpLoopbackProbe(ipv6: Boolean): Boolean
+
     fun install(service: Service): Boolean = nativeInstall(service)
 
     fun clearAfterNativeWorkersStopped(): Boolean = nativeClear()
 
     fun runNativeTcpLoopbackProbe(): Boolean = nativeRunTcpLoopbackProbe()
+
+    fun runNativeUdpLoopbackProbe(ipv6: Boolean): Boolean = nativeRunUdpLoopbackProbe(ipv6)
 }
