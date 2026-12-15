@@ -13,6 +13,7 @@ import kittoku.osc.preference.accessor.getIntPrefValue
 import kittoku.osc.preference.accessor.getSetPrefValue
 import kittoku.osc.preference.accessor.getStringPrefValue
 import kittoku.osc.preference.accessor.getURIPrefValue
+import kittoku.osc.unit.ppp.auth.isValidPapFieldLength
 
 
 /**
@@ -43,6 +44,10 @@ internal const val MIN_IPV6_LINK_MTU = 1280
 
 internal fun isValidPppMtu(mtu: Int, ipv6Enabled: Boolean): Boolean =
     mtu in MIN_MTU..MAX_MTU && (!ipv6Enabled || mtu >= MIN_IPV6_LINK_MTU)
+
+internal fun isValidPapCredentials(username: String, password: String): Boolean =
+    isValidPapFieldLength(username.toByteArray(Charsets.US_ASCII).size) &&
+        isValidPapFieldLength(password.toByteArray(Charsets.US_ASCII).size)
 
 internal fun toastInvalidSetting(message: String, context: Context) {
     Toast.makeText(context, "INVALID SETTING: $message", Toast.LENGTH_LONG).show()
@@ -112,6 +117,13 @@ internal fun checkPreferences(prefs: SharedPreferences): String? {
 
     val authProtocols = getSetPrefValue(OscPrefKey.PPP_AUTH_PROTOCOLS, prefs)
     if (authProtocols.isEmpty()) return "No authentication protocol was selected"
+    if (AUTH_PROTOCOl_PAP in authProtocols) {
+        val username = getStringPrefValue(OscPrefKey.HOME_USERNAME, prefs)
+        val password = getStringPrefValue(OscPrefKey.HOME_PASSWORD, prefs)
+        if (!isValidPapCredentials(username, password)) {
+            return "PAP username and password must each be 255 bytes or fewer"
+        }
+    }
 
     getIntPrefValue(OscPrefKey.PPP_AUTH_TIMEOUT, prefs).also {
         if (it < 1) return "PPP authentication timeout period must be >=1 second"
