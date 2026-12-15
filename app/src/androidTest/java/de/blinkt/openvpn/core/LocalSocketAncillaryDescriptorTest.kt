@@ -88,13 +88,13 @@ class LocalSocketAncillaryDescriptorTest {
 
             // Complete the first command without ancillary data, then send a
             // second complete command with a distinct descriptor batch.
-            client.outputStream.write("ECTFD\\n".toByteArray(Charsets.UTF_8))
+            client.outputStream.write("ECTFD\n".toByteArray(Charsets.UTF_8))
             client.outputStream.flush()
             client.setFileDescriptorsForSend(arrayOf(secondPipe[0].fileDescriptor))
-            client.outputStream.write("PROTECTFD\\n".toByteArray(Charsets.UTF_8))
+            client.outputStream.write("PROTECTFD\n".toByteArray(Charsets.UTF_8))
             client.outputStream.flush()
 
-            val expected = "PROTECTFD\\nPROTECTFD\\n"
+            val expected = "PROTECTFD\nPROTECTFD\n"
             val actual = StringBuilder()
             repeat(expected.length) {
                 val next = peer.inputStream.read()
