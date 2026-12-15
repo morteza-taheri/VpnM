@@ -129,7 +129,11 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
                             // original was ignored/malformed has no response to replay
                             // and must not be dispatched a second time.
                             if (cachedResponse != null) {
-                                bridge.sslTerminal!!.send(ByteBuffer.wrap(cachedResponse))
+                                try {
+                                    bridge.sslTerminal!!.send(ByteBuffer.wrap(cachedResponse))
+                                } finally {
+                                    cachedResponse.fill(0)
+                                }
                             }
                             outstandingRequestIdentifier = null
                             continue
