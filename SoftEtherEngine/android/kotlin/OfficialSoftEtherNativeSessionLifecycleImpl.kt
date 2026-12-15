@@ -40,6 +40,9 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
     /** Non-blocking: safe to call while start() owns [lock]. */
     override fun requestCancellation() {
         cancellationRequested.set(true)
+        // JNI forwarding is lock-free and best-effort; the AtomicBoolean remains
+        // authoritative if cancellation arrives before the library is loaded.
+        SeNative.requestConnectCancellationIfLoaded()
     }
 
     /**
