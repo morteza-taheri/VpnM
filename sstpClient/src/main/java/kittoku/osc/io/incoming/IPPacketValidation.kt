@@ -7,7 +7,7 @@ import java.nio.ByteBuffer
 /** The SSTP/PPP DATA prefix is eight bytes; the remainder is the PPP Information field. */
 internal fun isWithinNegotiatedPppMru(frameSize: Int, negotiatedMru: Int): Boolean =
     frameSize >= MIN_DATA_PACKET_SIZE && negotiatedMru >= 0 &&
-        frameSize - MIN_DATA_PACKET_SIZE <= negotiatedMru
+        frameSize - MIN_DATA_PACKET_SIZE <= maxOf(kittoku.osc.DEFAULT_MRU, negotiatedMru)
 
 /**
  * Validates the IP packet carried after the 8-byte SSTP/PPP DATA prefix.
