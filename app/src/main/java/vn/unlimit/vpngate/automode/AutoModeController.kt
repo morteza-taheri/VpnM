@@ -2353,55 +2353,63 @@ enum class AttemptOutcome {
 
     /** Â§3/Â§29-Test10: pressing while Connected disconnects via the normal flow. */
     fun disconnectNow() {
-        // BLOCK v1.0.69 PART 1A: capture the just-connected server before clearing it.
-        recordQualityRejectIfEligible(connectedCandidate)
-        connectedWatcher?.cancel()
-        connectedWatcher = null
-        TunnelStateWatcher.onTunnelLost = null
-        stopLivenessProbe()
-        skipRequested.set(false)
-        // v1.0.54 (§1.6.46) PART 1 / R-1: see [stop].
-        skipInFlight = false
-        overrideServers = null
-        // R8: explicit user disconnect ends ownership; a later loss must not
-        // reconnect a tunnel the user deliberately closed.
-        connectedCandidate = null
-        pendingReconnectServer = null
-        // BLOCK v1.0.80: an explicit disconnect cancels a pending network retry.
-        networkRetryJob?.cancel()
-        networkRetryJob = null
-        // A deliberate disconnect invalidates any stale reconnect callback.
-        sessionEpoch.incrementAndGet()
-        recoveryJob?.cancel()
-        recoveryJob = null
-        recoveryPolicy.reset()
-        // v1.0.87: an explicit disconnect ends the session, including its
-        // quarantine memory. A user who stops Auto Mode and starts it again is
-        // asking for a fresh attempt, not for the servers a previous session
-        // cooled down.
-        quarantine.clear()
-        // BLOCK v1.0.77 (REQ-ORIGIN-001): the record ends with the tunnel.
-        persistOrigin(null, null)
-        // BLOCK v1.0.75 (D-2): a user disconnect ends the session — the next
-        // Auto Connect run starts with a fresh tried-set.
-        sessionTriedKeys.clear()
-        if (isRunning) {
-            // Cancel the active run, then clean up the tunnel.
-            job?.cancel()
-            job = null
-            // Stage 2F-F.28 Fix E: request teardown synchronously so the request
-            // is genuinely issued before the terminal state is published, then
-            // await confirmation on a background coroutine.
-            adapter.requestDisconnect()
-            scope.launch { adapter.disconnect() }
-        } else {
-            adapter.requestDisconnect()
-            scope.launch { adapter.disconnect() }
+        // Serialize explicit disconnect with start/recovery admission. A
+        // recovery must not pass its epoch check and then race this method's
+        // epoch increment, publishing a new run after the user's disconnect.
+        synchronized(transitionLock) {
+            // BLOCK v1.0.69 PART 1A: capture the just-connected server before clearing it.
+            recordQualityRejectIfEligible(connectedCandidate)
+            connectedWatcher?.cancel()
+            connectedWatcher = null
+            TunnelStateWatcher.onTunnelLost = null
+            stopLivenessProbe()
+            skipRequested.set(false)
+            // v1.0.54 (§1.6.46) PART 1 / R-1: see [stop].
+            skipInFlight = false
+            overrideServers = null
+            // R8: explicit user disconnect ends ownership; a later loss must not
+            // reconnect a tunnel the user deliberately closed.
+            connectedCandidate = null
+            pendingReconnectServer = null
+            // BLOCK v1.0.80: an explicit disconnect cancels a pending network retry.
+            networkRetryJob?.cancel()
+            networkRetryJob = null
+            // A deliberate disconnect invalidates any stale reconnect callback.
+            sessionEpoch.incrementAndGet()
+            recoveryJob?.cancel()
+            recoveryJob = null
+            recoveryPolicy.reset()
+            // v1.0.87: an explicit disconnect ends the session, including its
+            // quarantine memory. A user who stops Auto Mode and starts it again is
+            // asking for a fresh attempt, not for the servers a previous session
+            // cooled down.
+            quarantine.clear()
+            // BLOCK v1.0.77 (REQ-ORIGIN-001): the record ends with the tunnel.
+            persistOrigin(null, null)
+            // BLOCK v1.0.75 (D-2): a user disconnect ends the session — the next
+            // Auto Connect run starts with a fresh tried-set.
+            sessionTriedKeys.clear()
+            if (isRunning) {
+                // Cancel the active run, then clean up the tunnel.
+                job?.cancel()
+                job = null
+                // Stage 2F-F.28 Fix E: request teardown synchronously so the request
+                // is genuinely issued before the terminal state is published, then
+                // await confirmation on a background coroutine.
+                adapter.requestDisconnect()
+                scope.launch { adapter.disconnect() }
+            } else {
+                adapter.requestDisconnect()
+                scope.launch { adapter.disconnect() }
+            }
+            setState(AutoModeState.Disconnected)
         }
-        setState(AutoModeState.Disconnected)
+    
+        /** Â§7 filter + Â§8 ordering. Visible for tests. */
+    
+        }
     }
 
-    /** Â§7 filter + Â§8 ordering. Visible for tests. */
     fun compatibleServers(
         all: List<AutoModeCandidate>,
         protocol: AutoModeProtocol,
