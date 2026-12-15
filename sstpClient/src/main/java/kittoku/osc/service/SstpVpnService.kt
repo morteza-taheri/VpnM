@@ -15,6 +15,7 @@ import android.content.pm.ServiceInfo
 import android.media.AudioAttributes
 import android.media.RingtoneManager
 import android.net.VpnService
+import android.net.Uri
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -94,11 +95,49 @@ class SstpVpnService : VpnService() {
     private var lastPublishedAtMs = 0L
 
     private var jobReconnect: Job? = null
+    private val ownerLock = Any()
+    private val ownerPolicy by lazy {
+        SstpSessionOwnerPolicy(prefs.getString(SESSION_OWNER_KEY, null))
+    }
+
+    private fun admitSessionOwner(token: String): Boolean = synchronized(ownerLock) {
+        if (token.isBlank()) return@synchronized false
+        if (!prefs.edit().putString(SESSION_OWNER_KEY, token).commit()) {
+            Log.e("SstpVpnService", "Could not persist SSTP session owner; refusing connect")
+            return@synchronized false
+        }
+        if (!ownerPolicy.admit(token, admissionAccepted = true)) {
+            prefs.edit().remove(SESSION_OWNER_KEY).commit()
+            return@synchronized false
+        }
+        currentSessionOwnerToken = token
+        true
+    }
+
+    private fun clearSessionOwnerIfCurrent(token: String?) = synchronized(ownerLock) {
+        if (!ownerPolicy.owns(token)) return@synchronized
+        if (!prefs.edit().remove(SESSION_OWNER_KEY).commit()) {
+            Log.e("SstpVpnService", "Could not durably clear SSTP session owner")
+            return@synchronized
+        }
+        if (ownerPolicy.clearIfOwner(token)) currentSessionOwnerToken = null
+    }
 
     companion object {
         private const val STATS_INTERVAL_MS = 1000L
         private const val TRAFFIC_PREFS_SUFFIX = "_vpnm_non_openvpn_traffic"
         const val PREF_LAST_CONNECTION_ERROR = "vpnm.sstp.last_connection_error"
+        const val EXTRA_SESSION_OWNER_TOKEN = "vpnm.sstp.EXTRA_SESSION_OWNER_TOKEN"
+        const val EXTRA_EXPECTED_SESSION_OWNER_TOKEN = "vpnm.sstp.EXTRA_EXPECTED_SESSION_OWNER_TOKEN"
+        private const val SESSION_OWNER_KEY = "vpnm.sstp.current_session_owner"
+
+        @Volatile
+        var currentSessionOwnerToken: String? = null
+            private set
+
+        fun getPersistedSessionOwnerToken(context: Context): String? =
+            PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
+                .getString(SESSION_OWNER_KEY, null)?.takeIf { it.isNotBlank() }
         private const val DOWNLOADED_DATA_KEY = "downloaded_data"
         private const val UPLOADED_DATA_KEY = "uploaded_data"
 
@@ -279,6 +318,7 @@ class SstpVpnService : VpnService() {
         notificationManager = NotificationManagerCompat.from(this)
 
         prefs = PreferenceManager.getDefaultSharedPreferences(this)
+        currentSessionOwnerToken = ownerPolicy.currentOwner()
 
         listener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
             if (key == OscPrefKey.ROOT_STATE.name) {
@@ -305,26 +345,42 @@ class SstpVpnService : VpnService() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        // Always promote to the foreground first. This service is started via
-        // startForegroundService(), and the CONNECT branch returns START_STICKY.
-        // If the system kills and restarts it, onStartCommand is re-delivered
-        // with a null intent, which would fall through to the else branch below
-        // WITHOUT calling startForeground(), throwing
-        // ForegroundServiceDidNotStartInTimeException. Calling beForegrounded()
-        // up front guarantees startForeground() is invoked within the timeout on
-        // every delivery (connect, disconnect, or null-intent restart).
+        val action = intent?.action
+        if (action == ACTION_VPN_DISCONNECT) {
+            val expectedOwner = intent.getStringExtra(EXTRA_EXPECTED_SESSION_OWNER_TOKEN)
+            if (!ownerPolicy.owns(expectedOwner)) {
+                Log.w("SstpVpnService", "Ignoring stale/missing SSTP disconnect owner")
+                if (ownerPolicy.currentOwner() == null && controller == null) stopSelf(startId)
+                return Service.START_NOT_STICKY
+            }
+        }
+        if (action == ACTION_VPN_CONNECT) {
+            val requestedOwner = intent.getStringExtra(EXTRA_SESSION_OWNER_TOKEN)
+            if (requestedOwner.isNullOrBlank()) {
+                Log.e("SstpVpnService", "Rejecting SSTP connect without a session owner token")
+                // A CONNECT may arrive through startForegroundService(). Satisfy
+                // its deadline without changing or stopping an existing owner.
+                beForegrounded()
+                if (ownerPolicy.currentOwner() == null && controller == null) close()
+                return Service.START_NOT_STICKY
+            }
+        }
+
+        // Always promote before accepted service work. Null-intent sticky restarts
+        // are not external disconnect authority and must not kill a live owner.
         beForegrounded()
-        return when (intent?.action) {
+        return when (action) {
             ACTION_VPN_CONNECT -> {
+                val requestedOwner = requireNotNull(intent?.getStringExtra(EXTRA_SESSION_OWNER_TOKEN))
+                if (!admitSessionOwner(requestedOwner)) {
+                    Log.e("SstpVpnService", "SSTP connect refused: owner token could not be committed")
+                    return Service.START_NOT_STICKY
+                }
                 // SEC-F14: a scheduled reconnect must not survive an explicit
-                // user CONNECT. Without this, its delay elapses and calls
-                // initializeClient() with a fresh generation, replacing the
-                // controller this connect is about to install.
+                // user CONNECT. Reconnects within this logical session retain owner.
                 runBlocking { jobReconnect?.cancelAndJoin() }
                 jobReconnect = null
-                // BLOCK v1.0.78: bump FIRST, so the teardown started on the next
-                // line is already stale and can never stop the service we are
-                // about to use for this connect.
+                // Advance generation before old-controller cleanup is dispatched.
                 val generation = beginSessionGeneration()
                 controller?.kill(false, null)
                 mWasConnected = false
@@ -339,28 +395,45 @@ class SstpVpnService : VpnService() {
                 }
 
                 logWriter?.write("Establish VPN connection")
-
-                // CONNECTED is published only after IPTerminal.establish()
-                // succeeds. Until then the tracker must remain CONNECTING.
                 setRootState(false)
+                // Refresh the notification after owner admission so its action
+                // captures this session rather than the replaced session.
+                beForegrounded()
                 initializeClient(generation)
 
                 Service.START_STICKY
             }
 
-            else -> {
-                // ensure that reconnection has been completely canceled or done
+            ACTION_VPN_DISCONNECT -> {
+                val expectedOwner = requireNotNull(intent?.getStringExtra(EXTRA_EXPECTED_SESSION_OWNER_TOKEN))
                 runBlocking { jobReconnect?.cancelAndJoin() }
-
-                controller?.disconnect()
+                jobReconnect = null
+                val generation = sessionGeneration.get()
+                val stoppingController = controller
                 controller = null
+                val teardownJob = stoppingController?.disconnect()
 
                 setStringPrefValue("", OscPrefKey.HOME_CONNECTED_IP, prefs)
                 currentConnectedIp = ""
                 notifyTrafficListeners(SstpTrafficSnapshot.EMPTY)
 
-                close()
+                if (teardownJob == null) {
+                    clearSessionOwnerIfCurrent(expectedOwner)
+                    closeIfCurrent(generation)
+                } else {
+                    teardownJob.invokeOnCompletion {
+                        if (sessionGeneration.get() == generation) {
+                            clearSessionOwnerIfCurrent(expectedOwner)
+                            closeIfCurrent(generation)
+                        }
+                    }
+                }
+                Service.START_NOT_STICKY
+            }
 
+            else -> {
+                Log.w("SstpVpnService", "Ignoring unrecognized/null SSTP service action: $action")
+                if (controller == null && ownerPolicy.currentOwner() == null) stopSelf(startId)
                 Service.START_NOT_STICKY
             }
         }
@@ -390,6 +463,7 @@ class SstpVpnService : VpnService() {
             )
             return
         }
+        clearSessionOwnerIfCurrent(ownerPolicy.currentOwner())
         close()
     }
 
@@ -473,11 +547,19 @@ class SstpVpnService : VpnService() {
             }
         }
 
+        val notificationOwner = ownerPolicy.currentOwner()
+        val disconnectIntent = Intent(this, SstpVpnService::class.java).apply {
+            action = ACTION_VPN_DISCONNECT
+            if (!notificationOwner.isNullOrBlank()) {
+                putExtra(EXTRA_EXPECTED_SESSION_OWNER_TOKEN, notificationOwner)
+                data = Uri.parse("vpnm://sstp/disconnect/$notificationOwner")
+            }
+        }
         val disconnectPendingIntent = PendingIntent.getService(
             this,
-            0,
-            Intent(this, SstpVpnService::class.java).setAction(ACTION_VPN_DISCONNECT),
-            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+            notificationOwner?.hashCode() ?: 0,
+            disconnectIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         var contentPendingIntent: PendingIntent? = null
@@ -544,11 +626,19 @@ class SstpVpnService : VpnService() {
     }
 
     private fun buildForegroundNotification(connectedIp: String): Notification {
+        val notificationOwner = ownerPolicy.currentOwner()
+        val disconnectIntent = Intent(this, SstpVpnService::class.java).apply {
+            action = ACTION_VPN_DISCONNECT
+            if (!notificationOwner.isNullOrBlank()) {
+                putExtra(EXTRA_EXPECTED_SESSION_OWNER_TOKEN, notificationOwner)
+                data = Uri.parse("vpnm://sstp/disconnect/$notificationOwner")
+            }
+        }
         val disconnectPendingIntent = PendingIntent.getService(
             this,
-            0,
-            Intent(this, SstpVpnService::class.java).setAction(ACTION_VPN_DISCONNECT),
-            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+            notificationOwner?.hashCode() ?: 0,
+            disconnectIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
         var contentPendingIntent: PendingIntent? = null
