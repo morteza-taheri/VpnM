@@ -149,18 +149,27 @@ Java_org_softether_android_SeNative_nativeConnect""",
 
     source = once(
         source,
-        """	// The account-ownership reference of the desktop connection protocol:""",
-        """	if (SeConnectCancelled())
-	{
-		StopSession(s);
-		VLanAndroidFree(v);
-		ReleaseSession(s);
-		CiFreeAccount(acc);
-		v->Account = NULL;
-		return 0;
-	}
+        """\t// The account-ownership reference of the desktop connection protocol:
+\t// NewSessionX only stores the account pointer, and ClientThread releases
+\t// the account-owned session reference when the session halts. Taking it
+\t// here keeps the reference balance so that the disconnect-side
+\t// ReleaseSession is the last one (double-free otherwise).
+\tAddRef(s->ref);""",
+        """\t// The account-ownership reference of the desktop connection protocol:
+\t// NewSessionX only stores the account pointer, and ClientThread releases
+\t// the account-owned session reference when the session halts. Taking it
+\t// here keeps the reference balance so that the disconnect-side
+\t// ReleaseSession is the last one (double-free otherwise).
+\tAddRef(s->ref);
 
-	// The account-ownership reference of the desktop connection protocol:""",
+\tif (SeConnectCancelled())
+\t{
+\t\tStopSession(s);
+\t\tVLanAndroidFree(v);
+\t\tReleaseSession(s);
+\t\tCiFreeAccount(acc);
+\t\treturn 0;
+\t}""",
         "post-session creation cancellation cleanup",
     )
 
