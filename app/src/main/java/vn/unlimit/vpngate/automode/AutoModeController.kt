@@ -3073,7 +3073,6 @@ enum class AttemptOutcome {
                     "[AUTO] Fast path: known-good ${fastServer.hostname ?: fastServer.ip} via ${fastProtocol.id}",
                 )
                 val fastToken = historyToken(runSequence.incrementAndGet(), fastServer, fastProtocol)
-                val fastStartedAt = System.currentTimeMillis()
                 val fastNetworkSnapshot = TrafficNetworkSnapshot.capture(
                     networkType = { safeNetworkType() },
                     wifiSsid = wifiSsidProvider,
@@ -3091,6 +3090,9 @@ enum class AttemptOutcome {
                     )
                 )
                 adapter.armTunnelWatch(fastProtocol)
+                // Match the normal protocol loop: local state publication and
+                // watcher setup are not part of the endpoint's dial timeout.
+                val fastStartedAt = System.currentTimeMillis()
                 var fastOutcome: AttemptOutcome? = null
                 try {
                     val fastDeadlineMs = fastStartedAt + attemptTimeoutMs()
