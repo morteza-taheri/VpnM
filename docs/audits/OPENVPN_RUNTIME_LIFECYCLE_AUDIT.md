@@ -38,6 +38,23 @@ The OpenVPN 2 stop path previously called only `Process.destroy()` and then wait
 - On API 24–25, retain best-effort `destroy()`; the public Android Process API does not provide the same forced-termination/timed-wait contract there. This is an explicit compatibility limitation, not a guarantee.
 - Added unit coverage for API 24 behavior, API 26 graceful completion, and API 26 escalation after timeout.
 
+## Finding: management listener publication raced with shutdown
+
+The management listener was previously bound into `mServerSocketLocal` and only later wrapped/published as `mServerSocket`. A concurrent stop during the bind/retry window could close the not-yet-published server listener field while leaving the in-progress local socket alive. Startup could then continue and publish a listener after the session had been retired.
+
+### Change applied
+
+- Added a per-management-instance socket lifecycle lock shared by listener startup and shutdown.
+- Keep the in-progress local socket visible to stop while bind retries are underway; stop retires and closes it.
+- Publish the `LocalServerSocket` only while holding the lifecycle lock and only if shutdown has not started.
+- The accept loop captures its own listener reference. If stop wins the accept race, the accepted socket is closed instead of being attached to the retired session.
+- Stop atomically retires the accepted socket and listener references, then closes only those exact objects.
+- Serialize the SIGINT management write with ordinary management commands to avoid interleaving bytes during shutdown.
+
+### Verification boundary
+
+This change has passed source review and is queued for Android CI. No dedicated Android socket race instrumentation test has been added yet. CI success will establish build/test compatibility, not prove kernel-level LocalSocket behavior under adversarial scheduling. Device-level repeated start/stop and socket inspection remain required.
+
 ## Existing lifecycle protections verified in source
 
 - Process-stop intent is published before the process reference is read; a process published after cancellation is immediately destroyed.
@@ -54,8 +71,9 @@ This is not proof of a working VPN session. The following still require executio
 1. Confirm the child executable actually starts on-device on API 24–25 and a current Android release.
 2. Verify on-device that API 26+ forced termination actually reaps a deliberately unresponsive child; verify API 24–25 best-effort behavior and document any residual orphan risk.
 3. Confirm JNI calls and native management socket/SCM_RIGHTS descriptor exchange work at runtime.
-4. Confirm TUN establishment, TLS negotiation, bidirectional traffic, and clean disconnect.
-5. Repeat stop/restart under rapid cancellation, network loss, and server-side disconnect; verify no orphan child process or stale management socket remains.
-6. Capture process exit code, service state transitions, and logcat evidence for each run.
+4. Stress the management listener bind/accept/stop race repeatedly; verify the retired socket path is not left bound and no accepted socket is attached to a later session.
+5. Confirm TUN establishment, TLS negotiation, bidirectional traffic, and clean disconnect.
+6. Repeat stop/restart under rapid cancellation, network loss, and server-side disconnect; verify no orphan child process or stale management socket remains.
+7. Capture process exit code, service state transitions, and logcat evidence for each run.
 
 No production binary, release artifact, or `main` branch was changed by this audit.
