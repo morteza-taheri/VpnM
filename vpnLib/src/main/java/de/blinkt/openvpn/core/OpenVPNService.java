@@ -871,8 +871,17 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         mStarting = true;
         // Stop the previous session by interrupting the thread.
         stopOldOpenVPNProcess(mManagement, mOpenVPNThread);
-        // An old running VPN should now be exited
+        // An old running VPN should now be exited. Never reuse the fixed
+        // filesystem management-socket path while the previous runner remains
+        // alive: its native client could otherwise connect to the replacement
+        // session's listener after Android unlinks/rebinds that path.
         mStarting = false;
+        synchronized (mProcessLock) {
+            if (mProcessThread != null && mProcessThread.isAlive()) {
+                VpnStatus.logError("Refusing to start a replacement OpenVPN session while the previous process thread is still alive");
+                return;
+            }
+        }
 
         // Revocation may arrive while this command is replacing the old session.
         // Do not create a new management socket or process after consent is lost.
