@@ -993,3 +993,18 @@ The EAP response cache replayed exact retransmissions correctly, but a different
 **Standards basis:** RFC 3748 §4.1 requires retransmitted Requests to retain their Identifier, new Requests to modify it, and exact duplicate Requests to receive the original Response without reprocessing. <Cite refs={["turn531562search0","turn531562search1"]}/>
 
 **Validation status:** source and regression test committed; the latest branch-head CI must complete before this pass is considered CI-verified. No live SSTP server or physical-device test is implied.
+
+
+## Twenty-fourth-pass EAP ignored-request state cleanup (2026-12-15)
+
+### Fixed: an ignored EAP Request could leave a stale outstanding identifier
+
+The EAP dispatcher records each incoming Request Identifier before deciding whether that Request is legal in the current method phase. Identity re-query and EAP-Nak requests after an authentication-method response are intentionally ignored, and malformed method requests can also exit without sending a Response. In those paths, the recorded Identifier previously remained in `outstandingRequestIdentifier`. Since EAP Success/Failure acceptance requires no Request to be outstanding, this stale value could cause a legitimate result for the preceding completed exchange to be discarded.
+
+**Change:** after processing each EAP Request, the dispatcher clears its outstanding identifier if that exact request did not result in a Response. A valid `sendResponse()` already clears the identifier, so normal request/response correlation is unchanged. Cached retransmissions retain their existing explicit clear path. The helper only clears the identifier belonging to the request just processed and cannot erase a newer identifier.
+
+**Regression coverage:** added `clearsOnlyTheUnansweredRequestIdentifierThatWasJustProcessed` to `EapResponseCacheTest`, covering matching, non-matching and absent outstanding identifiers.
+
+**Standards basis:** RFC 3748 §2.1 disallows Identity re-query after the authentication method begins; §4.1 requires lock-step request/response handling and matching result identifiers. Ignored requests must not corrupt the correlation state for a previously completed response. <Cite refs={["turn531562search1","turn531562search4"]}/>
+
+**Validation status:** source and regression test committed; latest branch-head CI is required. No live SSTP server or physical-device test is implied.

@@ -49,6 +49,11 @@ internal fun isEapAuthenticationMethodResponse(type: Byte): Boolean =
 internal fun canRespondToEapIdentity(hasSentMethodResponse: Boolean): Boolean =
     !hasSentMethodResponse
 
+internal fun clearUnansweredEapRequestIdentifier(
+    outstandingIdentifier: Byte?,
+    processedRequestIdentifier: Byte
+): Byte? = if (outstandingIdentifier == processedRequestIdentifier) null else outstandingIdentifier
+
 internal class EapResponseCache {
     private var lastRequest: ByteArray? = null
     private var lastRequestIdentifier: Byte? = null
@@ -117,6 +122,13 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
                             algorithm -> responseRequest(received)
                             else -> sendNak(received)
                         }
+
+                        // Ignored or malformed Requests must not leave a stale identifier
+                        // that blocks a result for the preceding completed exchange.
+                        outstandingRequestIdentifier = clearUnansweredEapRequestIdentifier(
+                            outstandingRequestIdentifier,
+                            received.id
+                        )
                     }
 
                     is EAPResultFrame -> {

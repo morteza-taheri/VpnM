@@ -71,6 +71,13 @@ class EapResponseCacheTest {
     }
 
     @Test
+    fun clearsOnlyTheUnansweredRequestIdentifierThatWasJustProcessed() {
+        assertEquals(null, clearUnansweredEapRequestIdentifier(7, 7))
+        assertEquals(8.toByte(), clearUnansweredEapRequestIdentifier(8, 7))
+        assertEquals(null, clearUnansweredEapRequestIdentifier(null, 7))
+    }
+
+    @Test
     fun allowsNakOnlyBeforeAnyNonNakResponse() {
         assertEquals(true, canSendEapNak(false))
         assertEquals(false, canSendEapNak(true))
