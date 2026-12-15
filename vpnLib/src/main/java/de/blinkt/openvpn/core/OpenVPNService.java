@@ -209,6 +209,9 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
 
     private final Object mProcessLock = new Object();
     private final Object mSessionOwnerLock = new Object();
+    // Guarded by mSessionOwnerLock. Prevent a queued/in-flight start from
+    // creating a process thread after Android has begun destroying this service.
+    private boolean mServiceDestroyed;
     private OpenVpnSessionOwnerPolicy mSessionOwnerPolicy;
     private String mSessionOwnerToken;
     private long mSessionGeneration;
@@ -1028,9 +1031,22 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             processThread = new OpenVPNThread(this, argv, nativeLibraryDirectory, tmpDir);
         }
 
-        synchronized (mProcessLock) {
-            mProcessThread = new Thread(processThread, "OpenVPNProcessThread");
-            mProcessThread.start();
+        // Serialize final process admission with onDestroy() and terminal
+        // owner retirement. Without this gate, onDestroy() could observe a null
+        // process thread while startup was between backend construction and
+        // Thread.start(), then the command thread could launch VPN work against
+        // an already-destroyed Service instance.
+        synchronized (mSessionOwnerLock) {
+            if (mServiceDestroyed || mSessionOwnerPolicy == null ||
+                    !mSessionOwnerPolicy.owns(ownerToken)) {
+                VpnStatus.logWarning("Rejecting OpenVPN process start after service destruction or owner retirement");
+                endVpnService(ownerToken);
+                return;
+            }
+            synchronized (mProcessLock) {
+                mProcessThread = new Thread(processThread, "OpenVPNProcessThread");
+                mProcessThread.start();
+            }
         }
 
         if (!useOpenVPN3) {
@@ -1126,6 +1142,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         // the process thread may exist before a management backend is installed,
         // and a backend may already have been cleared by matching-owner cleanup.
         synchronized (mSessionOwnerLock) {
+            mServiceDestroyed = true;
             synchronized (mProcessLock) {
                 OpenVPNManagement management = mManagement;
                 if (mProcessThread != null && management != null) {
