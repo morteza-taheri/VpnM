@@ -433,7 +433,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     private boolean protectFileDescriptor(FileDescriptor fd) {
         if (fd == null) {
             VpnStatus.logError("OpenVPN requested PROTECTFD without an ancillary descriptor");
-            mOpenVPNService.onProtectFdFailure(this);
+            failProtectFdAndRetireSession();
             return false;
         }
         try {
@@ -445,17 +445,27 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             boolean protectedSocket = mOpenVPNService.protect(fdint);
             if (!protectedSocket) {
                 VpnStatus.logError("Android VpnService.protect() rejected an OpenVPN socket");
-                mOpenVPNService.onProtectFdFailure(this);
+                failProtectFdAndRetireSession();
             }
             return protectedSocket;
         } catch (NoSuchMethodException | InvocationTargetException | IllegalAccessException | RuntimeException e) {
             VpnStatus.logException("Failed to protect OpenVPN socket descriptor (" + fd + ")", e);
-            mOpenVPNService.onProtectFdFailure(this);
+            failProtectFdAndRetireSession();
             return false;
         } finally {
             // The received descriptor is ours even if reflection or protect() fails.
             fdClose(fd);
         }
+    }
+
+    /**
+     * Publish the service-level failure and retire the management stream immediately.
+     * The service callback is queued on another handler, so merely posting it would
+     * leave a window in which this reader could process another native command.
+     */
+    private void failProtectFdAndRetireSession() {
+        mOpenVPNService.onProtectFdFailure(this);
+        stopOpenVPN();
     }
 
     static String protectFdNeedOkStatus(boolean protectedSocket) {
