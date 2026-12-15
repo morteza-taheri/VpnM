@@ -2410,12 +2410,9 @@ enum class AttemptOutcome {
             }
             setState(AutoModeState.Disconnected)
         }
-    
-        /** Â§7 filter + Â§8 ordering. Visible for tests. */
-    
-        }
     }
 
+    /** §7 filter + §8 ordering. Visible for tests. */
     fun compatibleServers(
         all: List<AutoModeCandidate>,
         protocol: AutoModeProtocol,
