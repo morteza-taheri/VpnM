@@ -188,6 +188,10 @@ internal class Controller(
                     if (!expectProceeded(Where.CHAP, authTimeout)) {
                         return@launch
                     }
+
+                    // Authentication is complete. Stop dispatching duplicate or
+                    // delayed CHAP frames into the next PPP negotiation phase.
+                    incomingManager!!.unregisterMailbox(it)
                 }
 
                 AUTH_PROTOCOL_EAP_MSCHAPv2 -> EAPMSAuthClient(bridge).also {
@@ -198,6 +202,10 @@ internal class Controller(
                     if (!expectProceeded(Where.EAP, authTimeout)) {
                         return@launch
                     }
+
+                    // EAP Success closes the authentication exchange. Do not let
+                    // late/replayed EAP packets contaminate later PPP phases.
+                    incomingManager!!.unregisterMailbox(it)
                 }
 
                 else -> throw NotImplementedError(bridge.currentAuth)
