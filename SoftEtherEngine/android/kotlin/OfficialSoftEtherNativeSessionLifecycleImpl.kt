@@ -71,6 +71,14 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
                 "Connection timeout and polling interval must be positive"
             }
 
+            if (cancellationRequested.get()) return@synchronized false
+            SeNative.nativeBeginConnectCancellationWindow()
+            // If cancellation raced with opening the native window, restore the
+            // native signal and abort before entering nativeConnect.
+            if (cancellationRequested.get()) {
+                SeNative.nativeRequestConnectCancellation()
+                return@synchronized false
+            }
             val handle = SeNative.nativeConnect(cfg, reuseInterface)
             if (handle <= 0L) return@synchronized false
 
