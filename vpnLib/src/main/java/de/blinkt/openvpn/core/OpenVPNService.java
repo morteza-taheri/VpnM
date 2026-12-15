@@ -695,9 +695,27 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                 return false;
             }
             mIsUserDisconnect = true;
-            if (getManagement() != null)
-                return getManagement().stopVPN(replaceConnection);
-            return false;
+            OpenVPNManagement management = getManagement();
+            if (management != null)
+                return management.stopVPN(replaceConnection);
+
+            // The service may still be constructing its management channel.
+            // Queue the owner-scoped stop behind startOpenVPN on the command
+            // thread; it will either stop the admitted management instance or
+            // retire the still-current owner after startup has failed.
+            mCommandHandler.post(() -> {
+                synchronized (mSessionOwnerLock) {
+                    if (mSessionOwnerPolicy == null || !mSessionOwnerPolicy.owns(expectedOwnerToken))
+                        return;
+                    OpenVPNManagement currentManagement = getManagement();
+                    if (currentManagement != null) {
+                        currentManagement.stopVPN(replaceConnection);
+                    } else {
+                        endVpnService(expectedOwnerToken);
+                    }
+                }
+            });
+            return true;
         }
     }
 
