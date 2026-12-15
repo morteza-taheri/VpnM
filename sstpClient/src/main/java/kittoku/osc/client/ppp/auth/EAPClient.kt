@@ -181,6 +181,7 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
                                     isAuthenticationComplete = true
                                     responseCache.clear()
                                     lastResponseIdentifier = null
+                                    clearAuthenticationSecrets()
                                     bridge.controlMailbox.send(
                                         ControlMessage(Where.EAP, Result.ERR_AUTHENTICATION_FAILED)
                                     )
