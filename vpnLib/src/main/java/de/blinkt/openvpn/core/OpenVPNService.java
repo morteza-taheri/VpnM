@@ -380,17 +380,23 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     public void onRevoke() {
         VpnStatus.logError(R.string.permission_revoked);
         final OpenVPNManagement managment = mManagement;
+        final String ownerToken = getSessionOwnerToken();
         // onRevoke can arrive before the management channel is initialised.
         if (managment != null) {
             mCommandHandler.post(() -> managment.stopVPN(false));
         }
 
-        endVpnService();
+        endVpnService(ownerToken);
     }
 
-    // Similar to revoke but do not try to stop process
+    // Similar to revoke but do not try to stop process. The process thread
+    // supplies the token it captured when it was created.
+    public void openvpnStopped(String expectedOwnerToken) {
+        endVpnService(expectedOwnerToken);
+    }
+
     public void openvpnStopped() {
-        endVpnService();
+        openvpnStopped(getSessionOwnerToken());
     }
 
     private boolean isAlwaysActiveEnabled()
@@ -408,24 +414,38 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
 
 
     private void endVpnService() {
-        if (!isVpnAlwaysOnEnabled() && !isAlwaysActiveEnabled()) {
-            /* if we should be an always on VPN, keep the timer running */
-            keepVPNAlive.unscheduleKeepVPNAliveJobService(this);
-        }
-        synchronized (mProcessLock) {
-            mProcessThread = null;
-        }
-        VpnStatus.removeByteCountListener(this);
-        unregisterDeviceStateReceiver(mDeviceStateReceiver);
-        mDeviceStateReceiver = null;
-        ProfileManager.setConntectedVpnProfileDisconnected(this);
-        mOpenVPNThread = null;
-        if (!mStarting) {
-            stopForeground(!mNotificationAlwaysVisible);
+        endVpnService(getSessionOwnerToken());
+    }
 
-            if (!mNotificationAlwaysVisible) {
-                stopSelf();
-                VpnStatus.removeStateListener(this);
+    private void endVpnService(String expectedOwnerToken) {
+        synchronized (mSessionOwnerLock) {
+            if (mSessionOwnerPolicy == null || !mSessionOwnerPolicy.owns(expectedOwnerToken)) {
+                VpnStatus.logWarning("Ignoring terminal OpenVPN cleanup from an obsolete session");
+                return;
+            }
+            // Profile state and owner retirement are one guarded transition. A
+            // stale cleanup cannot mark a replacement profile disconnected.
+            ProfileManager.setConntectedVpnProfileDisconnected(this);
+            clearSessionOwnerIfCurrentLocked(expectedOwnerToken);
+
+            if (!isVpnAlwaysOnEnabled() && !isAlwaysActiveEnabled()) {
+                /* if we should be an always on VPN, keep the timer running */
+                keepVPNAlive.unscheduleKeepVPNAliveJobService(this);
+            }
+            synchronized (mProcessLock) {
+                mProcessThread = null;
+            }
+            VpnStatus.removeByteCountListener(this);
+            unregisterDeviceStateReceiver(mDeviceStateReceiver);
+            mDeviceStateReceiver = null;
+            mOpenVPNThread = null;
+            if (!mStarting) {
+                stopForeground(!mNotificationAlwaysVisible);
+
+                if (!mNotificationAlwaysVisible) {
+                    stopSelf();
+                    VpnStatus.removeStateListener(this);
+                }
             }
         }
     }
@@ -569,13 +589,21 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     }
 
     private void addVpnActionsToNotification(Notification.Builder nbuilder) {
-        Intent disconnectVPN = new Intent(this, OpenVPNService.class);
-        disconnectVPN.setAction(DISCONNECT_VPN);
-        // Important always keep getService if don't want to missing disconnect feature from notification
-        PendingIntent disconnectPendingIntent = PendingIntent.getService(this, 0, disconnectVPN, PendingIntent.FLAG_IMMUTABLE);
-
-        nbuilder.addAction(R.drawable.ic_menu_close_clear_cancel,
-                getString(R.string.cancel_connection), disconnectPendingIntent);
+        String notificationOwner = getSessionOwnerToken();
+        if (notificationOwner != null && !notificationOwner.trim().isEmpty()) {
+            Intent disconnectVPN = new Intent(this, OpenVPNService.class);
+            disconnectVPN.setAction(DISCONNECT_VPN);
+            disconnectVPN.putExtra(EXTRA_EXPECTED_SESSION_OWNER_TOKEN, notificationOwner);
+            disconnectVPN.setData(Uri.parse("vpnm://openvpn/disconnect/" + notificationOwner));
+            PendingIntent disconnectPendingIntent = PendingIntent.getService(
+                    this,
+                    notificationOwner.hashCode(),
+                    disconnectVPN,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+            nbuilder.addAction(R.drawable.ic_menu_close_clear_cancel,
+                    getString(R.string.cancel_connection), disconnectPendingIntent);
+        }
 
         Intent pauseVPN = new Intent(this, OpenVPNService.class);
         if (mDeviceStateReceiver == null || !mDeviceStateReceiver.isUserPaused()) {
@@ -853,7 +881,7 @@ remove old disconnect branch        if (intent != null && PAUSE_VPN.equals(inten
             if (ownerToken == null || ownerToken.trim().isEmpty()) {
                 if (intent != null) {
                     VpnStatus.logError("Rejecting OpenVPN start without a session owner token");
-                    stopSelf(startId);
+                    if (mSessionOwnerToken == null && mManagement == null) stopSelf(startId);
                     return;
                 }
                 ownerToken = java.util.UUID.randomUUID().toString();
@@ -861,7 +889,7 @@ remove old disconnect branch        if (intent != null && PAUSE_VPN.equals(inten
         }
         if (!admitSessionOwner(ownerToken)) {
             VpnStatus.logError("Rejecting OpenVPN start because owner admission failed");
-            stopSelf(startId);
+            if (mSessionOwnerToken == null && mManagement == null) stopSelf(startId);
             return;
         }
 
@@ -903,7 +931,7 @@ remove old disconnect branch        if (intent != null && PAUSE_VPN.equals(inten
                 mManagement = ovpnManagementThread;
                 VpnStatus.logInfo("started Socket Thread");
             } else {
-                endVpnService();
+                endVpnService(ownerToken);
                 return;
             }
         }
@@ -927,7 +955,7 @@ remove old disconnect branch        if (intent != null && PAUSE_VPN.equals(inten
                 mProfile.writeConfigFileOutput(this, ((OpenVPNThread) processThread).getOpenVPNStdin());
             } catch (IOException | ExecutionException | InterruptedException e) {
                 VpnStatus.logException("Error generating config file", e);
-                endVpnService();
+                endVpnService(ownerToken);
                 return;
             }
         }
