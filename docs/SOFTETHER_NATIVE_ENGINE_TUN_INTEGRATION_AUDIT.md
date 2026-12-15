@@ -344,3 +344,38 @@ The test now:
 5. fails explicitly if any ownership barrier or runtime release remains unresolved.
 
 This is a source-level correction only. The real-server instrumentation test has not yet been executed against a live server/device, and CI for commit `a207b74a08e64b6259ca85f24f8da72b9c747dd3` is queued.
+
+## 19. Test-only VpnService composition audit — 2026-12-15
+
+The dedicated `OfficialSoftEtherTestVpnService` is now present on the isolated branch and is declared separately from the production service. A source review confirms the intended high-level sequence:
+
+1. refuse startup unless Android VPN consent is already granted;
+2. select a validated, non-VPN physical underlay;
+3. acquire a session-scoped TUN ownership claim;
+4. start the official native Session and require configured status plus a valid negotiated IPv4 address/prefix;
+5. establish the Android TUN with the negotiated address and default IPv4 route;
+6. borrow the service-owned descriptor for `nativeSetTunFd`;
+7. on stop, join native workers before releasing the service descriptor, then clear callback gates, release Cedar/Mayaqua, and confirm the process lease.
+
+The service uses `protectAndBindSocket` to protect each native outbound socket and bind that same socket to the currently selected physical `Network`. A missing underlay, failed protection/bind, absent VPN consent, failed TUN establishment, rejected native attachment, or unconfirmed cleanup fails closed. The TUN descriptor remains owned by the Android service; the native layer receives only its integer fd.
+
+### Current CI result
+
+For commit `1e7964a186fe924a0146a809815d55de4134e868`, all four push-triggered workflows completed successfully:
+
+- Android CI: run `49485055076`.
+- Official JNI build-inclusion POC (API 24 and API 29): run `49485055039`.
+- API 29 compatibility probe: run `49485055016`.
+- API 24 compatibility probe: run `49485055010`.
+
+These results certify compilation and the configured automated test/probe matrix only. They do not certify VPN consent interaction, a live SoftEther server session, a successful Android TUN attach on a device, bidirectional packet flow, DNS reachability through the tunnel, or long-duration stability.
+
+### Remaining service-level risks and acceptance gates
+
+- `nativeConnect` remains a synchronous JNI call. The cancellation flag is lock-free and checked immediately after JNI returns, but cannot interrupt a native call that remains blocked. A native-side cancellation/timeout mechanism is still needed for a hard upper bound on stop latency.
+- The network callback currently calls `owner.onSelectedPhysicalNetworkChanged()` while holding the service's `networkLock`. No lock cycle was demonstrated in this review, but the callback crosses into a synchronized owner while holding a service lock. Before production composition, move owner notification outside that lock and add a deterministic ordering/race test so a network callback cannot stall unrelated network-state operations during native startup.
+- `onDestroy()` schedules teardown asynchronously on the service's single-thread executor and returns immediately. This is not yet a verified destruction barrier: if destruction occurs during a blocking startup or cleanup, Android may proceed with service destruction before the queued teardown confirms worker joins and resource release. Add a bounded, explicit destruction protocol and tests for destroy-during-connect, destroy-during-TUN-attach, and failed cleanup retention before any production wiring.
+- The existing test-only service is IPv4-only (`useIpv6=false`, IPv4 default route). IPv6 routing, DNS, and leak-prevention acceptance remain out of scope and must not be inferred from the current IPv4 path.
+- The service's `RUNNING` status currently means native session configured and TUN fd accepted by VLanAndroid. It is not proof of successful bidirectional application traffic. Add a packet-level acceptance probe (both directions, plus DNS and underlay-loss recovery) before calling the tunnel operational.
+
+No production `SoftEtherVpnService` wiring, engine switch, merge to `main`, or real-server success claim is authorized by this checkpoint.
