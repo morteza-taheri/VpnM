@@ -668,3 +668,62 @@ After extracting the artifact, both the stripped Release file and the MinSizeRel
 - Key section sizes differ, including `.text`, `.rodata`, `.eh_frame` and `.eh_frame_hdr`, as expected from a distinct optimization build. The probe's dynamic-symbol identity result remains IDENTICAL.
 
 This establishes matching architecture, loader identity, dependency set and broad segment structure, not byte-level or full semantic ELF equivalence. The different code and unwind sections make device execution and stack-unwind/error-path testing mandatory before any adoption.
+
+
+## 24. Controlled MinSizeRel probe — artifact verified (2026-12-15)
+
+The corrected workflow, including the previously omitted probe paths, completed successfully:
+
+- Workflow run: [49332942138](https://github.com/morteza-taheri/VpnM/actions/runs/49332942138)
+- Commit: `04e10a51e39c7672ad330faec11d32691d6f0fb1`
+- Artifact ID: `16781925415`
+- Artifact SHA-256: `52fb0f9c6de79cabd5d9e6da005ab98641145b3aa441c1a6cc664ee59345f86b`
+- The downloaded ZIP SHA-256 was independently recomputed and matched the GitHub artifact digest.
+- The archive contains the separate arm64-v8a `size-probe` outputs, compile database, Ninja command record, build log, and configure log. It contains 76 entries; no CMake object/intermediate tree was included.
+
+### 24.1 Optimization flag verification
+
+The arm64-v8a `size-probe/compile_commands.json` contains 1,195 compile commands. All 1,195 commands contain exactly `-Os` among the standard optimization-level flags checked (`-O0`, `-O2`, `-O3`, `-Os`, `-Oz`). No compile command in this database uses `-O3` or another checked optimization level.
+
+The recorded OpenVPN shared-library link command also contains `-Os`, `-DNDEBUG`, and `-Wl,--gc-sections`. This verifies the actual compiler and linker command lines for this isolated arm64-v8a probe; it does not establish what flags were used to produce the historical frozen baseline.
+
+### 24.2 Size comparison
+
+| arm64-v8a `libopenvpn.so` | Release (`-O3`) | MinSizeRel (`-Os`) | Change |
+|---|---:|---:|---:|
+| Unstripped | 29,963,888 B | 27,020,352 B | -9.82% |
+| Stripped | 6,983,424 B | 6,450,768 B | -7.63% |
+| Stripped versus frozen baseline | 6,983,424 B | 6,450,768 B | MinSizeRel is 3.16% smaller than the 6,661,536 B baseline |
+
+The stripped MinSizeRel output is 532,656 bytes smaller than the stripped Release output. Its SHA-256 is `d9d486b199380027ce488b772b2304bfa497e903d4939fa7deb1dd79fe041b3d`; the stripped Release SHA-256 remains `249704aaaa5feec59134b0f95aa14cf01d37a0fd22d036ce26d42d260c218cdf`.
+
+### 24.3 ELF and section comparison
+
+The probe report marks the dynamic symbol identity as `IDENTICAL` between the Release and MinSizeRel arm64-v8a objects. The ELF remains ELF64/AArch64, type DYN, with SONAME `libopenvpn.so` and the same three direct dependencies (`libm.so`, `libdl.so`, `libc.so`). The principal section-size changes include:
+
+| Section | Release bytes | MinSizeRel bytes | Change |
+|---|---:|---:|---:|
+| `.text` | 3,442,112 | 2,950,512 | -14.28% |
+| `.eh_frame` | 648,348 | 598,292 | -7.72% |
+| `.rodata` | 833,350 | 831,374 | -0.24% |
+| `.rela.dyn` | 614,736 | 613,632 | -0.18% |
+| `.rela.plt` | 142,248 | 146,112 | +2.72% |
+| `.eh_frame_hdr` | 117,364 | 120,732 | +2.87% |
+
+This is a meaningful size reduction, with the largest contribution coming from `.text`. Dynamic symbol identity and ELF dependency parity are positive static checks, but they do not establish equivalent behavior, performance, or compatibility. The slightly larger PLT/relocation-related sections also show that the resulting layout is not a byte-for-byte or section-for-section substitute.
+
+### 24.4 Decision and remaining gates
+
+- Corrected workflow and artifact upload: PASS.
+- Artifact digest verification: PASS.
+- Actual `-Os` compile/link flag verification: PASS (1,195/1,195 compile commands).
+- arm64-v8a dynamic symbol identity versus Release: PASS.
+- arm64-v8a ELF class/machine/type, SONAME, and direct dependencies: PASS.
+- arm64-v8a stripped size improvement versus Release: PASS (-7.63%).
+- MinSizeRel reproducibility across independent clean builds: NOT YET TESTED.
+- MinSizeRel builds for the other three ABIs: NOT YET TESTED.
+- Device runtime, throughput/latency, CPU/battery, reconnect, and traffic-leak qualification: NOT RUN.
+- Historical baseline compiler/linker provenance and Java/Kotlin license compatibility: UNRESOLVED.
+- Production integration or replacement: NOT AUTHORIZED / NOT PERFORMED.
+
+**Disposition:** retain MinSizeRel as a promising isolated size-optimization experiment only. Do not promote it to production. Next, repeat the isolated MinSizeRel build independently to establish deterministic output, then extend it to the remaining ABIs and design device/runtime performance comparisons. Licensing and runtime acceptance remain separate release blockers.
