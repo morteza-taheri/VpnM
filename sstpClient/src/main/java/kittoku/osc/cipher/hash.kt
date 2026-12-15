@@ -25,6 +25,7 @@ internal fun hashMd4(input: ByteArray): ByteArray {
     val bytesLength = inputLength + padLength + 8
 
     val bytes = ByteBuffer.allocate(bytesLength)
+    return try {
     bytes.put(input)
     bytes.put(0b1000_0000.toByte())
     bytes.position(bytesLength - 8)
@@ -129,5 +130,11 @@ internal fun hashMd4(input: ByteArray): ByteArray {
     bytes.putInt(C.reversed())
     bytes.putInt(D.reversed())
 
-    return bytes.array().sliceArray(0..15)
+    bytes.array().sliceArray(0..15)
+    } finally {
+        // The padded message contains the original password-derived input.
+        // Do not leave it in the ByteBuffer backing array after MD4 completes.
+        bytes.array().fill(0)
+        ints.array().fill(0)
+    }
 }
