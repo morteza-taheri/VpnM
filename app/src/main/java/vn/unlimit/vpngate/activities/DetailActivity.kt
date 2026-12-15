@@ -72,6 +72,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStreamReader
+import java.util.UUID
 
 /**
  * Detail: Compose-hosted server details + connect flows. All VPN connect
@@ -99,6 +100,8 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
     private var isSSTPConnected = false
     private lateinit var excludeAppsManager: ExcludeAppsManager
     private var isSoftEtherConnected = false
+    /** Owner token for the manual SoftEther session launched by this Activity. */
+    private var softEtherSessionOwnerToken: String? = null
 
     @Volatile
     private var isSoftEtherConnecting = false
@@ -1430,8 +1433,16 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
         isSoftEtherConnecting = false
         lastDisconnectTime = System.currentTimeMillis()
         try {
+            val expectedOwner = softEtherSessionOwnerToken
+                ?: SoftEtherVpnService.getPersistedSessionOwnerToken(this)
+            if (expectedOwner.isNullOrBlank()) {
+                Log.w(TAG, "Skipping manual SoftEther disconnect: no session owner is known")
+                return
+            }
+            softEtherSessionOwnerToken = expectedOwner
             val intent = Intent(this, SoftEtherVpnService::class.java).apply {
                 action = SoftEtherVpnService.ACTION_DISCONNECT
+                putExtra(SoftEtherVpnService.EXTRA_EXPECTED_SESSION_OWNER_TOKEN, expectedOwner)
             }
             startService(intent)
         } catch (e: Exception) {
@@ -1552,9 +1563,12 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
             SoftEtherVpnService.notificationTargetActivity =
                 if (isStartUpDetail) DetailActivity::class.java else MainActivity::class.java
 
+            val ownerToken = UUID.randomUUID().toString()
+            softEtherSessionOwnerToken = ownerToken
             val intent = Intent(this, SoftEtherVpnService::class.java).apply {
                 action = SoftEtherVpnService.ACTION_CONNECT
                 putExtra(SoftEtherVpnService.EXTRA_CONFIG, config)
+                putExtra(SoftEtherVpnService.EXTRA_SESSION_OWNER_TOKEN, ownerToken)
             }
 
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
