@@ -3920,6 +3920,13 @@ enum class AttemptOutcome {
                         "[AUTO] Native slot released; retrying ${protocol.id} on " +
                                 "${server.hostname ?: server.ip}",
                     )
+                    // Slot release can take seconds. Connectivity may disappear
+                    // while waiting, so do not issue the recovery dial until the
+                    // physical-network guard has been re-evaluated.
+                    if (!isNetworkAvailable()) {
+                        stopForNetworkLoss("before native-slot recovery dial", runEpoch)
+                        return
+                    }
                     adapter.armTunnelWatch(protocol)
                     val retryConnectCompleted: Boolean
                     try {
