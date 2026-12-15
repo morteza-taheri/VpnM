@@ -452,7 +452,15 @@ class SstpVpnService : VpnService() {
 
             else -> {
                 Log.w("SstpVpnService", "Ignoring unrecognized/null SSTP service action: $action")
-                if (controller == null && ownerPolicy.currentOwner() == null) stopSelf(startId)
+                if (action == null && controller == null) {
+                    // START_STICKY process recreation has no controller to restore.
+                    // Retire the durable token for the dead in-process session rather
+                    // than leaving a foreground service with an unowned phantom tunnel.
+                    clearSessionOwnerIfCurrent(ownerPolicy.currentOwner())
+                    close()
+                } else if (controller == null && ownerPolicy.currentOwner() == null) {
+                    stopSelf(startId)
+                }
                 Service.START_NOT_STICKY
             }
         }
