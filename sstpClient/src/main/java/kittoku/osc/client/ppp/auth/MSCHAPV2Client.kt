@@ -167,28 +167,34 @@ internal fun calculateMSCHAPV2MasterKey(passwordHashHash: ByteArray, ntResponse:
 
 private fun <T> withPasswordHash(password: String, block: (ByteArray) -> T): T {
     val passwordBytes = password.toByteArray(Charsets.UTF_16LE)
-    var passwordHash: ByteArray? = null
     try {
-        passwordHash = hashMd4(passwordBytes)
-        return block(passwordHash)
+        val passwordHash = hashMd4(passwordBytes)
+        try {
+            return block(passwordHash)
+        } finally {
+            passwordHash.fill(0)
+        }
     } finally {
         passwordBytes.fill(0)
-        passwordHash?.fill(0)
     }
 }
 
 private fun <T> withPasswordHashHash(password: String, block: (ByteArray) -> T): T {
     val passwordBytes = password.toByteArray(Charsets.UTF_16LE)
-    var passwordHash: ByteArray? = null
-    var passwordHashHash: ByteArray? = null
     try {
-        passwordHash = hashMd4(passwordBytes)
-        passwordHashHash = hashMd4(passwordHash)
-        return block(passwordHashHash)
+        val passwordHash = hashMd4(passwordBytes)
+        try {
+            val passwordHashHash = hashMd4(passwordHash)
+            try {
+                return block(passwordHashHash)
+            } finally {
+                passwordHashHash.fill(0)
+            }
+        } finally {
+            passwordHash.fill(0)
+        }
     } finally {
         passwordBytes.fill(0)
-        passwordHash?.fill(0)
-        passwordHashHash?.fill(0)
     }
 }
 
@@ -245,56 +251,58 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
     internal fun prepareHlak() {
         withPasswordHashHash(bridge.HOME_PASSWORD) { passwordHashHash ->
             val masterKey = calculateMSCHAPV2MasterKey(passwordHashHash, clientResponse)
+            var sendKey: ByteArray? = null
+            var receiveKey: ByteArray? = null
             try {
+                val magic2 = sum(
+                    "4F6E2074686520636C69656E74207369",
+                    "64652C20746869732069732074686520",
+                    "73656E64206B65793B206F6E20746865",
+                    "2073657276657220736964652C206974",
+                    "20697320746865207265636569766520",
+                    "6B65792E"
+                ).toHexByteArray()
+                val magic3 = sum(
+                    "4F6E2074686520636C69656E74207369",
+                    "64652C20746869732069732074686520",
+                    "72656365697665206B65793B206F6E20",
+                    "7468652073657276657220736964652C",
+                    "206974206973207468652073656E6420",
+                    "6B65792E"
+                ).toHexByteArray()
 
-        val magic2 = sum(
-            "4F6E2074686520636C69656E74207369",
-            "64652C20746869732069732074686520",
-            "73656E64206B65793B206F6E20746865",
-            "2073657276657220736964652C206974",
-            "20697320746865207265636569766520",
-            "6B65792E"
-        ).toHexByteArray()
-        val magic3 = sum(
-            "4F6E2074686520636C69656E74207369",
-            "64652C20746869732069732074686520",
-            "72656365697665206B65793B206F6E20",
-            "7468652073657276657220736964652C",
-            "206974206973207468652073656E6420",
-            "6B65792E"
-        ).toHexByteArray()
+                val pad1 = sum(
+                    "00000000000000000000000000000000",
+                    "00000000000000000000000000000000",
+                    "0000000000000000"
+                ).toHexByteArray()
+                val pad2 = sum(
+                    "F2F2F2F2F2F2F2F2F2F2F2F2F2F2F2F2",
+                    "F2F2F2F2F2F2F2F2F2F2F2F2F2F2F2F2",
+                    "F2F2F2F2F2F2F2F2"
+                ).toHexByteArray()
 
-        val pad1 = sum(
-            "00000000000000000000000000000000",
-            "00000000000000000000000000000000",
-            "0000000000000000"
-        ).toHexByteArray()
-        val pad2 = sum(
-            "F2F2F2F2F2F2F2F2F2F2F2F2F2F2F2F2",
-            "F2F2F2F2F2F2F2F2F2F2F2F2F2F2F2F2",
-            "F2F2F2F2F2F2F2F2"
-        ).toHexByteArray()
-
-        val sendKey = MessageDigest.getInstance("SHA-1").let { digest ->
-            digest.update(masterKey)
-            digest.update(pad1)
-            digest.update(magic2)
-            digest.update(pad2)
-            digest.digest().copyOfRange(0, 16)
-        }
-        val receiveKey = MessageDigest.getInstance("SHA-1").let { digest ->
-            digest.update(masterKey)
-            digest.update(pad1)
-            digest.update(magic3)
-            digest.update(pad2)
-            digest.digest().copyOfRange(0, 16)
-        }
+                sendKey = MessageDigest.getInstance("SHA-1").let { digest ->
+                    digest.update(masterKey)
+                    digest.update(pad1)
+                    digest.update(magic2)
+                    digest.update(pad2)
+                    digest.digest().copyOfRange(0, 16)
+                }
+                receiveKey = MessageDigest.getInstance("SHA-1").let { digest ->
+                    digest.update(masterKey)
+                    digest.update(pad1)
+                    digest.update(magic3)
+                    digest.update(pad2)
+                    digest.digest().copyOfRange(0, 16)
+                }
                 bridge.hlak = sendKey + receiveKey
-                sendKey.fill(0)
-                receiveKey.fill(0)
             } finally {
+                sendKey?.fill(0)
+                receiveKey?.fill(0)
                 masterKey.fill(0)
             }
         }
     }
+
 }
