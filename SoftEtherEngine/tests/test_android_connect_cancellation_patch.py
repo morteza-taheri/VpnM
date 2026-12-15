@@ -86,6 +86,18 @@ class NativeConnectCancellationPatchTest(unittest.TestCase):
         self.assertLess(session_release, account_free)
         self.assertNotIn("v->Account = NULL;\n\t\treturn 0;\n\t}\n\n\tpthread_mutex_lock", patched)
 
+    def test_kotlin_forwards_cancellation_and_checks_after_native_window_reset(self):
+        lifecycle = (ROOT / "android" / "kotlin" / "OfficialSoftEtherNativeSessionLifecycleImpl.kt").read_text()
+        facade = (ROOT / "android" / "official-runtime-library" / "official-runtime" /
+                  "src" / "main" / "java" / "org" / "softether" / "android" / "SeNative.kt").read_text()
+        request = lifecycle[lifecycle.index("override fun requestCancellation()"):]
+        start = lifecycle[lifecycle.index("override fun start(): Boolean"):]
+        self.assertIn("SeNative.requestConnectCancellationIfLoaded()", request)
+        self.assertIn("SeNative.nativeBeginConnectCancellationWindow()", start)
+        self.assertLess(start.index("nativeBeginConnectCancellationWindow"), start.index("if (cancellationRequested.get())"))
+        self.assertIn("external fun nativeRequestConnectCancellation()", facade)
+        self.assertIn("if (nativeLibraryLoaded) runCatching { nativeRequestConnectCancellation() }", facade)
+
     def test_patch_fails_closed_if_upstream_anchor_changes(self):
         with self.assertRaises(RuntimeError):
             MODULE.patch_source("static CEDAR *cedar = NULL;")
