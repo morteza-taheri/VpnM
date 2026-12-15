@@ -143,6 +143,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             return true;
         } catch (IOException e) {
             VpnStatus.logException(e);
+            closeManagementSockets();
         }
         return false;
     }
