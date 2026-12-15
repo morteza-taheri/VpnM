@@ -22,6 +22,7 @@ import vn.unlimit.softether.TunOwnershipCoordinator
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
@@ -41,6 +42,8 @@ class OfficialSoftEtherTestVpnService : VpnService() {
     private val networkNotificationLock = Any()
     private val candidates = LinkedHashMap<Network, NetworkCapabilities>()
     private val networkReady = java.util.concurrent.CountDownLatch(1)
+    // Service-wide sticky stop gate covers the interval before an owner exists.
+    private val stopRequested = AtomicBoolean(false)
     private val tunOwnership = TunOwnershipCoordinator<ParcelFileDescriptor> { it.close() }
     @Volatile private var owner: OfficialSoftEtherAndroidSessionOwner? = null
     @Volatile private var activeSessionId: Int = TunOwnershipCoordinator.NO_SESSION
@@ -90,6 +93,12 @@ class OfficialSoftEtherTestVpnService : VpnService() {
     }
 
     private fun startTunnel(intent: Intent, startId: Int) {
+        if (stopRequested.get()) {
+            serviceStatus = "STOPPED_BEFORE_START"
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+            return
+        }
         if (owner != null) {
             serviceStatus = "BUSY"
             return
@@ -116,6 +125,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
             if (selectedNetwork.get() == null &&
                 !networkReady.await(NETWORK_WAIT_SECONDS, TimeUnit.SECONDS)
             ) throw IllegalStateException("No validated non-VPN underlay network is available")
+            if (stopRequested.get()) throw java.util.concurrent.CancellationException("Service stop requested while waiting for underlay network")
 
             val sessionId = sessionIds.getAndIncrement().coerceAtLeast(1)
             activeSessionId = sessionId
@@ -147,7 +157,14 @@ class OfficialSoftEtherTestVpnService : VpnService() {
                 },
                 releaseServiceTun = { tunOwnership.releaseIfOwnedOrAbsent(sessionId) }
             )
+            // Publish first, then re-check the service gate. If stop wins before
+            // publication it is observed here; if it wins after publication its
+            // callback sees this owner and signals it. Owner cancellation is sticky.
             owner = sessionOwner
+            if (stopRequested.get()) {
+                sessionOwner.requestCancellation()
+                throw java.util.concurrent.CancellationException("Service stop requested before native start")
+            }
             serviceStatus = "CONNECTING_NATIVE_SESSION"
             if (!sessionOwner.start()) {
                 throw IllegalStateException("Official SoftEther native session did not reach configured state")
@@ -263,6 +280,8 @@ class OfficialSoftEtherTestVpnService : VpnService() {
     }
 
     private fun requestStop() {
+        stopRequested.set(true)
+        networkReady.countDown() // Wake startup blocked waiting for a physical network.
         owner?.requestCancellation()
         io.execute { stopTunnel() }
     }
@@ -343,6 +362,9 @@ class OfficialSoftEtherTestVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        // Close startup admission even when the owner has not been constructed yet.
+        stopRequested.set(true)
+        networkReady.countDown()
         // Signal cancellation before waiting: this is lock-free and is observed
         // immediately after nativeConnect returns and during native status polling.
         owner?.requestCancellation()
