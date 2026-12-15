@@ -208,8 +208,9 @@ internal class SstpClient(val bridge: SharedBridge) {
         try {
             Mac.getInstance(hashSetting.macProtocol).also {
                 it.init(SecretKeySpec(hlak, hashSetting.macProtocol))
-                cmk = it.doFinal(cmkInputBuffer.array())
-                it.init(SecretKeySpec(cmk, hashSetting.macProtocol))
+                val derivedCmk = it.doFinal(cmkInputBuffer.array())
+                cmk = derivedCmk
+                it.init(SecretKeySpec(derivedCmk, hashSetting.macProtocol))
                 val cmac = it.doFinal(cmacInputBuffer.array())
                 cmac.copyInto(call.binding.compoundMac)
             }
