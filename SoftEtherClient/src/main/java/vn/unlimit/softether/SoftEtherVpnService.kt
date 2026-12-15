@@ -634,9 +634,9 @@ class SoftEtherVpnService : VpnService() {
             intent.getStringExtra(EXTRA_SESSION_OWNER_TOKEN).isNullOrBlank()
         ) {
             Log.e(TAG, "Rejecting SoftEther connect without a session owner token")
-            if (sessionOwnerPolicy.currentOwner() == null &&
-                controller == null && connectionJob == null && !tunOwnership.isHeld()
-            ) {
+            if (controller == null && connectionJob == null && !tunOwnership.isHeld()) {
+                startForeground(NOTIFICATION_ID, createStubNotification())
+                ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
                 stopSelf(startId)
             }
             return START_NOT_STICKY
