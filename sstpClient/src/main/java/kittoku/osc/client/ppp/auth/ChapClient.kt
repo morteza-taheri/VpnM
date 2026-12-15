@@ -33,13 +33,16 @@ internal class ChapResponseCache {
 internal abstract class ChapClient(protected val bridge: SharedBridge) {
     internal val mailbox = Channel<ChapFrame>(Channel.BUFFERED)
     protected var challengeID: Byte = 0
+    protected var isAuthenticationComplete = false
     private val responseCache = ChapResponseCache()
     private var jobAuth: Job? = null
 
     internal fun launchJobAuth() {
         jobAuth = bridge.service.scope.launch(bridge.handler) {
             while (isActive) {
-                when(val received = mailbox.receive()) {
+                val received = mailbox.receive()
+                if (isAuthenticationComplete) continue
+                when(received) {
                     is ChapChallenge -> {
                         val challengeBytes = received.toByteBuffer().array()
                         val cachedResponse = responseCache.beginChallenge(challengeBytes)
