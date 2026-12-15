@@ -52,6 +52,8 @@ internal class EAPMSAuthClient(bridge: SharedBridge) : EAPClient(bridge) {
     private var challengeID: Byte = 0
     private val authClient = MSCHAPV2Client(bridge)
 
+    override fun clearAuthenticationSecrets() = authClient.clearSecrets()
+
     override suspend fun responseRequest(request: EAPRequest) {
         val message = parseEAPMSCHAPV2Message(request.typeData)
         if (message == null) {
@@ -117,16 +119,21 @@ internal class EAPMSAuthClient(bridge: SharedBridge) : EAPClient(bridge) {
                 }
 
                 if (authClient.verifyAuthenticator(success)) {
-                    isResultAcceptable = true
-                    authClient.prepareHlak()
+                    try {
+                        authClient.prepareHlak()
+                        isResultAcceptable = true
 
-                    EAPResponse().also {
-                        it.id = request.id
-                        it.type = EAP_TYPE_MS_AUTH
-                        it.typeData = buildEAPMSCHAPV2SuccessResponse(challengeID)
-                        sendResponse(it)
+                        EAPResponse().also {
+                            it.id = request.id
+                            it.type = EAP_TYPE_MS_AUTH
+                            it.typeData = buildEAPMSCHAPV2SuccessResponse(challengeID)
+                            sendResponse(it)
+                        }
+                    } finally {
+                        authClient.clearSecrets()
                     }
                 } else {
+                    authClient.clearSecrets()
                     bridge.controlMailbox.send(
                         ControlMessage(Where.MSCHAPV2, Result.ERR_VERIFICATION_FAILED)
                     )
@@ -141,6 +148,7 @@ internal class EAPMSAuthClient(bridge: SharedBridge) : EAPClient(bridge) {
                     return
                 }
 
+                authClient.clearSecrets()
                 bridge.controlMailbox.send(
                     ControlMessage(Where.MSCHAPV2, Result.ERR_AUTHENTICATION_FAILED)
                 )
