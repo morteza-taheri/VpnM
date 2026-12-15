@@ -909,7 +909,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             return;
         }
 
-        mIsUserDisconnect = false
+        mIsUserDisconnect = false;
         mProfile = vp;
         ProfileManager.setConnectedVpnProfile(this, vp);
         VpnStatus.setConnectedVPNProfile(vp.getUUIDString());
