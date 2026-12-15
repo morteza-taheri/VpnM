@@ -18,6 +18,7 @@ internal const val EAP_TYPE_MS_AUTH: Byte = 26 // MSCHAPV2
 
 internal abstract class EAPFrame : Frame() {
     override val protocol = PPP_PROTOCOL_EAP
+    internal open fun clearSensitiveData() {}
 }
 
 internal abstract class EAPDataFrame : EAPFrame() {
@@ -27,7 +28,13 @@ internal abstract class EAPDataFrame : EAPFrame() {
     internal var type: Byte = 0
     internal var typeData = ByteArray(0)
 
+    override fun clearSensitiveData() {
+        typeData.fill(0)
+        typeData = ByteArray(0)
+    }
+
     override fun read(buffer: ByteBuffer) {
+        clearSensitiveData()
         readHeader(buffer)
 
         if (givenLength < headerSize + 1) {
