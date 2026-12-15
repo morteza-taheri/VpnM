@@ -800,3 +800,15 @@ The settings validator previously accepted every configured PPP MTU in the gener
 **Regression coverage:** `PppMtuValidationTest` covers the IPv4-only lower bound, IPv6 values immediately below and at 1280, the upper bound, and out-of-range values.
 
 **Validation status:** source change and tests are committed; the Android CI run for the final branch head must complete successfully before this change is called CI-verified. No physical-device or real-server test is implied by this unit-level policy.
+
+## Tenth-pass negotiated PPP MRU enforcement (2026-12-15)
+
+### Fixed: received PPP DATA frames were not bounded by the negotiated local MRU
+
+`IncomingManager` used a fixed receive-buffer ceiling based on `MAX_MRU`, but did not enforce the MRU value negotiated through the local LCP Configure-Request. After the peer NAKed the requested MRU and `LCPClient` reduced `bridge.currentMRU`, a peer could still send PPP DATA frames larger than the negotiated Information-field limit (up to the larger aggregate receive-buffer bound).
+
+**Change:** added `isWithinNegotiatedPppMru(frameSize, negotiatedMru)` and apply it to every SSTP DATA frame before dispatching PPP control or IP payloads. The eight-byte SSTP/PPP prefix is excluded from the Information-field count. Oversized frames now fail with `ERR_INVALID_PACKET_SIZE` before parser dispatch or TUN writes.
+
+**Regression coverage:** `IPPacketValidationTest` now checks the exact negotiated-MRU boundary, one byte over, an undersized frame, and an invalid negative MRU.
+
+**Validation status:** source and test changes are committed. The current Android CI result must be checked against the final branch tree; a prior run on an earlier commit does not verify this addition.
