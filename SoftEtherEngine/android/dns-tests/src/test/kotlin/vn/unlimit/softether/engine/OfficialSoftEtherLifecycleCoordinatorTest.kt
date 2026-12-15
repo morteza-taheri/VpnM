@@ -573,4 +573,88 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         assertTrue(ops.calls.contains("stop-join-native"))
     }
 
+
+
+    @Test fun failedTunReleaseRetainsCallbacksRuntimeAndProcessLeaseUntilRetry() {
+        val events = mutableListOf<String>()
+        var tunReleaseAttempts = 0
+        var leaseConfirmations = 0
+        val lease = object : OfficialSoftEtherProcessLease {
+            override fun acquire(): Boolean { events += "lease-acquire"; return true }
+            override fun markNativeEntered() { events += "lease-native-entered" }
+            override fun markConnected() { events += "lease-connected" }
+            override fun markTeardownRequested() { events += "lease-teardown" }
+            override fun confirmTeardown(): Boolean {
+                events += "lease-confirm"
+                leaseConfirmations++
+                return true
+            }
+        }
+        val ops = object : OfficialSoftEtherLifecycleOperations {
+            override fun installSocketProtection(): Boolean { events += "install-socket"; return true }
+            override fun installDnsResolver(): Boolean { events += "install-dns"; return true }
+            override fun startNativeSession(): Boolean { events += "start-native"; return true }
+            override fun stopAndJoinNativeWorkers(): Boolean { events += "stop-join"; return true }
+            override fun releaseTunDescriptor(): Boolean {
+                events += "release-tun"
+                return ++tunReleaseAttempts > 1
+            }
+            override fun clearDnsResolver(): Boolean { events += "clear-dns"; return true }
+            override fun clearSocketProtection(): Boolean { events += "clear-socket"; return true }
+            override fun releaseNativeRuntime(): Boolean { events += "release-runtime"; return true }
+        }
+        val coordinator = createCoordinator(ops, lease)
+
+        assertTrue(coordinator.start())
+        assertFalse(coordinator.stop())
+        assertEquals(OfficialSoftEtherLifecycleState.FAILED_RETAINED, coordinator.state)
+        assertEquals(0, leaseConfirmations)
+        assertEquals(
+            listOf(
+                "lease-acquire", "install-socket", "install-dns",
+                "lease-native-entered", "start-native", "lease-connected",
+                "lease-teardown", "stop-join", "release-tun"
+            ),
+            events
+        )
+
+        // Retry must not repeat native disconnect, and must not clear callbacks
+        // or release the process lease until descriptor release succeeds.
+        assertTrue(coordinator.stop())
+        assertEquals(OfficialSoftEtherLifecycleState.STOPPED, coordinator.state)
+        assertEquals(1, leaseConfirmations)
+        assertEquals(
+            listOf(
+                "lease-acquire", "install-socket", "install-dns",
+                "lease-native-entered", "start-native", "lease-connected",
+                "lease-teardown", "stop-join", "release-tun", "release-tun",
+                "clear-dns", "clear-socket", "release-runtime", "lease-confirm"
+            ),
+            events
+        )
+    }
+
+    @Test fun failedTunReleaseNeverClearsNativeCallbacksPrematurely() {
+        val events = mutableListOf<String>()
+        val ops = object : OfficialSoftEtherLifecycleOperations {
+            override fun installSocketProtection(): Boolean = true
+            override fun installDnsResolver(): Boolean = true
+            override fun startNativeSession(): Boolean = true
+            override fun stopAndJoinNativeWorkers(): Boolean { events += "stop-join"; return true }
+            override fun releaseTunDescriptor(): Boolean { events += "release-tun"; return false }
+            override fun clearDnsResolver(): Boolean { events += "clear-dns"; return true }
+            override fun clearSocketProtection(): Boolean { events += "clear-socket"; return true }
+            override fun releaseNativeRuntime(): Boolean { events += "release-runtime"; return true }
+        }
+        val coordinator = createCoordinator(ops)
+
+        assertTrue(coordinator.start())
+        assertFalse(coordinator.stop())
+        assertEquals(OfficialSoftEtherLifecycleState.FAILED_RETAINED, coordinator.state)
+        assertEquals(listOf("stop-join", "release-tun"), events)
+        assertFalse(events.contains("clear-dns"))
+        assertFalse(events.contains("clear-socket"))
+        assertFalse(events.contains("release-runtime"))
+    }
+
 }
