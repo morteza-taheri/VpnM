@@ -140,13 +140,16 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         OrbotHelper.get(mOpenVPNService).removeStatusCallback(statusCallback);
         boolean sendCMD = false;
         if (acceptedSocket != null) {
-            try {
-                java.io.OutputStream outputStream = acceptedSocket.getOutputStream();
-                outputStream.write("signal SIGINT\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                outputStream.flush();
-                sendCMD = true;
-            } catch (IOException ignored) {
-                // The peer may already have exited or the socket may be closed.
+            // Serialize SIGINT with other management writes on this session.
+            synchronized (this) {
+                try {
+                    java.io.OutputStream outputStream = acceptedSocket.getOutputStream();
+                    outputStream.write("signal SIGINT\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                    outputStream.flush();
+                    sendCMD = true;
+                } catch (IOException ignored) {
+                    // The peer may already have exited or the socket may be closed.
+                }
             }
         }
         closeSocketQuietly(acceptedSocket);
