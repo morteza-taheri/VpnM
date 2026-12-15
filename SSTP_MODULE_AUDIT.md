@@ -978,3 +978,18 @@ The existing `sendCallConnected()` implementation correctly derived the CMK and 
 **Standards basis:** Microsoft MS-SSTP §2.2.7 defines the variable certificate-hash/Compound-MAC lengths and zero padding; §§3.2.5.2.1 and 3.2.5.2.4 define the SHA-1/SHA-256 CMK derivation and little-endian PRF+ length. <Cite refs={["turn305065search0","turn305065search2","turn305065search4","turn338588view0"]}/>
 
 **Validation status:** the two official sample vectors were independently recomputed and matched before adding the tests. The source and regression tests are committed together; the new branch-head CI run must complete before this pass is CI-verified. No live SSTP server or physical-device test is implied.
+
+
+## Twenty-third-pass EAP Request identifier reuse validation (2026-12-15)
+
+### Fixed: a changed EAP Request could reuse the immediately previous Identifier
+
+The EAP response cache replayed exact retransmissions correctly, but a different EAP Request carrying the same Identifier as the immediately preceding Request was treated as a new request. RFC 3748 requires retransmissions to preserve the Identifier and new Requests to change it. Accepting changed content under the same Identifier weakens duplicate detection and can make stale/replayed EAP exchanges ambiguous.
+
+**Change:** `EapResponseCache` now tracks the last Request Identifier. Before processing a Request, `EAPClient` silently discards it if it reuses that Identifier with different packet bytes. Exact retransmissions still replay the cached response, and a new Request with a different Identifier proceeds normally. The check is scoped to the immediately preceding Request, so normal 8-bit identifier wraparound remains possible after intervening Requests.
+
+**Regression coverage:** added `rejectsDifferentRequestReusingImmediatelyPreviousIdentifier` to `EapResponseCacheTest`, covering exact retransmission, changed content with the same Identifier, and changed content with a new Identifier.
+
+**Standards basis:** RFC 3748 §4.1 requires retransmitted Requests to retain their Identifier, new Requests to modify it, and exact duplicate Requests to receive the original Response without reprocessing. <Cite refs={["turn531562search0","turn531562search1"]}/>
+
+**Validation status:** source and regression test committed; the latest branch-head CI must complete before this pass is considered CI-verified. No live SSTP server or physical-device test is implied.

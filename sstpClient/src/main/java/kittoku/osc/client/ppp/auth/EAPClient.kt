@@ -51,14 +51,20 @@ internal fun canRespondToEapIdentity(hasSentMethodResponse: Boolean): Boolean =
 
 internal class EapResponseCache {
     private var lastRequest: ByteArray? = null
+    private var lastRequestIdentifier: Byte? = null
     private var lastResponse: ByteArray? = null
 
+    /** A new EAP Request must not reuse the immediately previous identifier with different bytes. */
+    fun hasConflictingIdentifier(identifier: Byte, request: ByteArray): Boolean =
+        lastRequestIdentifier == identifier && lastRequest?.contentEquals(request) != true
+
     /** Returns the cached response for an exact retransmission, if available. */
-    fun beginRequest(request: ByteArray): ByteArray? {
+    fun beginRequest(request: ByteArray, identifier: Byte? = null): ByteArray? {
         if (lastRequest?.contentEquals(request) == true) {
             return lastResponse?.copyOf()
         }
         lastRequest = request.copyOf()
+        lastRequestIdentifier = identifier
         lastResponse = null
         return null
     }
@@ -87,7 +93,12 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
                 when (received) {
                     is EAPRequest -> {
                         val requestBytes = received.toByteBuffer().array()
-                        val cachedResponse = responseCache.beginRequest(requestBytes)
+                        if (responseCache.hasConflictingIdentifier(received.id, requestBytes)) {
+                            // RFC 3748: a new Request must change Identifier; only an
+                            // exact retransmission may reuse the previous Identifier.
+                            continue
+                        }
+                        val cachedResponse = responseCache.beginRequest(requestBytes, received.id)
                         outstandingRequestIdentifier = received.id
                         if (cachedResponse != null) {
                             bridge.sslTerminal!!.send(ByteBuffer.wrap(cachedResponse))

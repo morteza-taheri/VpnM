@@ -31,6 +31,18 @@ class EapResponseCacheTest {
     }
 
     @Test
+    fun rejectsDifferentRequestReusingImmediatelyPreviousIdentifier() {
+        val cache = EapResponseCache()
+        val first = byteArrayOf(1, 7, 0, 5, 2)
+        val changed = byteArrayOf(1, 7, 0, 5, 26)
+
+        assertEquals(null, cache.beginRequest(first, 7))
+        assertEquals(false, cache.hasConflictingIdentifier(7, first))
+        assertEquals(true, cache.hasConflictingIdentifier(7, changed))
+        assertEquals(false, cache.hasConflictingIdentifier(8, changed))
+    }
+
+    @Test
     fun cachedResponsesAreDefensiveCopies() {
         val cache = EapResponseCache()
         val request = byteArrayOf(1, 1)
