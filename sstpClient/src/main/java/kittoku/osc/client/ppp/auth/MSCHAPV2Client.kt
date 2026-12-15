@@ -16,18 +16,36 @@ import javax.crypto.spec.SecretKeySpec
 
 internal fun isValidMSCHAPV2ServerChallenge(value: ByteArray): Boolean = value.size == 16
 
+private fun decodeMSCHAPV2HexNibble(value: Int): Int = when (value) {
+    in '0'.code..'9'.code -> value - '0'.code
+    in 'A'.code..'F'.code -> value - 'A'.code + 10
+    in 'a'.code..'f'.code -> value - 'a'.code + 10
+    else -> -1
+}
+
+/**
+ * Validates the RFC 2759 authenticator response. Once the fixed-size hex
+ * response is syntactically valid, compare the decoded proof in constant time.
+ */
 internal fun isValidMSCHAPV2SuccessMessage(message: ByteArray, expected: ByteArray): Boolean {
     if (expected.size != 42 || message.size < expected.size) return false
     if (message[0] != 'S'.code.toByte() || message[1] != '='.code.toByte()) return false
 
-    for (index in 2 until expected.size) {
-        val actual = message[index].toInt() and 0xFF
-        val normalized = if (actual in 'a'.code..'f'.code) actual - 32 else actual
-        if (normalized != (expected[index].toInt() and 0xFF)) return false
-        if (actual !in '0'.code..'9'.code && actual !in 'A'.code..'F'.code && actual !in 'a'.code..'f'.code) {
+    val actualProof = ByteArray(20)
+    val expectedProof = ByteArray(20)
+    for (index in 0 until 20) {
+        val actualHigh = decodeMSCHAPV2HexNibble(message[2 + index * 2].toInt() and 0xFF)
+        val actualLow = decodeMSCHAPV2HexNibble(message[3 + index * 2].toInt() and 0xFF)
+        val expectedHigh = decodeMSCHAPV2HexNibble(expected[2 + index * 2].toInt() and 0xFF)
+        val expectedLow = decodeMSCHAPV2HexNibble(expected[3 + index * 2].toInt() and 0xFF)
+        if (actualHigh < 0 || actualLow < 0 || expectedHigh < 0 || expectedLow < 0) {
             return false
         }
+        actualProof[index] = ((actualHigh shl 4) or actualLow).toByte()
+        expectedProof[index] = ((expectedHigh shl 4) or expectedLow).toByte()
     }
+
+    if (!MessageDigest.isEqual(actualProof, expectedProof)) return false
     if (message.size == expected.size) return true
     if (message.size <= expected.size + 3) return false
 
