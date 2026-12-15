@@ -379,3 +379,24 @@ These results certify compilation and the configured automated test/probe matrix
 - The service's `RUNNING` status currently means native session configured and TUN fd accepted by VLanAndroid. It is not proof of successful bidirectional application traffic. Add a packet-level acceptance probe (both directions, plus DNS and underlay-loss recovery) before calling the tunnel operational.
 
 No production `SoftEtherVpnService` wiring, engine switch, merge to `main`, or real-server success claim is authorized by this checkpoint.
+
+## 20. Service callback ordering and destruction protocol hardening — 2026-12-15
+
+The isolated test-only `OfficialSoftEtherTestVpnService` received a focused concurrency correction:
+
+- Physical-network candidate mutation and selection remain protected by `networkLock`, but owner notification and `setUnderlyingNetworks()` now run outside that lock.
+- A monotonically increasing network revision rejects stale callback results. A separate notification lock serializes dispatch, so concurrent callbacks cannot deliver an older selected Network after a newer one.
+- `onDestroy()` raises the native cancellation signal before scheduling teardown. It waits for at most two seconds on the service thread, then performs a graceful executor shutdown. The queued teardown is not interrupted or discarded and can continue after a synchronous `nativeConnect` returns.
+- If the bounded destruction wait expires or cleanup fails, the service reports a retained failure and does not deliberately close the TUN or release the strict process lease ahead of confirmed native worker termination. The process lease remains the fail-closed reuse barrier.
+
+### Important limitation — nativeConnect is still not interruptible
+
+The cancellation flag is observed before JNI entry, immediately after `nativeConnect` publishes a handle, and throughout native status polling. It cannot interrupt the synchronous `nativeConnect` JNI call itself. If that call blocks longer than the two-second destruction wait, Android's service callback returns while the graceful executor task remains pending. This is safer than closing resources beneath a live native call, but it is **not** a hard native-call cancellation guarantee and must not be described as one.
+
+A native-side cancellation primitive or a proven bounded native-connect timeout is still required before production composition. Do not try to solve this by abandoning a Java Future or interrupting the calling thread: JNI/native code may continue using Cedar/Mayaqua state and callback contexts after Java stops waiting.
+
+### Validation status
+
+The GitHub Actions run `49488454725` was inspected: its `build-pro` job completed successfully, including socket-protector lifecycle tests, native DNS callback-gate tests, network-scoped DNS tests, unit tests, split-routing/SoftEther tests, instrumentation APK compilation, and Debug/Release APK assembly. This run is a baseline result for the commit it tested; it does not certify the service changes above.
+
+The service changes are committed on `feature/softether-native-engine`. A fresh CI run for the resulting source revision and deterministic tests for callback ordering plus destroy-during-connect / destroy-during-TUN-attach are still required. No live server/device packet-flow test has been run. No production service wiring, engine switch, or merge to `main` has occurred.
