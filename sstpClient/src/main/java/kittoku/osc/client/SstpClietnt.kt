@@ -204,15 +204,28 @@ internal class SstpClient(val bridge: SharedBridge) {
         cmkInputBuffer.putShort(hashSetting.cmacSize)
         cmkInputBuffer.put(1)
 
-        Mac.getInstance(hashSetting.macProtocol).also {
-            it.init(SecretKeySpec(hlak, hashSetting.macProtocol))
-            val cmk = it.doFinal(cmkInputBuffer.array())
-            it.init(SecretKeySpec(cmk, hashSetting.macProtocol))
-            val cmac = it.doFinal(cmacInputBuffer.array())
-            cmac.copyInto(call.binding.compoundMac)
-        }
+        var cmk: ByteArray? = null
+        try {
+            Mac.getInstance(hashSetting.macProtocol).also {
+                it.init(SecretKeySpec(hlak, hashSetting.macProtocol))
+                cmk = it.doFinal(cmkInputBuffer.array())
+                it.init(SecretKeySpec(cmk, hashSetting.macProtocol))
+                val cmac = it.doFinal(cmacInputBuffer.array())
+                cmac.copyInto(call.binding.compoundMac)
+            }
 
-        bridge.sslTerminal!!.send(call.toByteBuffer())
+            bridge.sslTerminal!!.send(call.toByteBuffer())
+        } finally {
+            // HLAK is single-use for this SSTP crypto-binding operation. Clear
+            // both the local key material and the bridge reference even if the
+            // TLS write fails. SecretKeySpec/provider-internal copies cannot be
+            // reliably wiped by application code.
+            cmk?.fill(0)
+            hlak.fill(0)
+            if (bridge.currentAuth != AUTH_PROTOCOl_PAP) {
+                bridge.hlak = null
+            }
+        }
     }
 
     internal suspend fun sendLastPacket(type: Short) {
