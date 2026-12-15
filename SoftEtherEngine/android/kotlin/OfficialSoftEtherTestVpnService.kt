@@ -21,7 +21,9 @@ import vn.unlimit.softether.TunInstallResult
 import vn.unlimit.softether.TunOwnershipCoordinator
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicLong
 import java.util.concurrent.atomic.AtomicReference
 
 /**
@@ -35,6 +37,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
     private val selectedNetwork = AtomicReference<Network?>(null)
     private val sessionIds = AtomicInteger(1)
     private val networkLock = Any()
+    private val networkRevision = AtomicLong(0L)
     private val candidates = LinkedHashMap<Network, NetworkCapabilities>()
     private val networkReady = java.util.concurrent.CountDownLatch(1)
     private val tunOwnership = TunOwnershipCoordinator<ParcelFileDescriptor> { it.close() }
@@ -49,20 +52,16 @@ class OfficialSoftEtherTestVpnService : VpnService() {
 
     private val networkCallback = object : ConnectivityManager.NetworkCallback() {
         override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
-            synchronized(networkLock) {
+            updateSelectedNetwork {
                 if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
                     capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
                     !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
                 ) candidates[network] = capabilities else candidates.remove(network)
-                publishSelectedNetworkLocked()
             }
         }
 
         override fun onLost(network: Network) {
-            synchronized(networkLock) {
-                candidates.remove(network)
-                publishSelectedNetworkLocked()
-            }
+            updateSelectedNetwork { candidates.remove(network) }
         }
     }
 
@@ -218,9 +217,20 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         }
     }
 
-    private fun publishSelectedNetworkLocked() {
-        val next = candidates.keys.firstOrNull()
-        selectedNetwork.set(next)
+    /**
+     * Mutate/select under networkLock, but never call the session owner or Android
+     * service APIs while holding it. The revision check drops stale notifications
+     * if two ConnectivityManager callbacks race and complete out of order.
+     */
+    private fun updateSelectedNetwork(mutation: () -> Unit) {
+        val (next, revision) = synchronized(networkLock) {
+            mutation()
+            val selected = candidates.keys.firstOrNull()
+            selectedNetwork.set(selected)
+            selected to networkRevision.incrementAndGet()
+        }
+
+        if (networkRevision.get() != revision) return
         owner?.onSelectedPhysicalNetworkChanged(next)
         runCatching { setUnderlyingNetworks(next?.let { arrayOf(it) }) }
         if (next != null) networkReady.countDown()
@@ -282,8 +292,11 @@ class OfficialSoftEtherTestVpnService : VpnService() {
             runCatching { connectivity.unregisterNetworkCallback(networkCallback) }
             networkCallbackRegistered = false
         }
-        synchronized(networkLock) { candidates.clear() }
-        selectedNetwork.set(null)
+        synchronized(networkLock) {
+            candidates.clear()
+            selectedNetwork.set(null)
+            networkRevision.incrementAndGet()
+        }
     }
 
     private fun startForegroundCompat() {
@@ -324,8 +337,31 @@ class OfficialSoftEtherTestVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        // Signal cancellation before waiting: this is lock-free and is observed
+        // immediately after nativeConnect returns and during native status polling.
         owner?.requestCancellation()
-        io.execute { stopTunnel() }
+
+        // Serialize destruction behind any in-flight startup. A successful return
+        // means stopTunnel() completed its native join, TUN release, callback clear,
+        // runtime release and process-lease confirmation barriers.
+        val teardown = runCatching { io.submit { stopTunnel() } }.getOrNull()
+        if (teardown == null) {
+            Log.e(TAG, "Could not enqueue destruction teardown; native ownership is retained")
+        } else {
+            try {
+                teardown.get(DESTROY_BARRIER_TIMEOUT_SECONDS, TimeUnit.SECONDS)
+            } catch (_: TimeoutException) {
+                serviceStatus = "FAILED_RETAINED: destruction barrier timed out"
+                Log.e(TAG, "Destruction barrier timed out; retaining executor/owner for deferred cleanup")
+            } catch (failure: Throwable) {
+                serviceStatus = "FAILED_RETAINED: destruction barrier failed"
+                Log.e(TAG, "Destruction barrier failed; native ownership must remain retained", failure)
+            }
+        }
+
+        // Do not interrupt/shutdown the executor on timeout: the queued teardown
+        // must still run after a blocking nativeConnect/start operation returns.
+        if (teardown?.isDone == true) io.shutdown()
         super.onDestroy()
     }
 
@@ -342,6 +378,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         private const val DEFAULT_PORT = 443
         private const val DEFAULT_MTU = 1400
         private const val NETWORK_WAIT_SECONDS = 15L
+        private const val DESTROY_BARRIER_TIMEOUT_SECONDS = 30L
         private const val CHANNEL_ID = "vpnm_softether_native_test"
         private const val NOTIFICATION_ID = 2401
         private const val TAG = "VpnMSoftEtherTestVpn"
