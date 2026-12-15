@@ -322,3 +322,17 @@ The first runtime integration slice is now present on `audit/auto-mode-strict-au
 - The service/adapter wiring must still be reviewed for every repository call site and process-recreation edge case, and the test suite needs explicit integration coverage for stale notification intents, missing owner tokens, failed admission, replacement-owner cleanup races, and service recreation.
 - SSTP and OpenVPN still need their own owner-token implementation. OpenVPN's Binder `stopVPN(false)` path and profile-state mutation are not covered by this SoftEther work.
 - Accordingly, AM-015 remains **PARTIALLY IMPLEMENTED / NOT CLOSED** across the three engines.
+
+### AM-015 — SSTP owner-token integration (implementation in progress)
+
+A second engine-specific slice has been added:
+
+- Added a pure `SstpSessionOwnerPolicy` and five JVM tests for admission, missing/mismatched tokens, stale cleanup, and restored ownership.
+- `SstpVpnService` now requires a non-empty owner on CONNECT and an exact owner on DISCONNECT before changing service/notification state. Owner persistence uses the existing default SharedPreferences store.
+- Owner admission and session-generation advancement are linearized under the same lock. Internal reconnects keep the logical owner; a genuinely new CONNECT receives a new owner.
+- The service retains ownership until the current controller's asynchronous cleanup completes. Repeated disconnect requests share/observe the in-flight teardown instead of clearing ownership early. A stale controller generation cannot close the replacement service.
+- Both SSTP notification builders now carry owner-specific disconnect PendingIntents with unique data URIs; no disconnect action is shown when no owner exists.
+- Auto Mode, manual `DetailActivity`, and the SSTP Quick Settings tile now pass owner tokens. Auto Mode tracker transitions are also guarded by the persisted engine owner, so a stale SSTP/SoftEther attempt cannot publish DISCONNECTING for a replacement session.
+- Implementation commits include `20cdedc4`, `be9720fb`, `a7ccbd7b`, `d27a5dc0`, `85df6e61`, `4881c187`, `bd3255eb`, `9509bf50`, `19c91689`, `b93cdf32`.
+
+**Still not closed:** this combined SSTP code has not yet been built by CI or exercised on a device. The OpenVPN engine remains unprotected: its notification action, service Intent, Binder `stopVPN(false)`, and `ProfileManager.setConntectedVpnProfileDisconnected()` path still need owner-aware handling. AM-015 remains **PARTIALLY IMPLEMENTED / NOT CLOSED**.
