@@ -915,3 +915,16 @@ The MS-SSTP specification requires an SSTP Client HLAK of `MasterSendKey | Maste
 **Regression coverage:** extended `MSCHAPV2Rfc2759VectorTest` with a 32-byte client-direction HLAK known-answer test based on the RFC 2759/RFC 3079 known master key and the RFC 3079 Magic2/Magic3 formulas. It also verifies the input master-key buffer is not mutated. The RFC's printed 8B7C... send-key example uses the opposite endpoint-role selection; it must not be mistaken for the SSTP client's Magic2 send direction.
 
 **Validation status:** source and regression test committed. Latest branch-head CI is required before validation. This is a deterministic cryptographic vector test, not proof of interoperability with every SSTP server.
+
+
+## Nineteenth-pass MS-CHAPv2 digest scratch-buffer lifetime (2026-12-15)
+
+### Hardened: clear intermediate SHA-1 outputs and derivation constants
+
+A follow-up review of the RFC 2759 helper functions found that the full SHA-1 output used to form the 8-byte challenge hash, the first authenticator-response digest, the full MPPE master-key digest, and their temporary magic/username byte arrays were left for garbage collection after their derived outputs had been copied.
+
+**Change:** the challenge-hash helper now clears its temporary ASCII username bytes and full 20-byte digest; the authenticator-response helper clears its first digest and both magic constants while preserving the final returned proof; and the MPPE master-key helper clears its full digest and magic constant while preserving the returned 16-byte master key. Cleanup uses `finally` so exceptional exits also clear application-owned scratch arrays.
+
+**Limitations:** the final challenge hash, authenticator response and master key remain caller-owned outputs by design. Java cryptographic provider internals and immutable credential strings remain outside reliable application-level wiping.
+
+**Validation status:** source change committed; branch-head CI must complete before this pass is considered CI-verified. RFC known-answer tests must remain green. No live-server or physical-device interoperability result is implied.
