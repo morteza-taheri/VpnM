@@ -14,6 +14,8 @@ import kittoku.osc.unit.ppp.auth.ChapSuccess
 internal class ChapMSCHAPV2Client(bridge: SharedBridge) : ChapClient(bridge) {
     private val authClient = MSCHAPV2Client(bridge)
 
+    override fun clearAuthenticationSecrets() = authClient.clearSecrets()
+
     override suspend fun responseChallenge(challenge: ChapChallenge) {
         if (!isValidMSCHAPV2ServerChallenge(challenge.valueName.value)) {
             bridge.controlMailbox.send(
@@ -33,23 +35,26 @@ internal class ChapMSCHAPV2Client(bridge: SharedBridge) : ChapClient(bridge) {
     override suspend fun processResult(result: ChapMessageFrame) {
         when (result) {
             is ChapSuccess -> {
-                if (authClient.verifyAuthenticator(result.message)) {
-                    isAuthenticationComplete = true
-                    authClient.prepareHlak()
-
-                    bridge.controlMailbox.send(
-                        ControlMessage(Where.CHAP, Result.PROCEEDED)
-                    )
-                } else {
-                    isAuthenticationComplete = true
-                    bridge.controlMailbox.send(
-                        ControlMessage(Where.MSCHAPV2, Result.ERR_VERIFICATION_FAILED)
-                    )
+                isAuthenticationComplete = true
+                try {
+                    if (authClient.verifyAuthenticator(result.message)) {
+                        authClient.prepareHlak()
+                        bridge.controlMailbox.send(
+                            ControlMessage(Where.CHAP, Result.PROCEEDED)
+                        )
+                    } else {
+                        bridge.controlMailbox.send(
+                            ControlMessage(Where.MSCHAPV2, Result.ERR_VERIFICATION_FAILED)
+                        )
+                    }
+                } finally {
+                    authClient.clearSecrets()
                 }
             }
 
             is ChapFailure -> {
                 isAuthenticationComplete = true
+                authClient.clearSecrets()
                 bridge.controlMailbox.send(
                     ControlMessage(Where.MSCHAPV2, Result.ERR_AUTHENTICATION_FAILED)
                 )
