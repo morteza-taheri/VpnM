@@ -909,6 +909,16 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         }
 
         mIsUserDisconnect = false;
+        // Refresh the foreground notification after owner admission so its
+        // disconnect PendingIntent captures this session, not the replaced one.
+        showNotification(
+                VpnStatus.getLastCleanLogMessage(this),
+                VpnStatus.getLastCleanLogMessage(this),
+                NOTIFICATION_CHANNEL_NEWSTATUS_ID,
+                0,
+                ConnectionStatus.LEVEL_START,
+                null
+        );
         mProfile = vp;
         ProfileManager.setConnectedVpnProfile(this, vp);
         VpnStatus.setConnectedVPNProfile(vp.getUUIDString());
