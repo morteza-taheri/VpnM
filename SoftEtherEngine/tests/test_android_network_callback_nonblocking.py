@@ -10,7 +10,7 @@ SERVICE = (ROOT / "android/kotlin/OfficialSoftEtherTestVpnService.kt").read_text
 
 class AndroidNetworkCallbackOrderingTest(unittest.TestCase):
     def test_underlay_callback_does_not_take_native_start_monitor(self):
-        start = OWNER.index("fun start(): Boolean")
+        start = OWNER.index("@Synchronized\n    fun start(): Boolean")
         callback = OWNER.index("fun onSelectedPhysicalNetworkChanged(network: Network?)")
         callback_end = OWNER.index("/**", callback)
         callback_body = OWNER[callback:callback_end]
