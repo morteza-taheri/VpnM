@@ -26,6 +26,7 @@ internal abstract class ChapValueNameFrame : ChapFrame() {
         get() = headerSize + valueName.length
 
     override fun read(buffer: ByteBuffer) {
+        clearSensitiveData()
         readHeader(buffer)
 
         valueName.givenLength = givenLength - headerSize
@@ -56,6 +57,7 @@ internal abstract class ChapMessageFrame : ChapFrame() {
         get() = headerSize + message.length
 
     override fun read(buffer: ByteBuffer) {
+        clearSensitiveData()
         readHeader(buffer)
 
         message.givenLength = givenLength - headerSize
