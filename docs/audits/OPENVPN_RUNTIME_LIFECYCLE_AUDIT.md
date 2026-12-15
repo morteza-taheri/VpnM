@@ -67,6 +67,18 @@ Android's documented contract and framework implementation show that a LocalServ
 
 The listener lifecycle now retains the original LocalSocket as the actual FD owner alongside the LocalServerSocket wrapper. Stop, accept completion, and the runner's finally path retire the exact listener/owner pair. Repeated close attempts are safe because the owning LocalSocket implementation clears its descriptor after closing.
 
+### Additional finding: pending SCM_RIGHTS descriptors were not bounded
+
+The management reader retained every ancillary descriptor received from the native peer until a matching `PROTECTFD` request consumed it. The queue had no per-session upper bound. A malfunctioning or compromised native peer could therefore keep sending descriptors without issuing matching requests and grow the Java-side pending queue and process FD table.
+
+The reader now caps pending descriptors at 253, matching Linux's per-message SCM_RIGHTS descriptor ceiling. A batch that would exceed the remaining queue capacity is closed immediately, the session is stopped, and the runner's `finally` block closes descriptors already queued. Null entries are ignored explicitly so they cannot prematurely terminate queue cleanup. This is a defensive bound; it does not establish that the native peer's descriptor/command ordering is correct under all kernel read segmentation patterns.
+
+### Finding: TUN descriptor hand-off and teardown boundary
+
+The Android TUN path returns null when `Builder.establish()` fails or throws; `sendCommandWithFd()` rejects a null descriptor and the management response becomes `needok 'OPENTUN' cancel`. When a descriptor is returned, the sender queues it and writes the matching management command under the same monitor used by ordinary management writes. The local `ParcelFileDescriptor` is closed in `finally`, and the one-shot ancillary descriptor is cleared on the Java socket even when the write fails.
+
+If shutdown wins before the command write, the shutdown guard rejects the management command and the local TUN descriptor is closed. If the send already owns the management-write monitor, shutdown waits for that write to finish before closing the accepted socket. These are source-level ownership conclusions only; Android instrumentation is still needed to prove kernel-level descriptor delivery/closure and VPN-interface retirement.
+
 ### Additional finding: ordinary management writes could start after shutdown publication
 
 The shutdown path published mShuttingDown before acquiring the management-write monitor to send SIGINT. An ordinary writer that entered after that publication could still capture the accepted socket and send a queued command (including a TUN descriptor) while teardown was waiting for the same monitor.
