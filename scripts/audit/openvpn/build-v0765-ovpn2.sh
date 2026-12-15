@@ -276,6 +276,10 @@ for PROBE_ABI in arm64-v8a armeabi-v7a x86 x86_64; do
     cp "$PROBE_LIB_OUT/libopenvpn.so" "$PROBE_OUT/libopenvpn-minsizerel-stripped.so"
     "$STRIP" --strip-unneeded "$PROBE_OUT/libopenvpn-minsizerel-stripped.so"
 
+    # Remove source-tree generated assets before the second configure/build so the
+    # independent tree cannot reuse generated inputs from the primary build.
+    rm -rf "$UPSTREAM/main/build/ovpnassets"
+
     # Independent clean rebuild in a distinct CMake build/output tree. This is
     # deliberately a second configure+compile, not an incremental rebuild.
     REPRO_BUILD="$OUT/size-probe-repro-build/$PROBE_ABI"
