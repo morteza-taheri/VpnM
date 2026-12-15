@@ -788,3 +788,15 @@ No deterministic source defect was found in the reviewed teardown ordering that 
 - The tests accept the parser's typed ParsingDataUnitException as a normal malformed-peer rejection, while allowing any other unchecked exception to fail the test. They also assert the parser never leaves the ByteBuffer position outside its active limit.
 - These tests improve repeatable boundary exploration and catch regressions in basic length/header handling. They are not coverage-guided fuzzing, do not exercise every PPP/authentication parser, and do not prove absence of hangs or memory exhaustion. A dedicated Jazzer/libFuzzer-style campaign and coalesced-frame corpus remain future work.
 - CI must complete against the final code HEAD before this test addition is marked validated. No live server or Android device result is implied.
+
+## Ninth-pass PPP MTU validation (2026-12-15)
+
+### Fixed: IPv6 could be enabled with a sub-1280 PPP/TUN MTU
+
+The settings validator previously accepted every configured PPP MTU in the generic range 68–2000, even when IPv6 was enabled. `IPTerminal` passes that value to Android's `VpnService.Builder.setMtu()`, and the same value bounds the outgoing TUN packet buffers. An MTU below 1280 is not a valid IPv6 link MTU and can produce a tunnel that reports IPv6 enabled while being unable to carry the minimum IPv6 packet size without fragmentation.
+
+**Change:** added the pure `isValidPppMtu(mtu, ipv6Enabled)` policy and made `checkPreferences()` reject IPv6-enabled profiles below 1280. IPv4-only profiles retain the existing general 68–2000 range. The validation message now correctly identifies MTU rather than MRU.
+
+**Regression coverage:** `PppMtuValidationTest` covers the IPv4-only lower bound, IPv6 values immediately below and at 1280, the upper bound, and out-of-range values.
+
+**Validation status:** source change and tests are committed; the Android CI run for the final branch head must complete successfully before this change is called CI-verified. No physical-device or real-server test is implied by this unit-level policy.
