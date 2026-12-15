@@ -12,6 +12,9 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 
 
+internal fun canProcessChapAuthenticationFrame(authenticationComplete: Boolean): Boolean =
+    !authenticationComplete
+
 internal class ChapResponseCache {
     private var lastChallenge: ByteArray? = null
     private var lastResponse: ByteArray? = null
@@ -41,7 +44,7 @@ internal abstract class ChapClient(protected val bridge: SharedBridge) {
         jobAuth = bridge.service.scope.launch(bridge.handler) {
             while (isActive) {
                 val received = mailbox.receive()
-                if (isAuthenticationComplete) continue
+                if (!canProcessChapAuthenticationFrame(isAuthenticationComplete)) continue
                 when(received) {
                     is ChapChallenge -> {
                         val challengeBytes = received.toByteBuffer().array()
