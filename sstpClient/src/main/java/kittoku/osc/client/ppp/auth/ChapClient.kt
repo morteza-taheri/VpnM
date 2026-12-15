@@ -67,6 +67,7 @@ internal abstract class ChapClient(protected val bridge: SharedBridge) {
                         val challengeBytes = received.toByteBuffer().array()
                         val isExactRetransmission = responseCache.isExactDuplicateChallenge(challengeBytes)
                         val cachedResponse = responseCache.beginChallenge(challengeBytes)
+                        challengeBytes.fill(0)
                         if (isExactRetransmission) {
                             // Replay a response if one exists; otherwise discard the
                             // duplicate rather than re-running a failed challenge handler.
@@ -104,6 +105,7 @@ internal abstract class ChapClient(protected val bridge: SharedBridge) {
             bridge.sslTerminal!!.send(ByteBuffer.wrap(bytes.copyOf()))
         } finally {
             bytes.fill(0)
+            response.clearSensitiveData()
         }
     }
 
