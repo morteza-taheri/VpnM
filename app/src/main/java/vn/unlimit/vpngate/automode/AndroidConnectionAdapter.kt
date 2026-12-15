@@ -338,13 +338,16 @@ class AndroidConnectionAdapter(
         ) {
             val targets = disconnectTargetsFor(protocol)
             if (AutoModeDisconnectTarget.SOFTETHER in targets &&
-                SoftEtherVpnService.getPersistedSessionOwnerToken(context) != expectedSoftEtherOwnerToken
+                (expectedSoftEtherOwnerToken.isNullOrBlank() ||
+                    SoftEtherVpnService.getPersistedSessionOwnerToken(context) != expectedSoftEtherOwnerToken)
             ) return
             if (AutoModeDisconnectTarget.SSTP in targets &&
-                SstpVpnService.getPersistedSessionOwnerToken(context) != expectedSstpOwnerToken
+                (expectedSstpOwnerToken.isNullOrBlank() ||
+                    SstpVpnService.getPersistedSessionOwnerToken(context) != expectedSstpOwnerToken)
             ) return
             if (AutoModeDisconnectTarget.OPENVPN in targets &&
-                OpenVPNService.getPersistedSessionOwnerToken(context) != expectedOpenVpnOwnerToken
+                (expectedOpenVpnOwnerToken.isNullOrBlank() ||
+                    OpenVPNService.getPersistedSessionOwnerToken(context) != expectedOpenVpnOwnerToken)
             ) return
 
             val trackedProtocol = GlobalVpnTracker.vpnState.value.protocol
