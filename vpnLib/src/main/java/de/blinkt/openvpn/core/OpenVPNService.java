@@ -997,22 +997,8 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         // Start a new session by creating a new thread.
         boolean useOpenVPN3 = VpnProfile.doUseOpenVPN3(this);
 
-        // Open the Management Interface
-        if (!useOpenVPN3) {
-            // start a Thread that handles incoming messages of the management socket
-            OpenVpnManagementThread ovpnManagementThread = new OpenVpnManagementThread(mProfile, this);
-            if (ovpnManagementThread.openManagementInterface(this)) {
-                Thread mSocketManagerThread = new Thread(ovpnManagementThread, "OpenVPNManagementThread");
-                mSocketManagerThread.start();
-                mManagement = ovpnManagementThread;
-                VpnStatus.logInfo("started Socket Thread");
-            } else {
-                endVpnService(ownerToken);
-                return;
-            }
-        }
-
         Runnable processThread;
+        OpenVPNManagement newManagement = null;
         if (useOpenVPN3) {
             OpenVPNManagement mOpenVPN3 = instantiateOpenVPN3Core();
             if (mOpenVPN3 == null) {
@@ -1026,23 +1012,43 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                 return;
             }
             processThread = (Runnable) mOpenVPN3;
-            mManagement = mOpenVPN3;
+            newManagement = mOpenVPN3;
         } else {
             processThread = new OpenVPNThread(this, argv, nativeLibraryDirectory, tmpDir);
         }
 
-        // Serialize final process admission with onDestroy() and terminal
-        // owner retirement. Without this gate, onDestroy() could observe a null
-        // process thread while startup was between backend construction and
-        // Thread.start(), then the command thread could launch VPN work against
-        // an already-destroyed Service instance.
+        // Serialize *all* backend admission with onDestroy() and terminal owner
+        // retirement. In particular, do not start the management accept thread
+        // before this gate: onDestroy() could otherwise reject the process start
+        // while leaving a management thread blocked on LocalServerSocket.accept().
         synchronized (mSessionOwnerLock) {
             if (mServiceDestroyed || mSessionOwnerPolicy == null ||
                     !mSessionOwnerPolicy.owns(ownerToken)) {
-                VpnStatus.logWarning("Rejecting OpenVPN process start after service destruction or owner retirement");
+                VpnStatus.logWarning("Rejecting OpenVPN backend start after service destruction or owner retirement");
                 endVpnService(ownerToken);
                 return;
             }
+
+            if (!useOpenVPN3) {
+                // Create and publish the management backend only after ownership
+                // has been revalidated under the same lock used by onDestroy().
+                OpenVpnManagementThread ovpnManagementThread =
+                        new OpenVpnManagementThread(mProfile, this);
+                if (!ovpnManagementThread.openManagementInterface(this)) {
+                    VpnStatus.logError("Could not open OpenVPN management interface");
+                    endVpnService(ownerToken);
+                    return;
+                }
+                newManagement = ovpnManagementThread;
+                mManagement = newManagement;
+                Thread mSocketManagerThread =
+                        new Thread(ovpnManagementThread, "OpenVPNManagementThread");
+                mSocketManagerThread.start();
+                VpnStatus.logInfo("started Socket Thread");
+            } else {
+                mManagement = newManagement;
+            }
+
             synchronized (mProcessLock) {
                 mProcessThread = new Thread(processThread, "OpenVPNProcessThread");
                 mProcessThread.start();
