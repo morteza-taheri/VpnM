@@ -2,7 +2,7 @@
 
 **Branch:** `audit/openvpn-native-reproducible-build`  
 **Scope:** OpenVPN 2 Java child-process startup, stdin hand-off, cancellation, service teardown, and stale-runner completion.  
-**Status:** PARTIAL — source-level lifecycle review and a targeted regression test added; Android CI and physical-device runtime acceptance remain separate gates.
+**Status:** PARTIAL — source-level lifecycle review and targeted regression tests added; Android CI and physical-device runtime acceptance remain separate gates.
 
 ## Evidence reviewed
 
@@ -26,6 +26,18 @@ A process-start exception outside the narrow `IOException | InterruptedException
 - `stopProcess()` cancels the hand-off before attempting child termination, so a concurrent service wait is released even when cancellation wins before process publication.
 - Added a regression test asserting that a native startup failure reaches the waiting caller as an `ExecutionException` with the original cause.
 
+## Finding: graceful process destruction is not a termination guarantee
+
+The OpenVPN 2 stop path previously called only `Process.destroy()` and then waited a bounded interval for the Java reader thread. `destroy()` requests termination but does not prove that the child has exited. A child that does not respond could therefore outlive the service's bounded join window.
+
+### Change applied
+
+- Keep graceful `destroy()` as the first action on every supported Android API.
+- On API 26 and newer, wait up to 250 ms for graceful exit, then invoke `destroyForcibly()` if the process remains alive.
+- If the timed wait is interrupted, escalate to forced termination and restore the caller's interrupt status.
+- On API 24–25, retain best-effort `destroy()`; the public Android Process API does not provide the same forced-termination/timed-wait contract there. This is an explicit compatibility limitation, not a guarantee.
+- Added unit coverage for API 24 behavior, API 26 graceful completion, and API 26 escalation after timeout.
+
 ## Existing lifecycle protections verified in source
 
 - Process-stop intent is published before the process reference is read; a process published after cancellation is immediately destroyed.
@@ -40,9 +52,10 @@ A process-start exception outside the narrow `IOException | InterruptedException
 This is not proof of a working VPN session. The following still require execution on Android devices and a permitted live OpenVPN endpoint:
 
 1. Confirm the child executable actually starts on-device on API 24–25 and a current Android release.
-2. Confirm JNI calls and native management socket/SCM_RIGHTS descriptor exchange work at runtime.
-3. Confirm TUN establishment, TLS negotiation, bidirectional traffic, and clean disconnect.
-4. Repeat stop/restart under rapid cancellation, network loss, and server-side disconnect; verify no orphan child process or stale management socket remains.
-5. Capture process exit code, service state transitions, and logcat evidence for each run.
+2. Verify on-device that API 26+ forced termination actually reaps a deliberately unresponsive child; verify API 24–25 best-effort behavior and document any residual orphan risk.
+3. Confirm JNI calls and native management socket/SCM_RIGHTS descriptor exchange work at runtime.
+4. Confirm TUN establishment, TLS negotiation, bidirectional traffic, and clean disconnect.
+5. Repeat stop/restart under rapid cancellation, network loss, and server-side disconnect; verify no orphan child process or stale management socket remains.
+6. Capture process exit code, service state transitions, and logcat evidence for each run.
 
 No production binary, release artifact, or `main` branch was changed by this audit.
