@@ -49,6 +49,7 @@ public class OpenVPNThread implements Runnable {
     private String mNativeDir;
     private String mTmpDir;
     private OpenVPNService mService;
+    private final String mSessionOwnerToken;
     private String mDumpPath;
     private boolean mNoProcessExitStatus = false;
 
@@ -57,6 +58,7 @@ public class OpenVPNThread implements Runnable {
         mNativeDir = nativelibdir;
         mTmpDir = tmpdir;
         mService = service;
+        mSessionOwnerToken = service.getSessionOwnerToken();
         mStreamFuture = new FutureTask<>(() -> mOutputStream);
     }
 
@@ -111,7 +113,7 @@ public class OpenVPNThread implements Runnable {
             }
 
             if (!mNoProcessExitStatus)
-                mService.openvpnStopped();
+                mService.openvpnStopped(mSessionOwnerToken);
             Log.i(TAG, "Exiting");
         }
     }
