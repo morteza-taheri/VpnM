@@ -494,3 +494,23 @@ A final pass through `TunTerminal` showed that `stop()` previously flipped `isRu
 Commit: `cfcaeb6511fe20338aea7ff8b4f2994509fa1f3a`.
 
 CI is pending for the consolidated branch head. The existing JVM test suite classifies TUN read errors but does not exercise this descriptor-backed concurrency path; an instrumentation/device test remains desirable.
+
+
+## Critical residual risk — SoftEther native-slot soft release
+
+The latest source review found a safety/usability trade-off that must remain explicit in the AM-015 sign-off:
+
+- `NativeLifetimeRegistry.tryAcquire()` can force-release a holder in `CONNECTING` after `NATIVE_SLOT_FORCE_RELEASE_CONNECTING_AFTER_MS = 30,000 ms`, even though the registry's own KDoc explicitly says the native operation may still be executing.
+- A holder in `TEARDOWN` can also be force-released after its reporting deadline plus `NATIVE_SLOT_FORCE_RELEASE_AFTER_MS = 90,000 ms`, without evidence that the blocking JNI call returned.
+- The next `tryAcquire()` can then grant a new lease. Attempt IDs prevent a late old completion from clearing the new lease, but they do **not** stop the old native call from continuing concurrently with the new attempt.
+
+This means the normal path is fail-closed, but the two soft-bound recovery paths deliberately weaken the process-wide single-native-operation invariant. They were added to recover from observed stuck CONNECTING/TEARDOWN states; simply deleting them would instead make the app remain unable to connect until its process is restarted. This is not a safe trade to silently change in this audit.
+
+The current repository tree contains no SoftEther native C/C++ source implementing `nativeConnectWithHub`, `nativeForceCloseSocket`, or `nativeDestroy`; therefore this pass cannot establish whether the native library itself guarantees safe concurrent handles or provide a proven cancellation-and-join fix. A robust resolution needs one of:
+
+1. a native cancellation API plus a completion/join acknowledgement that proves the old operation has exited before releasing the lease; or
+2. isolation of the SoftEther native engine in a separately restartable process, so a stuck operation can be terminated without admitting a second operation into the same process.
+
+Until one is implemented and validated, **the forced-release behavior is a known critical residual risk**, not a verified safe recovery. The existing JVM tests intentionally assert the force-release policy but cannot prove native-call termination. Do not interpret green CI as proof of native concurrency safety.
+
+No behavior change was made to the soft bounds in this pass; this is recorded as an explicit AM-015 blocker rather than replacing a usability failure with an unreviewed change to native lifetime semantics.
