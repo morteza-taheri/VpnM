@@ -1522,6 +1522,29 @@ enum class AttemptOutcome {
         scheduleNetworkRetry()
     }
 
+    /**
+     * Admit a connectivity-triggered retry atomically with user stop/disconnect.
+     * The epoch check MUST be inside transitionLock: checking it in the retry
+     * coroutine and then calling start() leaves a cross-thread check-then-act
+     * race in which stop() can finish immediately before the retry starts.
+     */
+    private fun startNetworkRetryIfCurrent(expectedEpoch: Int): Boolean =
+        synchronized(transitionLock) {
+            if (sessionEpoch.get() != expectedEpoch || isRunning || !isNetworkAvailable()) {
+                return@synchronized false
+            }
+            pendingReconnectServer = null
+            overrideServers = remainingCandidates.ifEmpty { null }
+            runOrigin = ConnectionOrigin.AUTO_RECONNECT
+            startLocked()
+            true
+        }
+
+    /** Test seam for the stale-retry admission invariant. */
+    @androidx.annotation.VisibleForTesting
+    internal fun startNetworkRetryIfCurrentForTests(expectedEpoch: Int): Boolean =
+        startNetworkRetryIfCurrent(expectedEpoch)
+
     private fun scheduleNetworkRetry() {
         if (!autoReconnectEnabled()) {
             adapter.log("[AUTO] No network; Auto-Reconnect is off, not waiting for it")
@@ -1559,15 +1582,24 @@ enum class AttemptOutcome {
                     adapter.log("[AUTO] Session ended; dropping the network retry")
                     return@launch
                 }
-                adapter.log("[AUTO] Network is back; reconnecting")
-                // Same seeding as an unexpected disconnect: whatever the previous
-                // run had left to try, then the normal order. Origin is
-                // AUTO_RECONNECT because the app, not the user, is dialling.
-                pendingReconnectServer = null
-                overrideServers = remainingCandidates.ifEmpty { null }
-                runOrigin = ConnectionOrigin.AUTO_RECONNECT
-                start()
-                return@launch
+                // The epoch check and run publication must share transitionLock
+                // with stop()/disconnectNow(). A check immediately before start()
+                // is still racy: another thread can stop the session after the
+                // check and before start() acquires the lock.
+                if (startNetworkRetryIfCurrent(epoch)) {
+                    adapter.log("[AUTO] Network is back; reconnecting")
+                    return@launch
+                }
+                if (sessionEpoch.get() != epoch) {
+                    adapter.log("[AUTO] Session ended; dropping the network retry")
+                    return@launch
+                }
+                if (isRunning) {
+                    adapter.log("[AUTO] A run is already active; dropping the network retry")
+                    return@launch
+                }
+                // Connectivity may have disappeared between the outer check and
+                // the atomic admission check. Keep waiting within the same bound.
             }
             adapter.log(
                 "[AUTO] Network did not return within ${NETWORK_RETRY_WINDOW_MS / 60_000} min; " +
