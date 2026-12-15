@@ -320,3 +320,13 @@ The first corrective implementation is now on this branch:
 Implementation commits: `99e41683834e7ccfc52a24d8e3a98c82bf9f582f` and `8e076e15d631d99b052bd8b23a07056101c7186b`.
 
 CI for the latest commit is currently running: Android CI is pending allocation, while the official JNI build and API 24/API 29 compatibility probes are in progress. The cancellation change is **not certified yet**. The current JNI `nativeConnect` call itself remains synchronous; cancellation is observed as soon as that call returns, and a returned handle is retained for ordinary disconnect/join cleanup. A future native-level interrupt would be needed to abort a `nativeConnect` implementation that itself blocks for a long time.
+
+
+## 18. Cancellation regression tests added — 2026-12-15
+
+Added deterministic coordinator regressions in `OfficialSoftEtherLifecycleCoordinatorTest`:
+
+- `cancellationDuringNativeStartFailsStartAndRunsFullCleanup`: blocks the fake native-start operation, raises a lock-free cancellation signal from the competing test thread, then verifies startup is rejected and cleanup proceeds in strict order through native join, DNS/socket callback clear, and runtime release.
+- `cancellationDoesNotReleaseResourcesWhenNativeJoinFails`: models a cancelled/partially-started native attempt whose join cannot be confirmed; verifies the coordinator enters `FAILED_RETAINED` and does not clear either callback gate.
+
+These tests validate coordinator cleanup behavior under cancellation and failed join. They do not execute the concrete JNI adapter or prove interruption of a blocking `nativeConnect`; that limitation remains. The latest code/test commit is `bc6f41d126d761446686c3671180558e8cd4bcfb`; CI result is pending.
