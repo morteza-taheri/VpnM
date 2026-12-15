@@ -12,6 +12,14 @@ Review the Auto Mode state machine, Android connection adapter, candidate/protoc
 
 ## Initial findings
 
+### AM-005 — Old run can arm a retry using a post-stop epoch
+- Severity: HIGH
+- File: `app/src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt`
+- Areas: `runAutoMode()`, `stopForNetworkLoss()`, `scheduleNetworkRetry()`, and recovery/fresh-cycle deferrals.
+- Evidence: the network retry scheduler previously captured `sessionEpoch` only when it was called. A run that had already been stopped but was still unwinding a non-cancellable teardown could call the scheduler after the stop and accidentally capture the *new* epoch. The stale-retry admission guard alone cannot reject this case because the stale run would have minted a fresh token.
+- Remediation: capture `runEpoch` at the start of `runAutoMode()`, pass it through every run-owned network-loss path, make `stopForNetworkLoss()` refuse to publish/retry after the epoch changes, and pass the captured recovery epoch from recovery/fresh-cycle paths. Added a source-contract regression guard.
+
+
 ### AM-004 — Connectivity retry has a stop-vs-start check-then-act race
 - Severity: HIGH
 - File: `app/src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt`
@@ -61,8 +69,8 @@ Review the Auto Mode state machine, Android connection adapter, candidate/protoc
 
 - Branch creation: complete.
 - Static review: in progress.
-- Code changes: initial adapter remediation committed in `a2ad96dc760b8157e457a0d2b1453098fde51a9c`; atomic retry admission committed in `4a347f616ef28b601f683357f9bb90080d947ad3`.
-- Regression guards committed in `3563ce4de3ddb9a0ff9a382a5470e1ead30dc6b7` and `72c51047ce8d17a714aeb2427e5baa42e3821401`.
+- Code changes: adapter remediation `a2ad96dc760b8157e457a0d2b1453098fde51a9c`; atomic retry admission `4a347f616ef28b601f683357f9bb90080d947ad3`; originating-epoch propagation `b13e160ff1f3efee362b1d51429c32b3583b50b7`.
+- Regression guards committed in `3563ce4de3ddb9a0ff9a382a5470e1ead30dc6b7`, `72c51047ce8d17a714aeb2427e5baa42e3821401`, and `a13b096989a287898189fd12f5c83db861017bf0`.
 - Android CI for the latest commit: queued/pending at time of this report; the prior run was cancelled when the follow-up commit arrived.
 - Automated tests: not yet confirmed passing.
 - Physical device tests: not run.
@@ -99,3 +107,11 @@ Commit `4a347f616ef28b601f683357f9bb90080d947ad3` moves retry admission into `tr
 Commit `72c51047ce8d17a714aeb2427e5baa42e3821401` adds a JVM regression test that captures an epoch, stops the controller, and verifies that retry admission for the stale epoch is rejected without dialing.
 
 This test proves stale-epoch rejection at the admission seam. It does not replace stress testing of real concurrent callbacks or Android service teardown.
+
+## Third remediation — originating-session epoch propagation
+
+Commit `b13e160ff1f3efee362b1d51429c32b3583b50b7` binds network-loss retry scheduling to the epoch captured at the start of the owning run. It also prevents `stopForNetworkLoss()` from overwriting the user's Disconnected state or scheduling a retry when the session was stopped while non-cancellable teardown was in flight. Recovery and fresh-cycle deferrals now pass their already-captured epoch rather than minting a new one.
+
+Commit `a13b096989a287898189fd12f5c83db861017bf0` adds a regression source-contract test for this ownership rule.
+
+The new tests still need execution in CI; source-contract assertions do not prove all thread interleavings.
