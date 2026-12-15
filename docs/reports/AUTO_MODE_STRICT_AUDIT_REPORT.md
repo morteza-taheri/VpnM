@@ -96,6 +96,16 @@ Review the Auto Mode state machine, Android connection adapter, candidate/protoc
 - Commits: controller fix `c0913c649dada9b377a954300ce360cac25bac90`; regression test `e38aad828eb09037fb8e9fa52fa4570bc8c84fb1`.
 - Validation: pending CI; no physical-device claim.
 
+### AM-011 — Network loss during native-slot wait could still launch the recovery dial
+- Severity: HIGH
+- File: `app/src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt`
+- Area: `NATIVE_BUSY` recovery path after `awaitNativeSlotRelease()`.
+- Evidence: the normal protocol boundary guard runs before the initial attempt, but the NATIVE_BUSY branch can wait for the process-wide native slot and then immediately issue a second `adapter.connect()` within the same protocol iteration. If the physical uplink disappears during that wait, the recovery dial previously bypassed both the next protocol-boundary check and the post-await network check.
+- Remediation: re-check physical connectivity after slot release and immediately before arming/issuing the recovery dial; route loss through `stopForNetworkLoss()` without endpoint penalty.
+- Regression test: `networkLossDuringNativeSlotWaitStopsBeforeRecoveryDial()` makes the first outcome NATIVE_BUSY, drops connectivity while the fake native slot wait completes, and asserts that only the original dial occurred and the terminal state is `ERROR_NO_NETWORK`.
+- Commits: controller fix `be43ee722740c06de9f8c63d46883ad382c88d0c`; regression test `c1ba7fd3d6397b958cc65f49701877be4124dc3c`.
+- Validation: pending CI; no physical-device claim.
+
 ## Strict acceptance criteria
 
 1. Every attempt has one terminal outcome: connected, endpoint/native failure, timeout, local configuration/data failure, permission refusal, cancellation, network loss, or native-slot refusal.
@@ -191,3 +201,7 @@ AM-009 was found while tracing exception paths: a local connect exception advanc
 ## Eighth remediation — start timeout at actual protocol dial
 
 AM-010 moves the per-protocol deadline and attempt-start timestamp to immediately after Connecting-state publication and watcher arming. This prevents local setup latency from being misclassified as endpoint timeout. Regression coverage is committed; CI is pending.
+
+## Ninth remediation — re-check connectivity after native-slot wait
+
+AM-011 closes the NATIVE_BUSY recovery sub-path: a network can disappear while the controller waits for the previous native operation to release the process-wide slot. The controller now checks connectivity again before the retry dial. The exact interleaving is covered by a regression test; CI is pending.
