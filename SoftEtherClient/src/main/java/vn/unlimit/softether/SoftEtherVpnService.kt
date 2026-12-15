@@ -622,8 +622,7 @@ class SoftEtherVpnService : VpnService() {
                 // Do not stop an active service for a stale command. If this Intent
                 // created an otherwise idle service instance, however, retire that
                 // empty instance without touching any session state.
-                if (sessionOwnerPolicy.currentOwner() == null &&
-                    controller == null && connectionJob == null && !tunOwnership.isHeld() &&
+                if (controller == null && connectionJob == null && !tunOwnership.isHeld() &&
                     NativeLifetimeRegistry.process.isAdmissible()
                 ) {
                     stopSelf(startId)
