@@ -4,19 +4,9 @@ import java.nio.ByteBuffer
 import java.nio.IntBuffer
 
 
-private fun Int.reversed(): Int {
-    val bytes = ByteBuffer.allocate(4)
-    bytes.putInt(this)
-    bytes.array().reverse()
-    return bytes.getInt(0)
-}
+private fun Int.reversed(): Int = Integer.reverseBytes(this)
 
-private fun Long.reversed(): Long {
-    val bytes = ByteBuffer.allocate(8)
-    bytes.putLong(this)
-    bytes.array().reverse()
-    return bytes.getLong(0)
-}
+private fun Long.reversed(): Long = java.lang.Long.reverseBytes(this)
 
 internal fun hashMd4(input: ByteArray): ByteArray {
     val inputLength = input.size
