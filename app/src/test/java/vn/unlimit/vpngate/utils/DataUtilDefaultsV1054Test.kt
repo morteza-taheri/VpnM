@@ -265,8 +265,8 @@ class DataUtilDefaultsV1054Test {
         assertEquals(
             listOf(
                 AutoModeProtocol.SOFTETHER_UDP,
-                AutoModeProtocol.OPENVPN_UDP,
                 AutoModeProtocol.MS_SSTP,
+                AutoModeProtocol.OPENVPN_UDP,
             ),
             util.getAutoModeProtocolPriority(),
         )
