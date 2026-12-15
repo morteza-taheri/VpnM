@@ -78,6 +78,25 @@ public class OpenVPNThreadStopProcessTest {
     }
 
     @Test
+    public void failedNativeProcessStartupCompletesStdinFutureExceptionally() {
+        OpenVPNThread.StdinFuture future =
+                new OpenVPNThread.StdinFuture(ByteArrayOutputStream::new);
+        IOException startupFailure = new IOException("executable could not be started");
+
+        future.fail(startupFailure);
+
+        try {
+            OpenVPNThread.awaitOpenVPNStdin(future);
+            fail("Expected native process startup failure to reach the service");
+        } catch (ExecutionException expected) {
+            assertEquals(startupFailure, expected.getCause());
+        } catch (InterruptedException unexpected) {
+            Thread.currentThread().interrupt();
+            fail("Unexpected interruption");
+        }
+    }
+
+    @Test
     public void cancelledStdinFutureIsReportedAsExecutionFailure() {
         FutureTask<OutputStream> future = new FutureTask<>(ByteArrayOutputStream::new);
         future.cancel(true);
