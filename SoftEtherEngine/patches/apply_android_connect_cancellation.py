@@ -131,20 +131,20 @@ Java_org_softether_android_SeNative_nativeConnect""",
 
     source = once(
         source,
-        """	s = NewClientSessionEx(cedar, &option, &auth, VLanAndroidGetPacketAdapter(v), acc);
+        """	v->Account = acc;
 
-	if (s == NULL)""",
-        """	if (SeConnectCancelled())
+	s = NewClientSessionEx(cedar, &option, &auth, VLanAndroidGetPacketAdapter(v), acc);""",
+        """	v->Account = acc;
+
+	if (SeConnectCancelled())
 	{
 		VLanAndroidFree(v);
 		CiFreeAccount(acc);
 		return 0;
 	}
 
-	s = NewClientSessionEx(cedar, &option, &auth, VLanAndroidGetPacketAdapter(v), acc);
-
-	if (s == NULL)""",
-        "pre-session creation cancellation guard",
+	s = NewClientSessionEx(cedar, &option, &auth, VLanAndroidGetPacketAdapter(v), acc);""",
+        "account-attached pre-session cancellation cleanup",
     )
 
     source = once(
