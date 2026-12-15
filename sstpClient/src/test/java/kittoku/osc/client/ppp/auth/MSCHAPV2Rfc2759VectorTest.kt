@@ -14,6 +14,21 @@ class MSCHAPV2Rfc2759VectorTest {
     }
 
     @Test
+    fun derivesClientHlakInSendThenReceiveOrder() {
+        val masterKey = hex("FDECE3717A8C838CB388E527AE3CDD31")
+        val masterKeyBefore = masterKey.copyOf()
+
+        val hlak = calculateMSCHAPV2Hlak(masterKey)
+
+        assertEquals(
+            "D5F0E9521E3EA9589645E86051C822268B7CDC149B993A1BA118CB153F56DCCB",
+            hlak.toHexString()
+        )
+        assertArrayEquals(masterKeyBefore, masterKey)
+        assertEquals(32, hlak.size)
+    }
+
+    @Test
     fun matchesRfc2759SectionNineKnownAnswerVector() {
         val passwordHash = hashMd4("clientPass".toByteArray(Charsets.UTF_16LE))
         val passwordHashBefore = passwordHash.copyOf()
