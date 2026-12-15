@@ -246,50 +246,450 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         }
 
         @Override
-        /**
-     * Stop or retire only the session currently owning the service. Must be called
-     * with mSessionOwnerLock held.
+        public boolean stopVPNForSession(boolean replaceConnection, String expectedOwnerToken) throws RemoteException {
+            return OpenVPNService.this.stopVPNForSession(replaceConnection, expectedOwnerToken);
+        }
+
+        @Override
+        public void addAllowedExternalApp(String packagename) throws RemoteException {
+            OpenVPNService.this.addAllowedExternalApp(packagename);
+        }
+
+        @Override
+        public boolean isAllowedExternalApp(String packagename) throws RemoteException {
+            return OpenVPNService.this.isAllowedExternalApp(packagename);
+
+        }
+
+        @Override
+        public void challengeResponse(String repsonse) throws RemoteException {
+            OpenVPNService.this.challengeResponse(repsonse);
+        }
+
+
+    };
+    private TunConfig mLastTunCfg;
+    private String mRemoteGW;
+    private Handler guiHandler;
+    private Toast mlastToast;
+    private Runnable mOpenVPNThread;
+    private HandlerThread mCommandHandlerThread;
+    private Handler mCommandHandler;
+
+    // From: http://stackoverflow.com/questions/3758606/how-to-convert-byte-size-into-human-readable-format-in-java
+    public static String humanReadableByteCount(long bytes, boolean speed, Resources res) {
+        if (speed)
+            bytes = bytes * 8;
+        int unit = speed ? 1000 : 1024;
+
+
+        int exp = Math.max(0, Math.min((int) (Math.log(bytes) / Math.log(unit)), 3));
+
+        float bytesUnit = (float) (bytes / Math.pow(unit, exp));
+
+        if (speed)
+            switch (exp) {
+                case 0:
+                    return res.getString(R.string.bits_per_second, bytesUnit);
+                case 1:
+                    return res.getString(R.string.kbits_per_second, bytesUnit);
+                case 2:
+                    return res.getString(R.string.mbits_per_second, bytesUnit);
+                default:
+                    return res.getString(R.string.gbits_per_second, bytesUnit);
+            }
+        else
+            switch (exp) {
+                case 0:
+                    return res.getString(R.string.volume_byte, bytesUnit);
+                case 1:
+                    return res.getString(R.string.volume_kbyte, bytesUnit);
+                case 2:
+                    return res.getString(R.string.volume_mbyte, bytesUnit);
+                default:
+                    return res.getString(R.string.volume_gbyte, bytesUnit);
+
+            }
+    }
+
+    /**
+     * Sets the activity which should be opened when tapped on the permanent notification tile.
+     *
+     * @param activityClass The activity class to open
      */
-    private boolean stopOwnedSessionLocked(boolean replaceConnection, String expectedOwnerToken) {
-        if (mSessionOwnerPolicy == null || !mSessionOwnerPolicy.owns(expectedOwnerToken)) {
-            VpnStatus.logWarning("Ignoring stale/missing OpenVPN stop owner token");
-            return false;
+    public static void setNotificationActivityClass(Class<? extends Activity> activityClass) {
+        mNotificationActivityClass = activityClass;
+    }
+
+    PendingIntent getContentIntent() {
+        try {
+            if (mNotificationActivityClass != null) {
+                // Let the configure Button show the Log
+                Intent intent = new Intent(getBaseContext(), mNotificationActivityClass);
+                try {
+                    String typeStart = Objects.requireNonNull(
+                            mNotificationActivityClass.getField("TYPE_START").get(null)).toString();
+                    Integer typeFromNotify = Integer.parseInt(Objects.requireNonNull(mNotificationActivityClass.getField("TYPE_FROM_NOTIFY").get(null)).toString());
+                    intent.putExtra(typeStart, typeFromNotify);
+                } catch (Exception e) {
+                    // Silent this exception
+                }
+                intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK |
+                        Intent.FLAG_ACTIVITY_SINGLE_TOP);
+                int flags = PendingIntent.FLAG_UPDATE_CURRENT;
+                flags = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
+                return PendingIntent.getActivity(this, 0, intent, flags);
+            }
+        } catch (Exception e) {
+            Log.e(this.getClass().getCanonicalName(), "Build detail intent error", e);
+            e.printStackTrace();
+        }
+        return null;
+    }
+
+    @Override
+    public void addAllowedExternalApp(String packagename) throws RemoteException {
+        ExternalAppDatabase extapps = new ExternalAppDatabase(OpenVPNService.this);
+        if(extapps.checkAllowingModifyingRemoteControl(this)) {
+            extapps.addApp(packagename);
+        }
+    }
+
+    @Override
+    public boolean isAllowedExternalApp(String packagename) throws RemoteException {
+        ExternalAppDatabase extapps = new ExternalAppDatabase(OpenVPNService.this);
+        return extapps.checkRemoteActionPermission(this, packagename);
+    }
+
+    @Override
+    public void challengeResponse(String response) throws RemoteException {
+        if (mManagement != null) {
+            String b64response = Base64.encodeToString(response.getBytes(Charset.forName("UTF-8")), Base64.NO_WRAP);
+            mManagement.sendCRResponse(b64response);
+        }
+    }
+
+
+    @Override
+    public IBinder onBind(Intent intent) {
+        String action = intent.getAction();
+        if (action != null && action.equals(START_SERVICE))
+            return mBinder;
+        else
+            return super.onBind(intent);
+    }
+
+    @Override
+    public void onRevoke() {
+        VpnStatus.logError(R.string.permission_revoked);
+        final OpenVPNManagement managment = mManagement;
+        final String ownerToken = getSessionOwnerToken();
+        // onRevoke can arrive before the management channel is initialised.
+        if (managment != null) {
+            mCommandHandler.post(() -> managment.stopVPN(false));
         }
 
-        OpenVPNManagement management = getManagement();
-        boolean stopRequested = management != null && management.stopVPN(replaceConnection);
-        if (stopRequested) {
-            mIsUserDisconnect = true;
-            return true;
+        endVpnService(ownerToken);
+    }
+
+    // Similar to revoke but do not try to stop process. The process thread
+    // supplies the token it captured when it was created.
+    public void openvpnStopped(String expectedOwnerToken) {
+        endVpnService(expectedOwnerToken);
+    }
+
+    public void openvpnStopped() {
+        // A no-argument process callback cannot prove which OpenVPNThread ended.
+        // The standard thread uses openvpnStopped(capturedOwner); keep this legacy
+        // entry point fail-closed until every optional backend carries its owner.
+        VpnStatus.logWarning("Ignoring unscoped OpenVPN process-stop callback");
+    }
+
+    private boolean isAlwaysActiveEnabled()
+    {
+        SharedPreferences prefs = Preferences.getDefaultSharedPreferences(this);
+        return prefs.getBoolean("restartvpnonboot", false);
+    }
+
+    boolean isVpnAlwaysOnEnabled() {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return isAlwaysOn();
+        }
+        return false;
+    }
+
+
+    private void endVpnService(String expectedOwnerToken) {
+        synchronized (mSessionOwnerLock) {
+            if (mSessionOwnerPolicy == null || !mSessionOwnerPolicy.owns(expectedOwnerToken)) {
+                VpnStatus.logWarning("Ignoring terminal OpenVPN cleanup from an obsolete session");
+                return;
+            }
+            // Profile state and owner retirement are one guarded transition. A
+            // stale cleanup cannot mark a replacement profile disconnected.
+            ProfileManager.setConntectedVpnProfileDisconnected(this);
+            clearSessionOwnerIfCurrentLocked(expectedOwnerToken);
+
+            if (!isVpnAlwaysOnEnabled() && !isAlwaysActiveEnabled()) {
+                /* if we should be an always on VPN, keep the timer running */
+                keepVPNAlive.unscheduleKeepVPNAliveJobService(this);
+            }
+            synchronized (mProcessLock) {
+                mProcessThread = null;
+            }
+            // The matching owner has reached terminal cleanup. Do not retain a
+            // management object from the retired process: a later same-service
+            // launch must not try to stop or reconnect through that stale backend.
+            mManagement = null;
+            VpnStatus.removeByteCountListener(this);
+            unregisterDeviceStateReceiver(mDeviceStateReceiver);
+            mDeviceStateReceiver = null;
+            mOpenVPNThread = null;
+            if (!mStarting) {
+                stopForeground(!mNotificationAlwaysVisible);
+
+                if (!mNotificationAlwaysVisible) {
+                    stopSelf();
+                    VpnStatus.removeStateListener(this);
+                }
+            }
+        }
+    }
+
+    @RequiresApi(Build.VERSION_CODES.O)
+    private String createNotificationChannel(String channelId, String channelName) {
+        NotificationChannel chan = new NotificationChannel(channelId,
+                channelName, NotificationManager.IMPORTANCE_NONE);
+        chan.setLightColor(Color.BLUE);
+        chan.setLockscreenVisibility(Notification.VISIBILITY_PRIVATE);
+        NotificationManager service = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+        service.createNotificationChannel(chan);
+        return channelId;
+    }
+
+    private void showNotification(final String msg, String tickerText, @NonNull String channel,
+                                  long when, ConnectionStatus status, Intent intent) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            channel = createNotificationChannel(channel, channel + " Name");
+        } else {
+            // If earlier version channel ID is not used
+            // https://developer.android.com/reference/android/support/v4/app/NotificationCompat.Builder.html#NotificationCompat.Builder(android.content.Context)
+            channel = "";
         }
 
-        // Management exists before its LocalSocket client connects. In that interval
-        // managmentCommand() returns false even though the OpenVPN process may already
-        // be starting or running. A false management write is therefore not proof that
-        // the process is absent and must never retire its owner.
-        Thread processThread;
-        synchronized (mProcessLock) {
-            processThread = mProcessThread;
+        NotificationManager mNotificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
+
+        android.app.Notification.Builder nbuilder = new Notification.Builder(this);
+
+        int priority;
+        if (channel.equals(NOTIFICATION_CHANNEL_BG_ID))
+            priority = PRIORITY_MIN;
+        else if (channel.equals(NOTIFICATION_CHANNEL_USERREQ_ID))
+            priority = PRIORITY_MAX;
+        else
+            priority = PRIORITY_DEFAULT;
+
+        if (mProfile != null)
+            nbuilder.setContentTitle(getString(R.string.notifcation_title, mProfile.mName));
+        else
+            nbuilder.setContentTitle(getString(R.string.notifcation_title_notconnect));
+
+        nbuilder.setContentText(msg);
+        nbuilder.setOnlyAlertOnce(true);
+        nbuilder.setOngoing(true);
+        nbuilder.setSmallIcon(R.drawable.ic_notification);
+        if (status == LEVEL_WAITING_FOR_USER_INPUT) {
+            PendingIntent pIntent = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE);
+            nbuilder.setContentIntent(pIntent);
+        } else {
+            PendingIntent contentPendingIntent = getContentIntent();
+            if (contentPendingIntent != null) {
+                nbuilder.setContentIntent(contentPendingIntent);
+            } else {
+                nbuilder.setContentIntent(getGraphPendingIntent());
+            }
         }
-        if (processThread != null && processThread.isAlive()) {
-            Runnable process = mOpenVPNThread;
-            if (process instanceof OpenVPNThread) {
-                ((OpenVPNThread) process).stopProcess();
-                mIsUserDisconnect = true;
-                VpnStatus.logWarning("Management channel not ready; stopped the owning OpenVPN 2 process directly");
-                return true;
+
+        if (when != 0)
+            nbuilder.setWhen(when);
+
+
+        // Try to set the priority available since API 16 (Jellybean)
+        jbNotificationExtras(priority, nbuilder);
+        addVpnActionsToNotification(nbuilder);
+        lpNotificationExtras(nbuilder, Notification.CATEGORY_SERVICE);
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            //noinspection NewApi
+            nbuilder.setChannelId(channel);
+            if (mProfile != null)
+                //noinspection NewApi
+                nbuilder.setShortcutId(mProfile.getUUIDString());
+
+        }
+
+        if (tickerText != null && !tickerText.equals(""))
+            nbuilder.setTicker(tickerText);
+
+        @SuppressWarnings("deprecation")
+        Notification notification = nbuilder.getNotification();
+
+        int notificationId = channel.hashCode();
+
+        mNotificationManager.notify(notificationId, notification);
+
+        startForeground(notificationId, notification);
+
+        if (lastChannel != null && !channel.equals(lastChannel)) {
+            // Cancel old notification
+            mNotificationManager.cancel(lastChannel.hashCode());
+        }
+
+        // Check if running on a TV
+        if (runningOnAndroidTV() && !(priority < 0))
+            guiHandler.post(() -> {
+                if (mlastToast != null)
+                    mlastToast.cancel();
+                String name;
+                if (mProfile != null)
+                    name = mProfile.mName;
+                else
+                    name = "VPN Gate";
+                String toastText = String.format(Locale.getDefault(), "%s - %s", name, msg);
+                mlastToast = Toast.makeText(getBaseContext(), toastText, Toast.LENGTH_SHORT);
+                mlastToast.show();
+            });
+    }
+
+    private void lpNotificationExtras(Notification.Builder nbuilder, String category) {
+        nbuilder.setCategory(category);
+        nbuilder.setLocalOnly(true);
+
+    }
+
+    private boolean runningOnAndroidTV() {
+        UiModeManager uiModeManager = (UiModeManager) getSystemService(UI_MODE_SERVICE);
+        return uiModeManager.getCurrentModeType() == Configuration.UI_MODE_TYPE_TELEVISION;
+    }
+
+    @TargetApi(Build.VERSION_CODES.JELLY_BEAN)
+    private void jbNotificationExtras(int priority,
+                                      android.app.Notification.Builder nbuilder) {
+        try {
+            if (nbuilder != null && priority != 0) {
+                Method setpriority = nbuilder.getClass().getMethod("setPriority", int.class);
+                setpriority.invoke(nbuilder, priority);
+                if (mDisplaySpeed) {
+                    Method setUsesChronometer = nbuilder.getClass().getMethod("setUsesChronometer", boolean.class);
+                    setUsesChronometer.invoke(nbuilder, true);
+                }
+
             }
 
-            // The optional OpenVPN 3 implementation is reflection-loaded and is not
-            // present in this repository. Keep ownership rather than declaring it
-            // stopped when its management backend cannot confirm the request.
-            VpnStatus.logWarning("Management stop was not confirmed while the OpenVPN process thread is alive; retaining session ownership");
-            return false;
+            //ignore exception
+        } catch (NoSuchMethodException | IllegalArgumentException |
+                InvocationTargetException | IllegalAccessException | NullPointerException e) {
+            VpnStatus.logException(e);
         }
 
-        // No process thread is alive. Its callback may not have run yet, so retiring
-        // this exact owner is safe and idempotent.
-        endVpnService(expectedOwnerToken);
+    }
+
+    private void addVpnActionsToNotification(Notification.Builder nbuilder) {
+        String notificationOwner = getSessionOwnerToken();
+        if (notificationOwner != null && !notificationOwner.trim().isEmpty()) {
+            Intent disconnectVPN = new Intent(this, OpenVPNService.class);
+            disconnectVPN.setAction(DISCONNECT_VPN);
+            disconnectVPN.putExtra(EXTRA_EXPECTED_SESSION_OWNER_TOKEN, notificationOwner);
+            disconnectVPN.setData(Uri.parse("vpnm://openvpn/disconnect/" + notificationOwner));
+            PendingIntent disconnectPendingIntent = PendingIntent.getService(
+                    this,
+                    notificationOwner.hashCode(),
+                    disconnectVPN,
+                    PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE
+            );
+            nbuilder.addAction(R.drawable.ic_menu_close_clear_cancel,
+                    getString(R.string.cancel_connection), disconnectPendingIntent);
+        }
+
+        Intent pauseVPN = new Intent(this, OpenVPNService.class);
+        if (mDeviceStateReceiver == null || !mDeviceStateReceiver.isUserPaused()) {
+            pauseVPN.setAction(PAUSE_VPN);
+            PendingIntent pauseVPNPending = PendingIntent.getService(this, 0, pauseVPN, PendingIntent.FLAG_IMMUTABLE);
+            nbuilder.addAction(R.drawable.ic_menu_pause,
+                    getString(R.string.pauseVPN), pauseVPNPending);
+
+        } else {
+            pauseVPN.setAction(RESUME_VPN);
+            PendingIntent resumeVPNPending = PendingIntent.getService(this, 0, pauseVPN, PendingIntent.FLAG_IMMUTABLE);
+            nbuilder.addAction(R.drawable.ic_menu_play,
+                    getString(R.string.resumevpn), resumeVPNPending);
+        }
+    }
+
+    PendingIntent getUserInputIntent(String needed) {
+        Intent intent = new Intent(getApplicationContext(), LaunchVPN.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        intent.putExtra("need", needed);
+        Bundle b = new Bundle();
+        b.putString("need", needed);
+        PendingIntent pIntent = PendingIntent.getActivity(this, 12, intent, PendingIntent.FLAG_IMMUTABLE);
+        return pIntent;
+    }
+
+    PendingIntent getGraphPendingIntent() {
+        // Let the configure Button show the Log
+
+
+        Intent intent = new Intent();
+        intent.setComponent(new ComponentName(this, getPackageName() + ".activities.MainActivity"));
+
+        intent.putExtra("PAGE", "graph");
+        intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        PendingIntent startLW = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE);
+        intent.addFlags(Intent.FLAG_ACTIVITY_REORDER_TO_FRONT);
+        return startLW;
+
+    }
+
+    synchronized void registerDeviceStateReceiver(DeviceStateReceiver newDeviceStateReceiver) {
+        // Registers BroadcastReceiver to track network connection changes.
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(ConnectivityManager.CONNECTIVITY_ACTION);
+        filter.addAction(Intent.ACTION_SCREEN_OFF);
+        filter.addAction(Intent.ACTION_SCREEN_ON);
+
+        // Fetch initial network state
+        newDeviceStateReceiver.networkStateChange(this);
+
+        registerReceiver(newDeviceStateReceiver, filter);
+        VpnStatus.addByteCountListener(newDeviceStateReceiver);
+    }
+
+    synchronized void unregisterDeviceStateReceiver(DeviceStateReceiver deviceStateReceiver) {
+        if (mDeviceStateReceiver != null)
+            try {
+                VpnStatus.removeByteCountListener(deviceStateReceiver);
+                this.unregisterReceiver(deviceStateReceiver);
+            } catch (IllegalArgumentException iae) {
+                // I don't know why  this happens:
+                // java.lang.IllegalArgumentException: Receiver not registered: de.blinkt.openvpn.NetworkSateReceiver@41a61a10
+                // Ignore for now ...
+                iae.printStackTrace();
+            }
+    }
+
+    public void userPause(boolean shouldBePaused) {
+        if (mDeviceStateReceiver != null)
+            mDeviceStateReceiver.userPause(shouldBePaused);
+    }
+
+    /**
+     * Legacy Binder entry point has no session identity and therefore cannot
+     * safely stop a live OpenVPN session.
+     */
+    @Override
+    public boolean stopVPN(boolean replaceConnection) throws RemoteException {
+        VpnStatus.logWarning("Ignoring unscoped OpenVPN Binder stop request");
         return false;
     }
 
@@ -665,7 +1065,6 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
 
             synchronized (mProcessLock) {
                 mOpenVPNThread = processThread;
-                mOpenVPNThread = processThread;
                 mProcessThread = new Thread(processThread, "OpenVPNProcessThread");
                 mProcessThread.start();
             }
@@ -775,8 +1174,6 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             boolean stopRequested = management != null && management.stopVPN(true);
             if (!stopRequested && mOpenVPNThread instanceof OpenVPNThread) {
                 // A management socket may not yet have accepted the OpenVPN process.
-                // Do not leave the subprocess running merely because SIGINT could not
-                // be written to that not-yet-connected socket.
                 ((OpenVPNThread) mOpenVPNThread).stopProcess();
             }
         }
