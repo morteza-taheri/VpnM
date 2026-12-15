@@ -1008,3 +1008,16 @@ The EAP dispatcher records each incoming Request Identifier before deciding whet
 **Standards basis:** RFC 3748 §2.1 disallows Identity re-query after the authentication method begins; §4.1 requires lock-step request/response handling and matching result identifiers. Ignored requests must not corrupt the correlation state for a previously completed response. <Cite refs={["turn531562search1","turn531562search4"]}/>
 
 **Validation status:** source and regression test committed; latest branch-head CI is required. No live SSTP server or physical-device test is implied.
+
+
+## Twenty-fifth-pass EAP duplicate Request without a cached Response (2026-12-15)
+
+### Fixed: an exact retransmission could be reprocessed when its first copy produced no Response
+
+The EAP response cache correctly replayed a Response for an exact retransmission when one had been sent. A remaining edge existed when the original Request was intentionally ignored or rejected before a Response was generated: the repeated identical Request could reach method dispatch again because the cache had no response bytes to replay.
+
+**Change:** `EapResponseCache` now exposes an exact-packet duplicate check independently of response lookup. The dispatcher handles every exact retransmission as a duplicate: it replays the cached Response when present, otherwise silently discards the packet and clears only the outstanding identifier for that duplicate. It does not execute the EAP method handler a second time.
+
+**Regression coverage:** added `exactRetransmissionWithoutCachedResponseIsRecognizedAndNotReprocessed` to `EapResponseCacheTest`. It verifies first-seen versus duplicate classification, the absent cached-response case, and a new request with a different Identifier.
+
+**Validation status:** branch-head CI for commit `b39d1afdab84a878d086a09c70009c1b5cb2dcfd` completed successfully. The Unit tests, SSTP/Split-routing/SoftEther tests, instrumentation-test compilation, Debug APK builds and signed ARM64 Release APK build all passed in that run. No physical-device or live SSTP server test is implied.
