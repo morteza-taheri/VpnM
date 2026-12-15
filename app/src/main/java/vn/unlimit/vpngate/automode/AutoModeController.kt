@@ -1547,7 +1547,7 @@ enum class AttemptOutcome {
      */
     private fun startNetworkRetryIfCurrent(expectedEpoch: Int): Boolean =
         synchronized(transitionLock) {
-            if (sessionEpoch.get() != expectedEpoch || isRunning || !isNetworkAvailable()) {
+            if (sessionEpoch.get() != expectedEpoch || isRunning || !autoReconnectEnabled() || !isNetworkAvailable()) {
                 return@synchronized false
             }
             pendingReconnectServer = null
@@ -1594,6 +1594,12 @@ enum class AttemptOutcome {
                 }
                 if (isRunning) {
                     adapter.log("[AUTO] A run is already active; dropping the network retry")
+                    return@launch
+                }
+                // Auto-Reconnect is a live setting. Disabling it while the
+                // device is offline must revoke an already-armed retry too.
+                if (!autoReconnectEnabled()) {
+                    adapter.log("[AUTO] Auto-Reconnect was disabled while waiting; dropping the network retry")
                     return@launch
                 }
                 if (!isNetworkAvailable()) continue
