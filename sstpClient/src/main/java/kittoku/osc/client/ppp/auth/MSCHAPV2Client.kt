@@ -108,16 +108,24 @@ internal fun calculateMSCHAPV2NTResponse(passwordHash: ByteArray, challenge: Byt
     require(passwordHash.size == 16 && challenge.size == 8)
     val paddedHash = ByteArray(21)
     passwordHash.copyInto(paddedHash)
-    val response = ByteArray(24)
-    val cipher = Cipher.getInstance("DES/ECB/NoPadding")
-    repeat(3) { index ->
-        cipher.init(
-            Cipher.ENCRYPT_MODE,
-            SecretKeySpec(addDESParity(paddedHash.copyOfRange(index * 7, (index + 1) * 7)), "DES")
-        )
-        cipher.doFinal(challenge).copyInto(response, index * 8)
+    try {
+        val response = ByteArray(24)
+        val cipher = Cipher.getInstance("DES/ECB/NoPadding")
+        repeat(3) { index ->
+            val sevenByteKey = paddedHash.copyOfRange(index * 7, (index + 1) * 7)
+            val desKey = addDESParity(sevenByteKey)
+            try {
+                cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(desKey, "DES"))
+                cipher.doFinal(challenge).copyInto(response, index * 8)
+            } finally {
+                sevenByteKey.fill(0)
+                desKey.fill(0)
+            }
+        }
+        return response
+    } finally {
+        paddedHash.fill(0)
     }
-    return response
 }
 
 internal fun calculateMSCHAPV2AuthenticatorResponse(
