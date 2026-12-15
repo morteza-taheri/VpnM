@@ -102,7 +102,7 @@ class SstpVpnService : VpnService() {
         SstpSessionOwnerPolicy(prefs.getString(SESSION_OWNER_KEY, null))
     }
 
-    private fun admitSessionOwner(token: String): Boolean = synchronized(ownerLock) {
+    private fun admitSessionOwner(token: String, onAdmitted: () -> Unit): Boolean = synchronized(ownerLock) {
         if (token.isBlank()) return@synchronized false
         if (!prefs.edit().putString(SESSION_OWNER_KEY, token).commit()) {
             Log.e("SstpVpnService", "Could not persist SSTP session owner; refusing connect")
@@ -113,6 +113,9 @@ class SstpVpnService : VpnService() {
             return@synchronized false
         }
         currentSessionOwnerToken = token
+        // Session-generation invalidation is part of the same linearized admission,
+        // so an old closeIfCurrent cannot clear this newly admitted owner.
+        onAdmitted()
         true
     }
 
@@ -374,13 +377,13 @@ class SstpVpnService : VpnService() {
         return when (action) {
             ACTION_VPN_CONNECT -> {
                 val requestedOwner = requireNotNull(intent?.getStringExtra(EXTRA_SESSION_OWNER_TOKEN))
-                if (!admitSessionOwner(requestedOwner)) {
+                var generation = 0
+                if (!admitSessionOwner(requestedOwner) {
+                    generation = beginSessionGeneration()
+                }) {
                     Log.e("SstpVpnService", "SSTP connect refused: owner token could not be committed")
                     return Service.START_NOT_STICKY
                 }
-                // Advance generation immediately after owner admission, before
-                // cancellation/join can suspend and let old cleanup close this service.
-                val generation = beginSessionGeneration()
                 // SEC-F14: a scheduled reconnect must not survive an explicit
                 // user CONNECT. Reconnects within this logical session retain owner.
                 runBlocking { jobReconnect?.cancelAndJoin() }
@@ -471,13 +474,13 @@ class SstpVpnService : VpnService() {
     internal fun beginSessionGeneration(): Int = sessionGeneration.incrementAndGet()
 
     /** Stops the service only if [generation] is still the live session. */
-    internal fun closeIfCurrent(generation: Int) {
+    internal fun closeIfCurrent(generation: Int) = synchronized(ownerLock) {
         if (sessionGeneration.get() != generation) {
             Log.d(
                 "SstpVpnService",
                 "closeIfCurrent: session $generation is stale, service kept alive",
             )
-            return
+            return@synchronized
         }
         clearSessionOwnerIfCurrent(ownerPolicy.currentOwner())
         close()
