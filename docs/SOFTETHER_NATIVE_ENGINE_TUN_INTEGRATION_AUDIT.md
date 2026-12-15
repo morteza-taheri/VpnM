@@ -488,3 +488,47 @@ This validates the patcher's exact anchors against the pinned upstream source, t
 These CI results still do not exercise cancellation at every individual native checkpoint on a physical device, establish a live authenticated session to the user's SoftEther server, or prove bidirectional application packet flow through the Android TUN. The cancellation remains cooperative: a stop signal is observed at the next explicit checkpoint and cannot preempt a native function while that function is executing.
 
 No production service wiring, engine switch, merge to `main`, or real-server success claim has occurred.
+
+
+## 26. Native connect cancellation ownership-anchor correction — dual-API build verification — 2026-12-15
+
+The cancellation patcher was tightened to fail closed against the pinned upstream JNI ownership sequence. Its pre-Session cancellation guard now anchors on the exact transfer:
+
+```c
+v->Account = acc;
+s = NewClientSessionEx(...)
+```
+
+The guard is inserted after `v->Account = acc;` and before Session creation. This ensures the partial-allocation cleanup path is exercised only after the VLAN adapter has received the Account pointer, while the Session has not yet been created. The host regression fixture was corrected to preserve the upstream ordering of `v->Session = s;`, the ownership comment, and `AddRef(s->ref)`; the fixture now models the actual pinned source sequence rather than a synthetic near-match.
+
+### CI verification for commit `0a340a9d2c6846fa68a4e614d11009d845f4ba2d`
+
+The branch head was verified against GitHub and both workflow runs below point to this exact commit:
+
+- Official JNI build-inclusion POC: run `49560039375` — **SUCCESS**.
+  - API 24 / arm64 job `152596931501`: cancellation patch and Kotlin wiring tests, UTF-8 boundary tests, native teardown-order tests, checked TUN-FD attachment tests, partial runtime initialization cleanup tests, Kotlin partial-initialization guard tests, and socket-probe permission/callback-order tests all passed.
+  - Official Cedar, Mayaqua and VpnM JNI bridge compiled for API 24.
+  - Native debug sections were stripped and runtime exports verified.
+  - Native library outputs and JNI exports verified.
+  - Standalone Android library and consumer APK built; AAR/APK native packaging and isolated VpnService manifest/composition checks passed.
+  - API 29 / arm64 job `152596932000`: the same regression suite, native compile, JNI export verification, standalone library/consumer APK build, and packaging checks all passed.
+- Official Android API 24 compatibility probe: run `49560039718`, job `152596932841` — **SUCCESS**.
+  - Service cancellation admission tests passed.
+  - API 24 compatibility, safe-boundary nativeConnect cancellation and outbound socket-protection patches applied.
+  - Official Android sample compiled for `arm64-v8a`; packaged minimum SDK verification passed.
+
+### Retained CI artifacts
+
+The successful runs uploaded the following artifacts (available until the listed expiry date):
+
+- `softether-official-runtime-api24-arm64` — artifact `16891110743`.
+- `softether-official-runtime-api29-arm64` — artifact `16888956797`.
+- `softether-official-android-api24-probe-arm64` — artifact `16888004928`.
+
+All three were reported unexpired when inspected; their configured expiry is 2026-12-29.
+
+### What this checkpoint proves — and does not prove
+
+This checkpoint proves that the corrected ownership-anchor patch passes its source regression tests and that the patched official JNI bridge compiles and packages for API 24 and API 29. It also verifies the separate API 24 compatibility APK build. It does **not** prove cancellation can preempt an arbitrary blocking native function, nor does it prove a live authenticated server session, a physical-device TUN attachment, bidirectional packet forwarding, DNS through the tunnel, IPv6 behavior, or underlay-loss recovery.
+
+The runtime remains isolated on `feature/softether-native-engine`. No production service wiring, engine switch, or merge to `main` has occurred.
