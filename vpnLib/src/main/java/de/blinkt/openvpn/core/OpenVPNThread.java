@@ -6,6 +6,7 @@
 package de.blinkt.openvpn.core;
 
 import android.annotation.SuppressLint;
+import android.os.Build;
 import android.util.Log;
 
 import java.io.BufferedReader;
@@ -27,6 +28,7 @@ import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -96,11 +98,31 @@ public class OpenVPNThread implements Runnable {
         }
     }
 
-    // Package-private seam keeps process-start failure handling testable without
+    // Package-private seam keeps process termination policy testable without
     // launching a real OpenVPN executable or requiring an Android device.
     static void destroyProcess(Process process) {
-        if (process != null) {
-            process.destroy();
+        destroyProcess(process, Build.VERSION.SDK_INT);
+    }
+
+    static void destroyProcess(Process process, int sdkInt) {
+        if (process == null)
+            return;
+
+        // First request a graceful termination on every supported Android API.
+        process.destroy();
+
+        // Process.destroyForcibly() and timed waitFor() are available from API 26.
+        // Older Android releases retain best-effort destroy() semantics.
+        if (sdkInt >= Build.VERSION_CODES.O) {
+            try {
+                if (!process.waitFor(250, TimeUnit.MILLISECONDS))
+                    process.destroyForcibly();
+            } catch (InterruptedException interrupted) {
+                // A caller interruption must not prevent escalation of a child
+                // that may otherwise outlive its service session.
+                process.destroyForcibly();
+                Thread.currentThread().interrupt();
+            }
         }
     }
 
