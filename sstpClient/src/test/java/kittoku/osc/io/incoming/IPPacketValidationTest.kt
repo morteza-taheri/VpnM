@@ -58,4 +58,13 @@ class IPPacketValidationTest {
         assertFalse(isValidIPDataFrame(PPP_PROTOCOL_IP, 7, frame(ipv4())))
         assertFalse(isValidIPDataFrame(PPP_PROTOCOL_IPv6, 28, frame(ipv4())))
     }
+    @Test
+    fun enforcesTheNegotiatedPppInformationFieldMruAtItsExactBoundary() {
+        val negotiatedMru = 1500
+        assertTrue(isWithinNegotiatedPppMru(8 + negotiatedMru, negotiatedMru))
+        assertFalse(isWithinNegotiatedPppMru(8 + negotiatedMru + 1, negotiatedMru))
+        assertFalse(isWithinNegotiatedPppMru(7, negotiatedMru))
+        assertFalse(isWithinNegotiatedPppMru(8, -1))
+    }
+
 }
