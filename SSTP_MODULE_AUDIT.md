@@ -1148,3 +1148,45 @@ A source-level review covered `SstpVpnService`, `SstpNetworkResolver`, `NetworkR
 4. Run real SSTP endpoint tests across Wi-Fi/mobile handover, proxy/no-proxy, IPv4-only/dual-stack and split-routing configurations. CI/JVM tests cannot establish these runtime properties.
 
 **Validation status:** source and tests were inspected on `audit/sstp-module-wiring`. CI run `49548173622` for commit `0698e0dab574ac9a2c3202e06eb79018c01e95ce` was still in progress at the time of this review; this pass is not marked CI-verified. No physical-device or live-server test is implied.
+
+
+
+## Thirty-first-pass SSTP/PPP state-machine, replay, retry and credential-lifetime review (2026-12-15)
+
+### Reviewed: SSTP control dispatch, PPP Configure state, authentication exchanges, parser framing and diagnostic output
+
+This pass inspected the current branch implementations of `SstpClient`, `IncomingManager`, `PPPClient`, `ConfigClient`, LCP/IPCP/IPv6CP clients, PAP/CHAP/EAP authentication clients, MS-CHAPv2 key derivation, SSTP/PPP frame parsers, `Controller` diagnostics, and the related parser/retry/authentication/logging tests.
+
+**SSTP control-state findings**
+- The SSTP Call-Connect request has a bounded retry count and per-attempt wait. The request consumer is active before the control dispatcher is launched; the latter is started only after the request phase completes. The two coroutines therefore do not concurrently compete to consume the same SSTP mailbox during Call-Connect negotiation.
+- After Call-Connect-ACK, the selected hash protocol is constrained to the supported SHA-1/SHA-256 values and the nonce is copied into the session binding state. The Compound-MAC input checks the expected fixed packet header, hash selector, zeroed MAC/padding region and HLAK length before calculation.
+- Once the request phase completes, SSTP control handling responds to Echo-Request, ignores Echo-Response, and turns peer Disconnect/Abort into terminal controller events. Other control packet types are rejected as unexpected rather than silently treated as valid state transitions.
+- SSTP control packet parsing is length/count bounded and each packet parser is confined to the declared frame boundary by the incoming dispatcher. A malformed frame terminates the incoming path rather than being allowed to consume bytes from the following frame.
+
+**PPP negotiation and ordering findings**
+- `ConfigClient` tracks one outstanding local Configure identifier and the exact serialized option bytes. Configure-Ack is accepted only for that identifier and only when the options match byte-for-byte. Configure-Nak and Configure-Reject must be ordered, one-to-one subsets of the outstanding request; Reject additionally requires exact option bytes. Stale/duplicate responses are ignored.
+- Configure request retries are bounded. The retry budget is consumed only when sending a new request, and is reset after both local and peer configuration reach Opened. A peer Configure-Request is independently rejected, NAKed or ACKed according to the protocol-specific policy.
+- LCP Echo-Request is answered only after LCP is Opened; the Echo-Reply reflects the peer identifier/data and uses zero Magic-Number because this client does not negotiate that option. Echo replies are correlated with outstanding identifiers.
+- IPv4/IPv6 control clients validate peer address/identifier material before adopting it. IPv6CP's missing/invalid peer IID handling is explicit and the controller degrades to IPv4-only only when IPv4 remains available.
+- The dispatcher routes protocol frames to the currently registered phase mailbox. The controller unregisters authentication and negotiation mailboxes after their phase completes, preventing ordinary late frames from being consumed as if they belonged to the next phase.
+
+**Authentication replay and secret handling**
+- EAP caches the most recent request and response, rejects reuse of an identifier with different request bytes, and replays only a byte-identical retransmission. CHAP similarly caches the last challenge/response and suppresses duplicate challenge re-execution. Authentication terminal results are accepted only when their identifiers match the last completed response and no request remains outstanding.
+- MS-CHAPv2 validates the fixed challenge size and server authenticator response, uses constant-time comparison for the decoded proof, and wipes several temporary password/hash/key derivation buffers in `finally` blocks. HLAK is also cleared after SSTP crypto-binding use.
+- **Credential-lifetime hardening opportunity (confirmed source observation, not a demonstrated remote exploit):** `MSCHAPV2Client` retains its instance arrays `serverChallenge`, `clientChallenge` and especially `clientResponse` after successful authentication; the class has no explicit terminal cleanup method. Temporary derivation buffers are wiped, but these long-lived instance buffers are not. They can remain reachable through the authentication client until the controller/client graph is collected. This should be fixed by adding an explicit idempotent wipe operation and invoking it on success, authentication failure and cancellation, with tests that assert all three paths clear the arrays. The immutable username/password Strings originate from Android preferences and cannot be reliably zeroed in-place; avoid copying them into logs or diagnostic exceptions.
+- PAP necessarily transmits the configured username/password inside the already-established TLS-protected PPP channel. The reviewed PAP path does not log the credential fields. Controller exception logging records exception class and stack frames while omitting exception messages, reducing the risk of persisting TLS/proxy exception text that may contain sensitive values.
+
+**Parser and diagnostics findings**
+- PPP and SSTP frame readers validate minimum header sizes, declared lengths and option/attribute bounds. The deterministic mutation tests exercise malformed and arbitrary short/medium inputs and assert parser positions remain inside the supplied buffer.
+- The logging writer is best-effort and suppresses storage I/O failures. The controller's safe exception trace intentionally excludes throwable messages. This is a useful boundary, but it is not a substitute for reviewing any future new log call that formats peer-controlled or credential-derived data.
+- The tests inspected cover Configure response correlation/option validation/retry budget, EAP and CHAP response caches, MS-CHAPv2 challenge/success validation and temporary derivation-buffer wiping, PPP/SSTP parser bounds, and safe logging. Pure JVM tests do not prove the Android live transport's behavior under delayed/reordered packets or a real peer's retransmission schedule.
+
+**Decision:** the reviewed state transitions and response correlation are internally consistent; no confirmed packet-ordering or retry-budget defect was established. One concrete hardening gap remains: explicit wiping of the MS-CHAPv2 instance response/challenge buffers after terminal authentication and cancellation. No source code was changed in this pass because the cleanup must be wired across the authentication lifecycle and covered by success/failure/cancel tests rather than patched only on the happy path.
+
+**Next source-change task**
+1. Add an idempotent `MSCHAPV2Client.clearSecrets()` that wipes its instance-owned challenge/response arrays.
+2. Invoke it after successful server-proof verification and HLAK derivation, after authentication failure, and after cancellation (ensuring the auth coroutine cannot race the wipe).
+3. Add tests for success, failure and cancellation cleanup; ensure the existing HLAK derivation and SSTP crypto-binding tests remain unchanged.
+4. Add delayed/duplicate/out-of-order live-peer test coverage where possible; retain physical-device validation for API 24–25 and current Android.
+
+**Validation status:** the preceding network-recovery documentation commit `475e7fea9bc86d84a732ad5fb55b1250e0f189cc` completed Android CI successfully (run `49548803587`). This 31st pass is a source review only and is not yet CI-verified as a new commit. No physical-device or live SSTP-server test is implied.
