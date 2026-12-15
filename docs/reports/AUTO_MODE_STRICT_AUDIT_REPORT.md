@@ -3,7 +3,7 @@
 - Repository: `morteza-taheri/VpnM`
 - Audit branch: `audit/auto-mode-strict-audit`
 - Baseline: `edae9b9472c39d46c07a843f656eb69a1072def8` (`main`, 2026-12-11)
-- Status: IN PROGRESS — initial static review and first remediation committed; broader audit and CI validation remain open.
+- Status: IN PROGRESS — static review and multiple race/network remediations committed; broader audit and CI validation remain open.
 - Production branch: untouched.
 
 ## Scope
@@ -75,6 +75,16 @@ Review the Auto Mode state machine, Android connection adapter, candidate/protoc
 - Evidence: when domain-based dialing is disabled, `conn.ip ?: return` exits without dispatching a connection or reporting a local eligibility failure.
 - Required remediation: validate the selected dial address before publishing/starting an attempt, or propagate an explicit local-data failure.
 - Required tests: missing IP with IP dialing selected must not wait for the per-attempt tunnel timeout or penalize the server as unreachable.
+
+### AM-009 — Network loss between protocol attempts could still trigger another dial
+- Severity: HIGH
+- File: `app/src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt`
+- Area: inner `for (protocol in protocolOrder)` loop in `runAutoMode()`.
+- Evidence: the post-attempt physical-network check ran only after `awaitArmedOutcome()`. A local `adapter.connect()` exception is intentionally recorded as NEUTRAL and executes `continue` to try the next protocol on the same server. That path bypassed the post-await network check; the next protocol iteration checked coroutine activity but not physical connectivity, so Auto Mode could issue another protocol dial while offline. The outer server-level guard did not help because the loop had not advanced to another server.
+- Remediation: re-check `isNetworkAvailable()` at the start of every protocol iteration and route loss through `stopForNetworkLoss()`, which tears down without server penalty and schedules the existing bounded network retry using the originating run epoch.
+- Regression test: `networkLossAfterConnectExceptionStopsBeforeNextProtocol()` makes the first protocol throw after the test flips connectivity offline; it asserts the second protocol is never dialled, terminal state is `ERROR_NO_NETWORK`, and the server receives no wedge strike.
+- Commits: controller fix `53a81a9486fed9edb2ea4089c92a1fba52e3ae80`; regression test `008b9731698c8ba314a32e721b3f703bd58fba37`.
+- Validation: pending CI; no physical-device claim.
 
 ## Strict acceptance criteria
 
@@ -163,3 +173,7 @@ Commits `2c5ef3cbc9c8cfba6f6801963e9132ffa541b47c`, `4a8bda20d578f1d497fae038977
 ## CI correction
 
 The first CI run at `c4f20b6a155ff4f28c1a96f03e14bd71ac7f618d` failed during test compilation because the new test file used `scope.cancel()` without importing `kotlinx.coroutines.cancel`. Commit `100e3e3509fa99be33fa677fe7679edc41499967` adds the missing import. The rerun and all later changes remain subject to a fresh successful CI run; a source change is not considered verified until that run completes.
+
+## Seventh remediation — protocol-boundary network guard
+
+AM-009 was found while tracing exception paths: a local connect exception advances to the next protocol, and previously that `continue` bypassed the network check after tunnel waiting. Commit `53a81a9486fed9edb2ea4089c92a1fba52e3ae80` adds a physical-network check before every protocol dial. Commit `008b9731698c8ba314a32e721b3f703bd58fba37` adds a behavioral regression test for the exact exception/offline interleaving. The test and full CI run are pending; this change remains isolated on the audit branch.
