@@ -397,3 +397,11 @@ AM-015 is now **IMPLEMENTED IN THREE ENGINE SLICES, BUT NOT VERIFIED / NOT CLOSE
 - The old AIDL `stopVPN(boolean)` remains present for binary/interface compatibility but its service implementation rejects every tokenless request. The new `stopVPNForSession(boolean, String)` validates the exact owner before mutating disconnect state.
 - CI run `49512596883` at SHA `b15a011ea2c1c9226022cbdf7cd667158e452833` completed successfully. Its job passed unit tests, split-routing/SoftEther tests, app and SoftEther instrumentation compilation, Pro Debug and ARM64 Debug APK builds, Pro Release and signed ARM64 Release APK builds.
 - The new OpenVPN 3 Runnable guard is a subsequent code commit and therefore still needs its own CI run. OpenVPN 3 callback-token propagation remains unverified because its implementation source is not in this repository. Physical-device acceptance remains outstanding.
+
+### AM-015 — OpenVPN false-stop result handling (2026-12-15)
+
+- Audited the bundled OpenVPN management implementation: `stopVPN()` returns whether it actually signalled a live process. The previous owner-aware Binder method set `mIsUserDisconnect` before calling it and retained the owner even when the backend returned `false`.
+- This could leave a durable owner and a user-disconnect flag behind after the process was already absent (for example, a late manual/Auto Mode stop racing terminal process exit). Updated both the immediate-management and queued-management branches: set the user-disconnect flag only when a stop signal was accepted; if the backend reports no process to signal, retire only the matching owner through `endVpnService(expectedOwnerToken)`.
+- This is guarded by the same owner lock, and the terminal cleanup still compare-checks the exact token, so a delayed false-stop result cannot clear a replacement session.
+- Added an explicit OpenVPN 3 `Runnable` type check before thread construction in the preceding commit; its CI is still pending.
+- Physical-device race verification remains outstanding.
