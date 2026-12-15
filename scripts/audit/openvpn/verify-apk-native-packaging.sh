@@ -10,7 +10,7 @@ fi
 APK="$1"
 ABI_CSV="$2"
 [[ -s "$APK" ]] || { echo "APK not found or empty: $APK" >&2; exit 1; }
-command -v unzip >/dev/null 2>&1 || { echo "unzip is required" >&2; exit 1; }
+command -v python3 >/dev/null 2>&1 || { echo "python3 is required for APK ZIP inspection" >&2; exit 1; }
 command -v sha256sum >/dev/null 2>&1 || { echo "sha256sum is required" >&2; exit 1; }
 READELF="${READELF:-$(command -v llvm-readelf || command -v readelf || true)}"
 NM="${NM:-$(command -v llvm-nm || command -v nm || true)}"
@@ -54,13 +54,44 @@ check_elf() {
   fi
 }
 
-zip_list="$(unzip -Z1 "$APK")" || fail "Cannot list APK: $APK"
+zip_list="$(python3 - "$APK" <<'PY'
+import sys
+import zipfile
+try:
+    with zipfile.ZipFile(sys.argv[1]) as apk:
+        for name in apk.namelist():
+            print(name)
+except Exception as exc:
+    print(f"Cannot list APK: {exc}", file=sys.stderr)
+    sys.exit(1)
+PY
+)" || fail "Cannot list APK: $APK"
+
+extract_apk_entry() {
+  local entry="$1" output="$2"
+  python3 - "$APK" "$entry" "$output" <<'PY'
+import sys
+import zipfile
+apk_path, entry, output = sys.argv[1:]
+try:
+    with zipfile.ZipFile(apk_path) as archive:
+        with archive.open(entry) as source, open(output, "wb") as target:
+            while True:
+                chunk = source.read(1024 * 1024)
+                if not chunk:
+                    break
+                target.write(chunk)
+except Exception as exc:
+    print(f"Cannot extract {entry}: {exc}", file=sys.stderr)
+    sys.exit(1)
+PY
+}
 for abi in "${ABIS[@]}"; do
   machine_for_abi "$abi" >/dev/null
   for lib in libopenvpn.so libovpnexec.so libovpnutil.so; do
     entry="lib/$abi/$lib"
     grep -Fxq "$entry" <<< "$zip_list" || fail "Missing APK entry: $entry"
-    unzip -p "$APK" "$entry" > "$tmp/$abi-$lib"
+    extract_apk_entry "$entry" "$tmp/$abi-$lib" || fail "Cannot extract APK entry: $entry"
     [[ -s "$tmp/$abi-$lib" ]] || fail "Empty APK entry: $entry"
     check_elf "$tmp/$abi-$lib" "$abi" "$lib"
     baseline="vpnLib/src/main/jniLibs/$abi/$lib"
@@ -73,7 +104,7 @@ for abi in "${ABIS[@]}"; do
 
   assets_entry="assets/pie_openvpn.$abi"
   grep -Fxq "$assets_entry" <<< "$zip_list" || fail "Missing legacy executable asset: $assets_entry"
-  unzip -p "$APK" "$assets_entry" > "$tmp/$abi-pie_openvpn"
+  extract_apk_entry "$assets_entry" "$tmp/$abi-pie_openvpn" || fail "Cannot extract APK asset: $assets_entry"
   [[ -s "$tmp/$abi-pie_openvpn" ]] || fail "Empty APK asset: $assets_entry"
   check_elf "$tmp/$abi-pie_openvpn" "$abi" "pie_openvpn asset"
   baseline_asset="vpnLib/src/main/assets/pie_openvpn.$abi"
