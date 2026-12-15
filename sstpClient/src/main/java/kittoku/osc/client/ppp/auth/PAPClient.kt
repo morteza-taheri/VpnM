@@ -55,11 +55,14 @@ internal class PAPClient(private val bridge: SharedBridge) {
             it.passwordFiled = passwordBytes
         }
 
+        val packet = request.toByteBuffer()
         try {
-            bridge.sslTerminal!!.send(request.toByteBuffer())
+            bridge.sslTerminal!!.send(packet)
         } finally {
-            // The serialized packet has been handed to the TLS terminal. Erase
-            // the application-owned credential arrays and frame references.
+            // SSLTerminal.send() consumes the ByteBuffer synchronously while
+            // holding its transport mutex, so all three application-owned
+            // credential representations can now be erased safely.
+            packet.array().fill(0)
             usernameBytes.fill(0)
             passwordBytes.fill(0)
             request.idFiled = ByteArray(0)
