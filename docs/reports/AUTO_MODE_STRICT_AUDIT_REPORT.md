@@ -378,3 +378,13 @@ AM-015 is now **IMPLEMENTED IN THREE ENGINE SLICES, BUT NOT VERIFIED / NOT CLOSE
 - This is meaningful validation of the three-engine owner integration before the last small hardening changes; it is not the current branch HEAD.
 - Run `49506765106` at SHA `cb5a26a5` is in progress and includes the OpenVPN early-rejection change. Run `49507057450` at SHA `595e85ed` is queued for the most recent SoftEther empty-service teardown change.
 - Continue to treat AM-015 as open until a CI run for the final report/code HEAD completes successfully.
+
+
+### AM-015 — Validation follow-up (2026-12-15)
+
+- The previously referenced CI run `49507356323` completed with failure at SHA `33ff2281be0cb5549ad0adcd2255c70ab1970e06`. The job label was `Unit tests`, but the decisive failure was compilation of `SoftEtherClient`: `SoftEtherVpnService.kt:731` referenced `currentController` without declaring a local variable in `onDestroy()`. This was not a failing assertion.
+- Fixed by capturing `val currentController = controller` before clearing the service field. The asynchronous destroy task now uses that captured reference.
+- A separate OpenVPN 3 static review confirmed the backend is reflection-loaded as `de.blinkt.openvpn.core.OpenVPNThreadv3` and its implementation source is not present in this repository tree. Two safe guards were added to the shared service: the replacement flag is applied only when the old Runnable is the bundled `OpenVPNThread`, and a missing OpenVPN 3 class now terminates the admitted owner cleanly instead of passing a null Runnable to `Thread`.
+- **OpenVPN 3 remains unverified and unsupported for AM-015 acceptance:** the absent class cannot be audited for captured owner-token propagation or terminal callback behavior. The no-argument `openvpnStopped()` callback deliberately remains fail-closed, so a backend that only invokes that callback will not retire its owner. Do not claim OpenVPN 3 lifecycle correctness until its actual implementation is supplied and audited, or the feature is explicitly disabled for this build.
+- CI for the compile fix was triggered as run `49512396423` at SHA `37e35a71fca10692bab29f6daf3b445c7ff5fee6`; a further OpenVPN defensive patch is now at SHA `9278903da8e03d7e093c101dd81c4abfc90e23da` and requires its own final-HEAD CI.
+- No physical-device acceptance has been performed. AM-015 remains **NOT CLOSED**; production branch remains untouched.
