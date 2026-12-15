@@ -357,3 +357,17 @@ The third engine now has an owner-aware implementation slice:
 - No physical-device race tests have yet been run for stale notification clicks, Binder stops, service recreation, replacement during startup, or late process exit.
 
 AM-015 is now **IMPLEMENTED IN THREE ENGINE SLICES, BUT NOT VERIFIED / NOT CLOSED**. Keep the branch isolated; do not merge to `main` until the final CI and device acceptance matrix passes.
+
+### AM-015 — Additional race hardening after the three-engine integration
+
+- SoftEther owner admission and `sessionPolicy.onSessionStart()` now execute under the same owner lock. Internal startup-failure callbacks pass their captured session generation into `stopVpn`; the synchronous teardown invalidation/resource-release phase is serialized against new admission. A callback that passed an earlier check but arrives after replacement is rejected.
+- SoftEther and OpenVPN no longer reset `mIsUserDisconnect` before admission. A refused connect cannot mutate the currently active session's disconnect flag. Both services refresh their foreground notification after owner admission so the visible disconnect PendingIntent immediately captures the new owner.
+- A malformed SoftEther CONNECT now satisfies the foreground-service deadline only when it created an otherwise empty service; a rejected command cannot stop a service whose native lease is still unresolved.
+- SSTP owner admission and generation change share one lock; the service preserves the owner through repeated teardown requests and only retires it when the controller cleanup finishes or there is no in-process controller after recreation.
+- OpenVPN's no-argument `openvpnStopped()` callback now fails closed. The standard `OpenVPNThread` reports exit with the token captured at construction. The unscoped private terminal-cleanup wrapper was removed.
+- Auto Mode no longer optimistically publishes DISCONNECTING for SoftEther/SSTP/OpenVPN before the service validates the token. This avoids a race where a replacement could be admitted between a preference pre-check and service receipt; the accepted engine service publishes its own state transition.
+
+### CI evidence boundary
+
+- Run `49504608442` at SHA `7fc7c047d141b777147be58e3da327ac30850918` completed the unit-test step, split-routing/SoftEther unit tests, app instrumentation compilation, SoftEther instrumentation compilation, Pro Debug APK assembly, and ARM64-compatible APK assembly successfully. At the time of this report the workflow itself was still `in_progress`; it predates several final race-hardening commits and therefore is not final-HEAD validation.
+- Latest combined HEAD has a separate queued CI run. AM-015 remains **NOT CLOSED** until that run completes successfully, all optional OpenVPN backends and direct call sites are verified, and physical-device stale-command/replacement tests pass.
