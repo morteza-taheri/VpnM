@@ -615,3 +615,18 @@ All four workflows for this exact commit completed successfully:
 **Verification boundary:** this CI checkpoint proves that the network-scoped DNS instrumentation test compiles and is packaged, and that the isolated native builds/package checks pass. The real-server instrumentation test was **not executed against a configured server/account or on a physical device** in these workflows. It does not establish successful live authentication, DHCP negotiation, TUN attachment, bidirectional packet forwarding, DNS through the VPN, or default-underlay correctness. The existing simultaneous-network/default-route selection limitation in section 29 remains open.
 
 The work remains isolated on `feature/softether-native-engine`; no production engine switch or merge to `main` has occurred.
+
+
+## 31. Outbound socket protection path audit — callback ownership and probe coverage — 2026-12-15
+
+A source-level pass traced the complete Android outbound-socket path across the Mayaqua patcher, native callback gate, JNI adapter and isolated VpnService:
+
+- The patcher inserts the IPv4 and IPv6 TCP callbacks immediately after socket creation and before local bind/connect.
+- It inserts IPv4 and IPv6 UDP callbacks only for ephemeral sockets (`port == 0`), before the socket is bound. Listener sockets, raw sockets and the IPv6 capability probe remain outside these hooks.
+- `VpnMProtectOutboundSocket()` admits a callback only while a registration is live, increments an in-flight count before leaving its mutex, and never holds that mutex while calling Java. Any missing registration, closing gate or callback failure returns an error to Mayaqua; the patch closes the just-created socket and fails the operation rather than allowing an unprotected socket to continue.
+- The JNI adapter retains a global reference to the callback Service. Its clear operation closes callback admission and waits for in-flight Java callbacks before deleting that reference. The lifecycle owner calls it only after native workers have stopped and joined.
+- The Service duplicates the native descriptor with `ParcelFileDescriptor.fromFd()`, calls `VpnService.protect()`, then calls `Network.bindSocket()` on that descriptor before returning success. Both operations must succeed; exceptions and failures are fail-closed.
+
+**Coverage gap retained:** the deterministic native instrumentation probe currently exercises the exact IPv4 TCP connector path (`ConnectTimeoutIPv4` / `BindConnectTimeoutIPv4`) and asserts that the JNI callback was reached. The patcher and CI verify the presence and placement of all four TCP/UDP family hooks, but there is not yet a dedicated runtime callback probe for IPv6 TCP, IPv4 UDP and IPv6 UDP. This is a test-coverage gap, not evidence that those three paths fail. Add explicit family-specific runtime probes before treating all four socket classes as device-accepted.
+
+This source audit does not prove successful socket routing on a physical device, correct underlay choice during simultaneous Wi-Fi/cellular availability, or traffic forwarding through an established VPN. Section 29's underlay-selection limitation remains open. No production engine integration or merge to `main` has occurred.
