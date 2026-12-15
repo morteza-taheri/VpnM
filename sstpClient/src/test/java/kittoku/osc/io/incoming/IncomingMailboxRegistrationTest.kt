@@ -1,9 +1,9 @@
 package kittoku.osc.io.incoming
 
 import kotlinx.coroutines.channels.Channel
-import kotlin.test.Test
-import kotlin.test.assertNull
-import kotlin.test.assertSame
+import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
+import org.junit.Test
 
 class IncomingMailboxRegistrationTest {
     @Test
