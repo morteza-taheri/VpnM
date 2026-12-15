@@ -433,28 +433,39 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     private boolean protectFileDescriptor(FileDescriptor fd) {
         if (fd == null) {
             VpnStatus.logError("OpenVPN requested PROTECTFD without an ancillary descriptor");
-            failProtectFdAndRetireSession();
+            if (!mShuttingDown)
+                failProtectFdAndRetireSession();
             return false;
         }
-        try {
-            Method getInt = FileDescriptor.class.getDeclaredMethod("getInt$");
-            int fdint = (Integer) getInt.invoke(fd);
 
-            // You can even get more evil by parsing toString() and extract the int from that :)
-
-            boolean protectedSocket = mOpenVPNService.protect(fdint);
-            if (!protectedSocket) {
-                VpnStatus.logError("Android VpnService.protect() rejected an OpenVPN socket");
-                failProtectFdAndRetireSession();
+        // Serialize the actual protect() operation with stopOpenVPN() publishing
+        // mShuttingDown under the same lifecycle lock. A command that loses this
+        // race must never protect a late descriptor after the session is retired.
+        synchronized (mSocketLifecycleLock) {
+            if (mShuttingDown) {
+                fdClose(fd);
+                return false;
             }
-            return protectedSocket;
-        } catch (NoSuchMethodException | InvocationTargetException | IllegalAccessException | RuntimeException e) {
-            VpnStatus.logException("Failed to protect OpenVPN socket descriptor (" + fd + ")", e);
-            failProtectFdAndRetireSession();
-            return false;
-        } finally {
-            // The received descriptor is ours even if reflection or protect() fails.
-            fdClose(fd);
+            try {
+                Method getInt = FileDescriptor.class.getDeclaredMethod("getInt$");
+                int fdint = (Integer) getInt.invoke(fd);
+
+                // You can even get more evil by parsing toString() and extract the int from that :)
+
+                boolean protectedSocket = mOpenVPNService.protect(fdint);
+                if (!protectedSocket) {
+                    VpnStatus.logError("Android VpnService.protect() rejected an OpenVPN socket");
+                    failProtectFdAndRetireSession();
+                }
+                return protectedSocket;
+            } catch (NoSuchMethodException | InvocationTargetException | IllegalAccessException | RuntimeException e) {
+                VpnStatus.logException("Failed to protect OpenVPN socket descriptor (" + fd + ")", e);
+                failProtectFdAndRetireSession();
+                return false;
+            } finally {
+                // The received descriptor is ours even if reflection or protect() fails.
+                fdClose(fd);
+            }
         }
     }
 
@@ -467,7 +478,6 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         mOpenVPNService.onProtectFdFailure(this);
         stopOpenVPN();
     }
-
     static String protectFdNeedOkStatus(boolean protectedSocket) {
         return protectedSocket ? "ok" : "cancel";
     }
