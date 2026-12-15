@@ -55,6 +55,7 @@ class EapResponseCacheTest {
         assertEquals(true, canAcceptEapResult(7, 7, null))
         assertEquals(false, canAcceptEapResult(7, 7, 8))
         assertEquals(false, canAcceptEapResult(8, 7, null))
+        assertEquals(false, canAcceptEapResult(7, 7, null, authenticationComplete = true))
     }
 
     @Test
