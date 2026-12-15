@@ -687,7 +687,6 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         return false;
     }
 
-    @Override
     public boolean stopVPNForSession(boolean replaceConnection, String expectedOwnerToken) throws RemoteException {
         synchronized (mSessionOwnerLock) {
             if (mSessionOwnerPolicy == null || !mSessionOwnerPolicy.owns(expectedOwnerToken)) {
