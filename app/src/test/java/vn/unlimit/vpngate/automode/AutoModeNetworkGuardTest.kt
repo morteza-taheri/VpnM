@@ -394,7 +394,18 @@ class AutoModeNetworkGuardTest {
         // This must wait for the same transitionLock. If disconnectNow mutates
         // the epoch outside that lock, it can run between the recovery check
         // and startLocked(), allowing the old recovery to resurrect Auto Mode.
-        val disconnectThread = Thread { c.disconnectNow() }.apply { start() }
+        val disconnectStarted = CountDownLatch(1)
+        val disconnectFinished = CountDownLatch(1)
+        val disconnectThread = Thread {
+            disconnectStarted.countDown()
+            c.disconnectNow()
+            disconnectFinished.countDown()
+        }.apply { start() }
+        assertTrue("disconnect worker did not start", disconnectStarted.await(2, TimeUnit.SECONDS))
+        assertFalse(
+            "disconnectNow must block while recovery owns transitionLock",
+            disconnectFinished.await(100, TimeUnit.MILLISECONDS),
+        )
         releaseGuard.countDown()
 
         recoveryThread.join(3_000)
