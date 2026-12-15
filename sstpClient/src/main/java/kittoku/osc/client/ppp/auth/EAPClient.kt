@@ -112,6 +112,7 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
         jobAuth = bridge.service.scope.launch(bridge.handler) {
             while (isActive) {
                 val received = mailbox.receive()
+                try {
                 if (isAuthenticationComplete) continue
                 when (received) {
                     is EAPRequest -> {
@@ -194,6 +195,9 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
                         }
                     }
                 }
+                } finally {
+                    received.clearSensitiveData()
+                }
             }
         }
     }
@@ -245,16 +249,25 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
     internal fun cancel() {
         val job = jobAuth
         if (job == null) {
+            clearQueuedFrames()
             responseCache.clear()
             clearAuthenticationSecrets()
         } else {
             // Wait for the auth coroutine to stop touching auth state before wiping it.
             job.invokeOnCompletion {
+                clearQueuedFrames()
                 responseCache.clear()
                 clearAuthenticationSecrets()
             }
             job.cancel()
         }
         mailbox.close()
+    }
+
+    private fun clearQueuedFrames() {
+        while (true) {
+            val queued = mailbox.tryReceive().getOrNull() ?: break
+            queued.clearSensitiveData()
+        }
     }
 }
