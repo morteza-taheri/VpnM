@@ -16,12 +16,22 @@ internal fun isValidPapFieldLength(length: Int): Boolean = length in 0..PAP_MAX_
 
 internal abstract class PAPFrame : Frame() {
     override val protocol = PPP_PROTOCOL_PAP
+
+    /** Erase credential-bearing fields when a parsed frame is consumed or discarded. */
+    internal open fun clearSensitiveData() {}
 }
 
 internal class PAPAuthenticateRequest : PAPFrame() {
     override val code = PAP_CODE_AUTHENTICATE_REQUEST
     internal var idFiled = ByteArray(0)
     internal var passwordFiled = ByteArray(0)
+
+    override fun clearSensitiveData() {
+        idFiled.fill(0)
+        passwordFiled.fill(0)
+        idFiled = ByteArray(0)
+        passwordFiled = ByteArray(0)
+    }
 
     private fun validateCredentialFields() {
         require(isValidPapFieldLength(idFiled.size)) { "PAP peer-id exceeds 255 bytes" }
@@ -70,6 +80,11 @@ internal abstract class PAPAuthenticateAcknowledgement : PAPFrame() {
         get() = headerSize + (if (message.isEmpty()) 0 else message.size + 1)
 
     private var message = ByteArray(0)
+
+    override fun clearSensitiveData() {
+        message.fill(0)
+        message = ByteArray(0)
+    }
 
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
