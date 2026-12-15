@@ -409,8 +409,15 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             keepVPNAlive.unscheduleKeepVPNAliveJobService(this);
         }
         synchronized (mProcessLock) {
-            mProcessThread = null;
-            mOpenVPNThread = null;
+            // Do not erase the only handle to a runner that is still executing.
+            // A later start must be able to observe it and refuse to reuse the
+            // fixed management-socket pathname until the old runner has exited.
+            if (mProcessThread == null || !mProcessThread.isAlive()) {
+                mProcessThread = null;
+                mOpenVPNThread = null;
+            } else {
+                VpnStatus.logDebug("Retaining reference to OpenVPN runner until its thread exits");
+            }
         }
         VpnStatus.removeByteCountListener(this);
         final DeviceStateReceiver receiverToUnregister;
