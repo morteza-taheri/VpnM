@@ -727,3 +727,76 @@ This is a meaningful size reduction, with the largest contribution coming from `
 - Production integration or replacement: NOT AUTHORIZED / NOT PERFORMED.
 
 **Disposition:** retain MinSizeRel as a promising isolated size-optimization experiment only. Do not promote it to production. Next, repeat the isolated MinSizeRel build independently to establish deterministic output, then extend it to the remaining ABIs and design device/runtime performance comparisons. Licensing and runtime acceptance remain separate release blockers.
+
+## 25. Four-ABI MinSizeRel matrix and reproducible build-date control (2026-12-15)
+
+The four-ABI MinSizeRel guard and build-date pin completed successfully:
+
+- Workflow run: [49465925928](https://github.com/morteza-taheri/VpnM/actions/runs/49465925928)
+- Commit: `27e071ddd48eeb5ccee58e3451067c8bd45a6c34`
+- Artifact ID: `16844258772`
+- Artifact size: 94,291,070 bytes
+- Artifact SHA-256: `46cf356182b48b92a4ff602a848fb5ac8c52f87438bbf21f879ae2b683142a9a`
+- Downloaded archive SHA-256 was independently recomputed and matched the GitHub artifact digest.
+- The archive contains 98 entries, including MinSizeRel reports, compile databases, Ninja command records, and matrix summary for all four ABIs.
+
+### 25.1 Actual effective optimization flags
+
+The audit parses each compile command with shell tokenization and checks the last effective optimization-level option, rather than merely searching for the presence of `-Os`.
+
+| ABI | Compile entries | Effective `-Os` | Documented `-O0` LZO exception | Unexpected optimization |
+|---|---:|---:|---:|---:|
+| arm64-v8a | 1,195 | 1,195 | 0 | 0 |
+| armeabi-v7a | 1,182 | 1,115 | 67 | 0 |
+| x86 | 1,182 | 1,182 | 0 | 0 |
+| x86_64 | 1,203 | 1,203 | 0 | 0 |
+
+The 67 ARMv7 LZO entries are explicitly assigned `-O0` by the pinned upstream `lzo.cmake`; the audit permits only this documented exception. All remaining entries have effective `-Os`. The generated matrix summary reports PASS for all four ABIs.
+
+### 25.2 Four-ABI size results
+
+| ABI | Release stripped | MinSizeRel stripped | Reduction |
+|---|---:|---:|---:|
+| arm64-v8a | 6,983,424 B | 6,450,768 B | 7.63% |
+| armeabi-v7a | 4,558,444 B | 4,248,656 B | 6.80% |
+| x86 | 6,296,012 B | 5,691,788 B | 9.60% |
+| x86_64 | 7,810,824 B | 7,193,976 B | 7.90% |
+
+All four probe reports mark dynamic symbols and ELF header/direct-dependency checks as IDENTICAL against the corresponding Release object. The matrix guard independently requires these exact report statuses before the job can pass. This is static compatibility evidence, not proof of runtime equivalence.
+
+### 25.3 Build-date normalization
+
+The build script now exports `SOURCE_DATE_EPOCH` from the immutable pinned upstream commit timestamp (OpenVPN Android v0.7.65 commit `ee574f6ff65703e09c1a1f6c2d9243d7940f3f8d`). The build log records both the epoch and its UTC representation.
+
+A byte-level comparison of the earlier arm64 Release artifact (run 21) and this artifact (run 28) found exactly four differing bytes in `libopenvpn.so`, both unstripped and stripped. All four bytes belong to the embedded OpenSSL build-date string: `Dec 14 2026` became `Sep  5 2026`, matching the pinned source commit date. The remaining bytes of these arm64 files were identical. This confirms the date source has been normalized in the newer build, and explains the earlier hash instability. It does not yet prove independent reproducibility after the pin: a second clean build of the same commit is still required.
+
+### 25.4 Android application CI
+
+The Android workflow triggered by the audit-script change also completed successfully:
+
+- Workflow run: [49465925979](https://github.com/morteza-taheri/VpnM/actions/runs/49465925979)
+- Unit tests: PASS
+- Split-routing and SoftEther unit tests: PASS
+- Android instrumentation test compilation: PASS
+- SoftEther instrumentation test compilation: PASS
+- Pro Debug APK assembly and upload: PASS
+- ARM64-compatible Pro Debug APK assembly and upload: PASS
+- Pro Release APK assembly and upload: PASS
+- Signed ARM64-compatible Pro Release APK build and upload: PASS
+
+These are application CI/build checks. They do not exercise the newly built audit MinSizeRel libraries on a physical device; no audit binary was copied into the app.
+
+### 25.5 Gate status
+
+- Four-ABI MinSizeRel build and report matrix: PASS.
+- Effective optimization flag validation: PASS, including the documented ARMv7 LZO exception.
+- Four-ABI stripped size reduction versus Release: PASS (6.80%–9.60%).
+- Four-ABI dynamic symbol identity and ELF header/dependency checks: PASS.
+- Artifact digest verification: PASS.
+- Build-date normalization: PASS; earlier arm64 hash delta isolated to the embedded build-date string.
+- Independent same-commit clean-build reproducibility after date pin: NOT YET VERIFIED.
+- Device runtime, network/TUN, performance, reconnect, and traffic-leak qualification: NOT RUN.
+- Historical baseline toolchain provenance and Java/Kotlin license compatibility: UNRESOLVED.
+- Production integration/replacement: NOT AUTHORIZED / NOT PERFORMED.
+
+**Disposition:** retain MinSizeRel as an evidence-backed, four-ABI size candidate only. Do not promote or copy it into production JNI directories. The next build must repeat the same commit independently and compare all output hashes; runtime/device qualification and licensing remain separate acceptance blockers.
