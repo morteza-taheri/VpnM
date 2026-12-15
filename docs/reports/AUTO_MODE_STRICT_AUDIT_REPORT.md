@@ -413,3 +413,13 @@ AM-015 is now **IMPLEMENTED IN THREE ENGINE SLICES, BUT NOT VERIFIED / NOT CLOSE
 - Also found that terminal cleanup retired the token and process thread but retained `mManagement`. It is now cleared when the matching owner reaches terminal cleanup, preventing later same-service launches from interacting with a stale backend object.
 - CI run `49518907700` passed on the preceding code state (`cefbd01e`). The two fixes in commits `b6a549e1` and `bd9a77f9` require a fresh CI run.
 - OpenVPN 3 callback-token audit and physical-device lifecycle testing remain open.
+
+
+### AM-015 — SSTP scope teardown and OpenVPN service-destruction hardening (2026-12-15)
+
+- SSTP review found that `SstpVpnService.onDestroy()` called `Controller.kill()` and immediately cancelled the same service `CoroutineScope` in which `kill()` launches its cleanup job. Service destruction outside the ordinary disconnect path could therefore cancel client/terminal cleanup before it completed. The service now captures the controller, starts teardown, and cancels its scope only from the teardown job's completion callback (or immediately when there is no controller).
+- OpenVPN review found a nullability race in `onDestroy()`: a process thread can exist while the management backend has not yet been installed, or terminal cleanup may already have cleared it. The old code dereferenced `mManagement` unconditionally. The destruction path now snapshots/checks the backend and follows the same owner-lock then process-lock ordering used by terminal cleanup before requesting stop.
+- Commits: `e35175cf` (SSTP teardown-scope ordering), `6a37afc2` (OpenVPN null-safe service destruction).
+- The latest completed CI before these two changes is run `49544255538` at SHA `0fd9750a` and passed. It does **not** validate these new code commits; fresh CI is required.
+- SoftEther's process-wide native lease remains intentionally fail-closed until native teardown is confirmed. Its bounded forced-release policies are explicitly marked as forced/unconfirmed and must not be represented as proof that native code stopped.
+- AM-015 remains **OPEN / NOT ACCEPTED** pending CI for the latest code HEAD, source-level verification of the optional OpenVPN 3 backend's owner callback (its implementation is absent from this repository), and physical-device lifecycle/race tests.
