@@ -1121,9 +1121,16 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
 
     @Override
     public void onDestroy() {
-        synchronized (mProcessLock) {
-            if (mProcessThread != null) {
-                mManagement.stopVPN(true);
+        // Keep the same lock order as terminal cleanup (owner -> process).
+        // A service can be destroyed while startup/terminal cleanup is racing;
+        // the process thread may exist before a management backend is installed,
+        // and a backend may already have been cleared by matching-owner cleanup.
+        synchronized (mSessionOwnerLock) {
+            synchronized (mProcessLock) {
+                OpenVPNManagement management = mManagement;
+                if (mProcessThread != null && management != null) {
+                    management.stopVPN(true);
+                }
             }
         }
 
