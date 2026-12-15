@@ -716,21 +716,26 @@ class SoftEtherVpnService : VpnService() {
         val currentController = controller
         controller = null
         
-        // Stage 2F-F.28J: unconditional release. Service destruction outlives every
-        // session, so a session-conditional release would be wrong here — there is no
-        // session left whose ownership could legitimately survive. Closing is also
-        // unconditional, so nothing can remain registered as a live resource.
-        tunOwnership.releaseAll()
-        
+        // Do not close the TUN descriptor before the controller has stopped
+        // TunTerminal. destroyResources() owns the required order:
+        // stop packet I/O -> close the VPN interface -> resolve native teardown.
+        // Closing through the coordinator first races the still-running packet
+        // loop and can make it read/write a descriptor that has already been closed.
         unregisterNetworkReceiver()
         notifyTrafficListeners(SoftEtherTrafficSnapshot.EMPTY)
         // NonCancellable: serviceScope is cancelled right below, but this
-        // cleanup must still run to free the native connection.
+        // cleanup must still run to free the native connection. The coordinator
+        // is released in finally so it cannot retain a descriptor if teardown throws.
         serviceScope.launch(NonCancellable + Dispatchers.IO) {
             try {
                 currentController?.destroyResources()
             } catch (e: Exception) {
                 Log.e(TAG, "Error destroying controller on destroy", e)
+            } finally {
+                // Service destruction outlives every session, so release is
+                // unconditional. If the controller already closed this descriptor,
+                // the coordinator's close is deliberately best-effort/idempotent.
+                tunOwnership.releaseAll()
             }
         }
         serviceScope.cancel()
