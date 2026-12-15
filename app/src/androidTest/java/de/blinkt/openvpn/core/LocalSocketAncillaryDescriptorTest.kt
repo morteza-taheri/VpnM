@@ -46,6 +46,10 @@ class LocalSocketAncillaryDescriptorTest {
             assertEquals("both SCM_RIGHTS descriptors must be delivered", 2, received?.size)
             assertTrue("first received descriptor must be valid", received!![0].valid())
             assertTrue("second received descriptor must be valid", received!![1].valid())
+            assertTrue("SCM_RIGHTS must not consume the sender's first descriptor",
+                firstPipe[0].fileDescriptor.valid())
+            assertTrue("SCM_RIGHTS must not consume the sender's second descriptor",
+                secondPipe[0].fileDescriptor.valid())
         } finally {
             received?.forEach { fd ->
                 if (fd.valid()) {
