@@ -285,12 +285,10 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             InputStream instream = acceptedSocket.getInputStream();
 
 
-            // Close the management socket after client connected
-            try {
-                mServerSocket.close();
-            } catch (IOException e) {
-                VpnStatus.logException(e);
-            }
+            // Close the exact listener accepted by this runner. stopOpenVPN()
+            // may already have retired the shared field and set mServerSocket
+            // to null; dereferencing that field here races with shutdown.
+            closeServerSocketQuietly(listener);
 
             // Closing one of the two sockets also closes the other
             //mServerSocketLocal.close();
