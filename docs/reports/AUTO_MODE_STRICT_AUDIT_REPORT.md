@@ -12,6 +12,14 @@ Review the Auto Mode state machine, Android connection adapter, candidate/protoc
 
 ## Initial findings
 
+### AM-004 — Connectivity retry has a stop-vs-start check-then-act race
+- Severity: HIGH
+- File: `app/src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt`
+- Area: `scheduleNetworkRetry()`.
+- Evidence: the retry coroutine checked `sessionEpoch` and then called `start()` outside `transitionLock`. A concurrent `stop()` could increment the epoch and finish between that check and `start()` acquiring the lock, allowing the stale retry to resurrect Auto Mode after an explicit user stop.
+- Remediation: added `startNetworkRetryIfCurrent()`, which checks epoch, active-run state and connectivity and publishes the new run under the same `transitionLock` used by stop/disconnect. Added a deterministic JVM regression test for stale-epoch admission.
+
+
 ### AM-001 — OpenVPN profile construction failures are swallowed
 - Severity: HIGH
 - File: `app/src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt`
@@ -53,8 +61,8 @@ Review the Auto Mode state machine, Android connection adapter, candidate/protoc
 
 - Branch creation: complete.
 - Static review: in progress.
-- Code changes: first remediation committed in `a2ad96dc760b8157e457a0d2b1453098fde51a9c`.
-- Regression guard committed in `3563ce4de3ddb9a0ff9a382a5470e1ead30dc6b7`.
+- Code changes: initial adapter remediation committed in `a2ad96dc760b8157e457a0d2b1453098fde51a9c`; atomic retry admission committed in `4a347f616ef28b601f683357f9bb90080d947ad3`.
+- Regression guards committed in `3563ce4de3ddb9a0ff9a382a5470e1ead30dc6b7` and `72c51047ce8d17a714aeb2427e5baa42e3821401`.
 - Android CI for the latest commit: queued/pending at time of this report; the prior run was cancelled when the follow-up commit arrived.
 - Automated tests: not yet confirmed passing.
 - Physical device tests: not run.
@@ -83,3 +91,11 @@ Commit `3563ce4de3ddb9a0ff9a382a5470e1ead30dc6b7`:
 - Audit ranking determinism, identity/deduplication and large-list behavior.
 - Inspect ViewModel/UI state transitions and process/service recreation.
 - Execute the complete CI suite, then Android instrumentation and real-server/device acceptance. CI green alone is not device proof.
+
+## Second remediation — stale network retry race
+
+Commit `4a347f616ef28b601f683357f9bb90080d947ad3` moves retry admission into `transitionLock`, the same monitor used by user stop/disconnect. The epoch validation and run publication are now one atomic transition; a retry from a pre-stop epoch cannot start after the stop has completed.
+
+Commit `72c51047ce8d17a714aeb2427e5baa42e3821401` adds a JVM regression test that captures an epoch, stops the controller, and verifies that retry admission for the stale epoch is rejected without dialing.
+
+This test proves stale-epoch rejection at the admission seam. It does not replace stress testing of real concurrent callbacks or Android service teardown.
