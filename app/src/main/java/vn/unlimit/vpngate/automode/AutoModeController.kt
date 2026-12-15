@@ -636,7 +636,7 @@ enum class AttemptOutcome {
         /**
          * v1.0.31 (AUTOCONNECT-FIX, D-1): the pure-JVM fallback for
          * [attemptTimeoutMs], aligned with the shipped Settings default —
-         * `DataUtil.getAutoModeTimeoutSeconds()` returns **12 s**
+         * `DataUtil.getAutoModeTimeoutSeconds()` returns **8 s**
          * (`SETTING_AUTO_MODE_TIMEOUT_SECONDS`, clamped to 5..30).
          *
          * v1.0.52 (§1.6.44) TASK B.2: the default moved 12 s -> 8 s, so this
