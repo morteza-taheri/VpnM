@@ -33,9 +33,11 @@ internal fun matchesEapResultIdentifier(resultIdentifier: Byte, lastResponseIden
 internal fun canAcceptEapResult(
     resultIdentifier: Byte,
     lastResponseIdentifier: Byte?,
-    outstandingRequestIdentifier: Byte?
+    outstandingRequestIdentifier: Byte?,
+    authenticationComplete: Boolean = false
 ): Boolean =
-    outstandingRequestIdentifier == null &&
+    !authenticationComplete &&
+        outstandingRequestIdentifier == null &&
         matchesEapResultIdentifier(resultIdentifier, lastResponseIdentifier)
 
 internal fun canSendEapNak(hasSentMethodResponse: Boolean): Boolean =
@@ -74,12 +76,15 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
     private var lastResponseIdentifier: Byte? = null
     private var outstandingRequestIdentifier: Byte? = null
     private var hasSentMethodResponse = false
+    private var isAuthenticationComplete = false
     private var jobAuth: Job? = null
 
     internal fun launchJobAuth() {
         jobAuth = bridge.service.scope.launch(bridge.handler) {
             while (isActive) {
-                when (val received = mailbox.receive()) {
+                val received = mailbox.receive()
+                if (isAuthenticationComplete) continue
+                when (received) {
                     is EAPRequest -> {
                         val requestBytes = received.toByteBuffer().array()
                         val cachedResponse = responseCache.beginRequest(requestBytes)
@@ -107,13 +112,15 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
                         if (canAcceptEapResult(
                                 received.id,
                                 lastResponseIdentifier,
-                                outstandingRequestIdentifier
+                                outstandingRequestIdentifier,
+                                isAuthenticationComplete
                             )) {
                             when (received) {
                                 is EAPSuccess -> {
                                     // Success is valid only after the method's mutual
                                     // authentication checks have completed.
                                     if (isResultAcceptable) {
+                                        isAuthenticationComplete = true
                                         bridge.controlMailbox.send(
                                             ControlMessage(Where.EAP, Result.PROCEEDED)
                                         )
@@ -121,7 +128,8 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
                                 }
 
                                 is EAPFailure -> {
-                                    // Failure may terminate an in-progress method too.
+                                    // Failure is terminal too; suppress queued duplicate results.
+                                    isAuthenticationComplete = true
                                     bridge.controlMailbox.send(
                                         ControlMessage(Where.EAP, Result.ERR_AUTHENTICATION_FAILED)
                                     )
