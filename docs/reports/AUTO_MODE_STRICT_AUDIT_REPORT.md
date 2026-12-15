@@ -305,3 +305,20 @@ This admission rule is especially important for SoftEther because `startVpn()` h
 - Added six JVM tests covering rejected admission, blank tokens, exact-owner matching, stale cleanup, idempotent matching cleanup, and restoration of a persisted owner value.
 - Commits: policy `177862c95c53e573f5f8242cf7381fc0b3aa6341`; tests `901d3920987313fecd7347cd5fba8a5d898ec023`.
 - **Important limitation:** this is only the policy seam. `SoftEtherVpnService`, Auto Mode adapter, manual Activity path, notification PendingIntent, and durable SharedPreferences integration have not yet been wired to it. Therefore AM-015 remains **FOUND, NOT FIXED**; no destructive command is yet protected by this new policy. The tests do not establish service integration or Android lifecycle correctness.
+
+### AM-015 — SoftEther runtime owner-token integration (partial implementation)
+
+The first runtime integration slice is now present on `audit/auto-mode-strict-audit`:
+
+- `SoftEtherVpnService` requires a non-empty owner token on connect and an exact expected-owner token on external disconnect. Missing/mismatched disconnects return before changing user-disconnect flags, teardown state, foreground notification, or service tracker state.
+- Owner admission occurs only after the resource/start gates and native-slot lease have succeeded, and before `onSessionStart()`, TUN claim, controller construction, or asynchronous connection work.
+- The current owner is persisted synchronously in private SharedPreferences before connection callbacks can start. Service recreation restores the persisted owner. Teardown captures the owner at its beginning and compare-and-clears only that captured value after native cleanup is confirmed (or after an empty teardown with no controller remains).
+- Auto Mode generates a UUID for each SoftEther connect attempt, carries it into the connect Intent, captures the same token when dispatching disconnect/recovery requests, and skips a waiter when that attempt was never admitted as current owner. Its background-start fallback deliberately does not call unscoped `stopService()` for owner-scoped SoftEther teardown, because that would bypass the guard.
+- Manual `DetailActivity` connect/disconnect now carries a per-session owner token. The notification disconnect PendingIntent captures the exact owner token and uses a token-specific data URI so Android cannot reuse an older session's PendingIntent identity.
+- Policy tests from the preceding commits remain in place. Relevant implementation commits: `1b97e0dc`, `76f200b4`, `5eeab44c`, `caaf1113`, `380e013c`, `91f27627`, `3d58a7cf`.
+
+**Remaining verification and known scope limits:**
+- This integration has not yet passed CI on its final combined HEAD and has not been exercised on a physical Android device. Do not treat it as accepted production behavior until those checks pass.
+- The service/adapter wiring must still be reviewed for every repository call site and process-recreation edge case, and the test suite needs explicit integration coverage for stale notification intents, missing owner tokens, failed admission, replacement-owner cleanup races, and service recreation.
+- SSTP and OpenVPN still need their own owner-token implementation. OpenVPN's Binder `stopVPN(false)` path and profile-state mutation are not covered by this SoftEther work.
+- Accordingly, AM-015 remains **PARTIALLY IMPLEMENTED / NOT CLOSED** across the three engines.
