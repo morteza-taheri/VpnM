@@ -325,7 +325,7 @@ class DataUtil(context: Context?) {
     // outside 5..30 (e.g. 60) reads back as 30 with no migration, and a stored
     // value below 5 reads back as 5.
     fun getAutoModeTimeoutSeconds(): Int =
-        getIntSetting(SETTING_AUTO_MODE_TIMEOUT_SECONDS, 12).coerceIn(5, 30)
+        getIntSetting(SETTING_AUTO_MODE_TIMEOUT_SECONDS, 8).coerceIn(5, 30)
 
     /** Optional disconnect/error alerts; the active VPN foreground notice is separate. */
     fun getDisconnectNotificationsEnabled(): Boolean =
@@ -843,16 +843,18 @@ class DataUtil(context: Context?) {
          */
         val DEFAULT_AUTO_PROTOCOL_PRIORITY: List<AutoModeProtocol> = listOf(
             AutoModeProtocol.SOFTETHER_UDP,
-            AutoModeProtocol.OPENVPN_UDP,
             AutoModeProtocol.MS_SSTP,
-        )
-
-        /** Wi-Fi default: OpenVPN UDP only. */
-        val DEFAULT_AUTO_PROTOCOL_PRIORITY_WIFI: List<AutoModeProtocol> = listOf(
             AutoModeProtocol.OPENVPN_UDP,
         )
 
-        /** Cellular default: SoftEther UDP, OpenVPN UDP, Microsoft SSTP. */
+        /** Fresh-install Wi-Fi default follows the agreed three-protocol priority. */
+        val DEFAULT_AUTO_PROTOCOL_PRIORITY_WIFI: List<AutoModeProtocol> = listOf(
+            AutoModeProtocol.SOFTETHER_UDP,
+            AutoModeProtocol.MS_SSTP,
+            AutoModeProtocol.OPENVPN_UDP,
+        )
+
+        /** Fresh-install cellular default follows the agreed three-protocol priority. */
         val DEFAULT_AUTO_PROTOCOL_PRIORITY_CELLULAR: List<AutoModeProtocol> = listOf(
             AutoModeProtocol.SOFTETHER_UDP,
             AutoModeProtocol.OPENVPN_UDP,
