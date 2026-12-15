@@ -63,4 +63,72 @@ class LocalSocketAncillaryDescriptorTest {
             secondPipe.forEach { it.close() }
         }
     }
+
+    @Test
+    fun preservesDescriptorBatchesAcrossWritesAndFragmentedManagementLines() {
+        val socketName = "vpnm-fd-batches-${UUID.randomUUID()}"
+        val server = LocalServerSocket(socketName)
+        val client = LocalSocket()
+        var accepted: LocalSocket? = null
+        val firstPipe = ParcelFileDescriptor.createPipe()
+        val secondPipe = ParcelFileDescriptor.createPipe()
+        val receivedBatches = mutableListOf<Array<java.io.FileDescriptor>>()
+
+        try {
+            client.connect(
+                LocalSocketAddress(socketName, LocalSocketAddress.Namespace.ABSTRACT)
+            )
+            val peer = server.accept()
+            accepted = peer
+
+            // The first descriptor accompanies a deliberately fragmented command.
+            client.setFileDescriptorsForSend(arrayOf(firstPipe[0].fileDescriptor))
+            client.outputStream.write("PROT".toByteArray(Charsets.UTF_8))
+            client.outputStream.flush()
+
+            // Complete the first command without ancillary data, then send a
+            // second complete command with a distinct descriptor batch.
+            client.outputStream.write("ECTFD\\n".toByteArray(Charsets.UTF_8))
+            client.outputStream.flush()
+            client.setFileDescriptorsForSend(arrayOf(secondPipe[0].fileDescriptor))
+            client.outputStream.write("PROTECTFD\\n".toByteArray(Charsets.UTF_8))
+            client.outputStream.flush()
+
+            val expected = "PROTECTFD\\nPROTECTFD\\n"
+            val actual = StringBuilder()
+            repeat(expected.length) {
+                val next = peer.inputStream.read()
+                assertTrue("peer must receive every command byte", next >= 0)
+                actual.append(next.toChar())
+
+                val batch = peer.ancillaryFileDescriptors
+                if (batch != null)
+                    receivedBatches.add(batch)
+            }
+
+            assertEquals("fragmented and coalesced command bytes must remain ordered",
+                expected, actual.toString())
+            assertEquals("each descriptor-bearing write must remain a distinct batch",
+                2, receivedBatches.size)
+            assertEquals(1, receivedBatches[0].size)
+            assertEquals(1, receivedBatches[1].size)
+            assertTrue(receivedBatches[0][0].valid())
+            assertTrue(receivedBatches[1][0].valid())
+            assertTrue("sending must not consume the sender's first descriptor",
+                firstPipe[0].fileDescriptor.valid())
+            assertTrue("sending must not consume the sender's second descriptor",
+                secondPipe[0].fileDescriptor.valid())
+        } finally {
+            receivedBatches.flatten().forEach { fd ->
+                if (fd.valid())
+                    runCatching { Os.close(fd) }
+            }
+            accepted?.close()
+            client.close()
+            server.close()
+            firstPipe.forEach { it.close() }
+            secondPipe.forEach { it.close() }
+        }
+    }
+
 }
