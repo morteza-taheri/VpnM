@@ -887,3 +887,16 @@ The previous pass unregistered CHAP/EAP mailboxes after the controller received 
 **Regression coverage:** `ChapResponseCacheTest.ignoresQueuedAuthenticationFramesAfterTerminalResult` and the extended `EapResponseCacheTest.rejectsResultWhileANewRequestIsStillOutstanding` now assert that terminal completion suppresses additional frames/results.
 
 **Validation status:** source and tests committed. The CI run that was already executing before these changes does not cover this final head. A new branch-head CI run is required. No live-server or physical-device test is implied.
+
+
+## Seventeenth-pass MD4 scratch-buffer lifetime (2026-12-15)
+
+### Hardened: erase the padded MD4 message and word schedule
+
+A deeper review of the password-hash helper found an overlooked scratch buffer: `hashMd4()` copied the entire input into a padded `ByteBuffer` backing array, then overwrote only its first 16 bytes with the digest before returning. The remainder of that backing array could therefore retain the original UTF-16LE password or NT-hash input after the caller's own input buffer had been wiped. The reusable 16-word `IntBuffer` also retained the final processed message block.
+
+**Change:** `hashMd4()` now returns a copy of the 16-byte digest from inside a `try` and clears both the full padded-message backing array and the integer word schedule in `finally`, including exceptional exits. The returned digest remains caller-owned and is still cleared by the existing scoped password-hash helpers.
+
+**Regression basis:** the RFC 2759 known-answer test verifies the MD4 password hash and password-hash-hash outputs remain byte-for-byte unchanged. This is scratch-buffer lifetime hardening; it does not alter the MD4 algorithm.
+
+**Validation status:** source change committed. The latest branch-head CI must complete before this change is considered validated. No live-server or physical-device test is implied.
