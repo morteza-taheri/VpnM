@@ -713,7 +713,7 @@ class SoftEtherVpnService : VpnService() {
         // blocking native calls (nativeDisconnect waits on connect_mutex and
         // can block for the whole connect timeout when a connect is in
         // flight — running that on main caused an ANR in softether_disconnect).
-        currentController = controller
+        val currentController = controller
         controller = null
         
         // Stage 2F-F.28J: unconditional release. Service destruction outlives every
