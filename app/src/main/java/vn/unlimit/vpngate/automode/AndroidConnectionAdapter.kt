@@ -60,6 +60,12 @@ internal fun disconnectTargetsFor(protocol: AutoModeProtocol?): Set<AutoModeDisc
         AutoModeProtocol.L2TP_IPSEC, null -> emptySet()
     }
 
+/** Do not let stale cleanup publish DISCONNECTING over a different live engine. */
+internal fun shouldPublishDisconnectingFor(
+    protocol: AutoModeProtocol,
+    trackedProtocol: String?,
+): Boolean = trackedProtocol == protocol.displayName
+
 /**
  * Real [AutoModeController.ConnectionAdapter] driving the app's
  * existing VPN services (Â§27): SoftEtherVpnService, SstpVpnService
@@ -217,7 +223,7 @@ class AndroidConnectionAdapter(
          */
         override fun requestDisconnect() {
             val protocol = currentProtocol ?: return
-            GlobalVpnTracker.reportDisconnecting()
+            reportDisconnectingIfCurrentOwner(protocol)
             if (!teardownDispatched.compareAndSet(false, true)) return
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 dispatchDisconnectIntents(protocol)
@@ -276,7 +282,7 @@ class AndroidConnectionAdapter(
         override fun requestRecoveryTeardown() {
             // This recovery hook exists specifically for an unresolved SoftEther native
             // operation. Never fan it out to the other VPN engines.
-            GlobalVpnTracker.reportDisconnecting()
+            reportDisconnectingIfCurrentOwner(AutoModeProtocol.SOFTETHER_TCP)
             val teardownAttemptId = SoftEtherVpnService.nextTeardownAttemptId()
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 dispatchDisconnectIntents(AutoModeProtocol.SOFTETHER_TCP, teardownAttemptId)
@@ -285,13 +291,20 @@ class AndroidConnectionAdapter(
 
         private val teardownDispatched = java.util.concurrent.atomic.AtomicBoolean(false)
 
+        private fun reportDisconnectingIfCurrentOwner(protocol: AutoModeProtocol) {
+            val trackedProtocol = GlobalVpnTracker.vpnState.value.protocol
+            if (shouldPublishDisconnectingFor(protocol, trackedProtocol)) {
+                GlobalVpnTracker.reportDisconnecting()
+            }
+        }
+
         override suspend fun disconnect() {
             val protocol = currentProtocol ?: return
             // Mark the teardown first so anything asking "is a connection in
             // flight?" during the gap sees DISCONNECTING rather than a stale
             // CONNECTED. The services' own callbacks finish the job by moving the
             // state to DISCONNECTED.
-            GlobalVpnTracker.reportDisconnecting()
+            reportDisconnectingIfCurrentOwner(protocol)
 
             // SoftEther owns the process-wide native lifetime registry and has a
             // correlated teardown-completion signal. Other engines have their own
