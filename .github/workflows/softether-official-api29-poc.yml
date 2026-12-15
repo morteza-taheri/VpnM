@@ -29,6 +29,10 @@ jobs:
           path: vpnm
           persist-credentials: false
 
+      - name: Test native connect cancellation patch and Kotlin wiring
+        working-directory: vpnm
+        run: python3 SoftEtherEngine/tests/test_android_connect_cancellation_patch.py
+
       - name: Checkout official SoftEther source
         uses: actions/checkout@v7
         with:
@@ -76,6 +80,10 @@ jobs:
           gradle.write_text(source.replace(old, new), encoding="utf-8")
           print("Mapped custom API-29 triplet to arm64-v8a only.")
           PY
+
+      - name: Apply safe-boundary nativeConnect cancellation gate
+        working-directory: official-softether
+        run: python3 ../vpnm/SoftEtherEngine/patches/apply_android_connect_cancellation.py --upstream .
 
       - name: Apply VpnM outbound socket protection hooks to Mayaqua
         working-directory: official-softether
