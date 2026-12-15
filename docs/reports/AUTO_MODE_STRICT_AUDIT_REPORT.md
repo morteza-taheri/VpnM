@@ -12,6 +12,14 @@ Review the Auto Mode state machine, Android connection adapter, candidate/protoc
 
 ## Initial findings
 
+### AM-007 — Delayed tunnel-recovery/fresh-cycle restart had a final check-then-start race
+- Severity: HIGH
+- File: `app/src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt`
+- Areas: `onUnexpectedDisconnect()` and `scheduleFreshCycle()`.
+- Evidence: both recovery coroutines re-checked the session epoch and Auto-Reconnect setting after their backoff, then mutated run state and called `start()` outside the same critical section used by `stop()`. A concurrent Stop could therefore win after the final check but before `start()` acquired `transitionLock`.
+- Remediation: added `startRecoveryIfCurrent()`, which validates epoch, running state, Auto-Reconnect, physical network and caller-specific guards and publishes the recovery run under `transitionLock`. Both unexpected-disconnect recovery and fresh-cycle recovery now use this single admission gate. Removed the superseded detach helper. Added a stale-recovery regression assertion.
+
+
 ### AM-006 — Disabling Auto-Reconnect while offline did not revoke an armed retry
 - Severity: MEDIUM-HIGH
 - File: `app/src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt`
@@ -77,8 +85,8 @@ Review the Auto Mode state machine, Android connection adapter, candidate/protoc
 
 - Branch creation: complete.
 - Static review: in progress.
-- Code changes: adapter remediation `a2ad96dc760b8157e457a0d2b1453098fde51a9c`; atomic retry admission `4a347f616ef28b601f683357f9bb90080d947ad3`; originating-epoch propagation `b13e160ff1f3efee362b1d51429c32b3583b50b7`; live Auto-Reconnect revocation `a6872ddaa78b641d5d4cf20e971c7f6488baeb1a`.
-- Regression guards committed in `3563ce4de3ddb9a0ff9a382a5470e1ead30dc6b7`, `72c51047ce8d17a714aeb2427e5baa42e3821401`, `a13b096989a287898189fd12f5c83db861017bf0`, and `7c7ac66b2904524e4e9dc16f97a2c43ec03847c4`.
+- Code changes: adapter remediation `a2ad96dc760b8157e457a0d2b1453098fde51a9c`; atomic network-retry admission `4a347f616ef28b601f683357f9bb90080d947ad3`; originating-epoch propagation `b13e160ff1f3efee362b1d51429c32b3583b50b7`; live Auto-Reconnect revocation `a6872ddaa78b641d5d4cf20e971c7f6488baeb1a`; atomic delayed-recovery admission `ebc4ba32396c7eb5245fc1e195df2031821ee27f`.
+- Regression guards committed in `3563ce4de3ddb9a0ff9a382a5470e1ead30dc6b7`, `72c51047ce8d17a714aeb2427e5baa42e3821401`, `a13b096989a287898189fd12f5c83db861017bf0`, `7c7ac66b2904524e4e9dc16f97a2c43ec03847c4`, and `c4f20b6a155ff4f28c1a96f03e14bd71ac7f618d`.
 - Android CI for the latest commit: queued/pending at time of this report; the prior run was cancelled when the follow-up commit arrived.
 - Automated tests: not yet confirmed passing.
 - Physical device tests: not run.
@@ -131,3 +139,9 @@ The session-epoch remediation was further tightened in `567731641c4ff37e64991b4e
 Commit `a6872ddaa78b641d5d4cf20e971c7f6488baeb1a` re-reads the Auto-Reconnect preference during the offline wait and checks it again at atomic retry admission. Disabling the feature while waiting now revokes the already-armed retry.
 
 Commit `7c7ac66b2904524e4e9dc16f97a2c43ec03847c4` adds a behavioral JVM test that changes the preference while offline, restores connectivity, and verifies that no server is dialled.
+
+## Fifth remediation — atomic delayed recovery admission
+
+Commit `ebc4ba32396c7eb5245fc1e195df2031821ee27f` adds a shared atomic admission gate for delayed unexpected-disconnect recovery and fresh-cycle recovery. It validates the originating epoch, running state, live Auto-Reconnect preference, physical connectivity, and the manual-connection guard before publishing a new run under `transitionLock`. The now-obsolete `detachSelfFromRecoverySlot()` path was removed in `bee4ded9880b36230ce65e1d72ae5c095409ccfc`.
+
+Commit `c4f20b6a155ff4f28c1a96f03e14bd71ac7f618d` extends the stale-session regression test to cover both connectivity retry and delayed tunnel recovery admission.
