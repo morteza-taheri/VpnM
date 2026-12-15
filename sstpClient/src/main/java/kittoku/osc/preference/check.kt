@@ -39,6 +39,11 @@ internal fun isValidHostname(value: String): Boolean {
     }
 }
 
+internal const val MIN_IPV6_LINK_MTU = 1280
+
+internal fun isValidPppMtu(mtu: Int, ipv6Enabled: Boolean): Boolean =
+    mtu in MIN_MTU..MAX_MTU && (!ipv6Enabled || mtu >= MIN_IPV6_LINK_MTU)
+
 internal fun toastInvalidSetting(message: String, context: Context) {
     Toast.makeText(context, "INVALID SETTING: $message", Toast.LENGTH_LONG).show()
 }
@@ -87,12 +92,15 @@ internal fun checkPreferences(prefs: SharedPreferences): String? {
         if (it !in MIN_MRU..MAX_MRU) return "The given MRU is out of $MIN_MRU-$MAX_MRU"
     }
 
+    val isIPv6Enabled = getBooleanPrefValue(OscPrefKey.PPP_IPv6_ENABLED, prefs)
     getIntPrefValue(OscPrefKey.PPP_MTU, prefs).also {
-        if (it !in MIN_MTU..MAX_MTU) return "The given MRU is out of $MIN_MTU-$MAX_MTU"
+        if (it !in MIN_MTU..MAX_MTU) return "The given MTU is out of $MIN_MTU-$MAX_MTU"
+        if (!isValidPppMtu(it, isIPv6Enabled)) {
+            return "IPv6 requires an MTU of at least $MIN_IPV6_LINK_MTU"
+        }
     }
 
     val isIPv4Enabled = getBooleanPrefValue(OscPrefKey.PPP_IPv4_ENABLED, prefs)
-    val isIPv6Enabled = getBooleanPrefValue(OscPrefKey.PPP_IPv6_ENABLED, prefs)
     if (!isIPv4Enabled && !isIPv6Enabled) return "No network protocol was enabled"
 
     val isStaticIPv4Requested = getBooleanPrefValue(OscPrefKey.PPP_DO_REQUEST_STATIC_IPv4_ADDRESS, prefs)
