@@ -753,3 +753,30 @@ The latest resolver/filter CI run `49346098038` was still pending at the time of
 
 - These are source and unit-test changes on the audit branch. Their GitHub Actions run must complete against the latest code commit before they are marked CI-validated.
 - No live endpoint, physical-device, DNS packet capture or API 24–25 acceptance test is claimed.
+
+
+## Seventh-pass transport and teardown lifecycle review (2026-12-15)
+
+This pass traced the implementation from Controller teardown through incoming/outgoing workers, the TLS socket and Android TUN descriptor. Findings distinguish source-confirmed ordering from behavior requiring Android instrumentation.
+
+### Source-level lifecycle safeguards confirmed
+
+- Controller.kill() publishes a lazy cleanup job before starting it, runs cleanup in an independent IO scope and uses NonCancellable for teardown. The orchestration job is cancelled and joined before final protocol cleanup, preventing it from creating additional clients during teardown.
+- The incoming dispatcher is stopped and joined before outgoing workers are stopped. OutgoingManager.cancelAndJoin() closes its rendezvous channel, cancels both data-plane jobs, closes the TUN terminal and TLS socket, then joins both workers. This ordering explicitly releases the blocking resources used by the TUN reader and TLS writer.
+- TLS close marks the terminal closed, cancels setup, detaches and closes the registered socket. closeAndJoin() then waits for the setup coroutine. Socket registration and close synchronize on the same terminal monitor; a socket created after close has won the race is rejected and immediately closed.
+- TLS setup has a bounded connect timeout, handshake read timeout and absolute setup deadline. Data-plane TLS reads use a socket timeout so the incoming worker can periodically return to its liveness/cancellation path. EOF is surfaced as an explicit EOF condition.
+- TUN establishment checks for a null result, stores the ParcelFileDescriptor before opening streams, and closes the descriptor if stream creation fails. Terminal close detaches its references before closing the descriptor, making repeated close calls harmless.
+- Service session generations and closeIfCurrent/reconnect generation checks prevent an older controller's completion from stopping or reconnecting a newer session. The service CONNECT path waits for previous controller teardown before initializing the replacement session.
+
+### Important limits and remaining acceptance tests
+
+- The code closes the underlying ParcelFileDescriptor to interrupt a blocking FileInputStream.read(). This is the intended release mechanism, but source inspection cannot prove prompt unblock behavior across Android API levels, OEM kernels and every concurrent-close timing. Add an instrumentation test that blocks the TUN reader, initiates teardown, and asserts bounded worker termination and descriptor release on API 24/25 and a current Android release.
+- Add equivalent instrumentation for a TLS socket blocked in read and write, including peer EOF, half-close, abrupt network loss and a backpressured peer. Verify both worker jobs complete within a bounded interval and that no thread remains stuck after repeated connect/disconnect cycles.
+- Controller.kill() uses cancelAndJoin() and terminal close/join without a global teardown timeout. The socket and TUN close operations are intended to unblock blocking calls; if an OEM implementation fails to do so, teardown can remain waiting. Do not add a timeout that simply abandons cleanup; first prove the unblock path on devices, then define a safe bounded fallback if required.
+- IP terminal descriptor and stream fields are not independently synchronized with readPacket(). Current controller ordering stops/joins outgoing workers before final terminal close, which is the intended ownership boundary. Instrument that ordering under cancellation races rather than adding synchronization around blocking reads without a demonstrated need.
+- API 24 compatibility is partially evidenced by compile-time SDK guards and CI build configuration, not by a physical/emulated API 24 runtime test. Run lifecycle instrumentation on API 24/25 before declaring compatibility accepted.
+- Abrupt network loss, TLS backpressure, TUN close under concurrent read, repeated rapid CONNECT replacement and worker/thread leak checks remain device-level gates. No runtime result is implied by this source audit.
+
+### Conclusion
+
+No deterministic source defect was found in the reviewed teardown ordering that justified a speculative code change. The implementation has explicit socket/descriptor closure and session-generation barriers, but prompt TUN-read cancellation and OEM-specific behavior remain unproven until instrumentation/device testing. Keep this distinction in the acceptance report.
