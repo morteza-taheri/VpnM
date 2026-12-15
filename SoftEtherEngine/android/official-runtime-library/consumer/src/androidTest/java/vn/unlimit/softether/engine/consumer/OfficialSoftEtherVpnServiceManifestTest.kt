@@ -58,7 +58,7 @@ class OfficialSoftEtherVpnServiceManifestTest {
             assertNotNull(property)
             assertEquals(
                 "isolated SoftEther native-engine acceptance test",
-                property.value
+                property.getString()
             )
         }
     }
