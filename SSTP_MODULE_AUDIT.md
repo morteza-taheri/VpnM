@@ -845,7 +845,7 @@ The MS-CHAPv2 implementation previously left UTF-16LE password byte arrays, NT p
 
 PAP Authenticate-Request encodes the peer-id and password lengths in separate unsigned one-octet fields. The existing serializer wrote `ByteArray.size.toByte()` without checking the 0–255 range. A credential field longer than 255 bytes therefore wrapped its declared length while still writing the full payload, producing a malformed packet and potentially confusing peer parsing.
 
-**Change:** added a shared 0–255 length policy, a fail-closed `require` in `PAPAuthenticateRequest.write()`, and settings validation when PAP is selected. The check measures the actual US-ASCII byte arrays used by the wire serializer, not Kotlin character count. Other authentication modes are not unnecessarily constrained by PAP's one-octet fields.
+**Change:** added a shared 0–255 length policy, fail-closed validation in both the `PAPAuthenticateRequest.length` getter (before `ByteBuffer` allocation) and `write()`, and settings validation when PAP is selected. The check measures the actual US-ASCII byte arrays used by the wire serializer, not Kotlin character count. Other authentication modes are not unnecessarily constrained by PAP's one-octet fields.
 
 **Regression coverage:** added `PapCredentialValidationTest` for 255/256-byte boundaries and encoded-byte counting, plus `PAPFieldLengthValidationTest` for the unsigned-octet range and serializer rejection rather than truncation/wraparound.
 
