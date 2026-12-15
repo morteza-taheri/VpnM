@@ -250,6 +250,38 @@ jobs:
             test -s "$RUNNER_TEMP/apk-check/lib/arm64-v8a/$lib"
           done
 
+      - name: Verify isolated VpnService manifest and compiled composition
+        run: |
+          MODULE="vpnm/SoftEtherEngine/android/official-runtime-library"
+          APK="$MODULE/consumer/build/outputs/apk/debug/consumer-debug.apk"
+          AAPT="$ANDROID_HOME/build-tools/36.0.0/aapt"
+          "$AAPT" dump xmltree "$APK" AndroidManifest.xml > "$RUNNER_TEMP/consumer-manifest.txt"
+          grep -F "vn.unlimit.softether.engine.OfficialSoftEtherTestVpnService" "$RUNNER_TEMP/consumer-manifest.txt"
+          grep -F "android.permission.BIND_VPN_SERVICE" "$RUNNER_TEMP/consumer-manifest.txt"
+          grep -F "android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE" "$RUNNER_TEMP/consumer-manifest.txt"
+          grep -F "isolated SoftEther native-engine acceptance test" "$RUNNER_TEMP/consumer-manifest.txt"
+          mkdir -p "$RUNNER_TEMP/consumer-dex"
+          for dex in $(unzip -Z1 "$APK" | grep -E '^classes([0-9]+)?\\.dex
+        uses: actions/upload-artifact@v4
+        with:
+          name: softether-official-runtime-api${{ matrix.api }}-arm64
+          path: |
+            vpnm/SoftEtherEngine/android/official-runtime-library/official-runtime/build/outputs/aar/*.aar
+            vpnm/SoftEtherEngine/android/official-runtime-library/consumer/build/outputs/apk/debug/*.apk
+            vpnm/SoftEtherEngine/android/official-runtime-library/consumer/build/outputs/apk/androidTest/debug/*.apk
+            ${{ runner.temp }}/official-runtime-libs/jni/**
+          if-no-files-found: error
+          retention-days: 14
+); do
+            unzip -p "$APK" "$dex" >> "$RUNNER_TEMP/consumer-dex/all.dex"
+          done
+          for class in \
+            'Lvn/unlimit/softether/engine/OfficialSoftEtherTestVpnService;' \
+            'Lvn/unlimit/softether/engine/OfficialSoftEtherAndroidSessionOwner;' \
+            'Lvn/unlimit/softether/engine/OfficialSoftEtherNativeSessionLifecycleImpl;'; do
+            grep -aF "$class" "$RUNNER_TEMP/consumer-dex/all.dex"
+          done
+
       - name: Upload standalone AAR, consumer APK and native libraries
         uses: actions/upload-artifact@v4
         with:
