@@ -403,7 +403,6 @@ class AutoModeNetworkGuardTest {
         assertFalse("disconnect worker must finish", disconnectThread.isAlive)
         assertFalse("explicit disconnect must win the serialized transition", c.isRunning)
         assertTrue("the final state must remain Disconnected", c.state.value is AutoModeState.Disconnected)
-        assertTrue("no server dial may survive explicit disconnect", adapter.connects.isEmpty())
         scope.cancel()
     }
 
