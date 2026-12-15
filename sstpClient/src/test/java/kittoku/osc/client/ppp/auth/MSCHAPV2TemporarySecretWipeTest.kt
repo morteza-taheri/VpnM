@@ -17,7 +17,7 @@ class MSCHAPV2TemporarySecretWipeTest {
         }
 
         assertEquals("44EBBA8D5312B8D611474411F56989AE", result.toHexString())
-        assertArrayEquals(ByteArray(16), capturedHash)
+        assertArrayEquals(ByteArray(16), requireNotNull(capturedHash))
     }
 
     @Test
@@ -33,7 +33,7 @@ class MSCHAPV2TemporarySecretWipeTest {
             "41C00C584BD2D91C4017A2A12FA59F3F",
             result.toHexString()
         )
-        assertArrayEquals(ByteArray(16), capturedHashHash)
+        assertArrayEquals(ByteArray(16), requireNotNull(capturedHashHash))
     }
 
     @Test
