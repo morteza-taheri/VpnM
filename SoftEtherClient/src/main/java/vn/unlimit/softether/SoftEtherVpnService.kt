@@ -1343,6 +1343,9 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
         // asynchronously, so this identity is what stops a late completion from
         // acting on a session that has since been replaced.
         val tearingDown = sessionPolicy.sessionGeneration
+        // Capture the owner before asynchronous cleanup. Never read the current owner
+        // at completion time: a replacement session may already have been admitted.
+        val tearingDownOwner = sessionOwnerPolicy.currentOwner()
 
         // Stage 2F-F.28AA: identify *this teardown attempt*. The session generation above
         // cannot do this job, because one session can be stopped several times — the first
@@ -1393,7 +1396,7 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
         val teardownComplete =
             controller == null && !tunOwnership.isHeld() && connectionJob == null
         if (!sessionPolicy.beginTeardown(resourcesLive = !teardownComplete)) {
-            if (teardownComplete) clearSessionOwnerIfCurrent(sessionOwnerPolicy.currentOwner())
+            if (teardownComplete) clearSessionOwnerIfCurrent(tearingDownOwner)
             // R1 (v1.0.11 audit §2.5): the upstream trigger that issues a second,
             // re-entrant teardown for an attempt already in TEARDOWN was UNKNOWN — no
             // instrumentation named the caller, so the ~1 s vs ~1 min window variance
@@ -1523,7 +1526,7 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
                     outcome = completionOutcome,
                 ),
             )
-            if (nativeConfirmed) clearSessionOwnerIfCurrent(sessionOwnerPolicy.currentOwner())
+            if (nativeConfirmed) clearSessionOwnerIfCurrent(tearingDownOwner)
             // Stage 2F-F.28A-REVIEW: never stop the service on behalf of a
             // session that has already been replaced. onDestroy() destroys
             // whatever `controller` currently holds and closes the current TUN,
