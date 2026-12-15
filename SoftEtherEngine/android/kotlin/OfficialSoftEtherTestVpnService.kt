@@ -38,6 +38,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
     private val sessionIds = AtomicInteger(1)
     private val networkLock = Any()
     private val networkRevision = AtomicLong(0L)
+    private val networkNotificationLock = Any()
     private val candidates = LinkedHashMap<Network, NetworkCapabilities>()
     private val networkReady = java.util.concurrent.CountDownLatch(1)
     private val tunOwnership = TunOwnershipCoordinator<ParcelFileDescriptor> { it.close() }
@@ -230,9 +231,14 @@ class OfficialSoftEtherTestVpnService : VpnService() {
             selected to networkRevision.incrementAndGet()
         }
 
-        if (networkRevision.get() != revision) return
-        owner?.onSelectedPhysicalNetworkChanged(next)
-        runCatching { setUnderlyingNetworks(next?.let { arrayOf(it) }) }
+        synchronized(networkNotificationLock) {
+            // Serialize dispatch as well as selection: if an older callback wins
+            // the dispatch lock first, the newer callback follows it; if it loses,
+            // the revision check suppresses it. Owner notifications cannot regress.
+            if (networkRevision.get() != revision) return
+            owner?.onSelectedPhysicalNetworkChanged(next)
+            runCatching { setUnderlyingNetworks(next?.let { arrayOf(it) }) }
+        }
         if (next != null) networkReady.countDown()
     }
 
@@ -341,9 +347,9 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         // immediately after nativeConnect returns and during native status polling.
         owner?.requestCancellation()
 
-        // Serialize destruction behind any in-flight startup. A successful return
-        // means stopTunnel() completed its native join, TUN release, callback clear,
-        // runtime release and process-lease confirmation barriers.
+        // Serialize destruction behind any in-flight startup. If the bounded wait
+        // expires, the strict process lease and retained owner prevent unsafe reuse;
+        // the queued cleanup continues after a blocking nativeConnect returns.
         val teardown = runCatching { io.submit { stopTunnel() } }.getOrNull()
         if (teardown == null) {
             Log.e(TAG, "Could not enqueue destruction teardown; native ownership is retained")
@@ -359,8 +365,8 @@ class OfficialSoftEtherTestVpnService : VpnService() {
             }
         }
 
-        // Do not interrupt/shutdown the executor on timeout: the queued teardown
-        // must still run after a blocking nativeConnect/start operation returns.
+        // Graceful shutdown does not interrupt an in-flight JNI call or discard the
+        // queued teardown; it drains both when the native call eventually returns.
         io.shutdown()
         super.onDestroy()
     }
@@ -378,7 +384,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         private const val DEFAULT_PORT = 443
         private const val DEFAULT_MTU = 1400
         private const val NETWORK_WAIT_SECONDS = 15L
-        private const val DESTROY_BARRIER_TIMEOUT_SECONDS = 30L
+        private const val DESTROY_BARRIER_TIMEOUT_SECONDS = 2L
         private const val CHANNEL_ID = "vpnm_softether_native_test"
         private const val NOTIFICATION_ID = 2401
         private const val TAG = "VpnMSoftEtherTestVpn"
