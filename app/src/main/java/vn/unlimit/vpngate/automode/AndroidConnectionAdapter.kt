@@ -41,6 +41,25 @@ import vn.unlimit.vpngate.utils.SplitRoutingSettings
 import java.io.ByteArrayInputStream
 import java.io.InputStreamReader
 
+
+/** The only service family an Auto Mode attempt is allowed to tear down. */
+internal enum class AutoModeDisconnectTarget { SOFTETHER, OPENVPN, SSTP }
+
+/**
+ * Resolve teardown ownership from the protocol that this adapter actually dialled.
+ * Unknown/non-automatable protocols fail closed: an absent owner must never become
+ * a broadcast disconnect of every VPN engine.
+ */
+internal fun disconnectTargetsFor(protocol: AutoModeProtocol?): Set<AutoModeDisconnectTarget> =
+    when (protocol) {
+        AutoModeProtocol.SOFTETHER_TCP, AutoModeProtocol.SOFTETHER_UDP ->
+            setOf(AutoModeDisconnectTarget.SOFTETHER)
+        AutoModeProtocol.OPENVPN_TCP, AutoModeProtocol.OPENVPN_UDP ->
+            setOf(AutoModeDisconnectTarget.OPENVPN)
+        AutoModeProtocol.MS_SSTP -> setOf(AutoModeDisconnectTarget.SSTP)
+        AutoModeProtocol.L2TP_IPSEC, null -> emptySet()
+    }
+
 /**
  * Real [AutoModeController.ConnectionAdapter] driving the app's
  * existing VPN services (Â§27): SoftEtherVpnService, SstpVpnService
@@ -197,26 +216,37 @@ class AndroidConnectionAdapter(
          * terminal UI state. Idempotent per request via [teardownDispatched].
          */
         override fun requestDisconnect() {
+            val protocol = currentProtocol ?: return
             GlobalVpnTracker.reportDisconnecting()
             if (!teardownDispatched.compareAndSet(false, true)) return
             android.os.Handler(android.os.Looper.getMainLooper()).post {
-                dispatchDisconnectIntents()
+                dispatchDisconnectIntents(protocol)
                 teardownDispatched.set(false)
             }
         }
 
-        private fun dispatchDisconnectIntents(teardownAttemptId: Int = 0) {
-            // Stage 2F-F.28AD-B: a caller that is waiting for one specific teardown passes
-            // the id it armed its waiter with; every other caller passes 0 and the service
-            // allocates its own, exactly as before.
-            startService(
-                SoftEtherVpnService.ACTION_DISCONNECT,
-                SoftEtherVpnService::class.java,
-                teardownAttemptId,
-            )
-            ProfileManager.setConntectedVpnProfileDisconnected(context)
-            startService(OpenVPNService.DISCONNECT_VPN, OpenVPNService::class.java)
-            startService(ACTION_VPN_DISCONNECT, SstpVpnService::class.java)
+        private fun dispatchDisconnectIntents(
+            protocol: AutoModeProtocol?,
+            teardownAttemptId: Int = 0,
+        ) {
+            // A teardown belongs to the engine that this attempt actually started.
+            // Broadcasting to every engine lets stale Auto Mode cleanup kill a newer
+            // manual connection that replaced the original attempt.
+            val targets = disconnectTargetsFor(protocol)
+            if (AutoModeDisconnectTarget.SOFTETHER in targets) {
+                startService(
+                    SoftEtherVpnService.ACTION_DISCONNECT,
+                    SoftEtherVpnService::class.java,
+                    teardownAttemptId,
+                )
+            }
+            if (AutoModeDisconnectTarget.OPENVPN in targets) {
+                ProfileManager.setConntectedVpnProfileDisconnected(context)
+                startService(OpenVPNService.DISCONNECT_VPN, OpenVPNService::class.java)
+            }
+            if (AutoModeDisconnectTarget.SSTP in targets) {
+                startService(ACTION_VPN_DISCONNECT, SstpVpnService::class.java)
+            }
         }
 
         /**
@@ -244,21 +274,35 @@ class AndroidConnectionAdapter(
          * never be satisfied is not worth arming.
          */
         override fun requestRecoveryTeardown() {
+            // This recovery hook exists specifically for an unresolved SoftEther native
+            // operation. Never fan it out to the other VPN engines.
             GlobalVpnTracker.reportDisconnecting()
             val teardownAttemptId = SoftEtherVpnService.nextTeardownAttemptId()
             android.os.Handler(android.os.Looper.getMainLooper()).post {
-                dispatchDisconnectIntents(teardownAttemptId)
+                dispatchDisconnectIntents(AutoModeProtocol.SOFTETHER_TCP, teardownAttemptId)
             }
         }
 
         private val teardownDispatched = java.util.concurrent.atomic.AtomicBoolean(false)
 
         override suspend fun disconnect() {
+            val protocol = currentProtocol ?: return
             // Mark the teardown first so anything asking "is a connection in
             // flight?" during the gap sees DISCONNECTING rather than a stale
             // CONNECTED. The services' own callbacks finish the job by moving the
             // state to DISCONNECTED.
             GlobalVpnTracker.reportDisconnecting()
+
+            // SoftEther owns the process-wide native lifetime registry and has a
+            // correlated teardown-completion signal. Other engines have their own
+            // synchronous stop path; do not manufacture a SoftEther teardown just to
+            // wait for its unrelated NOOP callback.
+            if (AutoModeDisconnectTarget.SOFTETHER !in disconnectTargetsFor(protocol)) {
+                withContext(Dispatchers.Main) { dispatchDisconnectIntents(protocol) }
+                lastTeardownOutcome = null
+                if (currentProtocol == protocol) currentProtocol = null
+                return
+            }
 
             // Stage 2F-F.28 Fix G: replace the fixed `delay(200)` with an actual
             // lifecycle completion signal.
@@ -286,7 +330,7 @@ class AndroidConnectionAdapter(
             }
             var result: TeardownCompletion? = null
             try {
-                withContext(Dispatchers.Main) { dispatchDisconnectIntents(teardownAttemptId) }
+                withContext(Dispatchers.Main) { dispatchDisconnectIntents(protocol, teardownAttemptId) }
                 result = withTimeoutOrNull(TEARDOWN_TIMEOUT_MS) { teardown.await() }
             } finally {
                 TunnelStateWatcher.disarmTeardown(armToken)
@@ -337,7 +381,7 @@ class AndroidConnectionAdapter(
             // completed" — and is treated as resolved below, i.e. it never changes the
             // pre-v1.0.35 retry behaviour.
             lastTeardownOutcome = result?.outcome
-            currentProtocol = null
+            if (currentProtocol == protocol) currentProtocol = null
         }
 
     /**
@@ -773,12 +817,12 @@ class AndroidConnectionAdapter(
     fun skipCurrent() {
         armedTunnel?.complete(false)
         activeTunnelWait?.complete(false)
+        val protocol = currentProtocol
         currentProtocol = null
-        android.os.Handler(android.os.Looper.getMainLooper()).post {
-            startService(SoftEtherVpnService.ACTION_DISCONNECT, SoftEtherVpnService::class.java)
-            ProfileManager.setConntectedVpnProfileDisconnected(context)
-            startService(OpenVPNService.DISCONNECT_VPN, OpenVPNService::class.java)
-            startService(ACTION_VPN_DISCONNECT, SstpVpnService::class.java)
+        if (protocol != null) {
+            android.os.Handler(android.os.Looper.getMainLooper()).post {
+                dispatchDisconnectIntents(protocol)
+            }
         }
     }
 
