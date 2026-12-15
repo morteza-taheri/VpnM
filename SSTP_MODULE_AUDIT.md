@@ -850,3 +850,16 @@ PAP Authenticate-Request encodes the peer-id and password lengths in separate un
 **Regression coverage:** added `PapCredentialValidationTest` for 255/256-byte boundaries and encoded-byte counting, plus `PAPFieldLengthValidationTest` for the unsigned-octet range and serializer rejection rather than truncation/wraparound.
 
 **Validation status:** source and tests committed; final branch-head CI is pending. Real peer authentication remains a separate test gate.
+
+
+## Fourteenth-pass SSTP crypto-binding key lifetime (2026-12-15)
+
+### Hardened: clear HLAK and temporary Compound MAC Key after use
+
+The MS-CHAPv2 path correctly derives the SSTP client HLAK as `MasterSendKey | MasterReceiveKey`, and the SSTP crypto-binding path derives the CMK using the selected HMAC algorithm and the protocol seed/length/counter input. However, after the Compound MAC was computed and sent, the bridge-owned HLAK and temporary CMK remained reachable until ordinary garbage collection.
+
+**Change:** `SstpClient.sendCallConnected()` now clears the local HLAK bytes and temporary CMK in a `finally` block, including when the TLS write fails. For MS-CHAPv2/EAP-MSCHAPv2, it also clears the `SharedBridge.hlak` reference after wiping the underlying bytes. PAP's temporary all-zero HLAK is wiped as well. The Compound MAC copied into the outgoing SSTP packet is retained because it is the required wire value.
+
+**Limitations:** Java's `SecretKeySpec` and cryptographic providers may retain internal copies that application code cannot reliably erase. This is best-effort reduction of mutable application-owned key lifetime, not proof of total process-memory erasure. No protocol behavior or HLAK ordering was changed.
+
+**Validation status:** source change committed; CI for the new branch head is required. The prior successful CI run predates this change. Live SSTP server interoperability and physical-device testing remain pending.
