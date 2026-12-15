@@ -21,7 +21,6 @@ private fun decodeMSCHAPV2HexNibble(value: Int): Int = when (value) {
     in 'A'.code..'F'.code -> value - 'A'.code + 10
     in 'a'.code..'f'.code -> value - 'a'.code + 10
     else -> -1
-    internal fun clearSecrets() = secrets.clear()
 }
 
 /**
@@ -338,7 +337,7 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
             bridge.HOME_USERNAME
         )
         withPasswordHash(bridge.HOME_PASSWORD) { passwordHash ->
-            calculateMSCHAPV2NTResponse(passwordHash, challenge).copyInto(clientResponse)
+            calculateMSCHAPV2NTResponse(passwordHash, challenge).copyInto(secrets.clientResponse)
         }
     }
 
@@ -368,4 +367,6 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
         }
     }
 
+
+    internal fun clearSecrets() = secrets.clear()
 }
