@@ -124,6 +124,10 @@ class AndroidConnectionAdapter(
     @Volatile
     private var currentProtocol: AutoModeProtocol? = null
 
+    /** Exact SoftEther logical-session owner allocated for the active Auto Mode attempt. */
+    @Volatile
+    private var softEtherSessionOwnerToken: String? = null
+
     /**
      * AUTOCONNECT-FIX-5 (v1.0.35): the outcome of the most recent [disconnect] teardown.
      *
@@ -225,8 +229,9 @@ class AndroidConnectionAdapter(
             val protocol = currentProtocol ?: return
             reportDisconnectingIfCurrentOwner(protocol)
             if (!teardownDispatched.compareAndSet(false, true)) return
+            val expectedOwnerToken = softEtherSessionOwnerToken
             android.os.Handler(android.os.Looper.getMainLooper()).post {
-                dispatchDisconnectIntents(protocol)
+                dispatchDisconnectIntents(protocol, expectedSoftEtherOwnerToken = expectedOwnerToken)
                 teardownDispatched.set(false)
             }
         }
@@ -234,6 +239,7 @@ class AndroidConnectionAdapter(
         private fun dispatchDisconnectIntents(
             protocol: AutoModeProtocol?,
             teardownAttemptId: Int = 0,
+            expectedSoftEtherOwnerToken: String? = softEtherSessionOwnerToken,
         ) {
             // A teardown belongs to the engine that this attempt actually started.
             // Broadcasting to every engine lets stale Auto Mode cleanup kill a newer
@@ -244,6 +250,7 @@ class AndroidConnectionAdapter(
                     SoftEtherVpnService.ACTION_DISCONNECT,
                     SoftEtherVpnService::class.java,
                     teardownAttemptId,
+                    expectedSoftEtherOwnerToken,
                 )
             }
             if (AutoModeDisconnectTarget.OPENVPN in targets) {
@@ -284,8 +291,13 @@ class AndroidConnectionAdapter(
             // operation. Never fan it out to the other VPN engines.
             reportDisconnectingIfCurrentOwner(AutoModeProtocol.SOFTETHER_TCP)
             val teardownAttemptId = SoftEtherVpnService.nextTeardownAttemptId()
+            val expectedOwnerToken = softEtherSessionOwnerToken
             android.os.Handler(android.os.Looper.getMainLooper()).post {
-                dispatchDisconnectIntents(AutoModeProtocol.SOFTETHER_TCP, teardownAttemptId)
+                dispatchDisconnectIntents(
+                    AutoModeProtocol.SOFTETHER_TCP,
+                    teardownAttemptId,
+                    expectedOwnerToken,
+                )
             }
         }
 
@@ -305,6 +317,7 @@ class AndroidConnectionAdapter(
             // CONNECTED. The services' own callbacks finish the job by moving the
             // state to DISCONNECTED.
             reportDisconnectingIfCurrentOwner(protocol)
+            val expectedOwnerToken = softEtherSessionOwnerToken
 
             // SoftEther owns the process-wide native lifetime registry and has a
             // correlated teardown-completion signal. Other engines have their own
@@ -343,7 +356,9 @@ class AndroidConnectionAdapter(
             }
             var result: TeardownCompletion? = null
             try {
-                withContext(Dispatchers.Main) { dispatchDisconnectIntents(protocol, teardownAttemptId) }
+                withContext(Dispatchers.Main) {
+                    dispatchDisconnectIntents(protocol, teardownAttemptId, expectedOwnerToken)
+                }
                 result = withTimeoutOrNull(TEARDOWN_TIMEOUT_MS) { teardown.await() }
             } finally {
                 TunnelStateWatcher.disarmTeardown(armToken)
@@ -394,6 +409,11 @@ class AndroidConnectionAdapter(
             // completed" — and is treated as resolved below, i.e. it never changes the
             // pre-v1.0.35 retry behaviour.
             lastTeardownOutcome = result?.outcome
+            if (result?.nativeCleanupConfirmed == true &&
+                softEtherSessionOwnerToken == expectedOwnerToken
+            ) {
+                softEtherSessionOwnerToken = null
+            }
             if (currentProtocol == protocol) currentProtocol = null
         }
 
@@ -942,9 +962,12 @@ class AndroidConnectionAdapter(
         )
         SoftEtherVpnService.notificationTargetActivity =
             vn.unlimit.vpngate.activities.MainActivity::class.java
+        val ownerToken = java.util.UUID.randomUUID().toString()
+        softEtherSessionOwnerToken = ownerToken
         val intent = Intent(context, SoftEtherVpnService::class.java).apply {
             action = SoftEtherVpnService.ACTION_CONNECT
             putExtra(SoftEtherVpnService.EXTRA_CONFIG, config)
+            putExtra(SoftEtherVpnService.EXTRA_SESSION_OWNER_TOKEN, ownerToken)
         }
         startForegroundCompatible(intent, SoftEtherVpnService::class.java)
 
@@ -1046,8 +1069,25 @@ class AndroidConnectionAdapter(
         dataUtil.lastVPNConnection = conn
     }
 
-    private fun startService(action: String, service: Class<*>, teardownAttemptId: Int = 0) {
+    private fun startService(
+        action: String,
+        service: Class<*>,
+        teardownAttemptId: Int = 0,
+        expectedSoftEtherOwnerToken: String? = null,
+    ) {
         val intent = Intent(context, service).setAction(action)
+        if (service == SoftEtherVpnService::class.java &&
+            action == SoftEtherVpnService.ACTION_DISCONNECT
+        ) {
+            if (expectedSoftEtherOwnerToken.isNullOrBlank()) {
+                Log.w(TAG, "Skipping SoftEther teardown without the attempt's owner token")
+                return
+            }
+            intent.putExtra(
+                SoftEtherVpnService.EXTRA_EXPECTED_SESSION_OWNER_TOKEN,
+                expectedSoftEtherOwnerToken,
+            )
+        }
         // Stage 2F-F.28AD-B: stamp the teardown identity onto the request, so the service
         // reports the teardown this caller is waiting for rather than allocating a second,
         // different identity. Only a positive id is stamped; other callers are unaffected.
@@ -1082,10 +1122,18 @@ class AndroidConnectionAdapter(
                     TAG,
                     "background startService refused; falling back to stopService (${e.message})",
                 )
-                try {
-                    context.stopService(intent)
-                } catch (inner: Exception) {
-                    Log.e(TAG, "stopService fallback also failed", inner)
+                if (service == SoftEtherVpnService::class.java &&
+                    !expectedSoftEtherOwnerToken.isNullOrBlank()
+                ) {
+                    // stopService() bypasses the service's owner-token admission guard.
+                    // Fail closed rather than allowing a stale cleanup to kill a replacement.
+                    Log.e(TAG, "Not using stopService fallback for owner-scoped SoftEther teardown")
+                } else {
+                    try {
+                        context.stopService(intent)
+                    } catch (inner: Exception) {
+                        Log.e(TAG, "stopService fallback also failed", inner)
+                    }
                 }
             }
         } else {
