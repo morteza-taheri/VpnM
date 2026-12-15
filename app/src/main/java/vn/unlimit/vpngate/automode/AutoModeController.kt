@@ -3090,12 +3090,14 @@ enum class AttemptOutcome {
                     )
                 )
                 adapter.armTunnelWatch(fastProtocol)
-                // Match the normal protocol loop: local state publication and
-                // watcher setup are not part of the endpoint's dial timeout.
+                // Match the normal protocol loop: read the configured budget
+                // before starting the clock, then exclude local state publication
+                // and watcher setup from the endpoint's dial timeout.
+                val fastTimeoutMs = attemptTimeoutMs()
                 val fastStartedAt = System.currentTimeMillis()
                 var fastOutcome: AttemptOutcome? = null
                 try {
-                    val fastDeadlineMs = fastStartedAt + attemptTimeoutMs()
+                    val fastDeadlineMs = fastStartedAt + fastTimeoutMs
                     val fastConnectCompleted = withTimeoutOrNull(
                         (fastDeadlineMs - System.currentTimeMillis()).coerceAtLeast(0L),
                     ) {
