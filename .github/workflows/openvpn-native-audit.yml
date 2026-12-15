@@ -66,6 +66,9 @@ jobs:
             build/audits/openvpn-v0.7.65/baseline/
             build/audits/openvpn-v0.7.65/stripped/
             build/audits/openvpn-v0.7.65/size-probe/
+            build/audits/openvpn-v0.7.65/size-probe-repro/
+            build/audits/openvpn-v0.7.65/size-probe-repro-build/*/build.log
+            build/audits/openvpn-v0.7.65/size-probe-repro-build/*/configure.log
             build/audits/openvpn-v0.7.65/size-probe-build/*/build.log
             build/audits/openvpn-v0.7.65/size-probe-build/*/configure.log
             build/audits/openvpn-v0.7.65/toolchain-and-source.txt
