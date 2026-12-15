@@ -712,7 +712,7 @@ class SoftEtherVpnService : VpnService() {
         // blocking native calls (nativeDisconnect waits on connect_mutex and
         // can block for the whole connect timeout when a connect is in
         // flight — running that on main caused an ANR in softether_disconnect).
-        val currentController = controller
+        currentController = controller
         controller = null
         
         // Stage 2F-F.28J: unconditional release. Service destruction outlives every
@@ -1316,7 +1316,6 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
                 } else {
                     Log.e(TAG, "Failed to start VPN", e)
                     // updateNotification("Connection failed: ${e.message}")
-                    mIsUserDisconnect = false
                     stopVpn(
                         disconnectByError = true,
                         expectedSessionGeneration = session,
@@ -1363,32 +1362,32 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
         suppliedAttemptId: Int = 0,
         expectedSessionGeneration: Int? = null,
     ) {
-        // Linearize session validation with new-session admission. A callback that
-        // passed an earlier check but arrives after replacement is rejected here.
-        val (tearingDown, tearingDownOwner) = synchronized(ownerLock) {
-            if (expectedSessionGeneration != null &&
-                !sessionPolicy.isCurrentSession(expectedSessionGeneration)
-            ) {
-                Log.w(TAG, "Ignoring teardown from obsolete SoftEther session $expectedSessionGeneration")
-                return
-            }
-            sessionPolicy.sessionGeneration to sessionOwnerPolicy.currentOwner()
-        }
-        // A rate-limited non-terminal update posted before this stop must not
-        // fire afterwards and overwrite the terminal state (S2).
-        cancelPendingStateUpdate()
-
-        // Stage 2F-F.28AA: identify *this teardown attempt*. The session generation above
-        // cannot do this job, because one session can be stopped several times — the first
-        // call performs the teardown, later ones take the re-entrant branch — so two
-        // waiters exist inside a single session. Without a per-attempt id a completion
-        // from the first attempt could satisfy a waiter armed for the second.
+        var tearingDown = 0
+        var tearingDownOwner: String? = null
+        var currentController = controller
         val teardownAttemptId = if (suppliedAttemptId > 0) {
             Log.d(TAG, "Using caller-supplied teardown attempt id $suppliedAttemptId")
             suppliedAttemptId
         } else {
             nextTeardownAttemptId()
         }
+
+        // Hold the same lock used by new-session admission until this session's
+        // logical state and synchronous resource references have been invalidated.
+        // A new owner cannot be admitted in the middle of this transition.
+        synchronized(ownerLock) {
+            if (expectedSessionGeneration != null &&
+                !sessionPolicy.isCurrentSession(expectedSessionGeneration)
+            ) {
+                Log.w(TAG, "Ignoring teardown from obsolete SoftEther session $expectedSessionGeneration")
+                return
+            }
+            tearingDown = sessionPolicy.sessionGeneration
+            tearingDownOwner = sessionOwnerPolicy.currentOwner()
+
+            // A rate-limited non-terminal update posted before this stop must not
+            // fire afterwards and overwrite the terminal state (S2).
+            cancelPendingStateUpdate()
 
         // Stage 2F-F.28L: linearize installation invalidation FIRST — before
         // beginTeardown(), and before the broadcast, notification and
@@ -1505,6 +1504,7 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
         // descriptor that has already been closed — which the start gate would
         // otherwise read as a live resource and refuse every later connection.
         tunOwnership.release(tearingDown)
+        }
 
         // Clean up resources on a background thread WITHOUT calling the
         // blocking graceful disconnect (nativeDisconnect waits for server
