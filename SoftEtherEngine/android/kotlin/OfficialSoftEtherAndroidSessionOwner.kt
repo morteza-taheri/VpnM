@@ -184,6 +184,11 @@ internal class OfficialSoftEtherAndroidSessionOwner(
             null
         }
 
+    /** Non-blocking cancellation signal for a host lifecycle callback. */
+    fun requestCancellation() {
+        nativeSession.requestCancellation()
+    }
+
     /** Returns false while native workers or callback ownership remain unresolved. */
     fun stop(): Boolean {
         // Signal first without waiting for start()'s native monitor. lifecycle.stop()

@@ -31,7 +31,11 @@ android {
                         '**/OfficialSoftEtherSocketProtector.kt',
                         '**/OfficialSoftEtherDnsResolver.kt',
                         '**/NetworkScopedDnsResolver.kt',
-                        '**/ScopedDnsNetworkState.kt'
+                        '**/ScopedDnsNetworkState.kt',
+                        '**/OfficialSoftEtherTestVpnService.kt',
+                        '**/NativeLifetimeRegistry.kt',
+                        '**/NativeLifetimeRegistryOfficialProcessLease.kt',
+                        '**/TunOwnershipCoordinator.kt'
             }
             jniLibs.srcDirs = ['src/main/jniLibs']
         }

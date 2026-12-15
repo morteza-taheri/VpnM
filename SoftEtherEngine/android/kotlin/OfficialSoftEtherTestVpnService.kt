@@ -1,0 +1,344 @@
+package vn.unlimit.softether.engine
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.net.NetworkRequest
+import android.net.VpnService
+import android.os.Build
+import android.os.ParcelFileDescriptor
+import android.util.Log
+import androidx.annotation.Keep
+import vn.unlimit.softether.NativeLifetimeRegistry
+import vn.unlimit.softether.NativeLifetimeRegistryOfficialProcessLease
+import vn.unlimit.softether.TunInstallResult
+import vn.unlimit.softether.TunOwnershipCoordinator
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
+
+/**
+ * Test-only VpnService for the isolated official SoftEther runtime consumer APK.
+ * It owns the ParcelFileDescriptor; Cedar/VLanAndroid receives only a borrowed fd.
+ */
+class OfficialSoftEtherTestVpnService : VpnService() {
+    private val io = Executors.newSingleThreadExecutor { task ->
+        Thread(task, "VpnM-SoftEther-TestVpnService").apply { isDaemon = true }
+    }
+    private val selectedNetwork = AtomicReference<Network?>(null)
+    private val sessionIds = AtomicInteger(1)
+    private val networkLock = Any()
+    private val candidates = LinkedHashMap<Network, NetworkCapabilities>()
+    private val networkReady = java.util.concurrent.CountDownLatch(1)
+    private val tunOwnership = TunOwnershipCoordinator<ParcelFileDescriptor> { it.close() }
+    @Volatile private var owner: OfficialSoftEtherAndroidSessionOwner? = null
+    @Volatile private var activeSessionId: Int = TunOwnershipCoordinator.NO_SESSION
+    @Volatile private var serviceStatus: String = "IDLE"
+    @Volatile private var networkCallbackRegistered = false
+
+    private val connectivity by lazy {
+        getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+    }
+
+    private val networkCallback = object : ConnectivityManager.NetworkCallback() {
+        override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+            synchronized(networkLock) {
+                if (capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                    capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+                    !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+                ) candidates[network] = capabilities else candidates.remove(network)
+                publishSelectedNetworkLocked()
+            }
+        }
+
+        override fun onLost(network: Network) {
+            synchronized(networkLock) {
+                candidates.remove(network)
+                publishSelectedNetworkLocked()
+            }
+        }
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        when (intent?.action) {
+            ACTION_STOP -> {
+                requestStop()
+                return START_NOT_STICKY
+            }
+            ACTION_START -> {
+                if (VpnService.prepare(this) != null) {
+                    serviceStatus = "VPN_PERMISSION_REQUIRED"
+                    stopSelf(startId)
+                    return START_NOT_STICKY
+                }
+                startForegroundCompat()
+                io.execute { startTunnel(intent, startId) }
+                return START_NOT_STICKY
+            }
+            else -> {
+                stopSelf(startId)
+                return START_NOT_STICKY
+            }
+        }
+    }
+
+    private fun startTunnel(intent: Intent, startId: Int) {
+        if (owner != null) {
+            serviceStatus = "BUSY"
+            return
+        }
+        val host = intent.getStringExtra(EXTRA_HOST)?.trim().orEmpty()
+        val hub = intent.getStringExtra(EXTRA_HUB)?.trim().orEmpty()
+        val username = intent.getStringExtra(EXTRA_USERNAME)?.trim().orEmpty()
+        val password = intent.getStringExtra(EXTRA_PASSWORD).orEmpty()
+        val port = intent.getIntExtra(EXTRA_PORT, DEFAULT_PORT)
+        val dns = intent.getStringExtra(EXTRA_DNS_IPV4)?.trim().orEmpty()
+        val mtu = intent.getIntExtra(EXTRA_MTU, DEFAULT_MTU)
+        if (host.isBlank() || hub.isBlank() || username.isBlank() || password.isEmpty() ||
+            port !in 1..65535 || mtu !in 576..9000
+        ) {
+            serviceStatus = "INVALID_CONFIGURATION"
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf(startId)
+            return
+        }
+
+        serviceStatus = "WAITING_FOR_PHYSICAL_NETWORK"
+        try {
+            registerPhysicalNetworkCallback()
+            if (selectedNetwork.get() == null &&
+                !networkReady.await(NETWORK_WAIT_SECONDS, TimeUnit.SECONDS)
+            ) throw IllegalStateException("No validated non-VPN underlay network is available")
+
+            val sessionId = sessionIds.getAndIncrement().coerceAtLeast(1)
+            activeSessionId = sessionId
+            tunOwnership.claim(sessionId)
+
+            val native = OfficialSoftEtherNativeSessionLifecycleImpl(
+                context = applicationContext,
+                accountCfgProvider = {
+                    org.softether.android.SeNative.buildPasswordAccountCfg(
+                        accountName = "VpnM isolated native TUN acceptance",
+                        hostname = host,
+                        port = port,
+                        hubName = hub,
+                        username = username,
+                        password = password,
+                        checkServerCert = true
+                    )
+                },
+                useIpv4 = true,
+                useIpv6 = false
+            )
+            val sessionOwner = OfficialSoftEtherAndroidSessionOwner(
+                service = this,
+                selectedNetworkProvider = { selectedNetwork.get() },
+                nativeSession = native,
+                processLease = NativeLifetimeRegistryOfficialProcessLease(NativeLifetimeRegistry.process),
+                withServiceTunFd = { attach ->
+                    tunOwnership.withHandle(sessionId) { descriptor -> attach(descriptor.fd) } ?: false
+                },
+                releaseServiceTun = { tunOwnership.releaseIfOwnedOrAbsent(sessionId) }
+            )
+            owner = sessionOwner
+            serviceStatus = "CONNECTING_NATIVE_SESSION"
+            if (!sessionOwner.start()) {
+                throw IllegalStateException("Official SoftEther native session did not reach configured state")
+            }
+
+            val negotiated = sessionOwner.negotiatedAddresses()
+                ?: throw IllegalStateException("Native session returned no negotiated interface addresses")
+            val address = negotiated.ipv4Address
+                ?: throw IllegalStateException("IPv4 was enabled but no IPv4 address was negotiated")
+            val prefix = negotiated.ipv4PrefixLength
+                ?: throw IllegalStateException("Negotiated IPv4 prefix is missing")
+
+            serviceStatus = "ESTABLISHING_ANDROID_TUN"
+            val builder = Builder()
+                .setSession("VpnM official SoftEther test")
+                .setMtu(mtu)
+                .addAddress(address, prefix)
+                .addRoute("0.0.0.0", 0)
+            if (dns.isNotEmpty()) {
+                require(isIpv4Literal(dns)) { "Optional DNS server must be an IPv4 literal" }
+                builder.addDnsServer(dns)
+            }
+            selectedNetwork.get()?.let { setUnderlyingNetworks(arrayOf(it)) }
+
+            val installed = tunOwnership.install(sessionId) { builder.establish() }
+            val descriptor = when (installed) {
+                is TunInstallResult.Installed -> installed.handle
+                TunInstallResult.RefusedOwnership ->
+                    throw IllegalStateException("TUN installation was refused by the session owner")
+                TunInstallResult.EstablishFailed ->
+                    throw IllegalStateException("VpnService.Builder.establish() returned null")
+            }
+
+            serviceStatus = "ATTACHING_NATIVE_TUN_FD"
+            if (!sessionOwner.attachOwnedTunFd()) {
+                throw IllegalStateException("Native VLanAndroid rejected the service-owned TUN fd")
+            }
+            serviceStatus = "RUNNING"
+            Log.i(TAG, "Official SoftEther test VPN is running; session=$sessionId fd=${descriptor.fd}")
+        } catch (failure: Throwable) {
+            Log.e(TAG, "Official SoftEther test VPN start failed", failure)
+            serviceStatus = "START_FAILED: ${failure.javaClass.simpleName}: ${failure.message.orEmpty()}"
+            val stopped = runCatching { owner?.stop() ?: true }.getOrDefault(false)
+            if (stopped) {
+                owner = null
+                val sessionId = activeSessionId
+                if (sessionId != TunOwnershipCoordinator.NO_SESSION) tunOwnership.releaseIfOwnedOrAbsent(sessionId)
+                activeSessionId = TunOwnershipCoordinator.NO_SESSION
+                unregisterPhysicalNetworkCallback()
+                stopForeground(STOP_FOREGROUND_REMOVE)
+                stopSelf(startId)
+            } else {
+                serviceStatus = "FAILED_RETAINED: native cleanup unresolved"
+            }
+        }
+    }
+
+    private fun registerPhysicalNetworkCallback() {
+        if (networkCallbackRegistered) return
+        val request = NetworkRequest.Builder()
+            .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+            .build()
+        connectivity.registerNetworkCallback(request, networkCallback)
+        networkCallbackRegistered = true
+        connectivity.allNetworks.forEach { network ->
+            val caps = runCatching { connectivity.getNetworkCapabilities(network) }.getOrNull()
+            if (caps != null) networkCallback.onCapabilitiesChanged(network, caps)
+        }
+    }
+
+    private fun publishSelectedNetworkLocked() {
+        val next = candidates.keys.firstOrNull()
+        selectedNetwork.set(next)
+        owner?.onSelectedPhysicalNetworkChanged(next)
+        runCatching { setUnderlyingNetworks(next?.let { arrayOf(it) }) }
+        if (next != null) networkReady.countDown()
+    }
+
+    /** JNI callback: protect first, then bind the same socket to the physical Network. */
+    @Keep
+    fun protectAndBindSocket(fd: Int): Boolean {
+        if (fd < 0) return false
+        val network = selectedNetwork.get() ?: return false
+        return try {
+            ParcelFileDescriptor.fromFd(fd).use { socket ->
+                protect(socket.fileDescriptor) && network.bindSocket(socket.fileDescriptor)
+            }
+        } catch (failure: Throwable) {
+            Log.w(TAG, "Could not protect/bind native socket to physical network", failure)
+            false
+        }
+    }
+
+    private fun requestStop() {
+        owner?.requestCancellation()
+        io.execute { stopTunnel() }
+    }
+
+    private fun stopTunnel() {
+        val current = owner
+        if (current == null) {
+            unregisterPhysicalNetworkCallback()
+            serviceStatus = "STOPPED"
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+            return
+        }
+        serviceStatus = "STOPPING"
+        val stopped = runCatching { current.stop() }.getOrDefault(false)
+        if (!stopped) {
+            serviceStatus = "FAILED_RETAINED: cleanup barrier not confirmed"
+            Log.e(TAG, "Retaining native owner and TUN because cleanup is not confirmed")
+            return
+        }
+        owner = null
+        val sessionId = activeSessionId
+        if (sessionId != TunOwnershipCoordinator.NO_SESSION) tunOwnership.releaseIfOwnedOrAbsent(sessionId)
+        activeSessionId = TunOwnershipCoordinator.NO_SESSION
+        unregisterPhysicalNetworkCallback()
+        serviceStatus = "STOPPED"
+        stopForeground(STOP_FOREGROUND_REMOVE)
+        stopSelf()
+    }
+
+    private fun unregisterPhysicalNetworkCallback() {
+        if (networkCallbackRegistered) {
+            runCatching { connectivity.unregisterNetworkCallback(networkCallback) }
+            networkCallbackRegistered = false
+        }
+        synchronized(networkLock) { candidates.clear() }
+        selectedNetwork.set(null)
+    }
+
+    private fun startForegroundCompat() {
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            manager.createNotificationChannel(
+                NotificationChannel(CHANNEL_ID, "SoftEther test VPN", NotificationManager.IMPORTANCE_LOW)
+            )
+        }
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            @Suppress("DEPRECATION")
+            Notification.Builder(this)
+        }
+        val notification = builder.setSmallIcon(android.R.drawable.stat_sys_warning)
+            .setContentTitle("SoftEther native test VPN")
+            .setContentText("Starting isolated VPN test")
+            .setOngoing(true)
+            .build()
+        if (Build.VERSION.SDK_INT >= 34) {
+            startForeground(NOTIFICATION_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+        } else {
+            startForeground(NOTIFICATION_ID, notification)
+        }
+    }
+
+    private fun isIpv4Literal(value: String): Boolean {
+        val parts = value.split('.')
+        return parts.size == 4 && parts.all {
+            it.isNotEmpty() && it.all(Char::isDigit) && (it.toIntOrNull() ?: -1) in 0..255
+        }
+    }
+
+    override fun onRevoke() {
+        requestStop()
+        super.onRevoke()
+    }
+
+    override fun onDestroy() {
+        owner?.requestCancellation()
+        io.execute { stopTunnel() }
+        super.onDestroy()
+    }
+
+    companion object {
+        const val ACTION_START = "vn.unlimit.softether.engine.testvpn.START"
+        const val ACTION_STOP = "vn.unlimit.softether.engine.testvpn.STOP"
+        const val EXTRA_HOST = "host"
+        const val EXTRA_PORT = "port"
+        const val EXTRA_HUB = "hub"
+        const val EXTRA_USERNAME = "username"
+        const val EXTRA_PASSWORD = "password"
+        const val EXTRA_DNS_IPV4 = "dns_ipv4"
+        const val EXTRA_MTU = "mtu"
+        private const val DEFAULT_PORT = 443
+        private const val DEFAULT_MTU = 1400
+        private const val NETWORK_WAIT_SECONDS = 15L
+        private const val CHANNEL_ID = "vpnm_softether_native_test"
+        private const val NOTIFICATION_ID = 2401
+        private const val TAG = "VpnMSoftEtherTestVpn"
+    }
+}
