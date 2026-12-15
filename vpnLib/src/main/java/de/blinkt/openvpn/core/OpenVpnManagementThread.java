@@ -919,9 +919,16 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
 
         LocalSocket socket = mSocket;
         boolean descriptorMayBeQueued = false;
+        boolean failClosed = false;
         try {
-            if (socket == null)
+            // Do not queue a one-shot descriptor once shutdown has been published.
+            if (mShuttingDown)
                 return false;
+            if (socket == null) {
+                VpnStatus.logError("Cannot hand off TUN descriptor without a management socket");
+                failClosed = true;
+                return false;
+            }
 
             int fdint = pfd.getFd();
             Method setInt = FileDescriptor.class.getDeclaredMethod("setInt$", int.class);
@@ -932,26 +939,39 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             // is synchronized on the same instance and is reentrant here.
             descriptorMayBeQueued = true;
             socket.setFileDescriptorsForSend(new FileDescriptor[]{fdToSend});
-            return managmentCommand(cmd);
+            boolean sent = managmentCommand(cmd);
+            if (!sent && !mShuttingDown) {
+                // A failed write may have delivered some or all of the SCM_RIGHTS
+                // payload. Continuing could associate that descriptor with a later
+                // management command, so retire the entire session.
+                VpnStatus.logError("TUN descriptor handoff was ambiguous; stopping the OpenVPN session");
+                failClosed = true;
+            }
+            return sent;
         } catch (InvocationTargetException | NoSuchMethodException | IllegalAccessException |
                  RuntimeException exp) {
             VpnStatus.logException("Could not send fd over management socket", exp);
+            failClosed = !mShuttingDown;
             return false;
         } finally {
-            // Always clear the one-shot ancillary descriptor, including when
-            // descriptor setup or the management write fails.
+            // Always clear the one-shot ancillary descriptor, including when the write fails.
             if (descriptorMayBeQueued && socket != null) {
                 try {
                     socket.setFileDescriptorsForSend(null);
                 } catch (RuntimeException cleanupError) {
                     VpnStatus.logException("Could not clear pending management fd", cleanupError);
+                    // A stale queued descriptor could be attached to the next write.
+                    failClosed = true;
                 }
             }
             try {
                 pfd.close();
             } catch (IOException closeError) {
                 VpnStatus.logException("Could not close sent TUN descriptor", closeError);
+                failClosed = true;
             }
+            if (failClosed && !mShuttingDown)
+                stopOpenVPN();
         }
     }
     private boolean sendTunFD(String needed, String extra) {
