@@ -1285,3 +1285,10 @@ PAP now marks the exchange terminal on the first matching ACK or NAK and ignores
 - No changes were made to main or to the production SoftEther engine.
 
 **Validation note:** the failure on run 2507 was specifically unresolved `kotlin.test` imports in the newly added mailbox test. The imports have been changed to JUnit 4; the PAP terminal-state tests and serialized mailbox-writer changes are included in the current branch head and await CI confirmation.
+
+
+### PAP queued-frame credential disposal follow-up
+
+The PAP review was extended beyond duplicate-result suppression. Parsed PAP frames can contain peer-id/password byte arrays, and a PAP frame can be waiting in the buffered mailbox when the client is cancelled. PAP frames now expose an explicit sensitive-data cleanup method: request fields and acknowledgement message payloads are zero-filled and detached. The PAP receiver invokes it in a finally block for every dequeued frame, including mismatched identifiers and frames ignored after terminal completion. Cancellation waits for the authentication coroutine to stop, drains any remaining buffered frames and clears them, then cancels the channel. JUnit coverage retains references to the original request arrays and verifies they were zero-filled, as well as idempotent cleanup.
+
+This reduces application-owned lifetime for parsed PAP payloads. It does not prove that parser input buffers, TLS provider internals, or JVM copies are erased.
