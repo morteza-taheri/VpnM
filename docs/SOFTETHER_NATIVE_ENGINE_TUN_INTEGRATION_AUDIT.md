@@ -330,3 +330,17 @@ Added deterministic coordinator regressions in `OfficialSoftEtherLifecycleCoordi
 - `cancellationDoesNotReleaseResourcesWhenNativeJoinFails`: models a cancelled/partially-started native attempt whose join cannot be confirmed; verifies the coordinator enters `FAILED_RETAINED` and does not clear either callback gate.
 
 These tests validate coordinator cleanup behavior under cancellation and failed join. They do not execute the concrete JNI adapter or prove interruption of a blocking `nativeConnect`; that limitation remains. The latest code/test commit is `bc6f41d126d761446686c3671180558e8cd4bcfb`; CI result is pending.
+
+
+### Real-server instrumentation teardown hardening
+
+A source audit of `SoftEtherRealServerIntegrationTest` found that its previous `finally` block called `nativeDisconnect(handle)` twice and `nativeRelease()` twice, and released Cedar/Mayaqua before clearing the DNS/socket callback gates. This was unsafe and did not match the lifecycle contract.
+
+The test now:
+1. calls `nativeDisconnect` once and requires a positive worker-join result;
+2. retains the service binding and callback gates if worker termination is not confirmed;
+3. clears DNS and socket callback gates only after the worker join;
+4. calls `nativeRelease` once, only after both callback gates have cleared;
+5. fails explicitly if any ownership barrier or runtime release remains unresolved.
+
+This is a source-level correction only. The real-server instrumentation test has not yet been executed against a live server/device, and CI for commit `a207b74a08e64b6259ca85f24f8da72b9c747dd3` is queued.
