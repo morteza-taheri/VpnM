@@ -30,23 +30,27 @@ internal class PAPClient(private val bridge: SharedBridge) {
 
             while (isActive) {
                 val received = mailbox.receive()
-                if (!canProcessPapAuthenticationFrame(isAuthenticationComplete)) continue
-                if (received.id != currentID) continue
+                try {
+                    if (!canProcessPapAuthenticationFrame(isAuthenticationComplete)) continue
+                    if (received.id != currentID) continue
 
-                when (received.code) {
-                    PAP_CODE_AUTHENTICATE_ACK -> {
-                        isAuthenticationComplete = true
-                        bridge.controlMailbox.send(
-                            ControlMessage(Where.PAP, Result.PROCEEDED)
-                        )
-                    }
+                    when (received.code) {
+                        PAP_CODE_AUTHENTICATE_ACK -> {
+                            isAuthenticationComplete = true
+                            bridge.controlMailbox.send(
+                                ControlMessage(Where.PAP, Result.PROCEEDED)
+                            )
+                        }
 
-                    PAP_CODE_AUTHENTICATE_NAK -> {
-                        isAuthenticationComplete = true
-                        bridge.controlMailbox.send(
-                            ControlMessage(Where.PAP, Result.ERR_AUTHENTICATION_FAILED)
-                        )
+                        PAP_CODE_AUTHENTICATE_NAK -> {
+                            isAuthenticationComplete = true
+                            bridge.controlMailbox.send(
+                                ControlMessage(Where.PAP, Result.ERR_AUTHENTICATION_FAILED)
+                            )
+                        }
                     }
+                } finally {
+                    received.clearSensitiveData()
                 }
             }
         }
@@ -76,8 +80,25 @@ internal class PAPClient(private val bridge: SharedBridge) {
         }
     }
 
+    private fun clearQueuedFrames() {
+        while (true) {
+            val received = mailbox.tryReceive().getOrNull() ?: break
+            received.clearSensitiveData()
+        }
+    }
+
     internal fun cancel() {
-        jobAuth?.cancel()
-        mailbox.close()
+        val job = jobAuth
+        if (job == null) {
+            clearQueuedFrames()
+            mailbox.cancel()
+        } else {
+            // The receiver may still own one frame. Drain only after it has stopped.
+            job.invokeOnCompletion {
+                clearQueuedFrames()
+                mailbox.cancel()
+            }
+            job.cancel()
+        }
     }
 }
