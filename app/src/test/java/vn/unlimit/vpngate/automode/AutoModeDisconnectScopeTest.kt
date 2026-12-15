@@ -45,4 +45,28 @@ class AutoModeDisconnectScopeTest {
             disconnectTargetsFor(AutoModeProtocol.L2TP_IPSEC),
         )
     }
+    @Test
+    fun adapterDispatchesOnlyTargetsSelectedByTheAttemptProtocol() {
+        val sourceFile = java.io.File(
+            "src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt",
+        )
+        assertEquals("adapter source must be readable from the app module test CWD", true, sourceFile.exists())
+        val source = sourceFile.readText()
+        val dispatchStart = source.indexOf("private fun dispatchDisconnectIntents(")
+        val dispatchEnd = source.indexOf("\n        /**", dispatchStart)
+        assertEquals("scoped dispatch implementation must exist", true, dispatchStart >= 0)
+        assertEquals("dispatch body must end at its following KDoc", true, dispatchEnd > dispatchStart)
+        val dispatch = source.substring(dispatchStart, dispatchEnd)
+
+        assertEquals(true, dispatch.contains("val targets = disconnectTargetsFor(protocol)"))
+        assertEquals(true, dispatch.contains("if (AutoModeDisconnectTarget.SOFTETHER in targets)"))
+        assertEquals(true, dispatch.contains("if (AutoModeDisconnectTarget.OPENVPN in targets)"))
+        assertEquals(true, dispatch.contains("if (AutoModeDisconnectTarget.SSTP in targets)"))
+        assertEquals(
+            "no caller may invoke the old unscoped zero-argument broadcast",
+            false,
+            Regex("dispatchDisconnectIntents\\(\\s*\\)").containsMatchIn(source),
+        )
+    }
+
 }
