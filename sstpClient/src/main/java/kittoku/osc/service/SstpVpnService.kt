@@ -86,6 +86,8 @@ class SstpVpnService : VpnService() {
 
     internal var logWriter: LogWriter? = null
     private var controller: Controller?  = null
+    @Volatile
+    private var sessionTeardownJob: Job? = null
     private var mWasConnected = false
     private var currentConnectedIp = ""
     private var totalInBytes = 0L
@@ -413,33 +415,32 @@ class SstpVpnService : VpnService() {
                 val stoppingController = controller
                 controller = null
                 val teardownJob = stoppingController?.disconnect()
+                if (teardownJob != null) sessionTeardownJob = teardownJob
+                val pendingTeardown = teardownJob ?: sessionTeardownJob?.takeIf { it.isActive }
 
                 setStringPrefValue("", OscPrefKey.HOME_CONNECTED_IP, prefs)
                 currentConnectedIp = ""
                 notifyTrafficListeners(SstpTrafficSnapshot.EMPTY)
 
                 when {
-                    stoppingController == null -> {
-                        // Process/service recreation: there is no controller left
-                        // in this process, so the restored owner can be retired.
-                        clearSessionOwnerIfCurrent(expectedOwner)
-                        closeIfCurrent(generation)
-                    }
-                    teardownJob != null -> {
-                        teardownJob.invokeOnCompletion {
-                            // Controller.kill() also calls closeIfCurrent; this
-                            // callback covers the case where it returned a job
-                            // already completed or handed off by another caller.
+                    pendingTeardown != null -> {
+                        pendingTeardown.invokeOnCompletion {
                             if (sessionGeneration.get() == generation) {
+                                if (sessionTeardownJob === pendingTeardown) sessionTeardownJob = null
                                 clearSessionOwnerIfCurrent(expectedOwner)
                                 closeIfCurrent(generation)
                             }
                         }
                     }
+                    stoppingController == null -> {
+                        // Process/service recreation or an already-completed teardown:
+                        // there is no controller or pending cleanup left in this process.
+                        clearSessionOwnerIfCurrent(expectedOwner)
+                        closeIfCurrent(generation)
+                    }
                     else -> {
-                        // kill() returned no job because another cleanup currently
-                        // owns its mutex. Keep the token until that cleanup calls
-                        // closeIfCurrent; clearing here would claim teardown success.
+                        // kill() returned no job while another cleanup owns its mutex.
+                        // Keep the token until that cleanup's closeIfCurrent runs.
                         Log.d("SstpVpnService", "SSTP teardown already in progress; retaining owner")
                     }
                 }
