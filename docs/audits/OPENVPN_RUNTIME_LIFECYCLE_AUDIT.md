@@ -67,6 +67,12 @@ Android's documented contract and framework implementation show that a LocalServ
 
 The listener lifecycle now retains the original LocalSocket as the actual FD owner alongside the LocalServerSocket wrapper. Stop, accept completion, and the runner's finally path retire the exact listener/owner pair. Repeated close attempts are safe because the owning LocalSocket implementation clears its descriptor after closing.
 
+### Additional finding: ordinary management writes could start after shutdown publication
+
+The shutdown path published mShuttingDown before acquiring the management-write monitor to send SIGINT. An ordinary writer that entered after that publication could still capture the accepted socket and send a queued command (including a TUN descriptor) while teardown was waiting for the same monitor.
+
+The synchronized management-command entry point now rejects writes once shutdown is published. The stop path retains its dedicated direct SIGINT write under the same monitor, so the intended shutdown signal remains possible while new application commands and descriptor handoffs are blocked.
+
 ### Additional finding: teardown cleared the live process-thread handle too early
 
 The service's generic teardown cleared mProcessThread and mOpenVPNThread unconditionally, even when a prior stop request had not yet caused the Java process-reader thread to exit. That could defeat the replacement guard: a later start would see no thread reference and might reuse the fixed management pathname while the old runner was still alive.
