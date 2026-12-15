@@ -897,6 +897,8 @@ A deeper review of the password-hash helper found an overlooked scratch buffer: 
 
 **Change:** `hashMd4()` now returns a copy of the 16-byte digest from inside a `try` and clears both the full padded-message backing array and the integer word schedule in `finally`, including exceptional exits. The returned digest remains caller-owned and is still cleared by the existing scoped password-hash helpers.
 
+**Additional cleanup:** the MD4 word reader now uses the JDK's primitive byte-reversal operations instead of allocating a fresh 4/8-byte ByteBuffer for each endian conversion, avoiding further short-lived copies of message words.
+
 **Regression basis:** the RFC 2759 known-answer test verifies the MD4 password hash and password-hash-hash outputs remain byte-for-byte unchanged. This is scratch-buffer lifetime hardening; it does not alter the MD4 algorithm.
 
 **Validation status:** source change committed. The latest branch-head CI must complete before this change is considered validated. No live-server or physical-device test is implied.
