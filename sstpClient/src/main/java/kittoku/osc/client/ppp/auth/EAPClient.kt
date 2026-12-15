@@ -124,6 +124,7 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
                         }
                         val isExactRetransmission = responseCache.isExactDuplicateRequest(requestBytes)
                         val cachedResponse = responseCache.beginRequest(requestBytes, received.id)
+                        requestBytes.fill(0)
                         outstandingRequestIdentifier = received.id
                         if (isExactRetransmission) {
                             // A duplicate with a cached response replays it; one whose
@@ -216,6 +217,7 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
             bridge.sslTerminal!!.send(ByteBuffer.wrap(bytes.copyOf()))
         } finally {
             bytes.fill(0)
+            response.clearSensitiveData()
         }
     }
 
