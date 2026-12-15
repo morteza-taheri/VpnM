@@ -62,7 +62,10 @@ internal class OfficialSoftEtherAndroidSessionOwner(
     // a descriptor belonging to another session.
     private val releaseServiceTun: () -> Boolean
 ) {
-    private var dnsNetworkState = ScopedDnsNetworkState()
+    // Network changes must not wait for start()'s monitor: native startup can block
+    // while the service still needs to advance the DNS backend to a new underlay.
+    private val dnsNetworkLock = Any()
+    @Volatile private var dnsNetworkState = ScopedDnsNetworkState()
     private var dnsDelegate = NetworkScopedDnsResolver(dnsNetworkState)
     private var dnsResolver = OfficialSoftEtherDnsResolver(dnsDelegate)
     private var dnsResolverClosed = false
@@ -121,32 +124,40 @@ internal class OfficialSoftEtherAndroidSessionOwner(
         nativeSession.prepareForStart()
         if (cancellationRequested.get()) return false
 
-        val selected = try {
-            selectedNetworkProvider()
-        } catch (_: Exception) {
-            null
-        }
-        // No eligible physical network: keep lifecycle state untouched so the
-        // caller can retry when ConnectivityManager selects a validated network.
-        if (selected == null) {
-            dnsNetworkState.clear()
-            return false
-        }
+        // Serialize only the small DNS-backend update, not the native start.
+        // The selected-network provider is re-read inside this lock: if a service
+        // callback changed the atomic selection before waiting here, startup sees
+        // the newest value; if it changes afterwards, its callback applies next.
+        val selected = synchronized(dnsNetworkLock) {
+            val current = try {
+                selectedNetworkProvider()
+            } catch (_: Exception) {
+                null
+            }
+            // No eligible physical network: keep lifecycle state untouched so the
+            // caller can retry when ConnectivityManager selects a validated network.
+            if (current == null) {
+                dnsNetworkState.clear()
+                return@synchronized null
+            }
 
-        // A cleanly failed native-start attempt stops/joins workers and clears
-        // the DNS JNI gate. That also closes its executor, so a retry must use
-        // a fresh resolver instance rather than reinstalling a closed delegate.
-        if (dnsResolverClosed &&
-            (lifecycle.state == OfficialSoftEtherLifecycleState.NEW ||
-                lifecycle.state == OfficialSoftEtherLifecycleState.FAILED)
-        ) {
-            dnsNetworkState = ScopedDnsNetworkState()
-            dnsDelegate = NetworkScopedDnsResolver(dnsNetworkState)
-            dnsResolver = OfficialSoftEtherDnsResolver(dnsDelegate)
-            dnsResolverClosed = false
-        }
+            // A cleanly failed native-start attempt stops/joins workers and clears
+            // the DNS JNI gate. That also closes its executor, so a retry must use
+            // a fresh resolver instance rather than reinstalling a closed delegate.
+            if (dnsResolverClosed &&
+                (lifecycle.state == OfficialSoftEtherLifecycleState.NEW ||
+                    lifecycle.state == OfficialSoftEtherLifecycleState.FAILED)
+            ) {
+                dnsNetworkState = ScopedDnsNetworkState()
+                dnsDelegate = NetworkScopedDnsResolver(dnsNetworkState)
+                dnsResolver = OfficialSoftEtherDnsResolver(dnsDelegate)
+                dnsResolverClosed = false
+            }
 
-        updateSelectedPhysicalNetwork(selected)
+            updateSelectedPhysicalNetwork(current)
+            current
+        } ?: return false
+
         return lifecycle.start()
     }
 
@@ -154,15 +165,19 @@ internal class OfficialSoftEtherAndroidSessionOwner(
      * Update the immutable backend used by subsequent DNS lookups. In-flight
      * results from the previous generation are discarded by NetworkScopedDnsResolver.
      */
-    @Synchronized
     fun onSelectedPhysicalNetworkChanged(network: Network?) {
-        when (lifecycle.state) {
-            OfficialSoftEtherLifecycleState.NEW,
-            OfficialSoftEtherLifecycleState.STARTING,
-            OfficialSoftEtherLifecycleState.RUNNING,
-            OfficialSoftEtherLifecycleState.FAILED ->
-                updateSelectedPhysicalNetwork(network)
-            else -> Unit
+        // Do not acquire the owner monitor used by start(): nativeConnect is
+        // synchronous and may hold that monitor for a substantial interval.
+        // DNS backend replacement is atomic and independently serialized here.
+        synchronized(dnsNetworkLock) {
+            when (lifecycle.state) {
+                OfficialSoftEtherLifecycleState.NEW,
+                OfficialSoftEtherLifecycleState.STARTING,
+                OfficialSoftEtherLifecycleState.RUNNING,
+                OfficialSoftEtherLifecycleState.FAILED ->
+                    updateSelectedPhysicalNetwork(network)
+                else -> Unit
+            }
         }
     }
 
