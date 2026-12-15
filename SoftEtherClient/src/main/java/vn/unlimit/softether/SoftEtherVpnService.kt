@@ -15,6 +15,7 @@ import android.net.IpPrefix
 import android.net.Network
 import android.net.NetworkCapabilities
 import android.net.NetworkRequest
+import android.net.Uri
 import android.net.VpnService
 import android.os.Build
 import android.os.Handler
@@ -169,6 +170,18 @@ class SoftEtherVpnService : VpnService() {
 
         // Extras
         const val EXTRA_CONFIG = "config"
+        const val EXTRA_SESSION_OWNER_TOKEN = "vn.unlimit.softether.EXTRA_SESSION_OWNER_TOKEN"
+        const val EXTRA_EXPECTED_SESSION_OWNER_TOKEN = "vn.unlimit.softether.EXTRA_EXPECTED_SESSION_OWNER_TOKEN"
+        private const val SESSION_OWNER_PREFS = "softether_session_owner"
+        private const val SESSION_OWNER_KEY = "current_owner"
+
+        @Volatile
+        var currentSessionOwnerToken: String? = null
+            private set
+
+        fun getPersistedSessionOwnerToken(context: Context): String? =
+            context.applicationContext.getSharedPreferences(SESSION_OWNER_PREFS, Context.MODE_PRIVATE)
+                .getString(SESSION_OWNER_KEY, null)?.takeIf { it.isNotBlank() }
 
         // Static state — survives Activity recreation, updated on every state change
         var currentState: String = STATE_DISCONNECTED
@@ -359,7 +372,37 @@ class SoftEtherVpnService : VpnService() {
      * place that owns the flags.
      */
     private val sessionPolicy = SoftEtherSessionPolicy()
+    private val ownerLock = Any()
+    private val ownerPreferences by lazy {
+        getSharedPreferences(SESSION_OWNER_PREFS, Context.MODE_PRIVATE)
+    }
+    private val sessionOwnerPolicy by lazy {
+        SoftEtherSessionOwnerPolicy(ownerPreferences.getString(SESSION_OWNER_KEY, null))
+    }
     private val mWasConnected: Boolean get() = sessionPolicy.wasConnected
+
+    private fun admitSessionOwner(token: String): Boolean = synchronized(ownerLock) {
+        if (token.isBlank()) return@synchronized false
+        if (!ownerPreferences.edit().putString(SESSION_OWNER_KEY, token).commit()) {
+            Log.e(TAG, "Could not persist SoftEther session owner; refusing start")
+            return@synchronized false
+        }
+        if (!sessionOwnerPolicy.admit(token, admissionAccepted = true)) {
+            ownerPreferences.edit().remove(SESSION_OWNER_KEY).commit()
+            return@synchronized false
+        }
+        currentSessionOwnerToken = token
+        true
+    }
+
+    private fun clearSessionOwnerIfCurrent(token: String?) = synchronized(ownerLock) {
+        if (!sessionOwnerPolicy.owns(token)) return@synchronized
+        if (!ownerPreferences.edit().remove(SESSION_OWNER_KEY).commit()) {
+            Log.e(TAG, "Could not durably clear SoftEther session owner")
+            return@synchronized
+        }
+        if (sessionOwnerPolicy.clearIfOwner(token)) currentSessionOwnerToken = null
+    }
     private var mIsUserDisconnect = false
     private var lastStateUpdateTime = 0L
     private var pendingStateUpdate: (() -> Unit)? = null
@@ -478,6 +521,7 @@ class SoftEtherVpnService : VpnService() {
     override fun onCreate() {
         super.onCreate()
         Log.d(TAG, "Service created")
+        currentSessionOwnerToken = sessionOwnerPolicy.currentOwner()
         // Only the channel is created here. This method runs inside the
         // startForegroundService() window, so no other binder round trip (the
         // network callback registration talks to ConnectivityService) belongs
@@ -568,6 +612,20 @@ class SoftEtherVpnService : VpnService() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         Log.d(TAG, "onStartCommand: action=${intent?.action}")
 
+        if (intent?.action == ACTION_DISCONNECT) {
+            val expectedOwner = intent.getStringExtra(EXTRA_EXPECTED_SESSION_OWNER_TOKEN)
+            if (!sessionOwnerPolicy.owns(expectedOwner)) {
+                Log.w(TAG, "Ignoring stale/missing SoftEther disconnect owner")
+                return START_NOT_STICKY
+            }
+        }
+        if (intent?.action == ACTION_CONNECT &&
+            intent.getStringExtra(EXTRA_SESSION_OWNER_TOKEN).isNullOrBlank()
+        ) {
+            Log.e(TAG, "Rejecting SoftEther connect without a session owner token")
+            return START_NOT_STICKY
+        }
+
         // Android requires startForeground() within ~5s of startForegroundService().
         //
         // 2026-11-28 (ported from upstream 9a7d17b): take the slot FIRST with a
@@ -597,7 +655,7 @@ class SoftEtherVpnService : VpnService() {
                 val config = IntentCompat.getParcelableExtra(intent, EXTRA_CONFIG, ConnectionConfig::class.java)
 
                 if (config != null) {
-                    startVpn(config)
+                    startVpn(config, requireNotNull(intent.getStringExtra(EXTRA_SESSION_OWNER_TOKEN)))
                 } else {
                     Log.e(TAG, "No configuration provided")
                     stopSelf()
@@ -812,7 +870,7 @@ private fun acquireNativeSlotOrRecover(): NativeLifetimeRegistry.Lease? {
     return reclaimed
 }
 
-private fun startVpn(config: ConnectionConfig) {
+private fun startVpn(config: ConnectionConfig, ownerToken: String) {
         // 2026-11-28 (ported from upstream 9a7d17b): the default-network callback
         // is registered here, not in onCreate(). onCreate runs inside the
         // startForegroundService() deadline, and registering the callback is a
@@ -920,7 +978,15 @@ private fun startVpn(config: ConnectionConfig) {
             return
         }
 
-if (sessionPolicy.isRunning) {
+// All ordinary admission gates and the native lease have succeeded. Install
+        // durable ownership now, before session callbacks or native work can begin.
+        if (!admitSessionOwner(ownerToken)) {
+            NativeLifetimeRegistry.process.confirmTeardown(nativeLease)
+            Log.e(TAG, "Refusing SoftEther start because its owner token could not be committed")
+            return
+        }
+
+        if (sessionPolicy.isRunning) {
             Log.w(TAG, "Clearing stale running flag: no controller, TUN or job is live")
         }
 
@@ -1327,6 +1393,7 @@ if (sessionPolicy.isRunning) {
         val teardownComplete =
             controller == null && !tunOwnership.isHeld() && connectionJob == null
         if (!sessionPolicy.beginTeardown(resourcesLive = !teardownComplete)) {
+            if (teardownComplete) clearSessionOwnerIfCurrent(sessionOwnerPolicy.currentOwner())
             // R1 (v1.0.11 audit §2.5): the upstream trigger that issues a second,
             // re-entrant teardown for an attempt already in TEARDOWN was UNKNOWN — no
             // instrumentation named the caller, so the ~1 s vs ~1 min window variance
@@ -1456,6 +1523,7 @@ if (sessionPolicy.isRunning) {
                     outcome = completionOutcome,
                 ),
             )
+            if (nativeConfirmed) clearSessionOwnerIfCurrent(sessionOwnerPolicy.currentOwner())
             // Stage 2F-F.28A-REVIEW: never stop the service on behalf of a
             // session that has already been replaced. onDestroy() destroys
             // whatever `controller` currently holds and closes the current TUN,
@@ -1846,12 +1914,15 @@ if (sessionPolicy.isRunning) {
             .setOngoing(true)
             .setAutoCancel(false)
 
-        if (showDisconnectAction) {
+        val notificationOwner = sessionOwnerPolicy.currentOwner()
+        if (showDisconnectAction && !notificationOwner.isNullOrBlank()) {
             val disconnectIntent = Intent(this, SoftEtherVpnService::class.java).apply {
                 action = ACTION_DISCONNECT
+                putExtra(EXTRA_EXPECTED_SESSION_OWNER_TOKEN, notificationOwner)
+                data = Uri.parse("vpnm://softether/disconnect/$notificationOwner")
             }
             val disconnectPendingIntent = PendingIntent.getService(
-                this, 1, disconnectIntent,
+                this, notificationOwner.hashCode(), disconnectIntent,
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             builder.addAction(
