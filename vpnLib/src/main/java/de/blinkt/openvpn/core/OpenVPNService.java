@@ -272,7 +272,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     private String mRemoteGW;
     private Handler guiHandler;
     private Toast mlastToast;
-    private Runnable mOpenVPNThread;
+    private volatile Runnable mOpenVPNThread;
     private HandlerThread mCommandHandlerThread;
     private Handler mCommandHandler;
 
