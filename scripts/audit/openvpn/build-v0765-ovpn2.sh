@@ -252,6 +252,10 @@ for PROBE_ABI in arm64-v8a armeabi-v7a x86 x86_64; do
     rm -rf "$PROBE_BUILD" "$PROBE_OUT"
     mkdir -p "$PROBE_LIB_OUT" "$PROBE_BIN_OUT" "$PROBE_ARCH_OUT" "$PROBE_OUT"
 
+    # Normalize DW_AT_comp_dir so the absolute CMake build-tree path is not
+    # embedded in DWARF. Without this, the primary and independent build
+    # directories differ in path length, changing .debug_str and the inline
+    # DW_FORM_string comp_dir of assembly compile units in .debug_info.
     cmake -S "$CPP" -B "$PROBE_BUILD" -G Ninja \
         -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
         -DANDROID_NDK="$NDK" \
@@ -259,6 +263,9 @@ for PROBE_ABI in arm64-v8a armeabi-v7a x86 x86_64; do
         -DANDROID_PLATFORM=android-24 \
         -DCMAKE_BUILD_TYPE=MinSizeRel \
         -DCMAKE_CXX_STANDARD=23 \
+        -DCMAKE_C_FLAGS_MINSIZEREL="-fdebug-compilation-dir=." \
+        -DCMAKE_CXX_FLAGS_MINSIZEREL="-fdebug-compilation-dir=." \
+        -DCMAKE_ASM_FLAGS_MINSIZEREL="-fdebug-compilation-dir=." \
         -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
         -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$PROBE_LIB_OUT" \
         -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$PROBE_BIN_OUT" \
@@ -298,6 +305,9 @@ for PROBE_ABI in arm64-v8a armeabi-v7a x86 x86_64; do
         -DANDROID_PLATFORM=android-24 \
         -DCMAKE_BUILD_TYPE=MinSizeRel \
         -DCMAKE_CXX_STANDARD=23 \
+        -DCMAKE_C_FLAGS_MINSIZEREL="-fdebug-compilation-dir=." \
+        -DCMAKE_CXX_FLAGS_MINSIZEREL="-fdebug-compilation-dir=." \
+        -DCMAKE_ASM_FLAGS_MINSIZEREL="-fdebug-compilation-dir=." \
         -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
         -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$REPRO_LIB_OUT" \
         -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$REPRO_BIN_OUT" \
