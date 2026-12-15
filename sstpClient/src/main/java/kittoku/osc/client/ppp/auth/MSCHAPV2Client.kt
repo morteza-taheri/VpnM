@@ -165,6 +165,33 @@ internal fun calculateMSCHAPV2MasterKey(passwordHashHash: ByteArray, ntResponse:
     }
 }
 
+private fun <T> withPasswordHash(password: String, block: (ByteArray) -> T): T {
+    val passwordBytes = password.toByteArray(Charsets.UTF_16LE)
+    var passwordHash: ByteArray? = null
+    try {
+        passwordHash = hashMd4(passwordBytes)
+        return block(passwordHash)
+    } finally {
+        passwordBytes.fill(0)
+        passwordHash?.fill(0)
+    }
+}
+
+private fun <T> withPasswordHashHash(password: String, block: (ByteArray) -> T): T {
+    val passwordBytes = password.toByteArray(Charsets.UTF_16LE)
+    var passwordHash: ByteArray? = null
+    var passwordHashHash: ByteArray? = null
+    try {
+        passwordHash = hashMd4(passwordBytes)
+        passwordHashHash = hashMd4(passwordHash)
+        return block(passwordHashHash)
+    } finally {
+        passwordBytes.fill(0)
+        passwordHash?.fill(0)
+        passwordHashHash?.fill(0)
+    }
+}
+
 internal class MSCHAPV2Client(private val bridge: SharedBridge) {
     private val serverChallenge = ByteArray(16)
     private val clientChallenge = ByteArray(16)
@@ -190,36 +217,35 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
 
     private fun prepareClientResponse() {
         SecureRandom().nextBytes(clientChallenge)
-        val passwordHash = hashMd4(bridge.HOME_PASSWORD.toByteArray(Charsets.UTF_16LE))
         val challenge = calculateMSCHAPV2ChallengeHash(
             clientChallenge,
             serverChallenge,
             bridge.HOME_USERNAME
         )
-        calculateMSCHAPV2NTResponse(passwordHash, challenge).copyInto(clientResponse)
+        withPasswordHash(bridge.HOME_PASSWORD) { passwordHash ->
+            calculateMSCHAPV2NTResponse(passwordHash, challenge).copyInto(clientResponse)
+        }
     }
 
     private fun checkServerResponseValue(): String {
-        val passwordHashHash = hashMd4(
-            hashMd4(bridge.HOME_PASSWORD.toByteArray(Charsets.UTF_16LE))
-        )
         val challenge = calculateMSCHAPV2ChallengeHash(
             clientChallenge,
             serverChallenge,
             bridge.HOME_USERNAME
         )
-        return calculateMSCHAPV2AuthenticatorResponse(
-            passwordHashHash,
-            clientResponse,
-            challenge
-        ).toHexString()
+        return withPasswordHashHash(bridge.HOME_PASSWORD) { passwordHashHash ->
+            calculateMSCHAPV2AuthenticatorResponse(
+                passwordHashHash,
+                clientResponse,
+                challenge
+            ).toHexString()
+        }
     }
 
     internal fun prepareHlak() {
-        val passwordHashHash = hashMd4(
-            hashMd4(bridge.HOME_PASSWORD.toByteArray(Charsets.UTF_16LE))
-        )
-        val masterKey = calculateMSCHAPV2MasterKey(passwordHashHash, clientResponse)
+        withPasswordHashHash(bridge.HOME_PASSWORD) { passwordHashHash ->
+            val masterKey = calculateMSCHAPV2MasterKey(passwordHashHash, clientResponse)
+            try {
 
         val magic2 = sum(
             "4F6E2074686520636C69656E74207369",
@@ -263,6 +289,12 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
             digest.update(pad2)
             digest.digest().copyOfRange(0, 16)
         }
-        bridge.hlak = sendKey + receiveKey
+                bridge.hlak = sendKey + receiveKey
+                sendKey.fill(0)
+                receiveKey.fill(0)
+            } finally {
+                masterKey.fill(0)
+            }
+        }
     }
 }
