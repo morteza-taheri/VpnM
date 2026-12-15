@@ -249,6 +249,7 @@ for PROBE_ABI in arm64-v8a armeabi-v7a x86 x86_64; do
     PROBE_BIN_OUT="$PROBE_BUILD/bin/$PROBE_ABI"
     PROBE_ARCH_OUT="$PROBE_BUILD/lib/$PROBE_ABI"
     PROBE_OUT="$OUT/size-probe/$PROBE_ABI"
+    rm -rf "$PROBE_BUILD" "$PROBE_OUT"
     mkdir -p "$PROBE_LIB_OUT" "$PROBE_BIN_OUT" "$PROBE_ARCH_OUT" "$PROBE_OUT"
 
     cmake -S "$CPP" -B "$PROBE_BUILD" -G Ninja \
@@ -287,6 +288,7 @@ for PROBE_ABI in arm64-v8a armeabi-v7a x86 x86_64; do
     REPRO_BIN_OUT="$REPRO_BUILD/bin/$PROBE_ABI"
     REPRO_ARCH_OUT="$REPRO_BUILD/lib/$PROBE_ABI"
     REPRO_OUT="$OUT/size-probe-repro/$PROBE_ABI"
+    rm -rf "$REPRO_BUILD" "$REPRO_OUT"
     mkdir -p "$REPRO_LIB_OUT" "$REPRO_BIN_OUT" "$REPRO_ARCH_OUT" "$REPRO_OUT"
 
     cmake -S "$CPP" -B "$REPRO_BUILD" -G Ninja \
