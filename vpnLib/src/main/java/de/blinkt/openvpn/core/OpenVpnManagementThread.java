@@ -35,7 +35,6 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
 
     public static final int ORBOT_TIMEOUT_MS = 20 * 1000;
     private static final String TAG = "openvpn";
-    private static final Vector<OpenVpnManagementThread> active = new Vector<>();
     private final Handler mResumeHandler;
     private volatile LocalSocket mSocket;
     private VpnProfile mProfile;
@@ -102,19 +101,15 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
 
     }
 
-    private static boolean stopOpenVPN() {
-        synchronized (active) {
-            boolean sendCMD = false;
-            for (OpenVpnManagementThread mt : active) {
-                sendCMD = mt.managmentCommand("signal SIGINT\n");
-                // Closing only mSocket is insufficient when the process has
-                // not connected yet: run() may still be blocked in accept().
-                // Close every endpoint so both connected and pre-connect states
-                // are interruptible by teardown.
-                mt.closeManagementSockets();
-            }
-            return sendCMD;
-        }
+    private boolean stopOpenVPN() {
+        // Stop only this management backend. A static active-list broadcast could
+        // let an obsolete service/session stop a replacement backend, and it also
+        // missed the race where run() had not yet registered itself before accept().
+        boolean sendCMD = managmentCommand("signal SIGINT\n");
+        // Closing the server endpoint also interrupts a thread that has not yet
+        // received the native process connection and is still blocked in accept().
+        closeManagementSockets();
+        return sendCMD;
     }
 
     public boolean openManagementInterface(@NonNull Context c) {
@@ -175,10 +170,6 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         //	mSocket.setSoTimeout(5); // Setting a timeout cannot be that bad
 
         String pendingInput = "";
-        synchronized (active) {
-            active.add(this);
-        }
-
         try {
             // Wait for a client to connect
             mSocket = mServerSocket.accept();
@@ -223,12 +214,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             if (!"socket closed".equals(message) && !"Connection reset by peer".equals(message))
                 VpnStatus.logException(e);
         } finally {
-            // EOF uses an early return above, so removal must live in finally.
-            // Otherwise the static active list retains a dead backend and later
-            // stop requests keep targeting an obsolete management instance.
-            synchronized (active) {
-                active.remove(this);
-            }
+            // EOF uses an early return above, so socket closure must live in finally.
             closeManagementSockets();
         }
     }
