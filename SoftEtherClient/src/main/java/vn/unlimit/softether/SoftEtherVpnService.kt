@@ -1491,7 +1491,7 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
 
         // Snapshot references and clear them immediately so onDestroy()
         // won't try to free the same resources concurrently.
-        val currentController = controller
+        currentController = controller
         controller = null
 
         // Stage 2F-F.28J: release only if THIS session still owns the descriptor.
