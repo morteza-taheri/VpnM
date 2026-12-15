@@ -106,6 +106,16 @@ Review the Auto Mode state machine, Android connection adapter, candidate/protoc
 - Commits: controller fix `be43ee722740c06de9f8c63d46883ad382c88d0c`; regression test `c1ba7fd3d6397b958cc65f49701877be4124dc3c`.
 - Validation: pending CI; no physical-device claim.
 
+### AM-012 — The known-good fast path retained the pre-dial timeout bug
+- Severity: MEDIUM
+- File: `app/src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt`
+- Area: the separate known-good fast-path attempt before the normal server walk.
+- Evidence: AM-010 corrected the normal protocol loop, but the fast path has its own deadline and still created `fastStartedAt` before the network snapshot, Connecting-state publication, and watcher arming. The same local setup delay could therefore skip `adapter.connect()` and misclassify a server that was never dialled.
+- Remediation: move the fast-path attempt timestamp/deadline to immediately after `setState(Connecting)` and `armTunnelWatch()`, matching the normal path.
+- Regression test: `fastPathStartsTimeoutAfterLocalStateAndWatcherPreparation()` pins the required source ordering so this separate path cannot drift back.
+- Commits: controller fix `0dd0676f325f2ae9c49e203e2ff9510483a5136f`; regression test `95e409a56f56f09dee4412c310d33e7b550d0837`.
+- Validation: pending CI; no physical-device claim.
+
 ## Strict acceptance criteria
 
 1. Every attempt has one terminal outcome: connected, endpoint/native failure, timeout, local configuration/data failure, permission refusal, cancellation, network loss, or native-slot refusal.
@@ -205,3 +215,7 @@ AM-010 moves the per-protocol deadline and attempt-start timestamp to immediatel
 ## Ninth remediation — re-check connectivity after native-slot wait
 
 AM-011 closes the NATIVE_BUSY recovery sub-path: a network can disappear while the controller waits for the previous native operation to release the process-wide slot. The controller now checks connectivity again before the retry dial. The exact interleaving is covered by a regression test; CI is pending.
+
+## Tenth remediation — align known-good fast-path timeout
+
+AM-012 applies the same actual-dial timeout boundary to the separate known-good fast path. Its test pins the order of Connecting-state publication, watcher arming, and timestamp creation. CI remains pending.
