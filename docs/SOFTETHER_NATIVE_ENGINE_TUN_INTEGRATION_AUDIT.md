@@ -450,3 +450,18 @@ This is deliberately a **safe-checkpoint cancellation mechanism**, not asynchron
 Regression coverage was added in SoftEtherEngine/tests/test_android_connect_cancellation_patch.py and wired into the API 24/API 29 probes and the standalone JNI consumer build. The API 24 probe's test stage and the standalone JNI workflow's source-level tests passed on the current branch revision; native compilation and APK packaging were still running at the time this section was recorded. No live server/device packet-flow test is implied.
 
 No production service wiring, engine switch, merge to main, or real-server success claim has occurred.
+
+
+## 23. JNI connect cancellation at native ownership boundaries — 2026-12-15
+
+The pinned official Android JNI entry point is synchronous only for native setup and VLan startup; the subsequent server negotiation/configuration proceeds in Cedar/Session and VLan workers. Interrupting the Java executor or abandoning its Future is not a safe cancellation mechanism.
+
+A new patcher, `SoftEtherEngine/patches/apply_android_connect_cancellation.py`, adds two lock-free JNI methods to the pinned Android shim: `nativeBeginConnectCancellationWindow()` resets the per-dial cancellation gate immediately before the call, and `nativeRequestConnectCancellation()` sets it without taking the session mutex. The patch inserts cancellation checks at ownership boundaries in `nativeConnect`: before parsing, after CFG/account creation, before/after VLan allocation, before session creation, after session reference ownership is established, and after VLan worker startup. At each post-allocation boundary it unwinds only resources already acquired. Once a Session exists, cleanup follows the audited dependency order: `StopSession` → `VLanAndroidFree` (join VLan/IPv6 workers while Session/PacketAdapter remain alive) → `ReleaseSession` → `CiFreeAccount`.
+
+The Kotlin facade already exposes the two JNI declarations and forwards stop requests best-effort; the managed AtomicBoolean remains authoritative if the library is not yet loaded. The lifecycle opens the native cancellation window, then rechecks its managed cancellation flag and restores the JNI signal if stop raced with that opening. The JNI patch is now included in the API24 CI workflow before native compilation.
+
+### Safety boundaries and validation status
+
+This is cooperative cancellation at explicit checkpoints, not asynchronous interruption of arbitrary Cedar/Mayaqua instructions. If stop arrives while a non-interruptible allocation or function call is executing, it is observed only at the next checkpoint. A stop arriving after `nativeConnect` returns is handled by the existing owned-handle teardown path. The JNI cancellation flag is process-global, consistent with this isolated runtime's single Cedar instance; parallel simultaneous native dials are not supported and must remain excluded.
+
+The patcher and workflow changes are committed on the isolated branch. They have not yet been validated by a fresh CI execution or NDK compilation. In particular, the patcher's exact source anchors, C/C++ compiler acceptance of the atomic builtins, cleanup behavior under injected cancellation at each checkpoint, and repeated start/stop cycles remain to be verified. No claim is made that the real server tunnel or packet forwarding now works.
