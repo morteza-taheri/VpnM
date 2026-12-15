@@ -28,7 +28,7 @@ Java_org_softether_android_SeNative_nativeConnect
 	Free(cfg);
 
 	// Android-bridge policy
-	v = VLanAndroidNew(cedar, NULL);
+	v = VLanAndroidNew(cedar, (mac_valid && !random_mac) ? mac : NULL);
 	if (v == NULL)
 	{
 		return 0;
