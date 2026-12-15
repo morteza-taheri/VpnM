@@ -67,9 +67,15 @@ Android's documented contract and framework implementation show that a LocalServ
 
 The listener lifecycle now retains the original LocalSocket as the actual FD owner alongside the LocalServerSocket wrapper. Stop, accept completion, and the runner's finally path retire the exact listener/owner pair. Repeated close attempts are safe because the owning LocalSocket implementation clears its descriptor after closing.
 
+### Additional finding: teardown cleared the live process-thread handle too early
+
+The service's generic teardown cleared mProcessThread and mOpenVPNThread unconditionally, even when a prior stop request had not yet caused the Java process-reader thread to exit. That could defeat the replacement guard: a later start would see no thread reference and might reuse the fixed management pathname while the old runner was still alive.
+
+The teardown now retains the exact thread/runner references while the thread is alive and clears them only after it is no longer executing. A focused unit test covers null, not-yet-started/terminated, and actively running thread states. This complements the replacement guard: a failed stop remains visible to subsequent start attempts instead of being hidden by cleanup.
+
 ### Verification boundary
 
-These changes have passed source-level review and are awaiting the latest Android CI run. No dedicated Android socket race/FD-leak instrumentation test has been added yet. CI success will establish build/test compatibility, not prove kernel-level LocalSocket behavior under adversarial scheduling or prove FD counts return to baseline on device. Device-level repeated start/stop, /proc/<pid>/fd inspection, and socket-path inspection remain required.
+The management FD-owner and live-thread retention changes have passed source-level review. The thread-liveness predicate has a focused JVM unit test; no dedicated Android socket race/FD-leak instrumentation test has been added yet. CI success will establish build/test compatibility, not prove kernel-level LocalSocket behavior under adversarial scheduling or prove FD counts return to baseline on device. Device-level repeated start/stop, /proc/<pid>/fd inspection, and socket-path inspection remain required.
 
 ## Existing lifecycle protections verified in source
 
