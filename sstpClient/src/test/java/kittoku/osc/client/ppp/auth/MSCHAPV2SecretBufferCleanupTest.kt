@@ -17,8 +17,7 @@ class MSCHAPV2SecretBufferCleanupTest {
     }
 
     @Test
-    fun cleanupIsIdempotentAcrossSuccessFailureAndCancellationPaths() {
-        // All terminal paths converge on the same idempotent cleanup primitive.
+    fun clearIsIdempotent() {
         repeat(3) {
             val secrets = MSCHAPV2SecretBuffers()
             secrets.serverChallenge.fill(0x11)
