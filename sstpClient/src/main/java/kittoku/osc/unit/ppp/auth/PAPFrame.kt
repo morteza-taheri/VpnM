@@ -58,17 +58,19 @@ internal class PAPAuthenticateRequest : PAPFrame() {
             if (buffer.remaining() < idLength + 1) {
                 throw ParsingDataUnitException()
             }
-            parsedId = ByteArray(idLength).also { buffer.get(it) }
+            val parsedIdValue = ByteArray(idLength).also { buffer.get(it) }
+            parsedId = parsedIdValue
 
             val passwordLength = buffer.get().toIntAsUByte()
             if (buffer.remaining() != passwordLength) {
                 throw ParsingDataUnitException()
             }
-            parsedPassword = ByteArray(passwordLength).also { buffer.get(it) }
+            val parsedPasswordValue = ByteArray(passwordLength).also { buffer.get(it) }
+            parsedPassword = parsedPasswordValue
 
             // Publish both fields only after the entire PAP payload validates.
-            idFiled = parsedId
-            passwordFiled = parsedPassword
+            idFiled = parsedIdValue
+            passwordFiled = parsedPasswordValue
             parsedId = null
             parsedPassword = null
         } finally {
