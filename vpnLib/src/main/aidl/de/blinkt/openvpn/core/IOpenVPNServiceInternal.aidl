@@ -21,6 +21,9 @@ interface IOpenVPNServiceInternal {
      */
     boolean stopVPN(boolean replaceConnection);
 
+    /** Stops only the logical session identified by expectedOwnerToken. */
+    boolean stopVPNForSession(boolean replaceConnection, String expectedOwnerToken);
+
     void addAllowedExternalApp(String packagename);
 
     boolean isAllowedExternalApp(String packagename);
