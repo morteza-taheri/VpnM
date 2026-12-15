@@ -214,8 +214,8 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                 return false;
             }
             try {
-                // Transfer descriptor ownership only after checking shutdown
-                // under the publication lock.
+                // Create the listener wrapper only after checking shutdown
+                // under the publication lock; the LocalSocket remains the FD owner.
                 // LocalServerSocket(FileDescriptor) does not own or close the
                 // supplied descriptor. Retain the LocalSocket as the real owner
                 // until accept completes or shutdown retires this listener.
@@ -230,8 +230,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         }
     }
     /**
-     * Closes the LocalSocket only while its descriptor has not been transferred
-     * to a LocalServerSocket.
+     * Closes the LocalSocket that owns the descriptor used by the listener wrapper.
      */
     private void closeManagementSocketOwner(LocalSocket expectedSocket) {
         boolean shouldClose;
@@ -299,8 +298,6 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             // close that descriptor itself.
             closeManagementListener(listener, listenerOwner);
 
-            // Closing one of the two sockets also closes the other
-            //mServerSocketOwner.close();
             managmentCommand("version 3\n");
 
             while (true) {
