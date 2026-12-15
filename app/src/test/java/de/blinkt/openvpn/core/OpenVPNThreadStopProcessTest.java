@@ -12,6 +12,7 @@ import java.io.OutputStream;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.FutureTask;
+import java.util.concurrent.TimeUnit;
 
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.assertEquals;
@@ -75,6 +76,41 @@ public class OpenVPNThreadStopProcessTest {
         OpenVPNThread.destroyProcess(process);
 
         assertTrue(process.destroyCalled);
+    }
+
+    @Test
+    public void api26EscalatesToForcedTerminationWhenGracefulStopTimesOut() {
+        TrackingProcess process = new TrackingProcess();
+        process.timedWaitResult = false;
+
+        OpenVPNThread.destroyProcess(process, 26);
+
+        assertTrue(process.destroyCalled);
+        assertTrue(process.timedWaitCalled);
+        assertTrue(process.destroyForciblyCalled);
+    }
+
+    @Test
+    public void api26DoesNotForceKillWhenGracefulStopCompletes() {
+        TrackingProcess process = new TrackingProcess();
+        process.timedWaitResult = true;
+
+        OpenVPNThread.destroyProcess(process, 26);
+
+        assertTrue(process.destroyCalled);
+        assertTrue(process.timedWaitCalled);
+        assertFalse(process.destroyForciblyCalled);
+    }
+
+    @Test
+    public void api24UsesCompatibleBestEffortTerminationOnly() {
+        TrackingProcess process = new TrackingProcess();
+
+        OpenVPNThread.destroyProcess(process, 24);
+
+        assertTrue(process.destroyCalled);
+        assertFalse(process.timedWaitCalled);
+        assertFalse(process.destroyForciblyCalled);
     }
 
     @Test
@@ -154,6 +190,9 @@ public class OpenVPNThreadStopProcessTest {
 
     private static final class TrackingProcess extends Process {
         private boolean destroyCalled;
+        private boolean timedWaitCalled;
+        private boolean destroyForciblyCalled;
+        private boolean timedWaitResult;
 
         @Override
         public OutputStream getOutputStream() {
@@ -173,6 +212,18 @@ public class OpenVPNThreadStopProcessTest {
         @Override
         public int waitFor() {
             return 0;
+        }
+
+        @Override
+        public boolean waitFor(long timeout, TimeUnit unit) {
+            timedWaitCalled = true;
+            return timedWaitResult;
+        }
+
+        @Override
+        public Process destroyForcibly() {
+            destroyForciblyCalled = true;
+            return this;
         }
 
         @Override
