@@ -616,6 +616,14 @@ class SoftEtherVpnService : VpnService() {
             val expectedOwner = intent.getStringExtra(EXTRA_EXPECTED_SESSION_OWNER_TOKEN)
             if (!sessionOwnerPolicy.owns(expectedOwner)) {
                 Log.w(TAG, "Ignoring stale/missing SoftEther disconnect owner")
+                // Do not stop an active service for a stale command. If this Intent
+                // created an otherwise idle service instance, however, retire that
+                // empty instance without touching any session state.
+                if (sessionOwnerPolicy.currentOwner() == null &&
+                    controller == null && connectionJob == null && !tunOwnership.isHeld()
+                ) {
+                    stopSelf(startId)
+                }
                 return START_NOT_STICKY
             }
         }
@@ -623,6 +631,11 @@ class SoftEtherVpnService : VpnService() {
             intent.getStringExtra(EXTRA_SESSION_OWNER_TOKEN).isNullOrBlank()
         ) {
             Log.e(TAG, "Rejecting SoftEther connect without a session owner token")
+            if (sessionOwnerPolicy.currentOwner() == null &&
+                controller == null && connectionJob == null && !tunOwnership.isHeld()
+            ) {
+                stopSelf(startId)
+            }
             return START_NOT_STICKY
         }
 
