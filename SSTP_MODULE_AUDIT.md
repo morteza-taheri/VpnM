@@ -784,7 +784,7 @@ No deterministic source defect was found in the reviewed teardown ordering that 
 
 ## Eighth-pass deterministic parser mutation tests (2026-12-15)
 
-- Added dependency-free, seeded mutation smoke-fuzz tests for PPP LCP DATA frames and SSTP ECHO control packets. Each suite runs 12,000 mutations of a structurally valid seed plus 8,000 arbitrary inputs up to 256 bytes.
+- Added dependency-free, seeded mutation smoke-fuzz tests for PPP LCP DATA frames and SSTP ECHO control packets. Each parser receives 12,000 mutations of a structurally valid seed plus 8,000 arbitrary inputs up to 256 bytes. Both suites are kept in the same test source so the CI run exercises them together.
 - The tests accept the parser's typed ParsingDataUnitException as a normal malformed-peer rejection, while allowing any other unchecked exception to fail the test. They also assert the parser never leaves the ByteBuffer position outside its active limit.
 - These tests improve repeatable boundary exploration and catch regressions in basic length/header handling. They are not coverage-guided fuzzing, do not exercise every PPP/authentication parser, and do not prove absence of hangs or memory exhaustion. A dedicated Jazzer/libFuzzer-style campaign and coalesced-frame corpus remain future work.
 - CI must complete against the final code HEAD before this test addition is marked validated. No live server or Android device result is implied.
