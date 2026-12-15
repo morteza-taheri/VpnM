@@ -1,0 +1,95 @@
+#!/usr/bin/env python3
+"""Host regression tests for the official JNI connect-cancellation patch."""
+from __future__ import annotations
+
+import importlib.util
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+PATCH = ROOT / "patches" / "apply_android_connect_cancellation.py"
+SPEC = importlib.util.spec_from_file_location("connect_cancel_patch", PATCH)
+MODULE = importlib.util.module_from_spec(SPEC)
+assert SPEC and SPEC.loader
+SPEC.loader.exec_module(MODULE)
+
+
+FIXTURE = r"""static CEDAR *cedar = NULL;
+JNIEXPORT jlong JNICALL
+Java_org_softether_android_SeNative_nativeConnect
+{
+	if (cedar == NULL || cfg_j == NULL)
+	{
+		return 0;
+	}
+
+	{
+	}
+	Free(cfg);
+
+	// Android-bridge policy
+	v = VLanAndroidNew(cedar, NULL);
+	if (v == NULL)
+	{
+		return 0;
+	}
+
+	{
+		char macstr[32];
+
+		MacToStr(macstr, sizeof(macstr), v->MacAddress);
+	}
+
+	s = NewClientSessionEx(cedar, &option, &auth, VLanAndroidGetPacketAdapter(v), acc);
+
+	if (s == NULL)
+	{
+		return 0;
+	}
+
+	// The account-ownership reference of the desktop connection protocol:
+	// NewSessionX only stores the account pointer, and ClientThread releases
+	// the account-owned session reference when the session halts. Taking it
+	// here keeps the reference balance so that the disconnect-side
+	// ReleaseSession is the last one (double-free otherwise).
+	AddRef(s->ref);
+
+	if (!VLanAndroidStart(v))
+	{
+		return 0;
+	}
+
+	pthread_mutex_lock(&g_lock);
+	g_v = v;
+	pthread_mutex_unlock(&g_lock);
+
+	return (jlong)v;
+}"""
+
+
+class NativeConnectCancellationPatchTest(unittest.TestCase):
+    def test_adds_lock_free_jni_signal_and_multiple_safe_checks(self):
+        patched = MODULE.patch_source(FIXTURE)
+        self.assertIn("__atomic_store_n(&g_connect_cancelled, 1, __ATOMIC_RELEASE)", patched)
+        self.assertIn("__atomic_store_n(&g_connect_cancelled, 0, __ATOMIC_RELEASE)", patched)
+        self.assertIn("Java_org_softether_android_SeNative_nativeRequestConnectCancellation", patched)
+        self.assertGreaterEqual(patched.count("SeConnectCancelled()"), 7)
+
+    def test_partial_vlan_and_session_objects_are_unwound_in_dependency_order(self):
+        patched = MODULE.patch_source(FIXTURE)
+        session_cleanup = patched.index("StopSession(s);", patched.index("AddRef(s->ref)"))
+        vlan_free = patched.index("VLanAndroidFree(v);", session_cleanup)
+        session_release = patched.index("ReleaseSession(s);", vlan_free)
+        account_free = patched.index("CiFreeAccount(acc);", session_release)
+        self.assertLess(session_cleanup, vlan_free)
+        self.assertLess(vlan_free, session_release)
+        self.assertLess(session_release, account_free)
+        self.assertNotIn("v->Account = NULL;\n\t\treturn 0;\n\t}\n\n\tpthread_mutex_lock", patched)
+
+    def test_patch_fails_closed_if_upstream_anchor_changes(self):
+        with self.assertRaises(RuntimeError):
+            MODULE.patch_source("static CEDAR *cedar = NULL;")
+
+
+if __name__ == "__main__":
+    unittest.main()
