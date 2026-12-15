@@ -1562,6 +1562,41 @@ enum class AttemptOutcome {
     internal fun startNetworkRetryIfCurrentForTests(expectedEpoch: Int): Boolean =
         startNetworkRetryIfCurrent(expectedEpoch)
 
+    /**
+     * Atomically publish a delayed recovery run with the same lock/epoch
+     * ownership used by user stop. The final validation and start must not be
+     * split across a check followed by start(), or a stop can win between them
+     * and the old recovery can resurrect the session.
+     */
+    private suspend fun startRecoveryIfCurrent(
+        expectedEpoch: Int,
+        additionalGuard: () -> Boolean = { true },
+        prepare: () -> Unit,
+    ): Boolean {
+        val self = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
+        return synchronized(transitionLock) {
+            if (
+                sessionEpoch.get() != expectedEpoch ||
+                isRunning ||
+                !autoReconnectEnabled() ||
+                !isNetworkAvailable() ||
+                !additionalGuard()
+            ) {
+                false
+            } else {
+                if (recoveryJob === self) recoveryJob = null
+                prepare()
+                startLocked()
+                true
+            }
+        }
+    }
+
+    /** Test seam for stale recovery admission. */
+    @androidx.annotation.VisibleForTesting
+    internal suspend fun startRecoveryIfCurrentForTests(expectedEpoch: Int): Boolean =
+        startRecoveryIfCurrent(expectedEpoch, prepare = {})
+
     private fun scheduleNetworkRetry(expectedEpoch: Int = sessionEpoch.get()) {
         if (sessionEpoch.get() != expectedEpoch) {
             adapter.log("[AUTO] Session ended before network retry could be armed")
@@ -1889,38 +1924,42 @@ enum class AttemptOutcome {
         // Keep the dropped server first while its other enabled protocols
         // still have reconnect allowance. Exhausted protocols are filtered
         // individually in runAutoMode; skip the server only when none remain.
-        // Do not rotate away merely because the session-wide backoff advanced:
-        // this recovery cycle must continue through this server's enabled
-        // protocols in user priority order. A protocol is skipped only after
-        // its own configured reconnect allowance is consumed.
         val rotateAway = false
         val tail = remaining.filterNot { serverKey(it) == droppedKey }
-        // BLOCK v1.0.86 — an exhausted session must not become a dead end.
-        //
-        // When the tail is empty every candidate has already been visited this
-        // session, so the override below would name only the dropped server,
-        // fail once, and end in ERROR_NO_SERVER — a permanent stop the user
-        // never asked for. Clearing the tried-set starts a genuinely new cycle.
+        // When the tail is empty, start a fresh candidate cycle.
         val exhausted = tail.isEmpty()
         if (exhausted) {
             adapter.log(
                 "[AUTO] Session candidates exhausted; starting a new cycle after reconnect",
             )
-            sessionTriedKeys.clear()
         }
-        overrideServers = when {
-            exhausted -> null
-            droppedServer == null -> remaining
-            rotateAway -> tail + listOf(droppedServer)
-            else -> listOf(droppedServer) + tail
+        val admitted = startRecoveryIfCurrent(
+            expectedEpoch = epoch,
+            additionalGuard = { !isConnectingToAnotherServer(droppedServer) },
+        ) {
+            if (exhausted) sessionTriedKeys.clear()
+            overrideServers = when {
+                exhausted -> null
+                droppedServer == null -> remaining
+                rotateAway -> tail + listOf(droppedServer)
+                else -> listOf(droppedServer) + tail
+            }
+            // Keep the dropped server first so its remaining enabled protocols
+            // get their turn before the normal tail.
+            pendingReconnectServer = if (rotateAway) null else droppedServer
+            runOrigin = ConnectionOrigin.AUTO_RECONNECT
         }
-        // Even when the current candidate tail is exhausted and a fresh
-        // catalogue cycle is started, keep the dropped server as the first
-        // recovery target so its remaining enabled protocols get their turn.
-        pendingReconnectServer = if (rotateAway) null else droppedServer
-        runOrigin = ConnectionOrigin.AUTO_RECONNECT
-        detachSelfFromRecoverySlot()
-        start()
+        if (!admitted) {
+            when {
+                epoch != sessionEpoch.get() -> adapter.log("[AUTO] Recovery admission rejected: session ended")
+                !autoReconnectEnabled() -> adapter.log("[AUTO] Recovery admission rejected: Auto-Reconnect disabled")
+                !isNetworkAvailable() -> {
+                    adapter.log("[AUTO] Recovery admission deferred: network unavailable")
+                    scheduleNetworkRetry(epoch)
+                }
+                else -> adapter.log("[AUTO] Recovery admission rejected: another run or connection owns the transition")
+            }
+        }
     }
 
     /**
@@ -4188,14 +4227,25 @@ enum class AttemptOutcome {
                     scheduleNetworkRetry(epoch)
                     return@launch
                 }
-                // A new cycle: nothing is "already tried" any more.
-                sessionTriedKeys.clear()
-                resumeFromServerKey = null
-                overrideServers = null
-                pendingReconnectServer = null
-                runOrigin = ConnectionOrigin.AUTO_RECONNECT
-                detachSelfFromRecoverySlot()
-                start()
+                val admitted = startRecoveryIfCurrent(epoch) {
+                    // A new cycle: nothing is "already tried" any more.
+                    sessionTriedKeys.clear()
+                    resumeFromServerKey = null
+                    overrideServers = null
+                    pendingReconnectServer = null
+                    runOrigin = ConnectionOrigin.AUTO_RECONNECT
+                }
+                if (!admitted) {
+                    when {
+                        epoch != sessionEpoch.get() -> adapter.log("[AUTO] Fresh-cycle admission rejected: session ended")
+                        !autoReconnectEnabled() -> adapter.log("[AUTO] Fresh-cycle admission rejected: Auto-Reconnect disabled")
+                        !isNetworkAvailable() -> {
+                            adapter.log("[AUTO] Fresh-cycle admission deferred: network unavailable")
+                            scheduleNetworkRetry(epoch)
+                        }
+                        else -> adapter.log("[AUTO] Fresh-cycle admission rejected: another run owns the transition")
+                    }
+                }
             }
         }
     }
