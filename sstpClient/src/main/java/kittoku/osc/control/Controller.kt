@@ -346,44 +346,43 @@ internal class Controller(
                 return@synchronized destructionJob
             }
 
-            // Publish the job before it can execute. Without LAZY + killLock, a
-            // second kill() could observe the mutex as locked in the small window
-            // between tryLock() and assignment, receive null, and let onDestroy()
-            // cancel the very scope needed by the first cleanup coroutine.
+            // Publish a lazy job before it can execute. Completion cleanup is attached
+            // separately below so it also runs if the parent scope is cancelled before
+            // this lazy coroutine gets its first dispatch (a body-level finally would
+            // never execute in that case).
             lateinit var cleanupJob: Job
             cleanupJob = bridge.service.scope.launch(start = CoroutineStart.LAZY) {
-                try {
-                    Log.d("SSTPController", "kill(): Launching cleanup job")
-                    observer?.close()
+                Log.d("SSTPController", "kill(): Launching cleanup job")
+                observer?.close()
 
-                    jobMain?.cancel()
-                    Log.d("SSTPController", "kill(): jobMain cancelled")
-                    cancelClients()
+                jobMain?.cancel()
+                Log.d("SSTPController", "kill(): jobMain cancelled")
+                cancelClients()
 
-                    cleanup?.invoke()
-                    Log.d("SSTPController", "kill(): cleanup invoked")
+                cleanup?.invoke()
+                Log.d("SSTPController", "kill(): cleanup invoked")
 
-                    closeTerminals()
+                closeTerminals()
 
-                    if (isReconnectionRequested && isReconnectionAvailable) {
-                        Log.d("SSTPController", "kill(): Triggering reconnection")
-                        bridge.service.launchJobReconnect()
-                    } else {
-                        Log.d("SSTPController", "kill(): Closing service bridge")
-                        // BLOCK v1.0.78: only the CURRENT session may stop the service.
-                        bridge.service.closeIfCurrent(generation)
-                    }
-                } finally {
-                    // Clear the published job before unlocking the mutex. Both
-                    // operations share killLock so no caller can observe a locked
-                    // mutex paired with a null/stale destructionJob.
-                    synchronized(killLock) {
-                        if (destructionJob === cleanupJob) destructionJob = null
-                        runCatching { mutex.unlock() }
-                    }
+                if (isReconnectionRequested && isReconnectionAvailable) {
+                    Log.d("SSTPController", "kill(): Triggering reconnection")
+                    bridge.service.launchJobReconnect()
+                } else {
+                    Log.d("SSTPController", "kill(): Closing service bridge")
+                    // BLOCK v1.0.78: only the CURRENT session may stop the service.
+                    bridge.service.closeIfCurrent(generation)
                 }
             }
             destructionJob = cleanupJob
+            cleanupJob.invokeOnCompletion {
+                // Completion handlers run even when a lazy child is cancelled before
+                // its body starts. Keep job publication and mutex release under the
+                // same monitor so a concurrent kill() cannot observe stale state.
+                synchronized(killLock) {
+                    if (destructionJob === cleanupJob) destructionJob = null
+                    runCatching { mutex.unlock() }
+                }
+            }
             cleanupJob.start()
             cleanupJob
         }
