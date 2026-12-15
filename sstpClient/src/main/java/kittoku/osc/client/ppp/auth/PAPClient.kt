@@ -47,12 +47,23 @@ internal class PAPClient(private val bridge: SharedBridge) {
     }
 
     private suspend fun sendPAPRequest(id: Byte) {
-        PAPAuthenticateRequest().also {
+        val usernameBytes = bridge.HOME_USERNAME.toByteArray(Charsets.US_ASCII)
+        val passwordBytes = bridge.HOME_PASSWORD.toByteArray(Charsets.US_ASCII)
+        val request = PAPAuthenticateRequest().also {
             it.id = id
-            it.idFiled = bridge.HOME_USERNAME.toByteArray(Charsets.US_ASCII)
-            it.passwordFiled = bridge.HOME_PASSWORD.toByteArray(Charsets.US_ASCII)
+            it.idFiled = usernameBytes
+            it.passwordFiled = passwordBytes
+        }
 
-            bridge.sslTerminal!!.send(it.toByteBuffer())
+        try {
+            bridge.sslTerminal!!.send(request.toByteBuffer())
+        } finally {
+            // The serialized packet has been handed to the TLS terminal. Erase
+            // the application-owned credential arrays and frame references.
+            usernameBytes.fill(0)
+            passwordBytes.fill(0)
+            request.idFiled = ByteArray(0)
+            request.passwordFiled = ByteArray(0)
         }
     }
 
