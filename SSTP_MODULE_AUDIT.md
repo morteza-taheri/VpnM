@@ -812,3 +812,15 @@ The settings validator previously accepted every configured PPP MTU in the gener
 **Regression coverage:** `IPPacketValidationTest` checks the mandatory 1500-byte floor when the configured MRU is lower, one byte over that floor, a larger negotiated MRU, an undersized frame, and an invalid negative MRU.
 
 **Validation status:** source and test changes are committed. The current Android CI result must be checked against the final branch tree; a prior run on an earlier commit does not verify this addition.
+
+## Eleventh-pass MS-CHAPv2 authenticator comparison hardening (2026-12-15)
+
+### Fixed: valid authenticator proof was compared with early-exit byte-by-byte logic
+
+`isValidMSCHAPV2SuccessMessage` previously compared the 40 hexadecimal characters of the RFC 2759 `S=` authenticator response and returned on the first mismatch. For syntactically valid proof values, this exposed comparison progress through the function's timing behavior.
+
+**Change:** validate and decode the fixed-size hexadecimal proof, then compare the resulting 20-byte values with `MessageDigest.isEqual`. The response prefix, proof length, hexadecimal syntax and optional RFC ` M=` suffix remain separately validated. This makes the proof-byte comparison constant-time after successful syntax validation; it does not claim that the entire parser or method is constant-time for malformed inputs.
+
+**Regression coverage:** extended `MSCHAPV2SuccessMessageValidationTest` for mixed-case hexadecimal acceptance and non-hexadecimal rejection. Existing RFC 2759 section 9 known-answer vector remains unchanged.
+
+**Validation status:** source and regression test committed. CI for this new commit is required; the previously successful run does not include this hardening. Physical device and real SSTP server authentication remain separate acceptance gates.
