@@ -472,3 +472,14 @@ Commits:
 - `f595154ac43cd69ec117d6ab55dacb293465240b`
 
 CI is pending for these changes. Physical-device validation remains outstanding.
+
+
+### SSTP: teardown-job publication race
+
+The SSTP controller's `kill()` acquired its mutex and only then assigned the coroutine returned by `scope.launch` to `destructionJob`. A concurrent caller in that narrow interval could fail `tryLock()`, observe `destructionJob == null`, and return no completion job. In particular, `SstpVpnService.onDestroy()` could then cancel the scope while the first teardown coroutine was still being created.
+
+The job is now created lazily and published under a dedicated `killLock` before it is started. Completion clears the matching published job and unlocks the mutex under the same lock, preventing callers from observing an inconsistent locked-mutex/null-job state.
+
+Commit: `38482b062657838782eb83e8af03948778dbfeef`.
+
+CI for this and the preceding OpenVPN/SoftEther lifecycle changes is pending. Physical-device validation remains outstanding.
