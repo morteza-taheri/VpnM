@@ -227,6 +227,24 @@ class AutoModeEndToEndTest {
      * user-configured Auto Mode timeout setting.
      */
     @Test
+    fun fastPathStartsTimeoutAfterLocalStateAndWatcherPreparation() {
+        val controllerSource = java.io.File(
+            "src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt",
+        )
+        assertTrue("AutoModeController.kt must be readable from the app module test CWD", controllerSource.exists())
+        val source = controllerSource.readText()
+        val fastPath = source.indexOf("// BLOCK v1.0.75 (C3/D-5)")
+        val connectingState = source.indexOf("setState(", fastPath)
+        val watcherArm = source.indexOf("adapter.armTunnelWatch(fastProtocol)", connectingState)
+        val dialStart = source.indexOf("val fastStartedAt = System.currentTimeMillis()", watcherArm)
+        val deadline = source.indexOf("val fastDeadlineMs = fastStartedAt", dialStart)
+
+        assertTrue("fast-path Connecting state must precede watcher arming", fastPath >= 0 && connectingState > fastPath && watcherArm > connectingState)
+        assertTrue("fast-path attempt clock must start after watcher arming", dialStart > watcherArm)
+        assertTrue("fast-path deadline must derive from the actual dial start", deadline > dialStart)
+    }
+
+    @Test
     fun connectSoftEtherPlumbsAttemptTimeoutMs() {
         val adapterSource = java.io.File(
             "src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt",
