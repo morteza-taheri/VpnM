@@ -233,7 +233,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         val network = selectedNetwork.get() ?: return false
         return try {
             ParcelFileDescriptor.fromFd(fd).use { socket ->
-                protect(socket.fileDescriptor) && network.bindSocket(socket.fileDescriptor)
+                protect(socket.fd) && network.bindSocket(socket.fileDescriptor)
             }
         } catch (failure: Throwable) {
             Log.w(TAG, "Could not protect/bind native socket to physical network", failure)
