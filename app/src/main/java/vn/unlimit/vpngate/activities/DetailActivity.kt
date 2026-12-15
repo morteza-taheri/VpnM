@@ -1310,6 +1310,7 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
         try {
             if (resultCode == RESULT_OK) {
                 if (requestCode == START_VPN_PROFILE) {
+                    openVpnSessionOwnerToken = null
                     openVpnSessionOwnerToken =
                         VPNLaunchHelper.startOpenVpnWithOwner(vpnProfile, baseContext, null, true)
                 }
