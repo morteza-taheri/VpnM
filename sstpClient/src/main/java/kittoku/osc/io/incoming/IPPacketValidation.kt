@@ -4,6 +4,11 @@ import kittoku.osc.unit.ppp.PPP_PROTOCOL_IP
 import kittoku.osc.unit.ppp.PPP_PROTOCOL_IPv6
 import java.nio.ByteBuffer
 
+/** The SSTP/PPP DATA prefix is eight bytes; the remainder is the PPP Information field. */
+internal fun isWithinNegotiatedPppMru(frameSize: Int, negotiatedMru: Int): Boolean =
+    frameSize >= MIN_DATA_PACKET_SIZE && negotiatedMru >= 0 &&
+        frameSize - MIN_DATA_PACKET_SIZE <= negotiatedMru
+
 /**
  * Validates the IP packet carried after the 8-byte SSTP/PPP DATA prefix.
  * The supplied buffer is already limited to the current SSTP frame.
