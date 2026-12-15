@@ -418,15 +418,29 @@ class SstpVpnService : VpnService() {
                 currentConnectedIp = ""
                 notifyTrafficListeners(SstpTrafficSnapshot.EMPTY)
 
-                if (teardownJob == null) {
-                    clearSessionOwnerIfCurrent(expectedOwner)
-                    closeIfCurrent(generation)
-                } else {
-                    teardownJob.invokeOnCompletion {
-                        if (sessionGeneration.get() == generation) {
-                            clearSessionOwnerIfCurrent(expectedOwner)
-                            closeIfCurrent(generation)
+                when {
+                    stoppingController == null -> {
+                        // Process/service recreation: there is no controller left
+                        // in this process, so the restored owner can be retired.
+                        clearSessionOwnerIfCurrent(expectedOwner)
+                        closeIfCurrent(generation)
+                    }
+                    teardownJob != null -> {
+                        teardownJob.invokeOnCompletion {
+                            // Controller.kill() also calls closeIfCurrent; this
+                            // callback covers the case where it returned a job
+                            // already completed or handed off by another caller.
+                            if (sessionGeneration.get() == generation) {
+                                clearSessionOwnerIfCurrent(expectedOwner)
+                                closeIfCurrent(generation)
+                            }
                         }
+                    }
+                    else -> {
+                        // kill() returned no job because another cleanup currently
+                        // owns its mutex. Keep the token until that cleanup calls
+                        // closeIfCurrent; clearing here would claim teardown success.
+                        Log.d("SstpVpnService", "SSTP teardown already in progress; retaining owner")
                     }
                 }
                 Service.START_NOT_STICKY
