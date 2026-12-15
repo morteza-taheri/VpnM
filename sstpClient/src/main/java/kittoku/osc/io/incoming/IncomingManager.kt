@@ -217,6 +217,17 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
                             return@launch
                         }
 
+                        // LCP MRU is the maximum PPP Information-field size we
+                        // agreed to receive. The eight-byte SSTP/PPP prefix is
+                        // outside that field; reject oversized DATA before any
+                        // parser or TUN write can consume it.
+                        if (!isWithinNegotiatedPppMru(size, bridge.currentMRU)) {
+                            bridge.controlMailbox.send(
+                                ControlMessage(Where.INCOMING, Result.ERR_INVALID_PACKET_SIZE)
+                            )
+                            return@launch
+                        }
+
                         if (buffer.probeShort(4) != PPP_HDLC_HEADER) {
                             bridge.controlMailbox.send(
                                 ControlMessage(Where.SSTP_DATA, Result.ERR_UNKNOWN_TYPE)
