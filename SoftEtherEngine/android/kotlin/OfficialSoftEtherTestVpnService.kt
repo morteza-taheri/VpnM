@@ -361,7 +361,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
 
         // Do not interrupt/shutdown the executor on timeout: the queued teardown
         // must still run after a blocking nativeConnect/start operation returns.
-        if (teardown?.isDone == true) io.shutdown()
+        io.shutdown()
         super.onDestroy()
     }
 
