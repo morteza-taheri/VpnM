@@ -200,15 +200,19 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
 
     protected suspend fun sendResponse(response: EAPResponse) {
         val bytes = response.toByteBuffer().array()
-        responseCache.storeResponse(bytes)
-        if (response.id == outstandingRequestIdentifier) {
-            lastResponseIdentifier = response.id
-            outstandingRequestIdentifier = null
+        try {
+            responseCache.storeResponse(bytes)
+            if (response.id == outstandingRequestIdentifier) {
+                lastResponseIdentifier = response.id
+                outstandingRequestIdentifier = null
+            }
+            // Identity (1) and Notification (2) are pre-method exchanges.
+            // Nak remains legal until the first authentication-method response (type >= 4).
+            if (isEapAuthenticationMethodResponse(response.type)) hasSentMethodResponse = true
+            bridge.sslTerminal!!.send(ByteBuffer.wrap(bytes.copyOf()))
+        } finally {
+            bytes.fill(0)
         }
-        // Identity (1) and Notification (2) are pre-method exchanges.
-        // Nak remains legal until the first authentication-method response (type >= 4).
-        if (isEapAuthenticationMethodResponse(response.type)) hasSentMethodResponse = true
-        bridge.sslTerminal!!.send(ByteBuffer.wrap(bytes.copyOf()))
     }
 
     private suspend fun sendIdentity(serverIdentity: EAPRequest) {
