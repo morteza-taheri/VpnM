@@ -74,9 +74,13 @@ class TunTerminal(
     /**
      * Stop TUN terminal
      */
+    @Synchronized
     fun stop() {
         if (!isRunning.getAndSet(false)) return
 
+        // Shares the monitor with packet callbacks and write(). Once stop()
+        // returns, no in-flight packet can still be entering native send() and
+        // no receive-loop callback can start against a handle being destroyed.
         Log.d(TAG, "Stopping TUN terminal")
 
         try {
@@ -143,7 +147,14 @@ class TunTerminal(
                 when {
                     length > 0 -> {
                         // Got a packet â€” pass the slice directly, no copy
-                        onPacketReceived?.invoke(buffer, 0, length)
+                        // Serialize callback admission with stop() and write():
+                        // stop either waits for this native send to finish, or
+                        // wins first and causes this already-read packet to drop.
+                        synchronized(this@TunTerminal) {
+                            if (isRunning.get()) {
+                                onPacketReceived?.invoke(buffer, 0, length)
+                            }
+                        }
                     }
                     length < 0 -> {
                         // EOF - connection closed
