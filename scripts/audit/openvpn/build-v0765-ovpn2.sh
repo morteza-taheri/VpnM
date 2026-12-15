@@ -343,5 +343,19 @@ PY
     rm -rf "$TMP_COMPARE"
 done
 
+# Fail closed if any ABI's MinSizeRel evidence is missing. This also prevents
+# a successful CI status from masking a partially executed probe matrix.
+{
+    echo "MinSizeRel ABI matrix"
+    for ABI in arm64-v8a armeabi-v7a x86 x86_64; do
+        REPORT="$OUT/size-probe/$ABI/size-probe-report.txt"
+        [[ -s "$REPORT" ]] || die "MinSizeRel report missing for $ABI."
+        grep -q "^Compile_database_entries_with_Os=.*" "$REPORT" || die "Missing -Os verification for $ABI."
+        grep -q "^Dynamic_symbols=IDENTICAL$" "$REPORT" || die "Dynamic symbol identity failed for $ABI."
+        grep -q "^ELF_header_and_dependencies=IDENTICAL$" "$REPORT" || die "ELF identity/dependency check failed for $ABI."
+        echo "$ABI: PASS"
+    done
+} > "$OUT/size-probe/matrix-summary.txt"
+
 echo "PASS: isolated OpenVPN 2 Release and MinSizeRel outputs created for four ABIs under $OUT"
 echo "No production jniLibs directory was modified."
