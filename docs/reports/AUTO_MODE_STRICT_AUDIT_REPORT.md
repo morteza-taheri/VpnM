@@ -526,7 +526,8 @@ For the reflection-loaded OpenVPN 3 backend, whose implementation is absent from
 
 Commits:
 - `8869956139c44fe844eeee15afd768a4657abcde`
-- `850b44cbaf68426b08f82460e85088e7c8344bf7`
+- `46bfa609722aaf747859ac631be231dc65e9dd76`
+- `348d49141bfaba78bbef46fbf2323f212feb5f00`
 
 CI is pending for these source changes. This is source-level lifecycle correction only; no physical-device test has been run.
 
@@ -540,3 +541,8 @@ Cleanup is now attached with `Job.invokeOnCompletion` after publishing the job a
 Commit: `eff70d3f3d69eaac13c00520613747f2688cfb6c`.
 
 CI is pending for the latest OpenVPN and SSTP source changes.
+
+
+The same direct-process fallback is also used when replacing an older OpenVPN 2 session: `forceStopOpenVpnProcess()` now destroys the subprocess before interrupting its Java reader thread. This matters because interrupting a thread blocked in `BufferedReader.readLine()` alone does not reliably terminate the child process. The service stores the active runner in a volatile field so replacement, stop, and service-destruction paths observe the same runner reference.
+
+The stop helper was verified at the outer service-class level (not inside the anonymous Binder stub); the Binder stub continues to delegate to the public owner-scoped service method.
