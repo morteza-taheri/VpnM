@@ -928,3 +928,20 @@ A follow-up review of the RFC 2759 helper functions found that the full SHA-1 ou
 **Limitations:** the final challenge hash, authenticator response and master key remain caller-owned outputs by design. Java cryptographic provider internals and immutable credential strings remain outside reliable application-level wiping.
 
 **Validation status:** source change committed; branch-head CI must complete before this pass is considered CI-verified. RFC known-answer tests must remain green. No live-server or physical-device interoperability result is implied.
+
+
+## Twentieth-pass PPP Configure-Nak/Reject correlation (2026-12-15)
+
+### Hardened: peer responses must correspond to the outstanding Configure-Request
+
+The generic PPP Configure state machine already correlated ACK/NAK/Reject identifiers and required Configure-Ack option bytes to exactly match the outstanding request. The follow-up review found that NAK and Reject payloads were not yet checked against the options actually sent by this client. A peer could therefore cause an unrequested known option to be adopted/rejected or trigger a needless renegotiation.
+
+**Change:**
+- Configure-Nak is accepted only when it is non-empty, structurally well-formed, and every returned option type was present in the outstanding request. NAK values may differ, as required for suggestions.
+- Configure-Reject is accepted only when it is non-empty, structurally well-formed, and every returned option is byte-for-byte identical to an option in the outstanding request.
+- Invalid, empty, unrequested, or altered Reject options are ignored without consuming another request-budget slot.
+- Added focused tests for accepted subsets, unrequested options, malformed lengths, empty responses, and exact Reject echo semantics.
+
+**Scope:** this is generic Configure response correlation used by IPCP and IPv6CP (and other ConfigClient users). It does not replace full RFC state-machine interoperability testing against diverse PPP peers.
+
+**Validation status:** source and unit tests committed; latest branch-head CI must complete before this pass is marked CI-verified.
