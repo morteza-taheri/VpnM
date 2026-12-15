@@ -55,6 +55,12 @@ The management listener was previously bound into `mServerSocketLocal` and only 
 
 A follow-up source review found that the accept runner closed the shared mServerSocket field after accept(). Concurrent stop clears that field before closing the captured listener, so the runner could dereference null. The runner now closes the exact listener reference captured before accept().
 
+### Additional finding: replacement could reuse the management pathname before the old runner exited
+
+The management socket uses a fixed filesystem pathname under the app cache directory. Android's filesystem-namespace bind helper unlinks an existing pathname before binding the new socket. This removes stale filesystem entries, but it also means the pathname itself is not a session identity: if an old native runner survives the bounded stop/join window, it could attempt to connect after the replacement listener has rebound the same path.
+
+The service now checks the previous process thread after the stop/join attempt and refuses to create a replacement management listener/process while that thread is still alive. This is a fail-closed guard, not a claim that the old process was successfully terminated. On API 24–25, where forced process termination is unavailable through the supported public API, the service may therefore decline a replacement rather than risk cross-session attachment.
+
 ### Additional finding: LocalServerSocket(FileDescriptor) does not own the descriptor
 
 Android's documented contract and framework implementation show that a LocalServerSocket constructed from an existing FileDescriptor does not manage or close that descriptor; its close() is not sufficient to release the underlying FD. The original code nulled the LocalSocket owner after wrapping its descriptor, losing the only object responsible for closing it.
