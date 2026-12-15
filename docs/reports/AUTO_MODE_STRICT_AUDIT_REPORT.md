@@ -3,7 +3,7 @@
 - Repository: `morteza-taheri/VpnM`
 - Audit branch: `audit/auto-mode-strict-audit`
 - Baseline: `edae9b9472c39d46c07a843f656eb69a1072def8` (`main`, 2026-12-11)
-- Status: IN PROGRESS — static source review; no runtime/device acceptance claimed.
+- Status: IN PROGRESS — initial static review and first remediation committed; broader audit and CI validation remain open.
 - Production branch: untouched.
 
 ## Scope
@@ -53,7 +53,33 @@ Review the Auto Mode state machine, Android connection adapter, candidate/protoc
 
 - Branch creation: complete.
 - Static review: in progress.
-- Code changes: not yet made.
-- Automated tests: not yet run on this branch.
+- Code changes: first remediation committed in `a2ad96dc760b8157e457a0d2b1453098fde51a9c`.
+- Regression guard committed in `3563ce4de3ddb9a0ff9a382a5470e1ead30dc6b7`.
+- Android CI for the latest commit: queued/pending at time of this report; the prior run was cancelled when the follow-up commit arrived.
+- Automated tests: not yet confirmed passing.
 - Physical device tests: not run.
 - No claim of production readiness or merge approval.
+
+## First remediation
+
+Commit `a2ad96dc760b8157e457a0d2b1453098fde51a9c`:
+- Invalid/missing candidate payload now throws an explicit local-data exception.
+- SoftEther now rejects missing hostname/IP explicitly instead of returning silently.
+- OpenVPN profile parsing/configuration/launch exceptions are logged and rethrown. The controller's existing exception path records a neutral local failure, performs non-cancellable teardown, and advances to the next protocol without charging the endpoint.
+
+Commit `3563ce4de3ddb9a0ff9a382a5470e1ead30dc6b7`:
+- Added a source-contract regression test for all three failure-propagation requirements.
+- This source-contract test is a regression guard, not a substitute for Android adapter integration tests. Follow-up work must add tests with controllable launch/service boundaries where feasible.
+
+## Remaining high-risk audit areas
+
+- Race analysis for stop vs. connect completion, skip vs. reconnect, and duplicate tunnel-loss callbacks.
+- Ensure all coroutine jobs are owned/cancelled and no callback from an old attempt can mutate a new attempt.
+- Validate physical-network detection during VPN handover and Doze; distinguish physical internet loss from VPN transport.
+- Verify timeout accounting across connect setup, tunnel wait, native-slot wait, and teardown; no unbounded cumulative wait.
+- Verify every protocol eligibility predicate matches the exact adapter dial requirements.
+- Audit liveness probe false positives/negatives and the multi-connection ramp-up grace.
+- Audit history/quarantine semantics so local errors, user cancellation, permission refusal, and network loss never punish servers.
+- Audit ranking determinism, identity/deduplication and large-list behavior.
+- Inspect ViewModel/UI state transitions and process/service recreation.
+- Execute the complete CI suite, then Android instrumentation and real-server/device acceptance. CI green alone is not device proof.
