@@ -546,3 +546,43 @@ CI is pending for the latest OpenVPN and SSTP source changes.
 The same direct-process fallback is also used when replacing an older OpenVPN 2 session: `forceStopOpenVpnProcess()` now destroys the subprocess before interrupting its Java reader thread. This matters because interrupting a thread blocked in `BufferedReader.readLine()` alone does not reliably terminate the child process. The service stores the active runner in a volatile field so replacement, stop, and service-destruction paths observe the same runner reference.
 
 The stop helper was verified at the outer service-class level (not inside the anonymous Binder stub); the Binder stub continues to delegate to the public owner-scoped service method.
+
+
+## AM-015 — latest-HEAD CI revalidation and lifecycle follow-up (2026-12-15)
+
+### CI result
+
+The consolidated source head `515fcd24b07d327c691713861a96756e5b82649d` was validated by Android CI run `49577463079` (run #2498): **completed / success**. The `build-pro` job passed unit tests, split-routing and SoftEther unit tests, app and SoftEther instrumentation-test compilation, and Pro Debug, ARM64 Debug, Pro Release, and signed ARM64 Release APK builds. Optional release-publishing/AAB steps were skipped by workflow conditions; they are not failures.
+
+This run validates the code at the stated SHA. The report-only commit that records this result will naturally require a new documentation-head CI run if the workflow triggers on every push.
+
+### OpenVPN 2 process-stop path — source review
+
+Rechecked the current `OpenVPNThread` and `OpenVPNService` implementations after the successful run:
+
+- The process reference and stop-request flag are volatile. A stop requested before `ProcessBuilder.start()` returns is retained and re-applied immediately after the process is published.
+- The process runner is published to the service before its Java thread is started, so owner-scoped stop and service-destruction paths can address the exact runner.
+- When the process output reader reaches EOF, the runner's `finally` waits for the child process and sends the captured owner token through `openvpnStopped(token)`, unless the runner was deliberately marked as a replacement.
+- Replacement explicitly marks the old OpenVPN 2 runner as replaced, asks the old management backend to stop, then invokes the direct-process fallback before interrupting the Java reader thread.
+- The management-null/pre-accept fallback requests process termination without prematurely retiring the logical owner. A later terminal callback remains owner-scoped and cannot clear a replacement token.
+
+No new code change was made in this pass: the reviewed OpenVPN 2 path is internally consistent at source level, but this is not a physical-device race test. In particular, `Process.destroy()` is a termination request, not a proof that every possible child-process failure mode has completed; runtime observation on a device is still required.
+
+### SSTP lazy teardown — follow-up review
+
+Rechecked `Controller.kill()` and `SstpVpnService.onDestroy()`:
+
+- The lazy teardown job is published while holding `killLock` before it is started.
+- Its completion handler is installed before `start()`; it clears only the same published job and releases the controller mutex while holding the same monitor.
+- This completion handler covers normal completion, exceptional completion, and cancellation before the coroutine body begins.
+- Service destruction does not cancel the parent scope until the teardown job completes; when no controller/job exists, it cancels the scope directly.
+
+No additional defect was found in this narrow publication/completion sequence. This remains source review plus CI compilation/unit tests, not a live SSTP server acceptance test.
+
+### Remaining acceptance blockers
+
+- **SoftEther native-slot forced release remains critical and unresolved.** Both the CONNECTING and TEARDOWN soft bounds can release the Kotlin lease while the native operation may still be executing. Attempt IDs protect registry bookkeeping, not native mutual exclusion. Do not treat a green CI run as evidence that overlapping JNI operations are safe.
+- **OpenVPN 3 remains unverified.** Its reflection-loaded implementation is absent from the audited source tree; the concrete process-stop and captured-token callback contract cannot be confirmed.
+- No physical-device race campaign or real-server SSTP acceptance was performed during this pass.
+
+AM-015 therefore remains **OPEN / NOT ACCEPTED**. The audit branch remains separate; no merge to `main` was performed.
