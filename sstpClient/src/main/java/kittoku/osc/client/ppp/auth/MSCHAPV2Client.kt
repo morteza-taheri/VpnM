@@ -316,13 +316,9 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
     internal fun prepareHlak() {
         withPasswordHashHash(bridge.HOME_PASSWORD) { passwordHashHash ->
             val masterKey = calculateMSCHAPV2MasterKey(passwordHashHash, clientResponse)
-            var sendKey: ByteArray? = null
-            var receiveKey: ByteArray? = null
             try {
                 bridge.hlak = calculateMSCHAPV2Hlak(masterKey)
             } finally {
-                sendKey?.fill(0)
-                receiveKey?.fill(0)
                 masterKey.fill(0)
             }
         }
