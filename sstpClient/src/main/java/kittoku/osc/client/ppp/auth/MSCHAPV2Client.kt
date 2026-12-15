@@ -21,6 +21,7 @@ private fun decodeMSCHAPV2HexNibble(value: Int): Int = when (value) {
     in 'A'.code..'F'.code -> value - 'A'.code + 10
     in 'a'.code..'f'.code -> value - 'a'.code + 10
     else -> -1
+    internal fun clearSecrets() = secrets.clear()
 }
 
 /**
@@ -291,21 +292,36 @@ internal fun calculateMSCHAPV2Hlak(masterKey: ByteArray): ByteArray {
     }
 }
 
+internal class MSCHAPV2SecretBuffers {
+    val serverChallenge = ByteArray(16)
+    val clientChallenge = ByteArray(16)
+    val clientResponse = ByteArray(24)
+
+    fun clear() {
+        serverChallenge.fill(0)
+        clientChallenge.fill(0)
+        clientResponse.fill(0)
+    }
+
+    fun isCleared(): Boolean =
+        serverChallenge.all { it == 0.toByte() } &&
+            clientChallenge.all { it == 0.toByte() } &&
+            clientResponse.all { it == 0.toByte() }
+}
+
 internal class MSCHAPV2Client(private val bridge: SharedBridge) {
-    private val serverChallenge = ByteArray(16)
-    private val clientChallenge = ByteArray(16)
-    private val clientResponse = ByteArray(24)
+    private val secrets = MSCHAPV2SecretBuffers()
 
     internal fun processChallenge(challenge: ChapValueNameFiled): ChapValueNameFiled {
         require(isValidMSCHAPV2ServerChallenge(challenge.value)) { "MS-CHAPv2 server challenge must be exactly 16 bytes" }
-        challenge.value.copyInto(serverChallenge)
+        challenge.value.copyInto(secrets.serverChallenge)
         prepareClientResponse()
 
         return ChapValueNameFiled().also {
             it.name = bridge.HOME_USERNAME.toByteArray(Charsets.US_ASCII)
             it.value = ByteArray(49)
-            clientChallenge.copyInto(it.value)
-            clientResponse.copyInto(it.value, destinationOffset = 24)
+            secrets.clientChallenge.copyInto(it.value)
+            secrets.clientResponse.copyInto(it.value, destinationOffset = 24)
         }
     }
 
@@ -317,8 +333,8 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
     private fun prepareClientResponse() {
         SecureRandom().nextBytes(clientChallenge)
         val challenge = calculateMSCHAPV2ChallengeHash(
-            clientChallenge,
-            serverChallenge,
+            secrets.clientChallenge,
+            secrets.serverChallenge,
             bridge.HOME_USERNAME
         )
         withPasswordHash(bridge.HOME_PASSWORD) { passwordHash ->
@@ -335,7 +351,7 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
         return withPasswordHashHash(bridge.HOME_PASSWORD) { passwordHashHash ->
             calculateMSCHAPV2AuthenticatorResponse(
                 passwordHashHash,
-                clientResponse,
+                secrets.clientResponse,
                 challenge
             ).toHexString()
         }
@@ -343,7 +359,7 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
 
     internal fun prepareHlak() {
         withPasswordHashHash(bridge.HOME_PASSWORD) { passwordHashHash ->
-            val masterKey = calculateMSCHAPV2MasterKey(passwordHashHash, clientResponse)
+            val masterKey = calculateMSCHAPV2MasterKey(passwordHashHash, secrets.clientResponse)
             try {
                 bridge.hlak = calculateMSCHAPV2Hlak(masterKey)
             } finally {
