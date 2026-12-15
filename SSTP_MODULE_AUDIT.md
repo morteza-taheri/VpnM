@@ -824,3 +824,17 @@ The settings validator previously accepted every configured PPP MTU in the gener
 **Regression coverage:** extended `MSCHAPV2SuccessMessageValidationTest` for mixed-case hexadecimal acceptance and non-hexadecimal rejection. Existing RFC 2759 section 9 known-answer vector remains unchanged.
 
 **Validation status:** source and regression test committed. CI for this new commit is required; the previously successful run does not include this hardening. Physical device and real SSTP server authentication remain separate acceptance gates.
+
+## Twelfth-pass MS-CHAPv2 temporary key-material lifetime (2026-12-15)
+
+### Hardened: clear temporary password-derived byte arrays after use
+
+The MS-CHAPv2 implementation previously left UTF-16LE password byte arrays, NT password hashes, password-hash-hashes, the derived MPPE master key and temporary send/receive key arrays to ordinary garbage collection. The final HLAK material must remain available to the SSTP session, but these intermediate buffers do not need to remain live after their derivation step.
+
+**Change:** introduced scoped `withPasswordHash` and `withPasswordHashHash` helpers that wipe the UTF-16LE password byte array and intermediate hash arrays in `finally`, including exceptional exits. `prepareHlak()` now wipes its temporary master key and temporary send/receive key copies after the combined session HLAK has been copied into `SharedBridge`. The bridge-owned HLAK remains intact because the active SSTP session needs it.
+
+**Regression coverage:** added `MSCHAPV2TemporarySecretWipeTest` to assert the temporary hash buffers are zeroed after callbacks, verify the RFC 2759 password hash/hash-hash known values before clearing, and confirm returned independent copies remain intact.
+
+**Limitations:** `HOME_PASSWORD` is still held as an immutable Kotlin `String` in the existing SharedBridge/preferences contract; Java/Kotlin cannot reliably zero that object. This change reduces the lifetime of derived mutable byte arrays but does not claim complete credential erasure from process memory. Per-client challenge/NT-response arrays and cryptographic provider internals also remain subject to their object lifetimes.
+
+**Validation status:** source and tests committed. The final branch-head Android CI must complete before marking these changes validated. No live-server/device authentication test is implied.
