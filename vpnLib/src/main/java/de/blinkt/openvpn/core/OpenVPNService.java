@@ -244,6 +244,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
 
         @Override
         @Override
+    @Override
     public boolean stopVPNForSession(boolean replaceConnection, String expectedOwnerToken) throws RemoteException {
             return OpenVPNService.this.stopVPNForSession(replaceConnection, expectedOwnerToken);
         }
