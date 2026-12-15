@@ -29,6 +29,11 @@ need python3
 actual_upstream="$(git -C "$UPSTREAM" rev-parse HEAD)"
 [[ "$actual_upstream" == "$EXPECTED_UPSTREAM" ]] || die "Upstream checkout is $actual_upstream, expected $EXPECTED_UPSTREAM."
 
+# Pin compiler date macros to the immutable upstream commit timestamp. This prevents
+# OpenSSL's embedded "built on" string from changing with the CI runner's calendar date.
+SOURCE_DATE_EPOCH="$(git -C "$UPSTREAM" show -s --format=%ct HEAD)"
+export SOURCE_DATE_EPOCH
+
 check_submodule() {
     local path="$1" expected="$2" actual
     [[ -d "$UPSTREAM/$path" ]] || die "Missing nested submodule: $path (initialize recursively)."
@@ -62,6 +67,8 @@ mkdir -p "$OUT"
 {
     echo "VpnM baseline: 319c667e6101c0808b013646e32ccd8c42c03c6f"
     echo "Upstream: $actual_upstream"
+    echo "SOURCE_DATE_EPOCH: $SOURCE_DATE_EPOCH"
+    echo "SOURCE_DATE_UTC: $(LC_ALL=C date -u -d "@$SOURCE_DATE_EPOCH" '+%Y-%m-%dT%H:%M:%SZ')"
     echo "NDK: $ndk_version"
     echo "CMake: $cmake_version"
     echo "Ninja: $ninja_version"
