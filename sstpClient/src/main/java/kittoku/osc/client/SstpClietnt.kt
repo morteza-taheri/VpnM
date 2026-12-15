@@ -28,7 +28,6 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
 import java.nio.ByteBuffer
-import java.nio.charset.Charset
 import java.security.MessageDigest
 import javax.crypto.Mac
 import javax.crypto.spec.SecretKeySpec
@@ -41,27 +40,59 @@ private const val SSTP_REQUEST_COUNT = 3
 internal const val SSTP_REQUEST_TIMEOUT = SSTP_REQUEST_INTERVAL * SSTP_REQUEST_COUNT + 5_000L
 
 private class HashSetting(hashProtocol: Byte) {
-    val cmacSize: Short // little endian
     val digestProtocol: String
-    val macProtocol: String
 
     init {
-        when (hashProtocol) {
-            CERT_HASH_PROTOCOL_SHA1 -> {
-                cmacSize = 0x1400.toShort()
-                digestProtocol = "SHA-1"
-                macProtocol = "HmacSHA1"
-
-            }
-
-            CERT_HASH_PROTOCOL_SHA256 -> {
-                cmacSize = 0x2000.toShort()
-                digestProtocol = "SHA-256"
-                macProtocol = "HmacSHA256"
-            }
-
+        digestProtocol = when (hashProtocol) {
+            CERT_HASH_PROTOCOL_SHA1 -> "SHA-1"
+            CERT_HASH_PROTOCOL_SHA256 -> "SHA-256"
             else -> throw NotImplementedError(hashProtocol.toString())
         }
+    }
+}
+
+internal fun calculateSstpCompoundMac(
+    hashProtocol: Byte,
+    hlak: ByteArray,
+    zeroMacCallConnectedPacket: ByteArray
+): ByteArray {
+    require(hlak.size == 32) { "SSTP HLAK must be 32 bytes" }
+    require(zeroMacCallConnectedPacket.size == 112) { "Invalid Call-Connected packet size" }
+    val expectedHeader = byteArrayOf(
+        0x10, 0x01, 0x00, 0x70, 0x00, 0x04, 0x00, 0x01,
+        0x00, 0x03, 0x00, 0x68
+    )
+    require(expectedHeader.indices.all { zeroMacCallConnectedPacket[it] == expectedHeader[it] }) {
+        "Invalid SSTP Call-Connected header"
+    }
+    require(zeroMacCallConnectedPacket[15] == hashProtocol) { "Hash protocol mismatch" }
+    require((80 until 112).all { zeroMacCallConnectedPacket[it] == 0.toByte() }) {
+        "Compound MAC field and padding must be zero during calculation"
+    }
+
+    val (macName, outputLength) = when (hashProtocol) {
+        CERT_HASH_PROTOCOL_SHA1 -> "HmacSHA1" to 20
+        CERT_HASH_PROTOCOL_SHA256 -> "HmacSHA256" to 32
+        else -> throw NotImplementedError(hashProtocol.toString())
+    }
+    val seed = "SSTP inner method derived CMK".toByteArray(Charsets.US_ASCII)
+    val cmkInput = ByteBuffer.allocate(seed.size + 3)
+        .order(java.nio.ByteOrder.LITTLE_ENDIAN)
+        .put(seed)
+        .putShort(outputLength.toShort())
+        .put(1)
+        .array()
+    var cmk: ByteArray? = null
+    try {
+        val mac = Mac.getInstance(macName)
+        mac.init(SecretKeySpec(hlak, macName))
+        cmk = mac.doFinal(cmkInput).copyOf(outputLength)
+        mac.init(SecretKeySpec(cmk, macName))
+        return mac.doFinal(zeroMacCallConnectedPacket)
+    } finally {
+        cmk?.fill(0)
+        cmkInput.fill(0)
+        seed.fill(0)
     }
 }
 
@@ -180,14 +211,16 @@ internal class SstpClient(val bridge: SharedBridge) {
 
     internal suspend fun sendCallConnected() {
         val call = SstpCallConnected()
-
-        val cmkInputBuffer = ByteBuffer.allocate(32)
         val cmacInputBuffer = ByteBuffer.allocate(call.length)
         val hashSetting = HashSetting(bridge.hashProtocol)
 
         bridge.nonce.copyInto(call.binding.nonce)
-        MessageDigest.getInstance(hashSetting.digestProtocol).also {
-            it.digest(bridge.sslTerminal!!.getServerCertificate()).copyInto(call.binding.certHash)
+        val certificateHash = MessageDigest.getInstance(hashSetting.digestProtocol)
+            .digest(bridge.sslTerminal!!.getServerCertificate())
+        try {
+            certificateHash.copyInto(call.binding.certHash)
+        } finally {
+            certificateHash.fill(0)
         }
 
         call.binding.hashProtocol = bridge.hashProtocol
@@ -199,29 +232,22 @@ internal class SstpClient(val bridge: SharedBridge) {
             else -> throw NotImplementedError(bridge.currentAuth)
         }
 
-        val cmkSeed = "SSTP inner method derived CMK".toByteArray(Charset.forName("US-ASCII"))
-        cmkInputBuffer.put(cmkSeed)
-        cmkInputBuffer.putShort(hashSetting.cmacSize)
-        cmkInputBuffer.put(1)
-
-        var cmk: ByteArray? = null
         try {
-            Mac.getInstance(hashSetting.macProtocol).also {
-                it.init(SecretKeySpec(hlak, hashSetting.macProtocol))
-                val derivedCmk = it.doFinal(cmkInputBuffer.array())
-                cmk = derivedCmk
-                it.init(SecretKeySpec(derivedCmk, hashSetting.macProtocol))
-                val cmac = it.doFinal(cmacInputBuffer.array())
+            val cmac = calculateSstpCompoundMac(
+                bridge.hashProtocol,
+                hlak,
+                cmacInputBuffer.array()
+            )
+            try {
                 cmac.copyInto(call.binding.compoundMac)
+            } finally {
+                cmac.fill(0)
             }
 
             bridge.sslTerminal!!.send(call.toByteBuffer())
         } finally {
-            // HLAK is single-use for this SSTP crypto-binding operation. Clear
-            // both the local key material and the bridge reference even if the
-            // TLS write fails. SecretKeySpec/provider-internal copies cannot be
-            // reliably wiped by application code.
-            cmk?.fill(0)
+            // HLAK is single-use for this SSTP crypto-binding operation.
+            // Clear the bridge reference even if the TLS write fails.
             hlak.fill(0)
             if (bridge.currentAuth != AUTH_PROTOCOl_PAP) {
                 bridge.hlak = null

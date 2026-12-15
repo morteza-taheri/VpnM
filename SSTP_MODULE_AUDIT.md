@@ -960,3 +960,21 @@ A standards cross-check of RFC 1661 §§5.3–5.4 identified a gap in the twenti
 **Regression coverage:** expanded `ConfigClientResponseOptionValidationTest` for reordered responses, duplicate response options, repeated request option instances, malformed payloads, and exact Reject echo matching.
 
 **Validation status:** source, tests, and this audit entry are committed together. The new branch-head CI run must complete before this pass is considered CI-verified. No live SSTP server or physical-device test is implied.
+
+
+## Twenty-second-pass SSTP Compound MAC official interoperability vectors (2026-12-15)
+
+### Hardened: make Crypto Binding derivation independently testable
+
+The existing `sendCallConnected()` implementation correctly derived the CMK and Compound MAC, but the cryptographic calculation was embedded in the network-facing client method and had no direct regression test against the complete Microsoft MS-SSTP sample packets.
+
+**Change:** extracted `calculateSstpCompoundMac()` as a pure, internal calculation boundary. It validates the serialized 112-byte Call-Connected packet header, selected hash protocol, and zeroed 32-byte Compound MAC field before deriving the CMK. The PRF+ length is now encoded explicitly with little-endian byte order rather than relying on a manually pre-swapped big-endian Short. The temporary CMK, seed and PRF input are cleared in `finally`. `sendCallConnected()` also clears the temporary certificate digest and returned Compound MAC after copying the required wire value.
+
+**Regression coverage:** added `SstpCryptoBindingVectorTest` using the two official Microsoft MS-SSTP examples:
+- SHA-256 expected Compound MAC: `52A68EFD8CFFBF52770B8F0FE8EC73716583AF6D611EB6D179B3B20840985449`.
+- SHA-1 expected Compound MAC: `69915DD583D8062FEF16F61DB2F03290EC27CB6C`, including the 12-byte certificate-hash and Compound-MAC padding layout.
+- Negative checks reject a non-zero Compound MAC input field and a mismatched hash-protocol selector.
+
+**Standards basis:** Microsoft MS-SSTP §2.2.7 defines the variable certificate-hash/Compound-MAC lengths and zero padding; §§3.2.5.2.1 and 3.2.5.2.4 define the SHA-1/SHA-256 CMK derivation and little-endian PRF+ length. <Cite refs={["turn305065search0","turn305065search2","turn305065search4","turn338588view0"]}/>
+
+**Validation status:** the two official sample vectors were independently recomputed and matched before adding the tests. The source and regression tests are committed together; the new branch-head CI run must complete before this pass is CI-verified. No live SSTP server or physical-device test is implied.
