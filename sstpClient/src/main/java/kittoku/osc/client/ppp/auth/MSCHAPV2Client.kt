@@ -331,7 +331,7 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
     }
 
     private fun prepareClientResponse() {
-        SecureRandom().nextBytes(clientChallenge)
+        SecureRandom().nextBytes(secrets.clientChallenge)
         val challenge = calculateMSCHAPV2ChallengeHash(
             secrets.clientChallenge,
             secrets.serverChallenge,
@@ -344,8 +344,8 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
 
     private fun checkServerResponseValue(): String {
         val challenge = calculateMSCHAPV2ChallengeHash(
-            clientChallenge,
-            serverChallenge,
+            secrets.clientChallenge,
+            secrets.serverChallenge,
             bridge.HOME_USERNAME
         )
         return withPasswordHashHash(bridge.HOME_PASSWORD) { passwordHashHash ->
