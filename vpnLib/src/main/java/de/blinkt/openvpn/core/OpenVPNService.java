@@ -734,6 +734,25 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             return START_NOT_STICKY;
         }
 
+        if (intent != null && intent.hasExtra(EXTRA_PROFILEUUID) &&
+                (intent.getStringExtra(EXTRA_SESSION_OWNER_TOKEN) == null ||
+                        intent.getStringExtra(EXTRA_SESSION_OWNER_TOKEN).trim().isEmpty())) {
+            VpnStatus.logWarning("Rejecting OpenVPN start without a session owner token");
+            // This may be a startForegroundService() request. Satisfy the
+            // foreground deadline without publishing a new CONNECTING state or
+            // disturbing an existing owner.
+            showNotification(
+                    VpnStatus.getLastCleanLogMessage(this),
+                    VpnStatus.getLastCleanLogMessage(this),
+                    NOTIFICATION_CHANNEL_NEWSTATUS_ID,
+                    0,
+                    ConnectionStatus.LEVEL_START,
+                    null
+            );
+            if (mSessionOwnerToken == null && mManagement == null) stopSelf(startId);
+            return START_NOT_STICKY;
+        }
+
         if (intent != null && intent.getBooleanExtra(ALWAYS_SHOW_NOTIFICATION, false))
             mNotificationAlwaysVisible = true;
 
