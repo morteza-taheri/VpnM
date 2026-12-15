@@ -34,12 +34,14 @@ internal class ChapMSCHAPV2Client(bridge: SharedBridge) : ChapClient(bridge) {
         when (result) {
             is ChapSuccess -> {
                 if (authClient.verifyAuthenticator(result.message)) {
+                    isAuthenticationComplete = true
                     authClient.prepareHlak()
 
                     bridge.controlMailbox.send(
                         ControlMessage(Where.CHAP, Result.PROCEEDED)
                     )
                 } else {
+                    isAuthenticationComplete = true
                     bridge.controlMailbox.send(
                         ControlMessage(Where.MSCHAPV2, Result.ERR_VERIFICATION_FAILED)
                     )
@@ -47,6 +49,7 @@ internal class ChapMSCHAPV2Client(bridge: SharedBridge) : ChapClient(bridge) {
             }
 
             is ChapFailure -> {
+                isAuthenticationComplete = true
                 bridge.controlMailbox.send(
                     ControlMessage(Where.MSCHAPV2, Result.ERR_AUTHENTICATION_FAILED)
                 )
