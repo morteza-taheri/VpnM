@@ -557,14 +557,12 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
     }
 
     @Test fun cancellationDoesNotReleaseResourcesWhenNativeJoinFails() {
-        val cancellationRequested = java.util.concurrent.atomic.AtomicBoolean(true)
-        val ops = object : FakeOperations() {
-            override fun startNativeSession(): Boolean = !cancellationRequested.get()
-        }
         // A cancelled start can still have partially entered native code.
         // Model that partial-start obligation and make join fail closed.
-        ops.nativeStart = true
-        ops.nativeStopJoin = false
+        val ops = FakeOperations().apply {
+            nativeStart = false
+            nativeStopJoin = false
+        }
         val coordinator = createCoordinator(ops)
 
         assertFalse(coordinator.start())
