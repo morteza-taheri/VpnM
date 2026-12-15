@@ -4,6 +4,7 @@ import vn.unlimit.softether.contract.OfficialSoftEtherProcessLease
 
 import android.app.Service
 import android.net.Network
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Native-session boundary implemented by the isolated Cedar/Mayaqua JNI adapter.
@@ -66,6 +67,9 @@ internal class OfficialSoftEtherAndroidSessionOwner(
     private var dnsResolver = OfficialSoftEtherDnsResolver(dnsDelegate)
     private var dnsResolverClosed = false
     private val socketProtector = OfficialSoftEtherSocketProtector()
+    // Sticky for this owner instance: prevents a cancellation delivered just
+    // before start() from being erased by nativeSession.prepareForStart().
+    private val cancellationRequested = AtomicBoolean(false)
 
     private val lifecycle = OfficialSoftEtherLifecycleCoordinator(
         object : OfficialSoftEtherLifecycleOperations {
@@ -110,9 +114,12 @@ internal class OfficialSoftEtherAndroidSessionOwner(
             lifecycle.state != OfficialSoftEtherLifecycleState.FAILED
         ) return false
 
-        // Reset only after the lifecycle has admitted a fresh start. A concurrent
-        // stop can now signal cancellation at any point before native startup.
+        // Cancellation is sticky for this owner. Check on both sides of the
+        // native reset: requestCancellation() is intentionally lock-free and can
+        // race with this synchronized start() method.
+        if (cancellationRequested.get()) return false
         nativeSession.prepareForStart()
+        if (cancellationRequested.get()) return false
 
         val selected = try {
             selectedNetworkProvider()
@@ -186,6 +193,7 @@ internal class OfficialSoftEtherAndroidSessionOwner(
 
     /** Non-blocking cancellation signal for a host lifecycle callback. */
     fun requestCancellation() {
+        cancellationRequested.set(true)
         nativeSession.requestCancellation()
     }
 
