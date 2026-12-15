@@ -831,12 +831,14 @@ class AndroidConnectionAdapter(
         armedTunnel?.complete(false)
         activeTunnelWait?.complete(false)
         val protocol = currentProtocol
-        currentProtocol = null
         if (protocol != null) {
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 dispatchDisconnectIntents(protocol)
             }
         }
+        // Keep the owner until disconnect() has awaited the correlated SoftEther
+        // teardown. Clearing it here made the controller's subsequent suspend cleanup
+        // return early, allowing the next attempt to race a still-live native session.
     }
 
     @Volatile
