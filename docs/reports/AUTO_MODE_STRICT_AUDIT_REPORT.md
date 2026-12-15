@@ -280,3 +280,20 @@ A second pass over all service launch and notification paths identified several 
 The implementation must also account for the OpenVPN bound-service `stopVPN(false)` path used by `DetailActivity`, not just service DISCONNECT intents. The final acceptance test must prove that a delayed old owner cannot stop a replacement through either the Intent path or a retained binder reference.
 
 No source behavior was changed by this trace update. AM-015 remains **FOUND, NOT FIXED** until all these paths are owner-aware and the service-level race tests pass.
+
+
+### AM-015 implementation gate — service admission must own token installation
+
+A further source-level pass established an important constraint for the SoftEther implementation: the service cannot simply overwrite its persisted owner as soon as it receives `ACTION_CONNECT`. `startVpn()` can refuse a request at several admission gates (connected/connecting/teardown resources or an unresolved native lease). If the incoming token were installed before those gates, a refused start could overwrite the still-live session's owner; the legitimate owner could no longer disconnect that session, while a delayed command carrying the former owner would be rejected. Therefore:
+
+1. The caller allocates a fresh opaque owner token before dispatching CONNECT.
+2. The service validates the token and carries it through the start request, but does **not** publish it as current owner yet.
+3. The service installs/persists that token atomically only at the exact point where start admission has succeeded and the new session has claimed its resources/lease, before any asynchronous connection work can publish callbacks.
+4. A refused start leaves the previous owner unchanged.
+5. A disconnect command first compares a non-empty expected owner with the persisted current owner. Missing or mismatched owner is a no-op and must not set user-disconnect flags, cancel reconnect jobs, mutate tracker/profile state, or publish DISCONNECTING.
+6. The owner is cleared only when the matching session's terminal teardown is confirmed, using a compare-and-clear operation so an old cleanup cannot erase a replacement owner's token.
+7. Notification PendingIntents must include the owner they were created for. PendingIntent identity/request codes must also distinguish successive owner tokens; otherwise Android may reuse an older PendingIntent even if the Intent extras differ.
+
+This admission rule is especially important for SoftEther because `startVpn()` has multiple early refusal paths and an independent process-wide native-slot lease. It also applies conceptually to OpenVPN and SSTP: the owner must become current at the accepted session transition, not merely when an Intent is received.
+
+**Implementation status:** design and entry-point audit only; no service has yet been changed to enforce owner tokens. AM-015 remains **FOUND, NOT FIXED**. The next source change should begin with a pure, deterministic owner-state policy and service-level tests for accept/refuse/compare-and-clear, then integrate each engine without weakening its existing admission or native-lifecycle gates.
