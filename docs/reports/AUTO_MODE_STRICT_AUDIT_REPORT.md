@@ -262,3 +262,21 @@ AM-013 adds the same just-before-dial physical-network check to the known-good f
 - Status: FOUND, NOT FIXED. No claim of same-engine ownership safety is made.
 - Evidence references: OpenVPN `onStartCommand()` DISCONNECT branch; SSTP `onStartCommand()` CONNECT generation bump and unguarded else branch; SoftEther `stopVpn()` captures the current generation internally. See the source files listed above.
 
+
+
+### AM-015 implementation trace — additional ownership entry points
+
+A second pass over all service launch and notification paths identified several integration points that must be included in the fix; changing only the Auto Mode adapter would leave bypasses:
+
+- **OpenVPN launch:** manual profile launch is routed through `VPNLaunchHelper.startOpenVpn()`, which obtains the service Intent from `VpnProfile.getStartServiceIntent()`. The owner token therefore needs to be attached to that start Intent (or through a compatible overload) so the service can install the new owner before starting/replacing the OpenVPN process.
+- **OpenVPN notification disconnect:** `OpenVPNService.addVpnActionsToNotification()` creates a `DISCONNECT_VPN` PendingIntent without any owner identity. A notification from an old session could consequently disconnect a newer session. The PendingIntent must capture the owner token belonging to the notification's session, and the service must apply the same compare-before-stop rule.
+- **OpenVPN global profile side effect:** Auto Mode currently calls `ProfileManager.setConntectedVpnProfileDisconnected(context)` before dispatching its disconnect. This global profile-state mutation must occur only after the service has accepted a matching owner token; otherwise a stale teardown can corrupt the replacement session's profile/tracker state even if the actual stop is rejected.
+- **SSTP manual and notification paths:** `DetailActivity.startVpnSSTPService()` is the central manual service-intent path, while both foreground-notification builders create tokenless disconnect PendingIntents. The owner token must be created for a manual connect, passed through the activity-result permission flow, preserved by reconnects of that same session, and captured by each notification action.
+- **SoftEther manual and notification paths:** `DetailActivity.startSoftEtherConnection()` starts the service with `EXTRA_CONFIG`; its matching manual disconnect helper and notification disconnect action currently omit session ownership. Add an owner extra to the connect config Intent and bind each disconnect action to the exact owner that created it. Do not reuse `EXTRA_TEARDOWN_ATTEMPT_ID` for this purpose.
+- **Foreground-service ordering:** SoftEther and SSTP currently update foreground notification/state as part of command handling. A rejected stale disconnect must be rejected before publishing DISCONNECTING, changing user-disconnect flags, cancelling reconnect work, or mutating current-session state. Foreground-service deadline compliance still has to be preserved.
+- **Process/service recreation:** an in-memory owner field alone is insufficient as a complete contract. The service must restore/validate the owner associated with the active session after recreation, and a null-intent sticky restart must not accidentally mint a different owner for the still-restored session. If the underlying tunnel is not restored, stale commands must fail closed rather than target a newly created session.
+- **Reconnect semantics:** an internal reconnect of the same logical session retains its owner token; a user/manual replacement and a new Auto Mode attempt receive a new token. SSTP's existing `sessionGeneration` and SoftEther's internal generation remain lifecycle/race guards and are not substitutes for the externally supplied owner token.
+
+The implementation must also account for the OpenVPN bound-service `stopVPN(false)` path used by `DetailActivity`, not just service DISCONNECT intents. The final acceptance test must prove that a delayed old owner cannot stop a replacement through either the Intent path or a retained binder reference.
+
+No source behavior was changed by this trace update. AM-015 remains **FOUND, NOT FIXED** until all these paths are owner-aware and the service-level race tests pass.
