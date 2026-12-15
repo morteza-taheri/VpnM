@@ -6,6 +6,9 @@ import android.content.Intent
 import android.content.ServiceConnection
 import android.content.ComponentName
 import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
 import android.os.IBinder
 import android.os.SystemClock
 import android.util.Log
@@ -65,6 +68,21 @@ class SoftEtherRealServerIntegrationTest {
 
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
+        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        fun isEligibleUnderlay(network: Network): Boolean {
+            val capabilities = connectivity.getNetworkCapabilities(network) ?: return false
+            return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+                !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        }
+        val active = connectivity.activeNetwork?.takeIf(::isEligibleUnderlay)
+        val underlay = active ?: connectivity.allNetworks.firstOrNull(::isEligibleUnderlay)
+            ?: throw AssertionError("No validated non-VPN physical Network is available for the real-server probe")
+        val underlayDnsResult = underlay.getAllByName(hostname)
+        assertTrue(
+            "Selected physical Network DNS did not resolve the configured server address",
+            underlayDnsResult.any { it.address.contentEquals(resolvedAddress) }
+        )
         val passwordFile = File(context.filesDir, passwordFileName)
         val passwordBytes = try {
             passwordFile.readBytes()
@@ -111,7 +129,14 @@ class SoftEtherRealServerIntegrationTest {
         val dnsResolver = OfficialSoftEtherDnsResolver(OfficialSoftEtherDnsBackend { requested ->
             if (requested.trimEnd('.').equals(hostname.trimEnd('.'), ignoreCase = true)) {
                 dnsCalls.incrementAndGet()
-                arrayOf(resolvedAddress)
+                runCatching {
+                    underlay.getAllByName(requested)
+                        .map { it.address }
+                        .filter { it.size == 4 || it.size == 16 }
+                        .distinctBy { it.contentToString() }
+                        .toTypedArray()
+                        .takeIf { it.isNotEmpty() }
+                }.getOrNull()
             } else {
                 null
             }
@@ -135,7 +160,7 @@ class SoftEtherRealServerIntegrationTest {
             socketInstalled = true
             assertTrue("Native DNS callback installation failed", dnsResolver.install())
             dnsInstalled = true
-            Log.i(TAG, "REAL_SERVER_CALLBACKS_INSTALLED_BEFORE_INIT")
+            Log.i(TAG, "REAL_SERVER_CALLBACKS_INSTALLED_BEFORE_INIT underlayDns=Network.getAllByName")
 
             SeNative.nativeSetPaths(hamcore.absolutePath, context.cacheDir.absolutePath)
             initAttempted = true
