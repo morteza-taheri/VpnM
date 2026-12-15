@@ -7,6 +7,8 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -360,6 +362,48 @@ class AutoModeNetworkGuardTest {
             adapter.logs.any { it.contains("Auto-Reconnect was disabled while waiting") },
         )
         assertTrue("no server may be dialled after disabling Auto-Reconnect", adapter.connects.isEmpty())
+        scope.cancel()
+    }
+
+    @Test
+    fun explicitDisconnectSerializesAgainstDelayedRecoveryAdmission() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val adapter = RecordingAdapter()
+        val c = controller(
+            scope,
+            adapter,
+            listOf(server("s1")),
+            isNetworkAvailable = { true },
+        )
+        val epoch = c.sessionEpochForTests()
+        val guardEntered = CountDownLatch(1)
+        val releaseGuard = CountDownLatch(1)
+
+        val recoveryThread = Thread {
+            runBlocking {
+                c.startRecoveryIfCurrentForTests(epoch) {
+                    guardEntered.countDown()
+                    releaseGuard.await(3, TimeUnit.SECONDS)
+                    true
+                }
+            }
+        }.apply { start() }
+
+        assertTrue("recovery admission did not reach its in-lock guard", guardEntered.await(2, TimeUnit.SECONDS))
+
+        // This must wait for the same transitionLock. If disconnectNow mutates
+        // the epoch outside that lock, it can run between the recovery check
+        // and startLocked(), allowing the old recovery to resurrect Auto Mode.
+        val disconnectThread = Thread { c.disconnectNow() }.apply { start() }
+        releaseGuard.countDown()
+
+        recoveryThread.join(3_000)
+        disconnectThread.join(3_000)
+        assertFalse("recovery worker must finish", recoveryThread.isAlive)
+        assertFalse("disconnect worker must finish", disconnectThread.isAlive)
+        assertFalse("explicit disconnect must win the serialized transition", c.isRunning)
+        assertTrue("the final state must remain Disconnected", c.state.value is AutoModeState.Disconnected)
+        assertTrue("no server dial may survive explicit disconnect", adapter.connects.isEmpty())
         scope.cancel()
     }
 
