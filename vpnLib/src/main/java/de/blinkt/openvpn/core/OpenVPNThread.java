@@ -43,7 +43,22 @@ public class OpenVPNThread implements Runnable {
     public static final int M_NONFATAL = (1 << 5);
     public static final int M_WARN = (1 << 6);
     public static final int M_DEBUG = (1 << 7);
-    private final FutureTask<OutputStream> mStreamFuture;
+    private final StdinFuture mStreamFuture;
+
+    /**
+     * Completes the service-side stdin hand-off on both success and startup
+     * failure. A plain FutureTask otherwise remains pending forever when
+     * ProcessBuilder.start() fails before the child publishes its stdin stream.
+     */
+    static final class StdinFuture extends FutureTask<OutputStream> {
+        StdinFuture(Callable<OutputStream> streamSupplier) {
+            super(streamSupplier);
+        }
+
+        void fail(Throwable failure) {
+            setException(failure);
+        }
+    }
     private OutputStream mOutputStream;
 
     private String[] mArgv;
@@ -60,7 +75,7 @@ public class OpenVPNThread implements Runnable {
         mNativeDir = nativelibdir;
         mTmpDir = tmpdir;
         mService = service;
-        mStreamFuture = new FutureTask<>(() -> mOutputStream);
+        mStreamFuture = new StdinFuture(() -> mOutputStream);
     }
 
     public void stopProcess() {
@@ -68,6 +83,9 @@ public class OpenVPNThread implements Runnable {
         // has not published its Process yet, setProcess() observes this flag and
         // destroys the newly-created child immediately.
         mStopRequested = true;
+        // Do not leave the service command thread blocked in getOpenVPNStdin()
+        // if cancellation wins the race with ProcessBuilder.start().
+        mStreamFuture.cancel(true);
         destroyProcess(mProcess);
     }
 
@@ -98,9 +116,17 @@ public class OpenVPNThread implements Runnable {
             startOpenVPNThreadArgs(mArgv);
             Log.i(TAG, "OpenVPN process exited");
         } catch (Exception e) {
+            // Unblock startOpenVPN(), which waits for the stdin stream before
+            // writing the generated profile. Without exceptional completion a
+            // failed exec (ENOENT, EACCES, etc.) leaves that command blocked.
+            mStreamFuture.fail(e);
             VpnStatus.logException("Starting OpenVPN Thread", e);
             Log.e(TAG, "OpenVPNThread Got " + e.toString());
         } finally {
+            if (!mStreamFuture.isDone()) {
+                mStreamFuture.fail(new IOException(
+                        "OpenVPN process exited before its stdin stream became available"));
+            }
             int exitvalue = 0;
             try {
                 if (mProcess != null)
