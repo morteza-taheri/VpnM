@@ -1208,3 +1208,31 @@ The credential-lifetime hardening item from the 31st pass has now been implement
 **Scope note:** the test directly verifies the buffer owner and idempotence. The CHAP/EAP lifecycle call sites were source-reviewed; coroutine cancellation ordering is guarded by `Job.invokeOnCompletion`. This unit test does not simulate an Android service or a live PPP peer. Immutable preference-backed username/password Strings and packet copies already handed to the TLS send path cannot be reliably zeroed in place; no claim is made that all copies held by the JVM/provider are erased.
 
 **Validation status:** source changes and the cleanup unit test are committed on `audit/sstp-module-wiring`. Intermediate CI runs were cancelled by the workflow's branch concurrency policy as subsequent commits superseded them. The final branch-head CI result must be checked before marking this implementation CI-verified. No physical-device or live-server validation is implied.
+
+
+## Thirty-third-pass authentication transient-buffer and serialized-credential cleanup (2026-12-15)
+
+### Confirmed source observations and changes
+
+A follow-up review traced credential-derived data beyond the MS-CHAPv2 instance arrays into transient proof buffers and serialized PPP packets. The following hardening changes are now applied on this audit branch:
+
+- isValidMSCHAPV2SuccessMessage now zero-fills both decoded 20-byte proof arrays in a finally block, including malformed-proof and early-return paths.
+- MSCHAPV2Client.prepareClientResponse now wipes the derived 8-byte challenge hash and the temporary 24-byte NT response after copying it into the owned secret buffer.
+- checkServerResponseValue now wipes the challenge hash and binary authenticator proof after converting the proof to the protocol's hexadecimal text representation.
+- verifyAuthenticator wipes its temporary expected S=... byte array after comparison.
+- CHAP and EAP response serialization buffers are wiped after SSLTerminal.send returns. Defensive copies used for retransmission are also wiped after the synchronous TLS send.
+- PAP now wipes the username/password byte arrays, the request object's credential references, and the serialized packet backing array after SSLTerminal.send returns.
+
+### Transport ownership verification
+
+SSLTerminal.send(ByteBuffer) is a suspending, mutex-serialized operation. It repeatedly calls SSLEngine.wrap, writes each produced encrypted record to the socket output stream, and returns only after the supplied plaintext buffer has no remaining bytes and the output stream has been flushed. Therefore, wiping the caller-owned serialized plaintext buffer after the call returns does not race a deferred consumer in this implementation. This does not erase copies internal to the TLS provider, socket/kernel buffers, or the immutable source Strings.
+
+### Remaining limitations / risk boundary
+
+- HOME_USERNAME, HOME_PASSWORD, and proxy preference values are immutable JVM String objects; Kotlin/JVM cannot reliably zero their backing storage. The source must continue to avoid logging them.
+- The MS-CHAPv2 authenticator proof is converted to an immutable hexadecimal String by the existing RFC helper path before it is placed into the expected S= message. That String cannot be reliably erased; changing the representation would require a wider API/test refactor and is not claimed by this pass.
+- The HLAK must remain available after successful PPP authentication for SSTP crypto-binding; it is session key material, not a transient buffer to erase immediately after derivation. Existing SSTP crypto-binding teardown remains responsible for its terminal cleanup.
+- PAP is inherently credential-bearing at the PPP layer. This change reduces application-owned byte-array lifetime after the synchronous TLS write; it does not alter PAP protocol semantics or TLS security assumptions.
+- These are source-level lifetime improvements. They do not prove zeroization of JVM/provider copies and do not replace device/API-level or real-server interoperability tests.
+
+**Validation status:** changes are committed on audit/sstp-module-wiring. The branch-head Android CI must complete successfully before these changes are marked CI-verified. No live SSTP peer or physical-device test is implied.
