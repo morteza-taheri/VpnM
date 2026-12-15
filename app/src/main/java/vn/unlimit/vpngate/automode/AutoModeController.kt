@@ -3090,6 +3090,10 @@ enum class AttemptOutcome {
                     )
                 )
                 adapter.armTunnelWatch(fastProtocol)
+                if (!isNetworkAvailable()) {
+                    stopForNetworkLoss("before fast-path dial", runEpoch)
+                    return
+                }
                 // Match the normal protocol loop: read the configured budget
                 // before starting the clock, then exclude local state publication
                 // and watcher setup from the endpoint's dial timeout.
