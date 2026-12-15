@@ -514,3 +514,18 @@ The current repository tree contains no SoftEther native C/C++ source implementi
 Until one is implemented and validated, **the forced-release behavior is a known critical residual risk**, not a verified safe recovery. The existing JVM tests intentionally assert the force-release policy but cannot prove native-call termination. Do not interpret green CI as proof of native concurrency safety.
 
 No behavior change was made to the soft bounds in this pass; this is recorded as an explicit AM-015 blocker rather than replacing a usability failure with an unreviewed change to native lifetime semantics.
+
+
+## OpenVPN: owner retirement while the management socket is not yet connected
+
+A further review found that `OpenVpnManagementThread` publishes the management object before its `run()` thread has accepted the OpenVPN process connection. In this state `managmentCommand()` returns `false` because `mSocket` is still null, even though the OpenVPN subprocess may be alive or starting. The previous `stopVPNForSession()` interpreted that false result as proof that no process remained and immediately called `endVpnService()`, clearing the owner while the subprocess could continue running. That also made its eventual owner-scoped exit callback stale.
+
+The OpenVPN 2 path now retains the owner and directly requests termination from the exact `OpenVPNThread` when management cannot yet deliver SIGINT. `OpenVPNThread.stopProcess()` records the request even if `ProcessBuilder.start()` has not returned; after publishing the process, the startup path re-checks the flag and destroys it. The process reference is volatile, and a null process is handled safely. Service destruction also uses this fallback rather than relying exclusively on a connected management socket. The service records the actual `Runnable` in `mOpenVPNThread` before starting its thread.
+
+For the reflection-loaded OpenVPN 3 backend, whose implementation is absent from this repository, a failed management stop while its process thread is alive now retains ownership rather than falsely retiring the session. Its concrete stop fallback remains unverified until that backend source is available.
+
+Commits:
+- `8869956139c44fe844eeee15afd768a4657abcde`
+- `850b44cbaf68426b08f82460e85088e7c8344bf7`
+
+CI is pending for these source changes. This is source-level lifecycle correction only; no physical-device test has been run.
