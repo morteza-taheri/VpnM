@@ -246,4 +246,29 @@ class AutoModeNetworkGuardTest {
             adapter.logs.any { it.contains("during protocol attempt") },
         )
     }
+    @Test
+    fun staleConnectivityRetryCannotResurrectAUserStoppedSession() {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val adapter = RecordingAdapter()
+        val c = controller(
+            scope,
+            adapter,
+            listOf(server("s1")),
+            isNetworkAvailable = { true },
+        )
+        val retryEpoch = c.sessionEpochForTests()
+
+        // stop() advances the session epoch while holding the same transition
+        // lock used by retry admission.
+        c.stop()
+
+        assertFalse(
+            "a retry from the pre-stop epoch must be rejected atomically",
+            c.startNetworkRetryIfCurrentForTests(retryEpoch),
+        )
+        assertFalse("stale retry must not launch a run", c.isRunning)
+        assertTrue("stale retry must not dial any server", adapter.connects.isEmpty())
+        scope.cancel()
+    }
+
 }
