@@ -6,6 +6,12 @@ import org.junit.Test
 
 class ChapResponseCacheTest {
     @Test
+    fun ignoresQueuedAuthenticationFramesAfterTerminalResult() {
+        assertEquals(true, canProcessChapAuthenticationFrame(false))
+        assertEquals(false, canProcessChapAuthenticationFrame(true))
+    }
+
+    @Test
     fun replaysResponseForExactChallengeRetransmission() {
         val cache = ChapResponseCache()
         val challenge = byteArrayOf(1, 7, 0, 24, 16, 1, 2, 3)
