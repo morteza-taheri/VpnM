@@ -187,7 +187,13 @@ class OfficialSoftEtherTestVpnService : VpnService() {
                 require(isIpv4Literal(dns)) { "Optional DNS server must be an IPv4 literal" }
                 builder.addDnsServer(dns)
             }
-            selectedNetwork.get()?.let { setUnderlyingNetworks(arrayOf(it)) }
+            // Serialize this initial metadata update with network callbacks.
+            // Otherwise an older startup snapshot could overwrite a newer callback.
+            synchronized(networkNotificationLock) {
+                runCatching {
+                    setUnderlyingNetworks(selectedNetwork.get()?.let { arrayOf(it) })
+                }
+            }
 
             val installed = tunOwnership.install(sessionId) { builder.establish() }
             val descriptor = when (installed) {
