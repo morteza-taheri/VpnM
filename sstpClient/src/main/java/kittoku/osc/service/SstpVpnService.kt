@@ -612,7 +612,9 @@ class SstpVpnService : VpnService() {
                 it.setContentIntent(contentPendingIntent)
             }
             it.setSmallIcon(R.drawable.ic_notification)
-            it.addAction(R.drawable.ic_baseline_close_24, getString(R.string.disconnect), disconnectPendingIntent)
+            if (!notificationOwner.isNullOrBlank()) {
+                it.addAction(R.drawable.ic_baseline_close_24, getString(R.string.disconnect), disconnectPendingIntent)
+            }
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
             startForeground(NOTIFICATION_DISCONNECT_ID, builder.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
