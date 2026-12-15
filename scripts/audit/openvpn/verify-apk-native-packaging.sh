@@ -93,6 +93,24 @@ grep -Fq 'System.loadLibrary("ovpnutil")' "$NATIVE_UTILS" ||
   fail "NativeUtils no longer loads the packaged ovpnutil library"
 pass "NativeUtils loader matches libovpnutil.so"
 
+# Guard the source-level selection contract that the APK checks above rely on.
+VPN_LAUNCH="vpnLib/src/main/java/de/blinkt/openvpn/core/VPNLaunchHelper.java"
+OPENVPN_SERVICE="vpnLib/src/main/java/de/blinkt/openvpn/core/OpenVPNService.java"
+APP_GRADLE="app/build.gradle"
+grep -Fq 'Build.VERSION.SDK_INT >= Build.VERSION_CODES.P' "$VPN_LAUNCH" ||
+  fail "VPNLaunchHelper no longer uses the Android P+ nativeLibraryDir path"
+grep -Fq 'new File(context.getApplicationInfo().nativeLibraryDir, "libovpnexec.so")' "$VPN_LAUNCH" ||
+  fail "VPNLaunchHelper no longer selects libovpnexec.so from nativeLibraryDir"
+grep -Fq 'MINIPIEVPN + "." + abi' "$VPN_LAUNCH" ||
+  fail "VPNLaunchHelper no longer selects the ABI-specific legacy executable asset"
+grep -Fq 'VPNLaunchHelper.buildOpenvpnArgv(this)' "$OPENVPN_SERVICE" ||
+  fail "OpenVPNService no longer obtains its OpenVPN 2 argv from VPNLaunchHelper"
+grep -Fq 'new OpenVPNThread(this, argv, nativeLibraryDirectory, tmpDir)' "$OPENVPN_SERVICE" ||
+  fail "OpenVPNService no longer launches the audited OpenVPN 2 process runner"
+grep -Fq 'useLegacyPackaging = true' "$APP_GRADLE" ||
+  fail "APK native-library packaging no longer uses the expected extraction-compatible mode"
+pass "OpenVPN 2 source-to-APK launch and extraction contract"
+
 echo "APK: $APK"
 echo "ABIs audited: $ABI_CSV"
 echo "PASS: OpenVPN 2 APK native packaging and JNI linkage checks completed."
