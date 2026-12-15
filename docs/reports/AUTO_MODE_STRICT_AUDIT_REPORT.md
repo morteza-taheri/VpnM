@@ -432,3 +432,26 @@ AM-015 is now **IMPLEMENTED IN THREE ENGINE SLICES, BUT NOT VERIFIED / NOT CLOSE
 - Commit: `1bc3de4b`.
 - The preceding CI run `49552999731` completed successfully for the combined SSTP scope-ordering and OpenVPN null-safe-destroy changes at report SHA `a7a8bed7`. It does not include this new start-admission change; fresh CI is required.
 - Static lifecycle review only; no claim of physical-device race validation. AM-015 remains **OPEN / NOT ACCEPTED**.
+
+
+## Follow-up lifecycle audit — management admission and TUN teardown ordering
+
+### OpenVPN: management thread admission race
+
+A further review of the start-vs-destroy path found that the OpenVPN 2 management interface and its accept thread were created **before** the final `mSessionOwnerLock` admission check. If Android destroyed the service in that interval, process-thread admission was correctly rejected, but the already-started management thread could remain blocked in `LocalServerSocket.accept()`; terminal cleanup only nulled `mManagement` and did not own that thread's socket lifecycle.
+
+The management backend is now created, published, and started only after the owner token and `mServiceDestroyed` latch have been validated while holding `mSessionOwnerLock`. The process thread is started in the same critical section. Consequently, `onDestroy()` can no longer interleave between management-thread creation and process admission: it either wins first and the backend is never created, or runs after both threads are published and can stop the admitted backend.
+
+Commit: `1d236e09c1e991341b7117a7fd23a763c469dd5b`.
+
+### SoftEther: TUN descriptor close ordering
+
+The service-destruction path previously called `tunOwnership.releaseAll()` before asynchronously invoking `ConnectionController.destroyResources()`. The controller's own teardown order is explicit: stop `TunTerminal` first, then close the VPN interface, then resolve native teardown. Closing the coordinator-held descriptor first violated that ordering and could race packet I/O against a closed descriptor.
+
+The unconditional coordinator release now runs in the cleanup coroutine's `finally` block, after `destroyResources()` has had the opportunity to stop `TunTerminal` and close the interface. The `finally` also ensures the coordinator cannot retain a descriptor if controller teardown throws. The service-destruction path remains non-cancellable and off the main thread.
+
+Commit: `85c9f20b9736ddc2f648f529930534a1779f1e44`.
+
+### Validation status
+
+These are source-level lifecycle corrections. CI for the two commits is pending; physical-device validation has not been performed. The audit remains open, and this branch is not merged into `main`.
