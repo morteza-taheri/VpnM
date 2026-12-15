@@ -41,6 +41,7 @@ Java_org_softether_android_SeNative_nativeConnect
 	}
 
 	v->Account = acc;
+
 	s = NewClientSessionEx(cedar, &option, &auth, VLanAndroidGetPacketAdapter(v), acc);
 
 	if (s == NULL)
