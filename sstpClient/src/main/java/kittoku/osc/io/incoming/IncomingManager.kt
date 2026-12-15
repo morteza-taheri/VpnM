@@ -63,6 +63,10 @@ internal const val MIN_SSTP_CONTROL_HEADER_SIZE = 8
 
 internal fun shouldRunPppEchoMonitoring(isLcpOpened: Boolean): Boolean = isLcpOpened
 
+/** Preserve a newer phase registration when a delayed owner unregisters. */
+internal fun <T> unregisterMailboxIfSame(current: Channel<T>?, candidate: Channel<T>): Channel<T>? =
+    if (current === candidate) null else current
+
 
 private const val SSTP_ECHO_INTERVAL = 20_000L
 private const val PPP_ECHO_INTERVAL = 20_000L
@@ -72,13 +76,21 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
 
     private var jobMain: Job? = null
 
+    @Volatile
     internal var lcpMailbox: Channel<LCPConfigureFrame>? = null
+    @Volatile
     internal var papMailbox: Channel<PAPFrame>? = null
+    @Volatile
     internal var chapMailbox: Channel<ChapFrame>? = null
+    @Volatile
     internal var eapMailbox: Channel<EAPFrame>? = null
+    @Volatile
     internal var ipcpMailbox: Channel<IpcpConfigureFrame>? = null
+    @Volatile
     internal var ipv6cpMailbox: Channel<Ipv6cpConfigureFrame>? = null
+    @Volatile
     internal var pppMailbox: Channel<Frame>? = null
+    @Volatile
     internal var sstpMailbox: Channel<ControlPacket>? = null
 
     private val sstpTimer = EchoTimer(SSTP_ECHO_INTERVAL) {
@@ -135,14 +147,14 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
 
     internal fun <T> unregisterMailbox(client: T) {
         when (client) {
-            is LCPClient -> lcpMailbox = null
-            is PAPClient -> papMailbox = null
-            is ChapClient -> chapMailbox = null
-            is EAPClient -> eapMailbox = null
-            is IpcpClient -> ipcpMailbox = null
-            is Ipv6cpClient -> ipv6cpMailbox = null
-            is PPPClient -> pppMailbox = null
-            is SstpClient -> sstpMailbox = null
+            is LCPClient -> lcpMailbox = unregisterMailboxIfSame(lcpMailbox, client.mailbox)
+            is PAPClient -> papMailbox = unregisterMailboxIfSame(papMailbox, client.mailbox)
+            is ChapClient -> chapMailbox = unregisterMailboxIfSame(chapMailbox, client.mailbox)
+            is EAPClient -> eapMailbox = unregisterMailboxIfSame(eapMailbox, client.mailbox)
+            is IpcpClient -> ipcpMailbox = unregisterMailboxIfSame(ipcpMailbox, client.mailbox)
+            is Ipv6cpClient -> ipv6cpMailbox = unregisterMailboxIfSame(ipv6cpMailbox, client.mailbox)
+            is PPPClient -> pppMailbox = unregisterMailboxIfSame(pppMailbox, client.mailbox)
+            is SstpClient -> sstpMailbox = unregisterMailboxIfSame(sstpMailbox, client.mailbox)
             else -> throw NotImplementedError(client?.toString() ?: "")
         }
     }
