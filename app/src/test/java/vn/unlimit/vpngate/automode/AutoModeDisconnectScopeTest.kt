@@ -69,4 +69,20 @@ class AutoModeDisconnectScopeTest {
         )
     }
 
+    @Test
+    fun staleTeardownCannotPublishDisconnectingOverAnotherProtocol() {
+        assertEquals(
+            false,
+            shouldPublishDisconnectingFor(AutoModeProtocol.SOFTETHER_TCP, "OpenVPN"),
+        )
+        assertEquals(
+            false,
+            shouldPublishDisconnectingFor(AutoModeProtocol.OPENVPN_UDP, "SSTP"),
+        )
+        assertEquals(
+            true,
+            shouldPublishDisconnectingFor(AutoModeProtocol.MS_SSTP, "SSTP"),
+        )
+    }
+
 }
