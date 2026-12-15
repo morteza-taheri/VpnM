@@ -594,3 +594,24 @@ This is intentionally retained as an explicit acceptance limitation rather than 
 The existing DNS resolver is network-scoped through `Network.getAllByName()`; it invalidates stale in-flight results by generation and fails closed when no eligible selected Network exists. Those properties do not by themselves validate that the selection policy chose the correct physical Network.
 
 No live-server, packet-forwarding, default-route handover, or physical-device acceptance is claimed. The branch remains isolated and has not been merged into `main`.
+
+
+## 30. Network-scoped real-server DNS probe — instrumentation compile and CI verification — 2026-12-15
+
+The real-server instrumentation probe was strengthened at commit `9f350ee7e1747de836b69babee80be20b31efc24`:
+
+- It selects a validated non-VPN Android `Network` (preferring `ConnectivityManager.activeNetwork` when eligible) and resolves the configured server hostname through that Network's `getAllByName()` before native startup.
+- The DNS callback installed for Cedar/Mayaqua now resolves the configured hostname through the same selected `Network`, returning IPv4/IPv6 address bytes instead of a fixed synthetic address.
+- The test asserts that the selected Network resolves to the configured `dns_ipv4` value and later asserts that the native DNS callback was actually invoked.
+- Existing fail-closed teardown remains in place: callback gates and process-global runtime are not released unless native worker termination is confirmed.
+
+All four workflows for this exact commit completed successfully:
+
+- Android CI — run `49576235631`, job `152664522381`: **SUCCESS**. Unit tests, SoftEther tests, isolated network-scoped DNS tests, and the **Compile SoftEther Android instrumentation tests** step all passed. The instrumentation APKs were collected and uploaded. Debug and release APK build steps also passed.
+- SoftEther official JNI library build-inclusion POC — run `49576235702`: **SUCCESS**. API 24 job `152654949108` and API 29 job `152654948392` passed native cancellation, UTF-8, teardown-order, TUN descriptor, partial-init, socket callback and non-blocking underlay callback regression tests; official Cedar/Mayaqua/JNI builds, export checks, AAR/consumer APK packaging and VpnService composition checks passed.
+- Official Android API 24 compatibility probe — run `49576235687`, job `152654947692`: **SUCCESS**. API 24 arm64 sample APK build and minimum-SDK verification passed.
+- Official Android API 29 comparison probe — run `49576235693`, job `152654947319`: **SUCCESS**. API 29 arm64 sample APK build and minimum-SDK verification passed.
+
+**Verification boundary:** this CI checkpoint proves that the network-scoped DNS instrumentation test compiles and is packaged, and that the isolated native builds/package checks pass. The real-server instrumentation test was **not executed against a configured server/account or on a physical device** in these workflows. It does not establish successful live authentication, DHCP negotiation, TUN attachment, bidirectional packet forwarding, DNS through the VPN, or default-underlay correctness. The existing simultaneous-network/default-route selection limitation in section 29 remains open.
+
+The work remains isolated on `feature/softether-native-engine`; no production engine switch or merge to `main` has occurred.
