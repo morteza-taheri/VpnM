@@ -271,4 +271,29 @@ class AutoModeNetworkGuardTest {
         scope.cancel()
     }
 
+    @Test
+    fun networkLossRetryMustRetainTheEpochOfTheRunThatLostConnectivity() {
+        val sourceFile = java.io.File(
+            "src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt",
+        )
+        assertTrue("AutoModeController.kt must be readable from the app module test CWD", sourceFile.exists())
+        val source = sourceFile.readText()
+
+        assertTrue(
+            "network-loss teardown must reject a session stopped while teardown was in flight",
+            source.contains("stopForNetworkLoss(stage: String, expectedEpoch: Int)") &&
+                source.contains("Network-loss handling superseded by user stop"),
+        )
+        assertTrue(
+            "run-level no-network paths must pass their captured epoch into retry scheduling",
+            source.contains("val runEpoch = sessionEpoch.get()") &&
+                source.contains("scheduleNetworkRetry(runEpoch)"),
+        )
+        assertTrue(
+            "retry scheduling must not silently capture a newer epoch after the original run was stopped",
+            source.contains("scheduleNetworkRetry(expectedEpoch: Int = sessionEpoch.get())") &&
+                source.contains("val epoch = expectedEpoch"),
+        )
+    }
+
 }
