@@ -900,3 +900,16 @@ A deeper review of the password-hash helper found an overlooked scratch buffer: 
 **Regression basis:** the RFC 2759 known-answer test verifies the MD4 password hash and password-hash-hash outputs remain byte-for-byte unchanged. This is scratch-buffer lifetime hardening; it does not alter the MD4 algorithm.
 
 **Validation status:** source change committed. The latest branch-head CI must complete before this change is considered validated. No live-server or physical-device test is implied.
+
+
+## Eighteenth-pass client-direction MPPE/HLAK known-answer coverage (2026-12-15)
+
+### Hardened: make RFC 3079 client/server key direction explicit and testable
+
+The MS-SSTP specification requires an SSTP Client HLAK of `MasterSendKey | MasterReceiveKey`. RFC 3079's asymmetric derivation uses distinct Magic2/Magic3 constants depending on endpoint role and send/receive direction. The existing inline code used the client-side Magic2 for the first key and Magic3 for the second, but this critical directionality had no direct regression test.
+
+**Change:** extracted the pure `calculateMSCHAPV2Hlak(masterKey)` function. It explicitly derives the client-side send key with RFC 3079 Magic2 and the client-side receive key with Magic3, concatenates them in the MS-SSTP-required order, and wipes its temporary pads, magic buffers and full SHA-1 digests. The caller wipes the temporary master key after HLAK derivation.
+
+**Regression coverage:** extended `MSCHAPV2Rfc2759VectorTest` with a 32-byte client-direction HLAK known-answer test based on the RFC 2759/RFC 3079 known master key and the RFC 3079 Magic2/Magic3 formulas. It also verifies the input master-key buffer is not mutated. The RFC's printed 8B7C... send-key example uses the opposite endpoint-role selection; it must not be mistaken for the SSTP client's Magic2 send direction.
+
+**Validation status:** source and regression test committed. Latest branch-head CI is required before validation. This is a deterministic cryptographic vector test, not proof of interoperability with every SSTP server.
