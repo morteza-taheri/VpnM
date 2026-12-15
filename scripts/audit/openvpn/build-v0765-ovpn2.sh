@@ -285,21 +285,21 @@ for PROBE_ABI in arm64-v8a armeabi-v7a x86 x86_64; do
     REPRO_OUT="$OUT/size-probe-repro/$PROBE_ABI"
     mkdir -p "$REPRO_LIB_OUT" "$REPRO_BIN_OUT" "$REPRO_ARCH_OUT" "$REPRO_OUT"
 
-    cmake -S "$CPP" -B "$REPRO_BUILD" -G Ninja \\
-        -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \\
-        -DANDROID_NDK="$NDK" \\
-        -DANDROID_ABI="$PROBE_ABI" \\
-        -DANDROID_PLATFORM=android-24 \\
-        -DCMAKE_BUILD_TYPE=MinSizeRel \\
-        -DCMAKE_CXX_STANDARD=23 \\
-        -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \\
-        -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$REPRO_LIB_OUT" \\
-        -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$REPRO_BIN_OUT" \\
-        -DCMAKE_ARCHIVE_OUTPUT_DIRECTORY="$REPRO_ARCH_OUT" \\
-        -DOPENVPN2MBED=OFF \\
-        -DOPENVPN3OSSL=ON \\
+    cmake -S "$CPP" -B "$REPRO_BUILD" -G Ninja \
+        -DCMAKE_TOOLCHAIN_FILE="$NDK/build/cmake/android.toolchain.cmake" \
+        -DANDROID_NDK="$NDK" \
+        -DANDROID_ABI="$PROBE_ABI" \
+        -DANDROID_PLATFORM=android-24 \
+        -DCMAKE_BUILD_TYPE=MinSizeRel \
+        -DCMAKE_CXX_STANDARD=23 \
+        -DCMAKE_EXPORT_COMPILE_COMMANDS=ON \
+        -DCMAKE_LIBRARY_OUTPUT_DIRECTORY="$REPRO_LIB_OUT" \
+        -DCMAKE_RUNTIME_OUTPUT_DIRECTORY="$REPRO_BIN_OUT" \
+        -DCMAKE_ARCHIVE_OUTPUT_DIRECTORY="$REPRO_ARCH_OUT" \
+        -DOPENVPN2MBED=OFF \
+        -DOPENVPN3OSSL=ON \
         > "$REPRO_BUILD/configure.log" 2>&1
-    cmake --build "$REPRO_BUILD" --parallel "$JOBS" --target openvpn \\
+    cmake --build "$REPRO_BUILD" --parallel "$JOBS" --target openvpn \
         > "$REPRO_BUILD/build.log" 2>&1
     [[ -s "$REPRO_LIB_OUT/libopenvpn.so" ]] || die "Independent MinSizeRel output missing for $PROBE_ABI."
     cp "$REPRO_LIB_OUT/libopenvpn.so" "$REPRO_OUT/libopenvpn-minsizerel-repro.so"
