@@ -268,30 +268,71 @@ class SoftEtherHeadlessRuntimeTest {
                 "LIFECYCLE_CASE_6_SOCKET_CALLBACK_PASS count=${service.socketCallbackCount() - socketCallbackBaseline}"
             )
         } finally {
+            // nativeDisconnect is a one-shot handle teardown. It must be
+            // invoked exactly once; a failed join keeps callback admission and
+            // the bound callback host alive so native workers cannot call into
+            // released Java objects.
+            var workersStopped = handle == 0L
+            var cleanupFailure: Throwable? = null
             if (handle != 0L) {
-                // The native disconnect is synchronous and includes StopSession,
-                // VLan/IPv6 worker joins, and only then Session/Account release.
-                SeNative.nativeDisconnect(handle)
-                SeNative.nativeDisconnect(handle) // idempotence
+                workersStopped = runCatching { SeNative.nativeDisconnect(handle) }
+                    .onFailure { cleanupFailure = it }
+                    .getOrDefault(false)
+                if (workersStopped) {
+                    handle = 0L
+                } else if (cleanupFailure == null) {
+                    cleanupFailure = AssertionError(
+                        "nativeDisconnect did not confirm worker termination; retaining callback/runtime ownership"
+                    )
+                }
             }
-            // Stop/release every native worker before closing callback admission.
-            if (initAttempted) {
-                SeNative.nativeRelease()
-                SeNative.nativeRelease()
+
+            if (workersStopped) {
+                // Callback gates are cleared only after every native worker
+                // has joined, and before process-global Cedar/Mayaqua release.
+                if (dnsInstalled) {
+                    val cleared = runCatching {
+                        dnsResolver.clearAfterNativeWorkersStopped()
+                    }.onFailure { cleanupFailure = it }.getOrDefault(false)
+                    if (cleared) dnsInstalled = false
+                    else if (cleanupFailure == null) {
+                        cleanupFailure = AssertionError("DNS callback lifetime barrier failed")
+                    }
+                }
+                if (socketInstalled) {
+                    val cleared = runCatching {
+                        protector.clearAfterNativeWorkersStopped()
+                    }.onFailure { cleanupFailure = it }.getOrDefault(false)
+                    if (cleared) socketInstalled = false
+                    else if (cleanupFailure == null) {
+                        cleanupFailure = AssertionError("Socket callback lifetime barrier failed")
+                    }
+                }
+
+                val callbacksClosed = !dnsInstalled && !socketInstalled
+                if (callbacksClosed && initAttempted) {
+                    val released = runCatching {
+                        SeNative.nativeRelease()
+                        true
+                    }.onFailure { cleanupFailure = it }.getOrDefault(false)
+                    if (released) initAttempted = false
+                }
+                if (callbacksClosed && !initAttempted) {
+                    runCatching { context.unbindService(connection) }
+                        .onFailure { if (cleanupFailure == null) cleanupFailure = it }
+                }
             }
-            if (dnsInstalled) {
-                assertTrue(
-                    "DNS callback lifetime barrier failed after native disconnect/release",
-                    dnsResolver.clearAfterNativeWorkersStopped()
+
+            if (cleanupFailure != null) {
+                throw AssertionError("Fail-closed native-session teardown failed", cleanupFailure)
+            }
+            if (!workersStopped || dnsInstalled || socketInstalled || initAttempted) {
+                throw AssertionError(
+                    "Native-session teardown incomplete: workersStopped=$workersStopped " +
+                        "dnsCallbackPending=$dnsInstalled socketCallbackPending=$socketInstalled " +
+                        "runtimeReleasePending=$initAttempted"
                 )
             }
-            if (socketInstalled) {
-                assertTrue(
-                    "Socket callback lifetime barrier failed after native disconnect/release",
-                    protector.clearAfterNativeWorkersStopped()
-                )
-            }
-            context.unbindService(connection)
         }
 
         SystemClock.sleep(250L)
