@@ -874,3 +874,16 @@ The controller unregistered the PAP mailbox after authentication, but did not un
 **Change:** after successful CHAP-MSCHAPv2 or EAP-MSCHAPv2 authentication, the controller now unregisters that client's mailbox before proceeding. Failed/timed-out authentication exits through the existing teardown path and does not unregister prematurely. This aligns CHAP/EAP lifecycle with the existing PAP behavior.
 
 **Validation status:** source change committed. CI must validate the current branch head; no live-server or physical-device test is implied. The client coroutine itself remains owned by the controller and is cancelled during normal teardown; this change specifically closes the inbound dispatch path after authentication.
+
+
+## Sixteenth-pass authentication terminal-state race hardening (2026-12-15)
+
+### Fixed: already-queued duplicate CHAP/EAP terminal frames could outlive mailbox unregistration
+
+The previous pass unregistered CHAP/EAP mailboxes after the controller received the first successful authentication result. A narrow race remained: the incoming dispatcher could enqueue multiple duplicate terminal frames before the controller resumed and unregistered the mailbox. Those already-queued frames could still be consumed by the authentication coroutine and emit duplicate `PROCEEDED`/failure control messages into the next PPP phase.
+
+**Change:** CHAP and EAP authentication clients now transition to an internal terminal state as soon as a valid terminal Success or Failure is accepted. Their receive loops discard any already-queued or subsequently received authentication frames after that point. EAP's result-acceptance policy also explicitly rejects terminal results after completion. CHAP's terminal-state policy is covered by a direct unit test; EAP's policy is covered by an extended result-correlation test. Controller-side mailbox unregistration remains in place as a second layer.
+
+**Regression coverage:** `ChapResponseCacheTest.ignoresQueuedAuthenticationFramesAfterTerminalResult` and the extended `EapResponseCacheTest.rejectsResultWhileANewRequestIsStillOutstanding` now assert that terminal completion suppresses additional frames/results.
+
+**Validation status:** source and tests committed. The CI run that was already executing before these changes does not cover this final head. A new branch-head CI run is required. No live-server or physical-device test is implied.
