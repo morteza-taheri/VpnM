@@ -1317,7 +1317,10 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
                     Log.e(TAG, "Failed to start VPN", e)
                     // updateNotification("Connection failed: ${e.message}")
                     mIsUserDisconnect = false
-                    stopVpn(disconnectByError = true)
+                    stopVpn(
+                        disconnectByError = true,
+                        expectedSessionGeneration = session,
+                    )
                 }
                 // Stage 2F-F.28W: the counterpart to the release in the cancellation
                 // path above, for a failure thrown before the controller existed.
