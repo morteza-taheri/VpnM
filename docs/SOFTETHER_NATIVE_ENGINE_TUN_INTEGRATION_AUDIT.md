@@ -465,3 +465,26 @@ The Kotlin facade already exposes the two JNI declarations and forwards stop req
 This is cooperative cancellation at explicit checkpoints, not asynchronous interruption of arbitrary Cedar/Mayaqua instructions. If stop arrives while a non-interruptible allocation or function call is executing, it is observed only at the next checkpoint. A stop arriving after `nativeConnect` returns is handled by the existing owned-handle teardown path. The JNI cancellation flag is process-global, consistent with this isolated runtime's single Cedar instance; parallel simultaneous native dials are not supported and must remain excluded.
 
 The patcher and workflow changes are committed on the isolated branch. They have not yet been validated by a fresh CI execution or NDK compilation. In particular, the patcher's exact source anchors, C/C++ compiler acceptance of the atomic builtins, cleanup behavior under injected cancellation at each checkpoint, and repeated start/stop cycles remain to be verified. No claim is made that the real server tunnel or packet forwarding now works.
+
+## 24. Native connect cancellation — CI and NDK validation — 2026-12-15
+
+The duplicate patch invocation in the API 24 probe workflow was removed in commit `40771f781ad29b9f6cb756ee47ffd77ece6de6bd`. The resulting fresh runs completed successfully:
+
+- Official SoftEther API 24 probe: run `49544569170`, job `build-api24` — success.
+  - Service cancellation admission regression tests passed.
+  - The pinned official SoftEther source checkout and API 24 compatibility patch completed.
+  - The native connect cancellation patcher applied successfully.
+  - The outbound socket-protection hooks applied successfully.
+  - The pinned Android native toolchain was installed.
+  - The official Android sample compiled for `arm64-v8a` / API 24, minimum SDK packaging was verified, and the compatibility APK artifact was uploaded.
+- Main Android CI: run `49544569269`, job `build-pro` — success.
+  - Socket-protector, native DNS callback-gate, and network-scoped DNS lifecycle tests passed.
+  - Unit tests and split-routing/SoftEther tests passed.
+  - SoftEther instrumentation tests compiled.
+  - Debug and signed ARM64 Release APK build/package steps completed successfully.
+
+This validates the patcher's exact anchors against the pinned upstream source, the JNI patch's native compiler acceptance in the API 24 build, and the current Android build/test matrix. The earlier duplicate-invocation failure was a workflow composition issue; the corrected workflow now invokes the patcher once.
+
+These CI results still do not exercise cancellation at every individual native checkpoint on a physical device, establish a live authenticated session to the user's SoftEther server, or prove bidirectional application packet flow through the Android TUN. The cancellation remains cooperative: a stop signal is observed at the next explicit checkpoint and cannot preempt a native function while that function is executing.
+
+No production service wiring, engine switch, merge to `main`, or real-server success claim has occurred.
