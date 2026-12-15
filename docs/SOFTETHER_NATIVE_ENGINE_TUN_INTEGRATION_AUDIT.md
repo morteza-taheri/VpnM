@@ -433,7 +433,7 @@ The source and regression test are committed on feature/softether-native-engine 
 No production service wiring, engine switch, merge to main, or real-server success claim has occurred.
 
 
-## 23. Native connect cancellation checkpoints — 2026-12-15
+## 23. Native connect cancellation checkpoints — initial implementation notes — 2026-12-15
 
 The pinned upstream Android JNI implementation confirms that nativeConnect() performs synchronous setup and starts the SoftEther Session / VLan workers; the ongoing network negotiation then proceeds on native worker threads. A Java Future timeout or Thread.interrupt() cannot safely terminate code that may still own Cedar/Mayaqua objects, a SESSION, a VLAN_ANDROID adapter, or callback contexts.
 
@@ -452,7 +452,7 @@ Regression coverage was added in SoftEtherEngine/tests/test_android_connect_canc
 No production service wiring, engine switch, merge to main, or real-server success claim has occurred.
 
 
-## 23. JNI connect cancellation at native ownership boundaries — 2026-12-15
+## 24. JNI connect cancellation at native ownership boundaries — 2026-12-15
 
 The pinned official Android JNI entry point is synchronous only for native setup and VLan startup; the subsequent server negotiation/configuration proceeds in Cedar/Session and VLan workers. Interrupting the Java executor or abandoning its Future is not a safe cancellation mechanism.
 
@@ -466,7 +466,7 @@ This is cooperative cancellation at explicit checkpoints, not asynchronous inter
 
 The patcher and workflow changes are committed on the isolated branch. They have not yet been validated by a fresh CI execution or NDK compilation. In particular, the patcher's exact source anchors, C/C++ compiler acceptance of the atomic builtins, cleanup behavior under injected cancellation at each checkpoint, and repeated start/stop cycles remain to be verified. No claim is made that the real server tunnel or packet forwarding now works.
 
-## 24. Native connect cancellation — CI and NDK validation — 2026-12-15
+## 25. Native connect cancellation — CI and NDK validation — 2026-12-15
 
 The duplicate patch invocation in the API 24 probe workflow was removed in commit `40771f781ad29b9f6cb756ee47ffd77ece6de6bd`. The resulting fresh runs completed successfully:
 
