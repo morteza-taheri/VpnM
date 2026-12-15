@@ -93,6 +93,9 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     public static final String EXTRA_START_REASON = "de.blinkt.openvpn.startReason";
 
     public static final String DISCONNECT_VPN = "de.blinkt.openvpn.DISCONNECT_VPN";
+    public static final String EXTRA_SESSION_OWNER_TOKEN = "de.blinkt.openvpn.EXTRA_SESSION_OWNER_TOKEN";
+    public static final String EXTRA_EXPECTED_SESSION_OWNER_TOKEN = "de.blinkt.openvpn.EXTRA_EXPECTED_SESSION_OWNER_TOKEN";
+    private static final String SESSION_OWNER_KEY = "vpnm.openvpn.current_session_owner";
     public static final String NOTIFICATION_CHANNEL_BG_ID = "openvpn_bg";
     public static final String NOTIFICATION_CHANNEL_NEWSTATUS_ID = "openvpn_newstat";
     public static final String NOTIFICATION_CHANNEL_USERREQ_ID = "openvpn_userreq";
@@ -132,6 +135,53 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         splitRoutingBypassCidrs = Collections.unmodifiableList(snapshot);
     }
 
+    public static String getPersistedSessionOwnerToken(Context context) {
+        return Preferences.getDefaultSharedPreferences(context.getApplicationContext())
+                .getString(SESSION_OWNER_KEY, null);
+    }
+
+    public String getSessionOwnerToken() {
+        synchronized (mSessionOwnerLock) {
+            return mSessionOwnerToken;
+        }
+    }
+
+    private boolean ownsSessionOwner(String expectedOwnerToken) {
+        synchronized (mSessionOwnerLock) {
+            return mSessionOwnerPolicy != null && mSessionOwnerPolicy.owns(expectedOwnerToken);
+        }
+    }
+
+    private boolean admitSessionOwner(String ownerToken) {
+        synchronized (mSessionOwnerLock) {
+            if (ownerToken == null || ownerToken.trim().isEmpty()) return false;
+            SharedPreferences prefs = Preferences.getDefaultSharedPreferences(this);
+            if (!prefs.edit().putString(SESSION_OWNER_KEY, ownerToken).commit()) {
+                Log.e("OpenVPNService", "Could not persist OpenVPN session owner; refusing start");
+                return false;
+            }
+            if (mSessionOwnerPolicy == null)
+                mSessionOwnerPolicy = new OpenVpnSessionOwnerPolicy(null);
+            if (!mSessionOwnerPolicy.admit(ownerToken, true)) {
+                prefs.edit().remove(SESSION_OWNER_KEY).commit();
+                return false;
+            }
+            mSessionOwnerToken = ownerToken;
+            mSessionGeneration++;
+            return true;
+        }
+    }
+
+    private void clearSessionOwnerIfCurrentLocked(String expectedOwnerToken) {
+        if (mSessionOwnerPolicy == null || !mSessionOwnerPolicy.owns(expectedOwnerToken)) return;
+        SharedPreferences prefs = Preferences.getDefaultSharedPreferences(this);
+        if (!prefs.edit().remove(SESSION_OWNER_KEY).commit()) {
+            Log.e("OpenVPNService", "Could not durably clear OpenVPN session owner");
+            return;
+        }
+        if (mSessionOwnerPolicy.clearIfOwner(expectedOwnerToken)) mSessionOwnerToken = null;
+    }
+
     public static void cancelDisconnectNotifications(Context context) {
         NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager != null) manager.cancel(NOTIFICATION_CHANNEL_ERROR_ID.hashCode());
@@ -158,6 +208,10 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     private TunConfig tunConfig = new TunConfig();
 
     private final Object mProcessLock = new Object();
+    private final Object mSessionOwnerLock = new Object();
+    private OpenVpnSessionOwnerPolicy mSessionOwnerPolicy;
+    private String mSessionOwnerToken;
+    private long mSessionGeneration;
     private String lastChannel;
     private Thread mProcessThread = null;
     private VpnProfile mProfile;
@@ -186,6 +240,11 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         @Override
         public boolean stopVPN(boolean replaceConnection) throws RemoteException {
             return OpenVPNService.this.stopVPN(replaceConnection);
+        }
+
+        @Override
+        public boolean stopVPNForSession(boolean replaceConnection, String expectedOwnerToken) throws RemoteException {
+            return OpenVPNService.this.stopVPNForSession(replaceConnection, expectedOwnerToken);
         }
 
         @Override
@@ -591,16 +650,46 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     }
 
     @Override
+    /**
+     * Legacy Binder entry point has no session identity and therefore cannot
+     * safely stop a live OpenVPN session.
+     */
+    @Override
     public boolean stopVPN(boolean replaceConnection) throws RemoteException {
-        mIsUserDisconnect = true;
-        if (getManagement() != null)
-            return getManagement().stopVPN(replaceConnection);
-        else
+        VpnStatus.logWarning("Ignoring unscoped OpenVPN Binder stop request");
+        return false;
+    }
+
+    public boolean stopVPNForSession(boolean replaceConnection, String expectedOwnerToken) throws RemoteException {
+        synchronized (mSessionOwnerLock) {
+            if (mSessionOwnerPolicy == null || !mSessionOwnerPolicy.owns(expectedOwnerToken)) {
+                VpnStatus.logWarning("Ignoring stale/missing OpenVPN Binder owner token");
+                return false;
+            }
+            mIsUserDisconnect = true;
+            if (getManagement() != null)
+                return getManagement().stopVPN(replaceConnection);
             return false;
+        }
     }
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
+        if (intent != null && DISCONNECT_VPN.equals(intent.getAction())) {
+            String expectedOwnerToken = intent.getStringExtra(EXTRA_EXPECTED_SESSION_OWNER_TOKEN);
+            if (!ownsSessionOwner(expectedOwnerToken)) {
+                VpnStatus.logWarning("Ignoring stale/missing OpenVPN disconnect owner");
+                if (mSessionOwnerToken == null && mManagement == null) stopSelf(startId);
+                return START_NOT_STICKY;
+            }
+            try {
+                stopVPNForSession(false, expectedOwnerToken);
+            } catch (RemoteException e) {
+                VpnStatus.logException(e);
+            }
+            return START_NOT_STICKY;
+        }
+
         mIsUserDisconnect = false;
         if (intent != null && intent.getBooleanExtra(ALWAYS_SHOW_NOTIFICATION, false))
             mNotificationAlwaysVisible = true;
@@ -610,16 +699,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             VpnStatus.addByteCountListener(this);
         }
 
-        if (intent != null && DISCONNECT_VPN.equals(intent.getAction())) {
-            try {
-                stopVPN(false);
-            } catch (RemoteException e) {
-                VpnStatus.logException(e);
-            }
-            return START_NOT_STICKY;
-        }
-
-        if (intent != null && PAUSE_VPN.equals(intent.getAction())) {
+remove old disconnect branch        if (intent != null && PAUSE_VPN.equals(intent.getAction())) {
             if (mDeviceStateReceiver != null)
                 mDeviceStateReceiver.userPause(true);
             return START_NOT_STICKY;
@@ -765,6 +845,26 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             return;
         }
 
+        String ownerToken = intent != null ? intent.getStringExtra(EXTRA_SESSION_OWNER_TOKEN) : null;
+        if (ownerToken == null || ownerToken.trim().isEmpty()) {
+            // System restarts/always-on starts have no Intent payload; retain the
+            // durable logical owner when possible, otherwise establish a new one.
+            ownerToken = intent == null ? getPersistedSessionOwnerToken(this) : null;
+            if (ownerToken == null || ownerToken.trim().isEmpty()) {
+                if (intent != null) {
+                    VpnStatus.logError("Rejecting OpenVPN start without a session owner token");
+                    stopSelf(startId);
+                    return;
+                }
+                ownerToken = java.util.UUID.randomUUID().toString();
+            }
+        }
+        if (!admitSessionOwner(ownerToken)) {
+            VpnStatus.logError("Rejecting OpenVPN start because owner admission failed");
+            stopSelf(startId);
+            return;
+        }
+
         mProfile = vp;
         ProfileManager.setConnectedVpnProfile(this, vp);
         VpnStatus.setConnectedVPNProfile(vp.getUUIDString());
@@ -896,6 +996,9 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     @Override
     public void onCreate() {
         super.onCreate();
+        String restoredOwner = getPersistedSessionOwnerToken(this);
+        mSessionOwnerPolicy = new OpenVpnSessionOwnerPolicy(restoredOwner);
+        mSessionOwnerToken = mSessionOwnerPolicy.currentOwner();
         guiHandler = new Handler(getMainLooper());
         mCommandHandlerThread = new HandlerThread("OpenVPNServiceCommandThread");
         mCommandHandlerThread.start();
