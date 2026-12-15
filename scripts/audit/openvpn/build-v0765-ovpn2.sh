@@ -311,12 +311,34 @@ for PROBE_ABI in arm64-v8a armeabi-v7a x86 x86_64; do
     cp "$REPRO_LIB_OUT/libopenvpn.so" "$REPRO_OUT/libopenvpn-minsizerel-repro.so"
     cp "$REPRO_LIB_OUT/libopenvpn.so" "$REPRO_OUT/libopenvpn-minsizerel-repro-stripped.so"
     "$STRIP" --strip-unneeded "$REPRO_OUT/libopenvpn-minsizerel-repro-stripped.so"
+    # Preserve both candidates before asserting identity so a mismatch remains diagnosable.
+    cp "$PROBE_OUT/libopenvpn-minsizerel.so" "$REPRO_OUT/libopenvpn-minsizerel-primary.so"
+    cp "$PROBE_OUT/libopenvpn-minsizerel-stripped.so" "$REPRO_OUT/libopenvpn-minsizerel-primary-stripped.so"
     sha_primary_unstripped="$(sha256sum "$PROBE_OUT/libopenvpn-minsizerel.so" | awk '{print $1}')"
     sha_repro_unstripped="$(sha256sum "$REPRO_OUT/libopenvpn-minsizerel-repro.so" | awk '{print $1}')"
     sha_primary_stripped="$(sha256sum "$PROBE_OUT/libopenvpn-minsizerel-stripped.so" | awk '{print $1}')"
     sha_repro_stripped="$(sha256sum "$REPRO_OUT/libopenvpn-minsizerel-repro-stripped.so" | awk '{print $1}')"
-    [[ "$sha_primary_unstripped" == "$sha_repro_unstripped" ]] || die "Independent unstripped MinSizeRel build is not reproducible for $PROBE_ABI."
-    [[ "$sha_primary_stripped" == "$sha_repro_stripped" ]] || die "Independent stripped MinSizeRel build is not reproducible for $PROBE_ABI."
+    {
+        echo "ABI=$PROBE_ABI"
+        echo "Primary_unstripped_sha256=$sha_primary_unstripped"
+        echo "Independent_unstripped_sha256=$sha_repro_unstripped"
+        echo "Primary_stripped_sha256=$sha_primary_stripped"
+        echo "Independent_stripped_sha256=$sha_repro_stripped"
+        echo "Primary_unstripped_size=$(stat -c %s "$PROBE_OUT/libopenvpn-minsizerel.so")"
+        echo "Independent_unstripped_size=$(stat -c %s "$REPRO_OUT/libopenvpn-minsizerel-repro.so")"
+        echo "Primary_stripped_size=$(stat -c %s "$PROBE_OUT/libopenvpn-minsizerel-stripped.so")"
+        echo "Independent_stripped_size=$(stat -c %s "$REPRO_OUT/libopenvpn-minsizerel-repro-stripped.so")"
+        echo "First_unstripped_byte_differences:"
+        cmp -l "$PROBE_OUT/libopenvpn-minsizerel.so" "$REPRO_OUT/libopenvpn-minsizerel-repro.so" | head -n 40 || true
+        echo "First_stripped_byte_differences:"
+        cmp -l "$PROBE_OUT/libopenvpn-minsizerel-stripped.so" "$REPRO_OUT/libopenvpn-minsizerel-repro-stripped.so" | head -n 40 || true
+        echo "Primary_build_id:"
+        "$READELF" -n "$PROBE_OUT/libopenvpn-minsizerel.so" | grep -A1 "Build ID" || true
+        echo "Independent_build_id:"
+        "$READELF" -n "$REPRO_OUT/libopenvpn-minsizerel-repro.so" | grep -A1 "Build ID" || true
+    } > "$REPRO_OUT/reproducibility-diagnostic.txt"
+    [[ "$sha_primary_unstripped" == "$sha_repro_unstripped" ]] || die "Independent unstripped MinSizeRel build is not reproducible for $PROBE_ABI; see reproducibility-diagnostic.txt."
+    [[ "$sha_primary_stripped" == "$sha_repro_stripped" ]] || die "Independent stripped MinSizeRel build is not reproducible for $PROBE_ABI; see reproducibility-diagnostic.txt."
     {
         echo "ABI=$PROBE_ABI"
         echo "SOURCE_DATE_EPOCH=$SOURCE_DATE_EPOCH"
