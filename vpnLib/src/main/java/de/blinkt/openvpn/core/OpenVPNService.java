@@ -984,6 +984,11 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         Runnable processThread;
         if (useOpenVPN3) {
             OpenVPNManagement mOpenVPN3 = instantiateOpenVPN3Core();
+            if (mOpenVPN3 == null) {
+                VpnStatus.logError("OpenVPN 3 backend is unavailable; refusing to start an unowned session");
+                endVpnService(ownerToken);
+                return;
+            }
             processThread = (Runnable) mOpenVPN3;
             mManagement = mOpenVPN3;
         } else {
@@ -1021,7 +1026,10 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     private void stopOldOpenVPNProcess(OpenVPNManagement management,
                                        Runnable mamanagmentThread) {
         if (management != null) {
-            if (mamanagmentThread != null)
+            // OpenVPN 3 backends implement Runnable through their own
+            // management object; only the bundled OpenVPN 2 process thread
+            // supports this replacement flag. Never cast an optional backend.
+            if (mamanagmentThread instanceof OpenVPNThread)
                 ((OpenVPNThread) mamanagmentThread).setReplaceConnection();
             if (management.stopVPN(true)) {
                 // an old was asked to exit, wait 1s
