@@ -216,6 +216,22 @@ class SoftEtherHeadlessRuntimeTest {
                 "LIFECYCLE_CASE_6_TCP_HOOK_DIRECT_PASS count=$directTcpCallbacks"
             )
 
+            // Exercise both ephemeral UDP constructors independently. Each
+            // probe uses port=0 and must reach protectAndBindSocket before bind.
+            val udp4Baseline = service.socketCallbackCount()
+            Log.i(TAG, "LIFECYCLE_CASE_6_UDP4_HOOK_DIRECT_BEGIN")
+            assertTrue("Mayaqua UDP4 loopback probe could not run", protector.runNativeUdpLoopbackProbe(false))
+            val udp4Callbacks = service.socketCallbackCount() - udp4Baseline
+            assertTrue("Mayaqua NewUDP4 did not reach the JNI socket-protection callback", udp4Callbacks > 0)
+            Log.i(TAG, "LIFECYCLE_CASE_6_UDP4_HOOK_DIRECT_PASS count=$udp4Callbacks")
+
+            val udp6Baseline = service.socketCallbackCount()
+            Log.i(TAG, "LIFECYCLE_CASE_6_UDP6_HOOK_DIRECT_BEGIN")
+            assertTrue("Mayaqua UDP6 loopback probe could not run", protector.runNativeUdpLoopbackProbe(true))
+            val udp6Callbacks = service.socketCallbackCount() - udp6Baseline
+            assertTrue("Mayaqua NewUDP6 did not reach the JNI socket-protection callback", udp6Callbacks > 0)
+            Log.i(TAG, "LIFECYCLE_CASE_6_UDP6_HOOK_DIRECT_PASS count=$udp6Callbacks")
+
             val defaults = SeNative.nativeCfgDefault("VpnM loopback Session lifecycle probe")
             val triples = SeNative.nativeCfgParse(defaults)
                 ?: throw AssertionError("Official parser rejected the loopback probe defaults")
