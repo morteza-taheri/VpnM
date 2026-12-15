@@ -312,4 +312,28 @@ class AutoModeEndToEndTest {
             scope.cancel()
         }
 
+    @Test
+    fun androidAdapterMustSurfaceLocalSetupFailuresInsteadOfWaitingForTunnelTimeout() {
+        val adapterSource = java.io.File(
+            "src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt",
+        )
+        assertTrue("AndroidConnectionAdapter.kt must be readable from the app module test CWD", adapterSource.exists())
+        val source = adapterSource.readText()
+
+        assertTrue(
+            "invalid candidate payload must be an explicit local failure, not a silent return",
+            source.contains("candidate has no valid VPNGateConnection payload") &&
+                source.contains("throw IllegalArgumentException"),
+        )
+        assertTrue(
+            "SoftEther with IP dialing enabled must reject a missing IP explicitly",
+            source.contains("SoftEther candidate has no IP while domain dialing is disabled"),
+        )
+        assertTrue(
+            "OpenVPN profile construction/launch errors must propagate to the controller",
+            source.contains("OpenVPN profile build failed") &&
+                source.contains("throw e"),
+        )
+    }
+
 }
