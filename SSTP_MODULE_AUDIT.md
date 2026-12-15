@@ -1297,3 +1297,18 @@ This reduces application-owned lifetime for parsed PAP payloads. It does not pro
 ### Malformed PAP parser rollback
 
 The PAP parser itself previously assigned the peer-id field before validating that the password-length octet and complete password payload were present. A truncated packet could therefore leave a partially parsed credential array attached to a frame object that was abandoned by the parser error path. Parsing now stages both arrays locally, publishes them to the frame only after the complete PAP payload validates, and zero-fills any staged arrays in a finally block on failure. A regression test constructs a valid serialized PAP request, truncates only the declared password payload, adjusts both enclosing length fields, and verifies that the parser rejects it without publishing either credential field.
+
+
+## Thirty-fifth-pass CHAP/EAP frame ownership and queued-payload cleanup (2026-12-15)
+
+The follow-up review found that CHAP and EAP cancellation cleared response caches and algorithm-owned secrets, but did not dispose of frames still buffered in their authentication mailboxes. EAP method payloads can contain MS-CHAPv2 response material; CHAP value fields can likewise contain challenge/response bytes.
+
+Changes on this audit branch:
+- Added idempotent frame-level clearSensitiveData hooks for CHAP value/name and message payloads, and EAP type data.
+- Authentication consumers now clear each dequeued frame in finally, including terminal, ignored, and cancellation paths.
+- On client cancellation, queued frames are drained and cleared only after the authentication coroutine has completed, avoiding concurrent mutation of a frame still being processed. The no-job path drains synchronously.
+- EAP data-frame parsing clears any prior payload before reuse.
+
+Scope and limits:
+- This erases byte arrays owned by these frame objects. It cannot erase copies made by the TLS provider, JVM internals, immutable strings, or peer/kernel buffers.
+- This is source-level hardening plus unit coverage; it does not demonstrate a live SSTP server authentication or Android device validation.
