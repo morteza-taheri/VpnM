@@ -23,13 +23,18 @@ internal class ChapResponseCache {
         if (lastChallenge?.contentEquals(challenge) == true) {
             return lastResponse?.copyOf()
         }
+        lastChallenge?.fill(0)
+        lastResponse?.fill(0)
         lastChallenge = challenge.copyOf()
         lastResponse = null
         return null
     }
 
     fun storeResponse(response: ByteArray) {
-        if (lastChallenge != null) lastResponse = response.copyOf()
+        if (lastChallenge != null) {
+            lastResponse?.fill(0)
+            lastResponse = response.copyOf()
+        }
     }
 
     /** Erase application-owned challenge/response copies after authentication. */

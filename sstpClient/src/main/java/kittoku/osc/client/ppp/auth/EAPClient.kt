@@ -72,6 +72,8 @@ internal class EapResponseCache {
         if (lastRequest?.contentEquals(request) == true) {
             return lastResponse?.copyOf()
         }
+        lastRequest?.fill(0)
+        lastResponse?.fill(0)
         lastRequest = request.copyOf()
         lastRequestIdentifier = identifier
         lastResponse = null
@@ -79,7 +81,10 @@ internal class EapResponseCache {
     }
 
     fun storeResponse(response: ByteArray) {
-        if (lastRequest != null) lastResponse = response.copyOf()
+        if (lastRequest != null) {
+            lastResponse?.fill(0)
+            lastResponse = response.copyOf()
+        }
     }
 
     /** Erase application-owned request/response copies when this method ends. */
