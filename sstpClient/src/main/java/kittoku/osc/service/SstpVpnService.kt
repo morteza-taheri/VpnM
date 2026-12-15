@@ -376,12 +376,13 @@ class SstpVpnService : VpnService() {
                     Log.e("SstpVpnService", "SSTP connect refused: owner token could not be committed")
                     return Service.START_NOT_STICKY
                 }
+                // Advance generation immediately after owner admission, before
+                // cancellation/join can suspend and let old cleanup close this service.
+                val generation = beginSessionGeneration()
                 // SEC-F14: a scheduled reconnect must not survive an explicit
                 // user CONNECT. Reconnects within this logical session retain owner.
                 runBlocking { jobReconnect?.cancelAndJoin() }
                 jobReconnect = null
-                // Advance generation before old-controller cleanup is dispatched.
-                val generation = beginSessionGeneration()
                 controller?.kill(false, null)
                 mWasConnected = false
                 currentConnectedIp = ""
