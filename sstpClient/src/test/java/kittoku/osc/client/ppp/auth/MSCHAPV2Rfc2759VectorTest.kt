@@ -2,6 +2,7 @@ package kittoku.osc.client.ppp.auth
 
 import kittoku.osc.cipher.hashMd4
 import kittoku.osc.extension.toHexString
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
@@ -15,6 +16,7 @@ class MSCHAPV2Rfc2759VectorTest {
     @Test
     fun matchesRfc2759SectionNineKnownAnswerVector() {
         val passwordHash = hashMd4("clientPass".toByteArray(Charsets.UTF_16LE))
+        val passwordHashBefore = passwordHash.copyOf()
         val passwordHashHash = hashMd4(passwordHash)
         val authenticatorChallenge = hex("5B5D7C7D7B3F2F3E3C2C602132262628")
         val peerChallenge = hex("21402324255E262A28295F2B3A337C7E")
@@ -36,6 +38,7 @@ class MSCHAPV2Rfc2759VectorTest {
             "82309ECD8D708B5EA08FAA3981CD83544233114A3D85D6DF",
             ntResponse.toHexString()
         )
+        assertArrayEquals(passwordHashBefore, passwordHash)
 
         val authenticatorResponse = calculateMSCHAPV2AuthenticatorResponse(
             passwordHashHash,
