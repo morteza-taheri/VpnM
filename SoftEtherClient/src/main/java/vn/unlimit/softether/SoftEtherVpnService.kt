@@ -623,7 +623,8 @@ class SoftEtherVpnService : VpnService() {
                 // created an otherwise idle service instance, however, retire that
                 // empty instance without touching any session state.
                 if (sessionOwnerPolicy.currentOwner() == null &&
-                    controller == null && connectionJob == null && !tunOwnership.isHeld()
+                    controller == null && connectionJob == null && !tunOwnership.isHeld() &&
+                    NativeLifetimeRegistry.process.isAdmissible()
                 ) {
                     stopSelf(startId)
                 }
@@ -634,7 +635,10 @@ class SoftEtherVpnService : VpnService() {
             intent.getStringExtra(EXTRA_SESSION_OWNER_TOKEN).isNullOrBlank()
         ) {
             Log.e(TAG, "Rejecting SoftEther connect without a session owner token")
-            if (controller == null && connectionJob == null && !tunOwnership.isHeld()) {
+            if (sessionOwnerPolicy.currentOwner() == null &&
+                controller == null && connectionJob == null && !tunOwnership.isHeld() &&
+                NativeLifetimeRegistry.process.isAdmissible()
+            ) {
                 startForeground(NOTIFICATION_ID, createStubNotification())
                 ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
                 stopSelf(startId)
