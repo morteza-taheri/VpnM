@@ -1236,3 +1236,24 @@ SSLTerminal.send(ByteBuffer) is a suspending, mutex-serialized operation. It rep
 - These are source-level lifetime improvements. They do not prove zeroization of JVM/provider copies and do not replace device/API-level or real-server interoperability tests.
 
 **Validation status:** changes are committed on audit/sstp-module-wiring. The branch-head Android CI must complete successfully before these changes are marked CI-verified. No live SSTP peer or physical-device test is implied.
+
+
+## Thirty-fourth-pass incoming mailbox publication and stale-owner teardown review (2026-12-15)
+
+### Lifecycle review
+
+The incoming dispatcher owns one coroutine and routes parsed SSTP/PPP frames through phase-specific buffered Channels. Controller phase transitions register a new client mailbox and unregister it after that phase reports completion. Teardown stops and joins the incoming dispatcher before client cancellation, then closes client mailboxes and terminals. This ordering prevents the dispatcher from continuing to enqueue frames while the channel owners are being destroyed.
+
+### Hardening changes
+
+- All eight mailbox references published by IncomingManager are now volatile. Registration/unregistration occurs in the controller coroutine while reads occur in the incoming dispatcher; volatile references provide the required cross-coroutine visibility for the currently published Channel reference.
+- Unregistration now clears a slot only when the registered Channel is the exact same object as the unregistering client's Channel. A delayed cleanup for an older owner therefore cannot erase a newer registration.
+- Added IncomingMailboxRegistrationTest covering stale-owner unregister, current-owner unregister, and repeated/null unregister behavior.
+
+### Scope and remaining caveats
+
+- The dispatcher captures the currently published mailbox reference when routing a frame. If a phase transition races a parsed frame, that frame can still be delivered to the old phase's Channel; it cannot be redirected into a different phase's Channel by this change. The next phase owns a distinct Channel. A full phase-epoch tag on every parsed frame would be a broader protocol-dispatch redesign and is not claimed here.
+- Channel contents are not individually wiped on close. PPP control frames can contain authentication challenges/responses; the current bounded Channel buffers are released with their owning client and garbage-collected, but Kotlin Channel does not expose a safe public operation to zero all queued frame internals. Authentication cache and credential byte-array cleanup are separately covered in the prior pass. This remains a memory-lifetime limitation worth considering if the protocol frame model is redesigned around explicit destroyable byte storage.
+- These tests are pure JVM unit tests. They do not simulate scheduler-level races under Android Dispatchers or a live SSTP server. API 24–25 and physical peer validation remain required.
+
+**Validation status:** source and unit-test changes are committed on audit/sstp-module-wiring. The latest branch-head CI run must complete before this pass is CI-verified. No main-branch merge or production SoftEther engine change was made.
