@@ -12,6 +12,14 @@ Review the Auto Mode state machine, Android connection adapter, candidate/protoc
 
 ## Initial findings
 
+### AM-008 — `disconnectNow()` was outside the transition lock
+- Severity: HIGH
+- File: `app/src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt`
+- Area: `disconnectNow()` versus `startRecoveryIfCurrent()` / `startLocked()`.
+- Evidence: the delayed recovery admission validates its epoch and starts the new run while holding `transitionLock`; `stop()` uses that same lock, but `disconnectNow()` previously incremented `sessionEpoch`, cancelled jobs, and published `Disconnected` without it. An explicit disconnect could therefore interleave after the recovery epoch check but before `startLocked()`, then the stale recovery could start after the disconnect returned.
+- Remediation: the entire explicit-disconnect transition is now serialized under `transitionLock`. Added a deterministic JVM race test: hold recovery admission inside its in-lock guard, concurrently invoke `disconnectNow()`, then release admission and assert the final state is Disconnected and no run remains active.
+
+
 ### AM-007 — Delayed tunnel-recovery/fresh-cycle restart had a final check-then-start race
 - Severity: HIGH
 - File: `app/src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt`
@@ -145,3 +153,13 @@ Commit `7c7ac66b2904524e4e9dc16f97a2c43ec03847c4` adds a behavioral JVM test tha
 Commit `ebc4ba32396c7eb5245fc1e195df2031821ee27f` adds a shared atomic admission gate for delayed unexpected-disconnect recovery and fresh-cycle recovery. It validates the originating epoch, running state, live Auto-Reconnect preference, physical connectivity, and the manual-connection guard before publishing a new run under `transitionLock`. The now-obsolete `detachSelfFromRecoverySlot()` path was removed in `bee4ded9880b36230ce65e1d72ae5c095409ccfc`.
 
 Commit `c4f20b6a155ff4f28c1a96f03e14bd71ac7f618d` extends the stale-session regression test to cover both connectivity retry and delayed tunnel recovery admission.
+
+## Sixth remediation — explicit disconnect participates in transition ownership
+
+Commit `45ee65821934e9f5898c23e592ac975039716ef4` moves the complete `disconnectNow()` transition under `transitionLock`. This makes explicit disconnect linearizable against delayed recovery admission and ordinary starts, matching the existing `stop()` contract.
+
+Commits `2c5ef3cbc9c8cfba6f6801963e9132ffa541b47c`, `4a8bda20d578f1d497fae038977ef03525227589`, and `f0dd3bff3ac6c4bc0982a44ee377925da5932b7d` add a deterministic concurrency test seam and regression test. The test deliberately holds recovery admission inside its critical section while another thread calls `disconnectNow()`; it verifies the disconnect wins the serialized transition and leaves no active run.
+
+## CI correction
+
+The first CI run at `c4f20b6a155ff4f28c1a96f03e14bd71ac7f618d` failed during test compilation because the new test file used `scope.cancel()` without importing `kotlinx.coroutines.cancel`. Commit `100e3e3509fa99be33fa677fe7679edc41499967` adds the missing import. The rerun and all later changes remain subject to a fresh successful CI run; a source change is not considered verified until that run completes.
