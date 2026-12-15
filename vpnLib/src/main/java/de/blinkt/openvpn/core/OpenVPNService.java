@@ -412,7 +412,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             // Do not erase the only handle to a runner that is still executing.
             // A later start must be able to observe it and refuse to reuse the
             // fixed management-socket pathname until the old runner has exited.
-            if (mProcessThread == null || !mProcessThread.isAlive()) {
+            if (!isProcessThreadAlive(mProcessThread)) {
                 mProcessThread = null;
                 mOpenVPNThread = null;
             } else {
@@ -1005,6 +1005,10 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         }
 
         forceStopOpenVpnProcess();
+    }
+
+    static boolean isProcessThreadAlive(Thread processThread) {
+        return processThread != null && processThread.isAlive();
     }
 
     public void forceStopOpenVpnProcess() {
