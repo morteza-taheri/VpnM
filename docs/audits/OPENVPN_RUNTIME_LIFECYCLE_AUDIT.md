@@ -73,6 +73,12 @@ The management reader retained every ancillary descriptor received from the nati
 
 The reader now caps pending descriptors at 253, matching Linux's per-message SCM_RIGHTS descriptor ceiling. A batch that would exceed the remaining queue capacity is closed immediately, the session is stopped, and the runner's `finally` block closes descriptors already queued. Null entries are ignored explicitly so they cannot prematurely terminate queue cleanup. This is a defensive bound; it does not establish that the native peer's descriptor/command ordering is correct under all kernel read segmentation patterns.
 
+### Additional finding: ancillary receive errors could leave descriptor ordering ambiguous
+
+The management loop previously logged an `IOException` from `getAncillaryFileDescriptors()` and continued parsing the same byte stream. Because the descriptor batch could not be recovered reliably after that failure, subsequent `PROTECTFD` requests could no longer be safely matched to the FIFO descriptor queue. The loop now stops the management session immediately on ancillary receive failure, rather than continuing with uncertain descriptor association.
+
+An Android instrumentation test was added at `app/src/androidTest/java/de/blinkt/openvpn/core/LocalSocketAncillaryDescriptorTest.kt`. It creates a real local socket pair, attaches two pipe descriptors to one write using `setFileDescriptorsForSend()`, reads the payload on the peer, and verifies that both descriptors arrive and are valid. This exercises Android's LocalSocket/SCM_RIGHTS plumbing, but does not yet test OpenVPN's native peer, command-to-FD ordering across multiple writes, or teardown races.
+
 ### Finding: TUN descriptor hand-off and teardown boundary
 
 The Android TUN path returns null when `Builder.establish()` fails or throws; `sendCommandWithFd()` rejects a null descriptor and the management response becomes `needok 'OPENTUN' cancel`. When a descriptor is returned, the sender queues it and writes the matching management command under the same monitor used by ordinary management writes. The local `ParcelFileDescriptor` is closed in `finally`, and the one-shot ancillary descriptor is cleared on the Java socket even when the write fails.
