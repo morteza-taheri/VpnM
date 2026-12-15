@@ -75,6 +75,7 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
     private val bufferSize = bridge.sslTerminal!!.getApplicationBufferSize() + MAX_MRU + 8 // MAX_MRU + 8 for fragment
 
     private var jobMain: Job? = null
+    private val mailboxRegistrationLock = Any()
 
     @Volatile
     internal var lcpMailbox: Channel<LCPConfigureFrame>? = null
@@ -132,30 +133,34 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
     }
 
     internal fun <T> registerMailbox(client: T) {
-        when (client) {
-            is LCPClient -> lcpMailbox = client.mailbox
-            is PAPClient -> papMailbox = client.mailbox
-            is ChapClient -> chapMailbox = client.mailbox
-            is EAPClient -> eapMailbox = client.mailbox
-            is IpcpClient -> ipcpMailbox = client.mailbox
-            is Ipv6cpClient -> ipv6cpMailbox = client.mailbox
-            is PPPClient -> pppMailbox = client.mailbox
-            is SstpClient -> sstpMailbox = client.mailbox
-            else -> throw NotImplementedError(client?.toString() ?: "")
+        synchronized(mailboxRegistrationLock) {
+            when (client) {
+                is LCPClient -> lcpMailbox = client.mailbox
+                is PAPClient -> papMailbox = client.mailbox
+                is ChapClient -> chapMailbox = client.mailbox
+                is EAPClient -> eapMailbox = client.mailbox
+                is IpcpClient -> ipcpMailbox = client.mailbox
+                is Ipv6cpClient -> ipv6cpMailbox = client.mailbox
+                is PPPClient -> pppMailbox = client.mailbox
+                is SstpClient -> sstpMailbox = client.mailbox
+                else -> throw NotImplementedError(client?.toString() ?: "")
+            }
         }
     }
 
     internal fun <T> unregisterMailbox(client: T) {
-        when (client) {
-            is LCPClient -> lcpMailbox = unregisterMailboxIfSame(lcpMailbox, client.mailbox)
-            is PAPClient -> papMailbox = unregisterMailboxIfSame(papMailbox, client.mailbox)
-            is ChapClient -> chapMailbox = unregisterMailboxIfSame(chapMailbox, client.mailbox)
-            is EAPClient -> eapMailbox = unregisterMailboxIfSame(eapMailbox, client.mailbox)
-            is IpcpClient -> ipcpMailbox = unregisterMailboxIfSame(ipcpMailbox, client.mailbox)
-            is Ipv6cpClient -> ipv6cpMailbox = unregisterMailboxIfSame(ipv6cpMailbox, client.mailbox)
-            is PPPClient -> pppMailbox = unregisterMailboxIfSame(pppMailbox, client.mailbox)
-            is SstpClient -> sstpMailbox = unregisterMailboxIfSame(sstpMailbox, client.mailbox)
-            else -> throw NotImplementedError(client?.toString() ?: "")
+        synchronized(mailboxRegistrationLock) {
+            when (client) {
+                is LCPClient -> lcpMailbox = unregisterMailboxIfSame(lcpMailbox, client.mailbox)
+                is PAPClient -> papMailbox = unregisterMailboxIfSame(papMailbox, client.mailbox)
+                is ChapClient -> chapMailbox = unregisterMailboxIfSame(chapMailbox, client.mailbox)
+                is EAPClient -> eapMailbox = unregisterMailboxIfSame(eapMailbox, client.mailbox)
+                is IpcpClient -> ipcpMailbox = unregisterMailboxIfSame(ipcpMailbox, client.mailbox)
+                is Ipv6cpClient -> ipv6cpMailbox = unregisterMailboxIfSame(ipv6cpMailbox, client.mailbox)
+                is PPPClient -> pppMailbox = unregisterMailboxIfSame(pppMailbox, client.mailbox)
+                is SstpClient -> sstpMailbox = unregisterMailboxIfSame(sstpMailbox, client.mailbox)
+                else -> throw NotImplementedError(client?.toString() ?: "")
+            }
         }
     }
 
