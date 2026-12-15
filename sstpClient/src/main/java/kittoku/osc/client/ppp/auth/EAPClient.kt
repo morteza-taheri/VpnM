@@ -231,13 +231,19 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
 
     protected abstract suspend fun responseRequest(request: EAPRequest)
 
+    protected open fun clearAuthenticationSecrets() {}
+
     internal fun cancel() {
         val job = jobAuth
         if (job == null) {
             responseCache.clear()
+            clearAuthenticationSecrets()
         } else {
-            // Wait for the auth coroutine to stop touching the cache before wiping it.
-            job.invokeOnCompletion { responseCache.clear() }
+            // Wait for the auth coroutine to stop touching auth state before wiping it.
+            job.invokeOnCompletion {
+                responseCache.clear()
+                clearAuthenticationSecrets()
+            }
             job.cancel()
         }
         mailbox.close()
