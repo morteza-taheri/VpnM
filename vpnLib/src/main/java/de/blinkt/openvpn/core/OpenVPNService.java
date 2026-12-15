@@ -416,10 +416,6 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     }
 
 
-    private void endVpnService() {
-        endVpnService(getSessionOwnerToken());
-    }
-
     private void endVpnService(String expectedOwnerToken) {
         synchronized (mSessionOwnerLock) {
             if (mSessionOwnerPolicy == null || !mSessionOwnerPolicy.owns(expectedOwnerToken)) {
