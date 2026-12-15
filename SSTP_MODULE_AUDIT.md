@@ -863,3 +863,14 @@ The MS-CHAPv2 path correctly derives the SSTP client HLAK as `MasterSendKey | Ma
 **Limitations:** Java's `SecretKeySpec` and cryptographic providers may retain internal copies that application code cannot reliably erase. This is best-effort reduction of mutable application-owned key lifetime, not proof of total process-memory erasure. No protocol behavior or HLAK ordering was changed.
 
 **Validation status:** source change committed; CI for the new branch head is required. The prior successful CI run predates this change. Live SSTP server interoperability and physical-device testing remain pending.
+
+
+## Fifteenth-pass PPP authentication phase isolation (2026-12-15)
+
+### Fixed: CHAP/EAP dispatchers remained registered after successful authentication
+
+The controller unregistered the PAP mailbox after authentication, but did not unregister the CHAP or EAP mailbox after their respective `PROCEEDED` results. `IncomingManager` therefore continued dispatching delayed or replayed authentication frames while the controller had already advanced to SSTP crypto binding, IPCP, or IPv6CP. A duplicate CHAP Success could enqueue another `Where.CHAP/PROCEEDED` control message; a later phase could then consume a stale result and hit the phase-source assertion or otherwise mis-handle the negotiation.
+
+**Change:** after successful CHAP-MSCHAPv2 or EAP-MSCHAPv2 authentication, the controller now unregisters that client's mailbox before proceeding. Failed/timed-out authentication exits through the existing teardown path and does not unregister prematurely. This aligns CHAP/EAP lifecycle with the existing PAP behavior.
+
+**Validation status:** source change committed. CI must validate the current branch head; no live-server or physical-device test is implied. The client coroutine itself remains owned by the controller and is cancelled during normal teardown; this change specifically closes the inbound dispatch path after authentication.
