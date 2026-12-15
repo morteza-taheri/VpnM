@@ -1074,3 +1074,35 @@ A focused source review covered `IpcpClient`, `Ipv6cpClient`, PPP option parsing
 **Regression coverage inspected:** `IpcpAddressValidationTest`, `IPv6CPPeerIdentifierValidationTest`, `Ipv6cpIdentifierValidationTest`, `IPv6CPInterfaceIdentifierTest`, `IPv6CPStaleMessagePolicyTest`, and the shared option-pack parser tests.
 
 **Validation status:** the current code at `bddafb38d928e55fe77c419b2c1e53eb2ebc6eab` passed CI run `49513084423`, including unit tests and SSTP-specific tests. This review does not establish live-server interoperability, physical-device behavior, or complete RFC conformance.
+
+
+
+## Twenty-ninth-pass TUN data-plane, descriptor ownership and route-planning review (2026-12-15)
+
+### Reviewed: packet-buffer bounds, concurrent TUN I/O, teardown ordering and split-route fallback
+
+A source-level review covered `IPTerminal`, `OutgoingManager`, `IncomingManager`, the SSTP `Controller`, `RoutePlanner` and the route-planner regression tests.
+
+**TUN packet and buffer findings**
+- The outgoing reader allocates both alternating packet buffers at exactly `PPP_MTU`; `IPTerminal.readPacket()` reads no more than that same configured MTU. The alternating buffers prevent the producer from overwriting the packet currently being consumed by the outgoing worker.
+- Incoming SSTP DATA frames are confined to their declared frame boundary, checked against the negotiated PPP MRU, validated as IPv4/IPv6 datagrams, and only then copied to the TUN. The TUN write offset is the eight-byte SSTP/PPP prefix and the payload length is the declared frame size minus that prefix.
+- `writePacket()` itself has no independent offset/length guard. Its current production caller supplies a range derived from a validated frame in the heap-backed aggregate receive buffer. No unchecked caller or direct-buffer path was found in the reviewed call chain. This remains a maintainability boundary: future callers must preserve that validation or add a local bounds check.
+
+**Descriptor and concurrent-I/O findings**
+- The established `ParcelFileDescriptor` is stored before either stream is constructed. A stream-construction exception calls `close()`, so the newly established descriptor is not orphaned.
+- Teardown detaches the descriptor and stream references before closing the descriptor. Repeated close calls are harmless. The active read/write operations hold local stream references, but the underlying descriptor close is the intended mechanism to release them.
+- `OutgoingManager.cancelAndJoin()` closes the TUN and TLS transports before joining the two data-plane jobs; `Controller` first stops and joins the incoming dispatcher, then tears down outgoing workers and closes terminals. The ordering prevents new incoming frames from being dispatched while the transport is being dismantled.
+- Source inspection cannot prove that closing this shared descriptor reliably interrupts a blocking `FileInputStream.read()` on every supported Android release/OEM implementation. It also cannot prove absence of native/kernel-level descriptor or worker leaks under repeated connect/disconnect. These remain physical-device instrumentation gates, especially API 24/25 and current Android.
+
+**Route-planning findings**
+- API 33+ installs included routes and native exclusions only for address families that have included routes.
+- API 24–32 uses `RoutePlanner.subtract()`. The planner bounds expansion, detects an already oversized input, and returns the original included routes if the result would exceed the configured route limit. The caller applies the same fallback to both families if either family exceeds the limit, avoiding a partially-subtracted split policy.
+- Invalid bypass CIDRs cause the code to retain the included routes rather than partially applying exclusions. This is fail-closed with respect to tunnel routing, though it can differ from the user's requested bypass behavior and should remain visible in future UI/logging review.
+- Existing tests cover IPv4 and IPv6 subtraction, disjoint exclusions, overflow fallback and oversized input.
+
+**DNS observation (not promoted to a confirmed defect)**
+- The fallback resolver selection prefers IPv4 whenever IPv4 is negotiated/enabled, even if the user has not selected an IPv4 default route. In a split configuration with IPv6 as the only included default route, reachability of the IPv4 fallback resolvers is not established by source inspection alone. Android's VPN DNS routing behavior and custom route combinations require device-level verification before changing resolver selection. No speculative source change was made.
+
+**Decision:** no confirmed source defect was found in this pass. Buffer sizing and current caller ranges are consistent; teardown has explicit descriptor closure and join ordering; route expansion is bounded. The remaining uncertainties depend on Android runtime behavior or user-selected split-route policy and must be tested rather than guessed.
+
+**Validation status:** branch-head commit `9cee86db82d6c372a092a0e7a3ff9b1807721513` passed CI run `49544720900`. The `build-pro` job completed successfully, including unit tests, SSTP/Split-routing/SoftEther tests, app and SoftEther instrumentation-test compilation, Pro Debug APK assembly, ARM64-compatible Debug APK assembly, and signed ARM64 Pro Release APK build. This source review does not imply that a physical device or a live SSTP server was tested.
