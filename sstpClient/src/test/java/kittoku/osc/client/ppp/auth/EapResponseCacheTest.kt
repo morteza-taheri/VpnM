@@ -55,6 +55,20 @@ class EapResponseCacheTest {
     }
 
     @Test
+    fun clearsCachedRequestAndResponseAfterAuthentication() {
+        val cache = EapResponseCache()
+        val request = byteArrayOf(1, 1, 0, 5, 26)
+        val response = byteArrayOf(2, 1, 0, 5, 26)
+
+        cache.beginRequest(request, 1)
+        cache.storeResponse(response)
+        cache.clear()
+
+        assertEquals(false, cache.isExactDuplicateRequest(request))
+        assertEquals(null, cache.beginRequest(request, 1))
+    }
+
+    @Test
     fun cachedResponsesAreDefensiveCopies() {
         val cache = EapResponseCache()
         val request = byteArrayOf(1, 1)

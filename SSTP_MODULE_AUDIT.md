@@ -1021,3 +1021,18 @@ The EAP response cache correctly replayed a Response for an exact retransmission
 **Regression coverage:** added `exactRetransmissionWithoutCachedResponseIsRecognizedAndNotReprocessed` to `EapResponseCacheTest`. It verifies first-seen versus duplicate classification, the absent cached-response case, and a new request with a different Identifier.
 
 **Validation status:** branch-head CI for commit `b39d1afdab84a878d086a09c70009c1b5cb2dcfd` completed successfully. The Unit tests, SSTP/Split-routing/SoftEther tests, instrumentation-test compilation, Debug APK builds and signed ARM64 Release APK build all passed in that run. No physical-device or live SSTP server test is implied.
+
+
+## Twenty-sixth-pass CHAP/EAP authentication cache lifetime (2026-12-15)
+
+### Hardened: erase cached authentication packets after terminal completion or cancellation
+
+CHAP and EAP retain the most recent challenge/request and response bytes so that exact retransmissions can be answered without recomputing authentication material. The caches previously remained populated after Success/Failure or after their authentication coroutine was cancelled, leaving challenge-response material reachable until garbage collection.
+
+**Change:** both cache types now explicitly overwrite their application-owned request/challenge and response arrays with zeroes and drop the references. CHAP clears its cache immediately after a terminal authentication result is processed. EAP clears its cache on accepted Success or Failure. Both clients also register a completion callback before cancelling the authentication coroutine, so cache wiping occurs only after that coroutine has stopped accessing the cache. Repeated clear calls are safe.
+
+**Regression coverage:** EapResponseCacheTest.clearsCachedRequestAndResponseAfterAuthentication and ChapResponseCacheTest.clearsCachedChallengeAndResponseAfterAuthentication verify that cleared entries are no longer eligible for retransmission and that a subsequent exchange starts with an empty cache.
+
+**Limitations:** this wipes only the mutable arrays owned by these caches. It cannot erase copies already made by TLS/provider internals, immutable Kotlin credential strings, or packet copies retained elsewhere by the runtime.
+
+**Validation status:** source and tests committed; branch-head CI is required. No live SSTP server or physical-device interoperability test is implied.

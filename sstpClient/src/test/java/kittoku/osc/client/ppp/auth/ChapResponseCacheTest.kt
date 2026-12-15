@@ -33,6 +33,19 @@ class ChapResponseCacheTest {
     }
 
     @Test
+    fun clearsCachedChallengeAndResponseAfterAuthentication() {
+        val cache = ChapResponseCache()
+        val challenge = byteArrayOf(1, 1, 0, 8, 16, 1, 2, 3)
+        val response = byteArrayOf(2, 1, 0, 8, 16, 1, 2, 3)
+
+        cache.beginChallenge(challenge)
+        cache.storeResponse(response)
+        cache.clear()
+
+        assertEquals(null, cache.beginChallenge(challenge))
+    }
+
+    @Test
     fun cachedResponseIsCopied() {
         val cache = ChapResponseCache()
         val challenge = byteArrayOf(1, 1)

@@ -31,6 +31,14 @@ internal class ChapResponseCache {
     fun storeResponse(response: ByteArray) {
         if (lastChallenge != null) lastResponse = response.copyOf()
     }
+
+    /** Erase application-owned challenge/response copies after authentication. */
+    fun clear() {
+        lastChallenge?.fill(0)
+        lastResponse?.fill(0)
+        lastChallenge = null
+        lastResponse = null
+    }
 }
 
 internal abstract class ChapClient(protected val bridge: SharedBridge) {
@@ -60,6 +68,7 @@ internal abstract class ChapClient(protected val bridge: SharedBridge) {
                     is ChapMessageFrame -> {
                         if (received.id == challengeID) {
                             processResult(received)
+                            if (isAuthenticationComplete) responseCache.clear()
                         }
                     }
                 }
@@ -78,7 +87,14 @@ internal abstract class ChapClient(protected val bridge: SharedBridge) {
     protected abstract suspend fun processResult(result: ChapMessageFrame)
 
     internal fun cancel() {
-        jobAuth?.cancel()
+        val job = jobAuth
+        if (job == null) {
+            responseCache.clear()
+        } else {
+            // Wait for the auth coroutine to stop touching the cache before wiping it.
+            job.invokeOnCompletion { responseCache.clear() }
+            job.cancel()
+        }
         mailbox.close()
     }
 }

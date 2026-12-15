@@ -81,6 +81,15 @@ internal class EapResponseCache {
     fun storeResponse(response: ByteArray) {
         if (lastRequest != null) lastResponse = response.copyOf()
     }
+
+    /** Erase application-owned request/response copies when this method ends. */
+    fun clear() {
+        lastRequest?.fill(0)
+        lastResponse?.fill(0)
+        lastRequest = null
+        lastRequestIdentifier = null
+        lastResponse = null
+    }
 }
 
 internal abstract class EAPClient(protected val bridge: SharedBridge) {
@@ -154,6 +163,8 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
                                     // authentication checks have completed.
                                     if (isResultAcceptable) {
                                         isAuthenticationComplete = true
+                                        responseCache.clear()
+                                        lastResponseIdentifier = null
                                         bridge.controlMailbox.send(
                                             ControlMessage(Where.EAP, Result.PROCEEDED)
                                         )
@@ -163,6 +174,8 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
                                 is EAPFailure -> {
                                     // Failure is terminal too; suppress queued duplicate results.
                                     isAuthenticationComplete = true
+                                    responseCache.clear()
+                                    lastResponseIdentifier = null
                                     bridge.controlMailbox.send(
                                         ControlMessage(Where.EAP, Result.ERR_AUTHENTICATION_FAILED)
                                     )
@@ -214,7 +227,14 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
     protected abstract suspend fun responseRequest(request: EAPRequest)
 
     internal fun cancel() {
-        jobAuth?.cancel()
+        val job = jobAuth
+        if (job == null) {
+            responseCache.clear()
+        } else {
+            // Wait for the auth coroutine to stop touching the cache before wiping it.
+            job.invokeOnCompletion { responseCache.clear() }
+            job.cancel()
+        }
         mailbox.close()
     }
 }
