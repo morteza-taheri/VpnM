@@ -37,14 +37,14 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     private static final String TAG = "openvpn";
     private static final Vector<OpenVpnManagementThread> active = new Vector<>();
     private final Handler mResumeHandler;
-    private LocalSocket mSocket;
+    private volatile LocalSocket mSocket;
     private VpnProfile mProfile;
     private OpenVPNService mOpenVPNService;
     private LinkedList<FileDescriptor> mFDList = new LinkedList<>();
-    private LocalServerSocket mServerSocket;
+    private volatile LocalServerSocket mServerSocket;
     private boolean mWaitingForRelease = false;
     private long mLastHoldRelease = 0;
-    private LocalSocket mServerSocketLocal;
+    private volatile LocalSocket mServerSocketLocal;
     private int maxAccMessageSize = 1200;
 
     private pauseReason lastPauseReason = pauseReason.noNetwork;
@@ -107,12 +107,11 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             boolean sendCMD = false;
             for (OpenVpnManagementThread mt : active) {
                 sendCMD = mt.managmentCommand("signal SIGINT\n");
-                try {
-                    if (mt.mSocket != null)
-                        mt.mSocket.close();
-                } catch (IOException e) {
-                    // Ignore close error on already closed socket
-                }
+                // Closing only mSocket is insufficient when the process has
+                // not connected yet: run() may still be blocked in accept().
+                // Close every endpoint so both connected and pre-connect states
+                // are interruptible by teardown.
+                mt.closeManagementSockets();
             }
             return sendCMD;
         }
@@ -220,11 +219,38 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                 pendingInput = processInput(pendingInput);
             }
         } catch (IOException e) {
-            if (!e.getMessage().equals("socket closed") && !e.getMessage().equals("Connection reset by peer"))
+            String message = e.getMessage();
+            if (!"socket closed".equals(message) && !"Connection reset by peer".equals(message))
                 VpnStatus.logException(e);
+        } finally {
+            // EOF uses an early return above, so removal must live in finally.
+            // Otherwise the static active list retains a dead backend and later
+            // stop requests keep targeting an obsolete management instance.
+            synchronized (active) {
+                active.remove(this);
+            }
+            closeManagementSockets();
         }
-        synchronized (active) {
-            active.remove(this);
+    }
+
+    private void closeManagementSockets() {
+        try {
+            LocalSocket socket = mSocket;
+            if (socket != null) socket.close();
+        } catch (IOException ignored) {
+            // Already closed during normal process shutdown.
+        }
+        try {
+            LocalServerSocket serverSocket = mServerSocket;
+            if (serverSocket != null) serverSocket.close();
+        } catch (IOException ignored) {
+            // Already closed after accept or by a concurrent teardown.
+        }
+        try {
+            LocalSocket serverLocal = mServerSocketLocal;
+            if (serverLocal != null) serverLocal.close();
+        } catch (IOException ignored) {
+            // Already closed with the LocalServerSocket descriptor.
         }
     }
 
