@@ -680,11 +680,21 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     public void forceStopOpenVpnProcess() {
         synchronized (mProcessLock) {
             if (mProcessThread != null) {
+                if (mOpenVPNThread instanceof OpenVPNThread) {
+                    // Interrupt alone cannot unblock Process.getInputStream().readLine().
+                    // Destroy the exact old subprocess as well, especially when its
+                    // management socket was not ready to accept SIGINT.
+                    ((OpenVPNThread) mOpenVPNThread).stopProcess();
+                } else if (mProcessThread.isAlive()) {
+                    // The reflection-loaded OpenVPN 3 runner is not present here; do
+                    // not claim its native stop was confirmed from a Java interrupt.
+                    VpnStatus.logWarning("Force-stop requested for optional OpenVPN backend; process termination is not directly verifiable");
+                }
                 mProcessThread.interrupt();
                 try {
                     Thread.sleep(1000);
                 } catch (InterruptedException e) {
-                    //ignore
+                    Thread.currentThread().interrupt();
                 }
             }
         }
