@@ -405,3 +405,11 @@ AM-015 is now **IMPLEMENTED IN THREE ENGINE SLICES, BUT NOT VERIFIED / NOT CLOSE
 - This is guarded by the same owner lock, and the terminal cleanup still compare-checks the exact token, so a delayed false-stop result cannot clear a replacement session.
 - Added an explicit OpenVPN 3 `Runnable` type check before thread construction in the preceding commit; its CI is still pending.
 - Physical-device race verification remains outstanding.
+
+### AM-015 — OpenVPN same-profile admission and retired backend cleanup (2026-12-15)
+
+- A further entry-point audit found a token/launch mismatch in `startOpenVPN()`: the legacy same-profile + `EXTRA_DO_NOT_REPLACE_RUNNING_VPN` early return ran before owner admission. `VPNLaunchHelper.startOpenVpnWithOwner()` always allocates and returns a fresh token, so a same-profile token-bearing launch could be silently ignored while its caller retained a token the service never admitted. A later scoped disconnect would then be rejected as stale.
+- Restricted that legacy early return to null-intent/system requests or tokenless legacy requests. Token-bearing launches are now treated as explicit logical sessions and proceed through normal owner admission/replacement, even when the legacy no-replace hint is present.
+- Also found that terminal cleanup retired the token and process thread but retained `mManagement`. It is now cleared when the matching owner reaches terminal cleanup, preventing later same-service launches from interacting with a stale backend object.
+- CI run `49518907700` passed on the preceding code state (`cefbd01e`). The two fixes in commits `b6a549e1` and `bd9a77f9` require a fresh CI run.
+- OpenVPN 3 callback-token audit and physical-device lifecycle testing remain open.
