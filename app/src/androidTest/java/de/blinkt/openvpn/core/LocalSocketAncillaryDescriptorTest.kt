@@ -119,9 +119,11 @@ class LocalSocketAncillaryDescriptorTest {
             assertTrue("sending must not consume the sender's second descriptor",
                 secondPipe[0].fileDescriptor.valid())
         } finally {
-            receivedBatches.flatten().forEach { fd ->
-                if (fd.valid())
-                    runCatching { Os.close(fd) }
+            receivedBatches.forEach { batch ->
+                batch.forEach { fd ->
+                    if (fd.valid())
+                        runCatching { Os.close(fd) }
+                }
             }
             accepted?.close()
             client.close()
