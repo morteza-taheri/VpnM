@@ -76,7 +76,21 @@ import kittoku.osc.unit.sstp.SstpCallDisconnectAck
 import kittoku.osc.unit.sstp.SstpEchoRequest
 import kittoku.osc.unit.sstp.SstpEchoResponse
 import java.nio.ByteBuffer
+import kotlinx.coroutines.channels.Channel
 
+
+
+/** Offer a parsed auth frame without suspending behind a closing/full phase mailbox. */
+internal fun <T> offerAuthFrameOrDispose(
+    mailbox: Channel<T>?,
+    frame: T,
+    dispose: (T) -> Unit
+): Boolean {
+    val result = mailbox?.trySend(frame)
+    if (result?.isSuccess == true) return true
+    dispose(frame)
+    return false
+}
 
 private suspend fun IncomingManager.tryReadDataUnit(unit: DataUnit, buffer: ByteBuffer): Exception? {
     try {
@@ -194,7 +208,7 @@ internal suspend fun IncomingManager.processPAPFrame(code: Byte, buffer: ByteBuf
         return false
     }
 
-    papMailbox?.send(frame)
+    offerAuthFrameOrDispose(papMailbox, frame) { it.clearSensitiveData() }
     markSstpActivity()
     markPppActivity()
     return true
@@ -219,7 +233,7 @@ internal suspend fun IncomingManager.processChapFrame(code: Byte, buffer: ByteBu
         return false
     }
 
-    chapMailbox?.send(frame)
+    offerAuthFrameOrDispose(chapMailbox, frame) { it.clearSensitiveData() }
     markSstpActivity()
     markPppActivity()
     return true
@@ -244,7 +258,7 @@ internal suspend fun IncomingManager.processEAPFrame(code: Byte, buffer: ByteBuf
         return false
     }
 
-    eapMailbox?.send(frame)
+    offerAuthFrameOrDispose(eapMailbox, frame) { it.clearSensitiveData() }
     markSstpActivity()
     markPppActivity()
     return true
