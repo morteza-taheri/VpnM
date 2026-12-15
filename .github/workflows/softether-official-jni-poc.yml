@@ -202,6 +202,8 @@ jobs:
             Java_org_softether_android_SeNative_nativeCfgCompose \
             Java_org_softether_android_SeNative_nativeHashPassword \
             Java_org_softether_android_SeNative_nativeEncryptPassword \
+            Java_org_softether_android_SeNative_nativeBeginConnectCancellationWindow \
+            Java_org_softether_android_SeNative_nativeRequestConnectCancellation \
             Java_org_softether_android_SeNative_nativeConnect \
             Java_org_softether_android_SeNative_nativeDisconnect \
             Java_org_softether_android_SeNative_nativeGetStatus \
