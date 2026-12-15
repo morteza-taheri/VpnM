@@ -1099,6 +1099,7 @@ class AndroidConnectionAdapter(
             profile.mDNS1 = resolvePrimaryDns()
             profile.mDNS2 = resolveSecondaryDns()
             ProfileManager.setTemporaryProfile(context, profile)
+            openVpnSessionOwnerToken = null
             openVpnSessionOwnerToken =
                 VPNLaunchHelper.startOpenVpnWithOwner(profile, context, null, true)
             if (openVpnSessionOwnerToken.isNullOrBlank()) {
