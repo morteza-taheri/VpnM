@@ -483,3 +483,14 @@ The job is now created lazily and published under a dedicated `killLock` before 
 Commit: `38482b062657838782eb83e8af03948778dbfeef`.
 
 CI for this and the preceding OpenVPN/SoftEther lifecycle changes is pending. Physical-device validation remains outstanding.
+
+
+### SoftEther: drain in-flight TUN packet callbacks before native teardown
+
+A final pass through `TunTerminal` showed that `stop()` previously flipped `isRunning` and closed the streams, but did not serialize against a packet callback that had already read a packet and was executing `client.send()`. `ConnectionController.destroyResources()` could therefore proceed toward native-handle destruction while that callback was still using the native client.
+
+`TunTerminal.stop()` is now synchronized on the same monitor used by packet writes. The read loop admits each packet callback under that monitor and rechecks `isRunning`. Thus stop waits for an already-running send/write to leave the critical section, or wins first and drops a packet that was read but not yet dispatched. This closes the callback-vs-native-destroy overlap without blocking the main thread; controller teardown is already performed on the IO cleanup path.
+
+Commit: `cfcaeb6511fe20338aea7ff8b4f2994509fa1f3a`.
+
+CI is pending for the consolidated branch head. The existing JVM test suite classifies TUN read errors but does not exercise this descriptor-backed concurrency path; an instrumentation/device test remains desirable.
