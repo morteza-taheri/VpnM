@@ -51,9 +51,19 @@ The management listener was previously bound into `mServerSocketLocal` and only 
 - Stop atomically retires the accepted socket and listener references, then closes only those exact objects.
 - Serialize the SIGINT management write with ordinary management commands to avoid interleaving bytes during shutdown.
 
+### Additional finding: accepted listener close raced with stop
+
+A follow-up source review found that the accept runner closed the shared mServerSocket field after accept(). Concurrent stop clears that field before closing the captured listener, so the runner could dereference null. The runner now closes the exact listener reference captured before accept().
+
+### Additional finding: LocalServerSocket(FileDescriptor) does not own the descriptor
+
+Android's documented contract and framework implementation show that a LocalServerSocket constructed from an existing FileDescriptor does not manage or close that descriptor; its close() is not sufficient to release the underlying FD. The original code nulled the LocalSocket owner after wrapping its descriptor, losing the only object responsible for closing it.
+
+The listener lifecycle now retains the original LocalSocket as the actual FD owner alongside the LocalServerSocket wrapper. Stop, accept completion, and the runner's finally path retire the exact listener/owner pair. Repeated close attempts are safe because the owning LocalSocket implementation clears its descriptor after closing.
+
 ### Verification boundary
 
-This change has passed source review and is queued for Android CI. No dedicated Android socket race instrumentation test has been added yet. CI success will establish build/test compatibility, not prove kernel-level LocalSocket behavior under adversarial scheduling. Device-level repeated start/stop and socket inspection remain required.
+These changes have passed source-level review and are awaiting the latest Android CI run. No dedicated Android socket race/FD-leak instrumentation test has been added yet. CI success will establish build/test compatibility, not prove kernel-level LocalSocket behavior under adversarial scheduling or prove FD counts return to baseline on device. Device-level repeated start/stop, /proc/<pid>/fd inspection, and socket-path inspection remain required.
 
 ## Existing lifecycle protections verified in source
 
