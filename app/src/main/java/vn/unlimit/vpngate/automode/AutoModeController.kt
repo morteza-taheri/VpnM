@@ -3484,10 +3484,6 @@ enum class AttemptOutcome {
                 // rather than the run. The network type is read per attempt — the
                 // user can move between Wi-Fi and mobile data mid-run, and the
                 // record should say which one this attempt actually used.
-                val attemptStartedAt = System.currentTimeMillis()
-                val protocolDeadlineMs = attemptStartedAt + protocolTimeoutMs
-                fun remainingProtocolBudgetMs(): Long =
-                    (protocolDeadlineMs - System.currentTimeMillis()).coerceAtLeast(0L)
                 val attemptToken = historyToken(runToken, server, protocol)
                 val attemptNetworkSnapshot = TrafficNetworkSnapshot.capture(
                     networkType = { safeNetworkType() },
@@ -3501,7 +3497,6 @@ enum class AttemptOutcome {
                 lastAttemptToken = attemptToken
                 lastAttemptNetwork = attemptNetwork
                 lastAttemptWifiSsid = attemptWifiSsid
-                lastAttemptStartedAt = attemptStartedAt
 
                 setState(
                     AutoModeState.Connecting(
@@ -3522,6 +3517,17 @@ enum class AttemptOutcome {
                 // i.e. after connect() had already been issued, so a fast
                 // CONNECTED could arrive with nobody listening and be lost.
                 adapter.armTunnelWatch(protocol)
+
+                // The per-protocol budget starts at the actual dial boundary,
+                // not while publishing UI state or arming the watcher. Those
+                // preparation steps are local work; if they consume the budget,
+                // withTimeoutOrNull(0) skips connect() entirely and the controller
+                // can falsely record a server wedge for an endpoint never dialled.
+                val attemptStartedAt = System.currentTimeMillis()
+                val protocolDeadlineMs = attemptStartedAt + protocolTimeoutMs
+                fun remainingProtocolBudgetMs(): Long =
+                    (protocolDeadlineMs - System.currentTimeMillis()).coerceAtLeast(0L)
+                lastAttemptStartedAt = attemptStartedAt
 
                 // Reconnect allowance is consumed at the actual protocol dial,
                 // not when the tunnel-loss callback fires. If the network is
