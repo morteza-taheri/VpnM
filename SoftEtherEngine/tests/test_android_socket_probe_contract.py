@@ -37,7 +37,11 @@ assert '127.0.0.1:1' in test
 
 jni = jni_path.read_text(encoding="utf-8")
 assert "Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpLoopbackProbe" in jni
+assert "Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunUdpLoopbackProbe" in jni
+assert "NewUDP4(0, NULL)" in jni and "NewUDP6(0, NULL)" in jni
+assert "nativeRunUdpLoopbackProbe(ipv6: Boolean)" in (ROOT / "SoftEtherEngine/android/kotlin/OfficialSoftEtherSocketProtector.kt").read_text(encoding="utf-8")
+assert "runNativeUdpLoopbackProbe(false)" in test and "runNativeUdpLoopbackProbe(true)" in test
 workflow = workflow_path.read_text(encoding="utf-8")
 assert "Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpLoopbackProbe" in workflow
 
-print("PASS: INTERNET permission, callback-before-init ordering, loopback-only target, and direct-probe JNI export are guarded.")
+print("PASS: INTERNET permission, callback-before-init ordering, TCP4 plus ephemeral UDP4/UDP6 probe wiring, and JNI exports are guarded.")
