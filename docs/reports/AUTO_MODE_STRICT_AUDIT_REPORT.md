@@ -371,3 +371,10 @@ AM-015 is now **IMPLEMENTED IN THREE ENGINE SLICES, BUT NOT VERIFIED / NOT CLOSE
 
 - Run `49504608442` at SHA `7fc7c047d141b777147be58e3da327ac30850918` completed the unit-test step, split-routing/SoftEther unit tests, app instrumentation compilation, SoftEther instrumentation compilation, Pro Debug APK assembly, and ARM64-compatible APK assembly successfully. At the time of this report the workflow itself was still `in_progress`; it predates several final race-hardening commits and therefore is not final-HEAD validation.
 - Latest combined HEAD has a separate queued CI run. AM-015 remains **NOT CLOSED** until that run completes successfully, all optional OpenVPN backends and direct call sites are verified, and physical-device stale-command/replacement tests pass.
+
+### CI update
+
+- Run `49504608442` has now completed with **success** at SHA `7fc7c047d141b777147be58e3da327ac30850918`. Its unit tests, split-routing/SoftEther tests, app instrumentation compilation, SoftEther instrumentation compilation, Pro Debug APK assembly, ARM64 Debug APK assembly, Pro Release APK assembly, and signed ARM64 Release APK assembly all passed.
+- This is meaningful validation of the three-engine owner integration before the last small hardening changes; it is not the current branch HEAD.
+- Run `49506765106` at SHA `cb5a26a5` is in progress and includes the OpenVPN early-rejection change. Run `49507057450` at SHA `595e85ed` is queued for the most recent SoftEther empty-service teardown change.
+- Continue to treat AM-015 as open until a CI run for the final report/code HEAD completes successfully.
