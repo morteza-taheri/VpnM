@@ -13,10 +13,15 @@ internal const val CHAP_CODE_FAILURE: Byte = 4
 
 internal abstract class ChapFrame : Frame() {
     override val protocol = PPP_PROTOCOL_CHAP
+    internal open fun clearSensitiveData() {}
 }
 
 internal abstract class ChapValueNameFrame : ChapFrame() {
     internal var valueName = ChapValueNameFiled()
+    override fun clearSensitiveData() {
+        valueName.value.fill(0); valueName.name.fill(0)
+        valueName.value = ByteArray(0); valueName.name = ByteArray(0)
+    }
     override val length: Int
         get() = headerSize + valueName.length
 
@@ -44,6 +49,9 @@ internal class ChapResponse : ChapValueNameFrame() {
 
 internal abstract class ChapMessageFrame : ChapFrame() {
     internal var message = ChapMessageField()
+    override fun clearSensitiveData() {
+        message.message.fill(0); message.message = ByteArray(0)
+    }
     override val length: Int
         get() = headerSize + message.length
 
