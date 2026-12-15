@@ -20,11 +20,19 @@ internal abstract class PAPFrame : Frame() {
 
 internal class PAPAuthenticateRequest : PAPFrame() {
     override val code = PAP_CODE_AUTHENTICATE_REQUEST
-    override val length: Int
-        get() = headerSize + 1 + idFiled.size + 1 + passwordFiled.size
-
     internal var idFiled = ByteArray(0)
     internal var passwordFiled = ByteArray(0)
+
+    private fun validateCredentialFields() {
+        require(isValidPapFieldLength(idFiled.size)) { "PAP peer-id exceeds 255 bytes" }
+        require(isValidPapFieldLength(passwordFiled.size)) { "PAP password exceeds 255 bytes" }
+    }
+
+    override val length: Int
+        get() {
+            validateCredentialFields()
+            return headerSize + 1 + idFiled.size + 1 + passwordFiled.size
+        }
 
     override fun read(buffer: ByteBuffer) {
         readHeader(buffer)
@@ -47,8 +55,7 @@ internal class PAPAuthenticateRequest : PAPFrame() {
     }
 
     override fun write(buffer: ByteBuffer) {
-        require(isValidPapFieldLength(idFiled.size)) { "PAP peer-id exceeds 255 bytes" }
-        require(isValidPapFieldLength(passwordFiled.size)) { "PAP password exceeds 255 bytes" }
+        validateCredentialFields()
         writeHeader(buffer)
 
         buffer.put(idFiled.size.toByte())
