@@ -25,6 +25,7 @@ internal fun hashMd4(input: ByteArray): ByteArray {
     val bytesLength = inputLength + padLength + 8
 
     val bytes = ByteBuffer.allocate(bytesLength)
+    val ints = IntBuffer.allocate(16)
     return try {
     bytes.put(input)
     bytes.put(0b1000_0000.toByte())
@@ -41,8 +42,6 @@ internal fun hashMd4(input: ByteArray): ByteArray {
     val G = { X: Int, Y: Int, Z: Int -> (X and Y) or (Y and Z) or (Z and X) }
     val H = { X: Int, Y: Int, Z: Int -> X xor Y xor Z }
     val rotate = { X: Int, s: Int -> X.shl(s) or X.ushr(32 - s) }
-
-    val ints = IntBuffer.allocate(16)
 
     val nl_1 = { a: Int, b: Int, c: Int, d: Int, k: Int, s: Int ->
         rotate(a + F(b, c, d) + ints.get(k), s)
