@@ -99,6 +99,7 @@ class AutoModeNetworkGuardTest {
         adapter: RecordingAdapter,
         servers: List<AutoModeCandidate>,
         isNetworkAvailable: () -> Boolean,
+        autoReconnectEnabled: () -> Boolean = { true },
     ) = AutoModeController(
         scope = scope,
         adapter = adapter,
@@ -106,6 +107,7 @@ class AutoModeNetworkGuardTest {
         serverProvider = { servers },
         attemptTimeoutMsProvider = { 300L },
         isNetworkAvailable = isNetworkAvailable,
+        autoReconnectEnabled = autoReconnectEnabled,
         wedgeTracker = WedgeTracker(),
     )
 
@@ -316,6 +318,44 @@ class AutoModeNetworkGuardTest {
                 lossHandler.contains("setState(AutoModeState.Error(ERROR_NO_NETWORK))") &&
                 lossHandler.contains("job = null"),
         )
+    }
+
+    @Test
+    fun disablingAutoReconnectWhileOfflineCancelsAnAlreadyArmedRetry() = runBlocking {
+        var network = false
+        var autoReconnect = true
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val adapter = RecordingAdapter()
+        val c = controller(
+            scope = scope,
+            adapter = adapter,
+            servers = listOf(server("s1")),
+            isNetworkAvailable = { network },
+            autoReconnectEnabled = { autoReconnect },
+        )
+
+        c.start()
+        val terminal = c.awaitTerminal()
+        assertTrue("expected no-network error, got $terminal", terminal is AutoModeState.Error)
+        val armed = withTimeoutOrNull(2_000) {
+            while (adapter.logs.none { it.contains("waiting up to") }) delay(10)
+            true
+        }
+        assertTrue("the retry should initially be armed", armed == true)
+
+        // The setting is changed while the retry is sleeping, before network
+        // connectivity returns. It must be re-read rather than using the
+        // value captured when scheduleNetworkRetry() was first called.
+        autoReconnect = false
+        network = true
+        delay(2_500)
+
+        assertTrue(
+            "a disabled live setting must cancel the pending retry: ${adapter.logs}",
+            adapter.logs.any { it.contains("Auto-Reconnect was disabled while waiting") },
+        )
+        assertTrue("no server may be dialled after disabling Auto-Reconnect", adapter.connects.isEmpty())
+        scope.cancel()
     }
 
 }
