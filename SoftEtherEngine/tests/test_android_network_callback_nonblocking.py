@@ -19,7 +19,7 @@ class AndroidNetworkCallbackOrderingTest(unittest.TestCase):
         self.assertLess(start, callback)
 
     def test_start_reads_and_publishes_selected_network_under_same_short_lock(self):
-        start = OWNER.index("fun start(): Boolean")
+        start = OWNER.index("@Synchronized\n    fun start(): Boolean")
         start_end = OWNER.index("/**", start)
         start_body = OWNER[start:start_end]
         lock = start_body.index("synchronized(dnsNetworkLock)")
