@@ -70,7 +70,11 @@ internal abstract class ChapClient(protected val bridge: SharedBridge) {
                             // Replay a response if one exists; otherwise discard the
                             // duplicate rather than re-running a failed challenge handler.
                             if (cachedResponse != null) {
-                                bridge.sslTerminal!!.send(ByteBuffer.wrap(cachedResponse))
+                                try {
+                                    bridge.sslTerminal!!.send(ByteBuffer.wrap(cachedResponse))
+                                } finally {
+                                    cachedResponse.fill(0)
+                                }
                             }
                             continue
                         }
