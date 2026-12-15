@@ -93,10 +93,13 @@ internal class OfficialSoftEtherAndroidSessionOwner(
             override fun clearDnsResolver(): Boolean {
                 val cleared = dnsResolver.clearAfterNativeWorkersStopped()
                 if (cleared) {
-                    // Invalidate snapshots and release the selected Network only
-                    // after JNI has confirmed that no DNS callback is in flight.
-                    dnsNetworkState.clear()
-                    dnsResolverClosed = true
+                    // Serialize invalidation with underlay callbacks. A callback
+                    // that started just before STOPPING must not repopulate the
+                    // backend after the resolver has been closed.
+                    synchronized(dnsNetworkLock) {
+                        dnsNetworkState.clear()
+                        dnsResolverClosed = true
+                    }
                 }
                 return cleared
             }
