@@ -1312,3 +1312,10 @@ Changes on this audit branch:
 Scope and limits:
 - This erases byte arrays owned by these frame objects. It cannot erase copies made by the TLS provider, JVM internals, immutable strings, or peer/kernel buffers.
 - This is source-level hardening plus unit coverage; it does not demonstrate a live SSTP server authentication or Android device validation.
+
+
+## Thirty-sixth-pass authentication mailbox handoff (2026-12-15)
+
+The incoming dispatcher previously used suspending Channel.send for PAP/CHAP/EAP frames. If a phase mailbox was full or closed during phase teardown, the incoming coroutine could suspend or fail while retaining an authentication frame. A missing mailbox also left the parsed frame without an explicit disposal path.
+
+PAP, CHAP, and EAP delivery now uses a non-suspending trySend ownership handoff. A successful offer transfers ownership to the consumer; a missing, full, or closed mailbox causes immediate frame payload disposal. Unit tests cover successful ownership transfer, absent/closed mailboxes, and a full rendezvous mailbox. This avoids blocking the incoming dispatcher on an obsolete authentication phase.
