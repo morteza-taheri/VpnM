@@ -296,6 +296,9 @@ jobs:
         # independently of the private release-signing secrets.
         run: ./gradlew :app:assembleProDebug
 
+      - name: Audit OpenVPN native packaging in universal Pro Debug APK
+        run: bash scripts/audit/openvpn/verify-apk-native-packaging.sh app/build/outputs/apk/pro/debug/app-pro-debug.apk arm64-v8a,armeabi-v7a,x86,x86_64
+
       - name: Upload installable Pro Debug APK
         uses: actions/upload-artifact@v7
         with:
@@ -315,6 +318,9 @@ jobs:
           mkdir -p apk-artifacts
           cp app/build/outputs/apk/pro/debug/app-pro-debug.apk \
             apk-artifacts/VpnM-debug-arm64-android8.apk
+
+      - name: Audit OpenVPN native packaging in ARM-compatible Pro Debug APK
+        run: bash scripts/audit/openvpn/verify-apk-native-packaging.sh app/build/outputs/apk/pro/debug/app-pro-debug.apk arm64-v8a,armeabi-v7a
 
       - name: Upload ARM64-compatible Pro Debug APK
         uses: actions/upload-artifact@v7
@@ -339,6 +345,10 @@ jobs:
         if: ${{ env.KEYSTORE_PASSPHRASE != '' }}
         run: ./gradlew assembleProRelease
 
+      - name: Audit OpenVPN native packaging in universal Pro Release APK
+        if: ${{ env.KEYSTORE_PASSPHRASE != '' }}
+        run: bash scripts/audit/openvpn/verify-apk-native-packaging.sh app/build/outputs/apk/pro/release/app-pro-release.apk arm64-v8a,armeabi-v7a,x86,x86_64
+
       - name: Build signed ARM64-compatible Pro Release APK
         # Same release key as existing installations; both ARM ABIs are
         # packaged so Android 8 devices with 32-bit userspace can install it.
@@ -349,6 +359,10 @@ jobs:
           mkdir -p apk-artifacts
           cp app/build/outputs/apk/pro/release/app-pro-release.apk \
             apk-artifacts/VpnM-arm64-android8.apk
+
+      - name: Audit OpenVPN native packaging in ARM-compatible Pro Release APK
+        if: ${{ env.KEYSTORE_PASSPHRASE != '' }}
+        run: bash scripts/audit/openvpn/verify-apk-native-packaging.sh app/build/outputs/apk/pro/release/app-pro-release.apk arm64-v8a,armeabi-v7a
 
       - name: Upload signed ARM64-compatible Pro APK
         if: ${{ success() && env.KEYSTORE_PASSPHRASE != '' }}
