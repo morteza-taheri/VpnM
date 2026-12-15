@@ -34,6 +34,7 @@ jobs:
         run: |
           python3 SoftEtherEngine/tests/test_android_service_cancellation_gate.py
           python3 SoftEtherEngine/tests/test_android_connect_cancellation_patch.py
+          python3 SoftEtherEngine/tests/test_android_network_callback_nonblocking.py
 
       - name: Checkout official SoftEther source
         uses: actions/checkout@v7
