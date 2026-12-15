@@ -33,29 +33,34 @@ internal fun isValidMSCHAPV2SuccessMessage(message: ByteArray, expected: ByteArr
 
     val actualProof = ByteArray(20)
     val expectedProof = ByteArray(20)
-    for (index in 0 until 20) {
-        val actualHigh = decodeMSCHAPV2HexNibble(message[2 + index * 2].toInt() and 0xFF)
-        val actualLow = decodeMSCHAPV2HexNibble(message[3 + index * 2].toInt() and 0xFF)
-        val expectedHigh = decodeMSCHAPV2HexNibble(expected[2 + index * 2].toInt() and 0xFF)
-        val expectedLow = decodeMSCHAPV2HexNibble(expected[3 + index * 2].toInt() and 0xFF)
-        if (actualHigh < 0 || actualLow < 0 || expectedHigh < 0 || expectedLow < 0) {
+    try {
+        for (index in 0 until 20) {
+            val actualHigh = decodeMSCHAPV2HexNibble(message[2 + index * 2].toInt() and 0xFF)
+            val actualLow = decodeMSCHAPV2HexNibble(message[3 + index * 2].toInt() and 0xFF)
+            val expectedHigh = decodeMSCHAPV2HexNibble(expected[2 + index * 2].toInt() and 0xFF)
+            val expectedLow = decodeMSCHAPV2HexNibble(expected[3 + index * 2].toInt() and 0xFF)
+            if (actualHigh < 0 || actualLow < 0 || expectedHigh < 0 || expectedLow < 0) {
+                return false
+            }
+            actualProof[index] = ((actualHigh shl 4) or actualLow).toByte()
+            expectedProof[index] = ((expectedHigh shl 4) or expectedLow).toByte()
+        }
+
+        if (!MessageDigest.isEqual(actualProof, expectedProof)) return false
+        if (message.size == expected.size) return true
+        if (message.size <= expected.size + 3) return false
+
+        val suffixPrefix = " M=".toByteArray(Charsets.US_ASCII)
+        if (!message.copyOfRange(expected.size, expected.size + suffixPrefix.size).contentEquals(suffixPrefix)) {
             return false
         }
-        actualProof[index] = ((actualHigh shl 4) or actualLow).toByte()
-        expectedProof[index] = ((expectedHigh shl 4) or expectedLow).toByte()
+
+        return message.copyOfRange(expected.size + suffixPrefix.size, message.size)
+            .all { (it.toInt() and 0xFF) in 0x20..0x7E }
+    } finally {
+        actualProof.fill(0)
+        expectedProof.fill(0)
     }
-
-    if (!MessageDigest.isEqual(actualProof, expectedProof)) return false
-    if (message.size == expected.size) return true
-    if (message.size <= expected.size + 3) return false
-
-    val suffixPrefix = " M=".toByteArray(Charsets.US_ASCII)
-    if (!message.copyOfRange(expected.size, expected.size + suffixPrefix.size).contentEquals(suffixPrefix)) {
-        return false
-    }
-
-    return message.copyOfRange(expected.size + suffixPrefix.size, message.size)
-        .all { (it.toInt() and 0xFF) in 0x20..0x7E }
 }
 
 private fun isEvenBits(value: Int): Boolean {
@@ -326,7 +331,11 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
 
     internal fun verifyAuthenticator(success: ChapMessageField): Boolean {
         val expected = ("S=" + checkServerResponseValue()).toByteArray(Charsets.US_ASCII)
-        return isValidMSCHAPV2SuccessMessage(success.message, expected)
+        return try {
+            isValidMSCHAPV2SuccessMessage(success.message, expected)
+        } finally {
+            expected.fill(0)
+        }
     }
 
     private fun prepareClientResponse() {
@@ -336,8 +345,17 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
             secrets.serverChallenge,
             bridge.HOME_USERNAME
         )
-        withPasswordHash(bridge.HOME_PASSWORD) { passwordHash ->
-            calculateMSCHAPV2NTResponse(passwordHash, challenge).copyInto(secrets.clientResponse)
+        try {
+            withPasswordHash(bridge.HOME_PASSWORD) { passwordHash ->
+                val response = calculateMSCHAPV2NTResponse(passwordHash, challenge)
+                try {
+                    response.copyInto(secrets.clientResponse)
+                } finally {
+                    response.fill(0)
+                }
+            }
+        } finally {
+            challenge.fill(0)
         }
     }
 
@@ -347,12 +365,21 @@ internal class MSCHAPV2Client(private val bridge: SharedBridge) {
             secrets.serverChallenge,
             bridge.HOME_USERNAME
         )
-        return withPasswordHashHash(bridge.HOME_PASSWORD) { passwordHashHash ->
-            calculateMSCHAPV2AuthenticatorResponse(
-                passwordHashHash,
-                secrets.clientResponse,
-                challenge
-            ).toHexString()
+        try {
+            return withPasswordHashHash(bridge.HOME_PASSWORD) { passwordHashHash ->
+                val proof = calculateMSCHAPV2AuthenticatorResponse(
+                    passwordHashHash,
+                    secrets.clientResponse,
+                    challenge
+                )
+                try {
+                    proof.toHexString()
+                } finally {
+                    proof.fill(0)
+                }
+            }
+        } finally {
+            challenge.fill(0)
         }
     }
 
