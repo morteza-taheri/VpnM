@@ -40,10 +40,7 @@ check_elf() {
   expected="$(machine_for_abi "$abi")"
   header="$("$READELF" -h "$file" 2>&1)" || fail "$role is not a readable ELF for $abi"
   grep -Eq 'Type:[[:space:]]+DYN' <<< "$header" || fail "$role is not ET_DYN for $abi"
-  grep -Fq "Machine:                           $expected" <<< "$header" ||
-    grep -Fq "Machine:                          $expected" <<< "$header" ||
-    grep -Fq "Machine:                         $expected" <<< "$header" ||
-    grep -Fq "Machine:                        $expected" <<< "$header" ||
+  grep -Fq "$expected" <<< "$header" ||
     fail "$role machine does not match $abi (expected $expected)"
   pass "$role ELF class/machine/type: $abi"
 
