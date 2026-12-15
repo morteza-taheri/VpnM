@@ -249,7 +249,7 @@ class AutoModeNetworkGuardTest {
         )
     }
     @Test
-    fun staleConnectivityRetryCannotResurrectAUserStoppedSession() {
+    fun staleConnectivityRetryCannotResurrectAUserStoppedSession() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val adapter = RecordingAdapter()
         val c = controller(
@@ -267,6 +267,10 @@ class AutoModeNetworkGuardTest {
         assertFalse(
             "a retry from the pre-stop epoch must be rejected atomically",
             c.startNetworkRetryIfCurrentForTests(retryEpoch),
+        )
+        assertFalse(
+            "a delayed recovery from the pre-stop epoch must also be rejected atomically",
+            c.startRecoveryIfCurrentForTests(retryEpoch),
         )
         assertFalse("stale retry must not launch a run", c.isRunning)
         assertTrue("stale retry must not dial any server", adapter.connects.isEmpty())
