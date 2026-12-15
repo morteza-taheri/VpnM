@@ -10,6 +10,9 @@ import java.nio.ByteBuffer
 internal const val PAP_CODE_AUTHENTICATE_REQUEST: Byte = 1
 internal const val PAP_CODE_AUTHENTICATE_ACK: Byte = 2
 internal const val PAP_CODE_AUTHENTICATE_NAK: Byte = 3
+internal const val PAP_MAX_FIELD_LENGTH = 0xFF
+
+internal fun isValidPapFieldLength(length: Int): Boolean = length in 0..PAP_MAX_FIELD_LENGTH
 
 internal abstract class PAPFrame : Frame() {
     override val protocol = PPP_PROTOCOL_PAP
@@ -44,6 +47,8 @@ internal class PAPAuthenticateRequest : PAPFrame() {
     }
 
     override fun write(buffer: ByteBuffer) {
+        require(isValidPapFieldLength(idFiled.size)) { "PAP peer-id exceeds 255 bytes" }
+        require(isValidPapFieldLength(passwordFiled.size)) { "PAP password exceeds 255 bytes" }
         writeHeader(buffer)
 
         buffer.put(idFiled.size.toByte())
