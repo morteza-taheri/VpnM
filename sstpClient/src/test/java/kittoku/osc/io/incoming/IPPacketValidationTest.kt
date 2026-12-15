@@ -59,12 +59,17 @@ class IPPacketValidationTest {
         assertFalse(isValidIPDataFrame(PPP_PROTOCOL_IPv6, 28, frame(ipv4())))
     }
     @Test
-    fun enforcesTheNegotiatedPppInformationFieldMruAtItsExactBoundary() {
-        val negotiatedMru = 1500
-        assertTrue(isWithinNegotiatedPppMru(8 + negotiatedMru, negotiatedMru))
-        assertFalse(isWithinNegotiatedPppMru(8 + negotiatedMru + 1, negotiatedMru))
-        assertFalse(isWithinNegotiatedPppMru(7, negotiatedMru))
-        assertFalse(isWithinNegotiatedPppMru(8, -1))
+    fun enforcesTheNegotiatedPppInformationFieldMruAndRfcMinimumReceiveFloor() {
+        // RFC 1661 requires every implementation to keep receiving at least
+        // the default 1500-octet Information field even if it requested less.
+        assertTrue(isWithinNegotiatedPppMru(8 + 1500, negotiatedMru = 1000))
+        assertFalse(isWithinNegotiatedPppMru(8 + 1501, negotiatedMru = 1000))
+
+        // A larger negotiated local MRU raises the accepted receive ceiling.
+        assertTrue(isWithinNegotiatedPppMru(8 + 2000, negotiatedMru = 2000))
+        assertFalse(isWithinNegotiatedPppMru(8 + 2001, negotiatedMru = 2000))
+        assertFalse(isWithinNegotiatedPppMru(7, negotiatedMru = 1500))
+        assertFalse(isWithinNegotiatedPppMru(8, negotiatedMru = -1))
     }
 
 }
