@@ -915,14 +915,23 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
          * a start request. This avoids OnBootreciver, Always and user quickly clicking to have
          * weird race conditions
          */
-        if (mProfile != null && mProfile == vp && (intent == null || noReplaceRequested))
-        {
-            /* we do not want to replace the running VPN */
+        String requestedOwnerToken = intent != null
+                ? intent.getStringExtra(EXTRA_SESSION_OWNER_TOKEN) : null;
+        if (mProfile != null && mProfile == vp &&
+                (intent == null || (noReplaceRequested &&
+                        (requestedOwnerToken == null || requestedOwnerToken.trim().isEmpty())))) {
+            /*
+             * Preserve the legacy/system no-replace behaviour only for requests
+             * that do not represent a caller-owned logical session. A token-bearing
+             * launch has already handed its caller a distinct owner identity; silently
+             * ignoring it would leave that caller with a token the service never
+             * admitted, making its later scoped disconnect a no-op.
+             */
             VpnStatus.logInfo(R.string.ignore_vpn_start_request, mProfile.getName());
             return;
         }
 
-        String ownerToken = intent != null ? intent.getStringExtra(EXTRA_SESSION_OWNER_TOKEN) : null;
+        String ownerToken = requestedOwnerToken;
         if (ownerToken == null || ownerToken.trim().isEmpty()) {
             // System restarts/always-on starts have no Intent payload; retain the
             // durable logical owner when possible, otherwise establish a new one.
