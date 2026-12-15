@@ -235,3 +235,14 @@ AM-012 refinement: the fast-path timeout provider is now read before starting th
 ## Eleventh remediation — fast-path connectivity boundary
 
 AM-013 adds the same just-before-dial physical-network check to the known-good fast path, which is outside the normal protocol loop. Its source-order regression assertion now checks this guard as well as the timeout boundary. CI remains pending.
+
+### AM-014 — Teardown broadcast could stop a different protocol's newer/manual session
+- Severity: HIGH
+- Files: `app/src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt`, manual launch paths in `DetailActivity.kt`, and the SoftEther/OpenVPN/SSTP service command handlers.
+- Area: teardown ownership and cross-protocol lifecycle.
+- Evidence: the adapter's previous `dispatchDisconnectIntents()` unconditionally sent DISCONNECT to SoftEther, OpenVPN, and SSTP and reset the OpenVPN profile selection, regardless of which protocol the current Auto Mode attempt had started. The service handlers act on their own live controllers: SSTP's non-CONNECT branch cancels reconnect work and disconnects its controller; OpenVPN's DISCONNECT branch calls `stopVPN(false)`; SoftEther's branch calls `stopVpn()`. Manual launch paths in `DetailActivity` start these services directly, and can run independently of the Auto Mode adapter. A stale Auto Mode cleanup therefore had a wider blast radius than the attempt it owned.
+- Remediation: introduce a pure protocol-to-engine teardown policy. SoftEther TCP/UDP may stop only SoftEther; OpenVPN TCP/UDP may stop only OpenVPN and clear its profile selection; SSTP may stop only SSTP; null/L2TP ownership maps to no target (fail closed). Apply the same scoped policy to normal disconnect and skip cleanup. The native recovery-teardown hook remains explicitly SoftEther-only because it exists to recover the SoftEther process-wide native slot.
+- Regression tests: `AutoModeDisconnectScopeTest` asserts the exact single-engine target for each automatable protocol and an empty target for unknown/non-automatable protocols.
+- Commits: adapter fix `a23fd8acd844931d231b4cfb3961dc7e983e960d`; policy tests `87494b2d8f63a9380b43205d73c747108e74aabc`.
+- Validation: CI pending for this change. The new JVM policy test verifies routing selection, not an Android service-level manual-connect race. Real-device validation remains required.
+
