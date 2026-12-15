@@ -838,3 +838,15 @@ The MS-CHAPv2 implementation previously left UTF-16LE password byte arrays, NT p
 **Limitations:** `HOME_PASSWORD` is still held as an immutable Kotlin `String` in the existing SharedBridge/preferences contract; Java/Kotlin cannot reliably zero that object. This change reduces the lifetime of derived mutable byte arrays but does not claim complete credential erasure from process memory. Per-client challenge/NT-response arrays and cryptographic provider internals also remain subject to their object lifetimes.
 
 **Validation status:** source and tests committed. The final branch-head Android CI must complete before marking these changes validated. No live-server/device authentication test is implied.
+
+## Thirteenth-pass PAP credential length validation (2026-12-15)
+
+### Fixed: PAP one-octet credential lengths could silently wrap
+
+PAP Authenticate-Request encodes the peer-id and password lengths in separate unsigned one-octet fields. The existing serializer wrote `ByteArray.size.toByte()` without checking the 0–255 range. A credential field longer than 255 bytes therefore wrapped its declared length while still writing the full payload, producing a malformed packet and potentially confusing peer parsing.
+
+**Change:** added a shared 0–255 length policy, a fail-closed `require` in `PAPAuthenticateRequest.write()`, and settings validation when PAP is selected. The check measures the actual US-ASCII byte arrays used by the wire serializer, not Kotlin character count. Other authentication modes are not unnecessarily constrained by PAP's one-octet fields.
+
+**Regression coverage:** added `PapCredentialValidationTest` for 255/256-byte boundaries and encoded-byte counting, plus `PAPFieldLengthValidationTest` for the unsigned-octet range and serializer rejection rather than truncation/wraparound.
+
+**Validation status:** source and tests committed; final branch-head CI is pending. Real peer authentication remains a separate test gate.
