@@ -557,3 +557,40 @@ The pre-Session path after `v->Account = acc` uses:
 because no Session exists yet. The upstream `NewClientSessionEx()` failure path and the `VLanAndroidStart()` failure path were also compared: both already have their own explicit cleanup branches, and the new cancellation guards do not replace or bypass those failure branches.
 
 This is a pinned-source ownership audit, not a runtime race test. The JNI cancellation remains cooperative at explicit checkpoints; native worker termination and object destruction still require successful `nativeDisconnect` / join confirmation. No physical-device or live-server acceptance is implied.
+
+
+## 28. Non-blocking underlay callback regression — final CI verification — 2026-12-15
+
+The owner/service lock-order correction and its structural regression suite are recorded at branch commit `cb171d126b3596bb0a7fcd78657f4b41a4b9bce4`.
+
+The regression suite verifies:
+- the physical-network callback does not acquire the owner monitor held across native startup;
+- startup reads and publishes the selected Network while holding only the dedicated DNS-state lock, then enters the lifecycle start;
+- DNS backend invalidation is serialized with physical-network updates;
+- initial `VpnService.setUnderlyingNetworks()` metadata publication shares the callback serialization lock.
+
+All four workflows for this exact commit completed successfully:
+
+- JNI build-inclusion POC — run `49568635740`: API 24 and API 29 arm64 jobs succeeded, including the callback regression, official Cedar/Mayaqua/JNI build, JNI export checks, AAR and consumer APK packaging checks.
+- API 24 compatibility probe — run `49568635652`: succeeded; official API 24 arm64 sample APK and minimum-SDK verification passed.
+- API 29 comparison probe — run `49568635748`: succeeded; official API 29 arm64 sample APK and minimum-SDK verification passed.
+- Android CI — run `49568635645`: succeeded.
+
+The following artifacts were present and unexpired at inspection time (2026-12-15):
+
+- `softether-official-runtime-api24-arm64` — `16895771396`, 18,641,200 bytes.
+- `softether-official-runtime-api29-arm64` — `16895206305`, 18,515,984 bytes.
+- `softether-official-android-api24-probe-arm64` — `16893454331`, 15,653,912 bytes.
+- `softether-official-android-api29-probe-arm64` — `16893482934`, 14,794,800 bytes.
+
+These artifacts establish reproducible CI build/package outputs, not successful runtime connectivity.
+
+## 29. Underlay selection limitation retained for runtime acceptance
+
+The isolated test service currently builds a candidate set from validated, non-VPN networks and selects the first entry in its insertion-ordered map. Callback delivery and state publication are now serialized and stale revisions are discarded, but this policy does not prove that the chosen candidate is Android's currently preferred/default physical underlay when multiple validated transports are simultaneously available.
+
+This is intentionally retained as an explicit acceptance limitation rather than introducing an unverified Wi-Fi/cellular preference heuristic. Before production integration, the service needs a tested underlay-selection policy for simultaneous validated networks and default-route handover, plus device-level evidence that socket protection and `Network.bindSocket()` use the intended physical network while the VPN is active.
+
+The existing DNS resolver is network-scoped through `Network.getAllByName()`; it invalidates stale in-flight results by generation and fails closed when no eligible selected Network exists. Those properties do not by themselves validate that the selection policy chose the correct physical Network.
+
+No live-server, packet-forwarding, default-route handover, or physical-device acceptance is claimed. The branch remains isolated and has not been merged into `main`.
