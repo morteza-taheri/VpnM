@@ -128,6 +128,10 @@ class AndroidConnectionAdapter(
     @Volatile
     private var softEtherSessionOwnerToken: String? = null
 
+    /** Exact SSTP logical-session owner allocated for the active Auto Mode attempt. */
+    @Volatile
+    private var sstpSessionOwnerToken: String? = null
+
     /**
      * AUTOCONNECT-FIX-5 (v1.0.35): the outcome of the most recent [disconnect] teardown.
      *
@@ -230,8 +234,13 @@ class AndroidConnectionAdapter(
             reportDisconnectingIfCurrentOwner(protocol)
             if (!teardownDispatched.compareAndSet(false, true)) return
             val expectedOwnerToken = softEtherSessionOwnerToken
+            val expectedSstpOwnerToken = sstpSessionOwnerToken
             android.os.Handler(android.os.Looper.getMainLooper()).post {
-                dispatchDisconnectIntents(protocol, expectedSoftEtherOwnerToken = expectedOwnerToken)
+                dispatchDisconnectIntents(
+                    protocol,
+                    expectedSoftEtherOwnerToken = expectedOwnerToken,
+                    expectedSstpOwnerToken = expectedSstpOwnerToken,
+                )
                 teardownDispatched.set(false)
             }
         }
@@ -240,6 +249,7 @@ class AndroidConnectionAdapter(
             protocol: AutoModeProtocol?,
             teardownAttemptId: Int = 0,
             expectedSoftEtherOwnerToken: String? = softEtherSessionOwnerToken,
+            expectedSstpOwnerToken: String? = sstpSessionOwnerToken,
         ) {
             // A teardown belongs to the engine that this attempt actually started.
             // Broadcasting to every engine lets stale Auto Mode cleanup kill a newer
@@ -258,7 +268,11 @@ class AndroidConnectionAdapter(
                 startService(OpenVPNService.DISCONNECT_VPN, OpenVPNService::class.java)
             }
             if (AutoModeDisconnectTarget.SSTP in targets) {
-                startService(ACTION_VPN_DISCONNECT, SstpVpnService::class.java)
+                startService(
+                    ACTION_VPN_DISCONNECT,
+                    SstpVpnService::class.java,
+                    expectedSstpOwnerToken = expectedSstpOwnerToken,
+                )
             }
         }
 
@@ -318,13 +332,20 @@ class AndroidConnectionAdapter(
             // state to DISCONNECTED.
             reportDisconnectingIfCurrentOwner(protocol)
             val expectedOwnerToken = softEtherSessionOwnerToken
+            val expectedSstpOwnerToken = sstpSessionOwnerToken
 
             // SoftEther owns the process-wide native lifetime registry and has a
             // correlated teardown-completion signal. Other engines have their own
             // synchronous stop path; do not manufacture a SoftEther teardown just to
             // wait for its unrelated NOOP callback.
             if (AutoModeDisconnectTarget.SOFTETHER !in disconnectTargetsFor(protocol)) {
-                withContext(Dispatchers.Main) { dispatchDisconnectIntents(protocol) }
+                withContext(Dispatchers.Main) {
+                    dispatchDisconnectIntents(
+                        protocol,
+                        expectedSoftEtherOwnerToken = expectedOwnerToken,
+                        expectedSstpOwnerToken = expectedSstpOwnerToken,
+                    )
+                }
                 lastTeardownOutcome = null
                 if (currentProtocol == protocol) currentProtocol = null
                 return
@@ -1081,7 +1102,11 @@ class AndroidConnectionAdapter(
         SstpVpnService.notificationTargetActivity =
             vn.unlimit.vpngate.activities.MainActivity::class.java
         NotificationPolicy.applyNotificationPreferences(dataUtil, context)
-        val intent = Intent(context, SstpVpnService::class.java).setAction(ACTION_VPN_CONNECT)
+        val ownerToken = java.util.UUID.randomUUID().toString()
+        sstpSessionOwnerToken = ownerToken
+        val intent = Intent(context, SstpVpnService::class.java).setAction(ACTION_VPN_CONNECT).apply {
+            putExtra(SstpVpnService.EXTRA_SESSION_OWNER_TOKEN, ownerToken)
+        }
         startForegroundCompatible(intent, SstpVpnService::class.java)
         dataUtil.setStringSetting(DataUtil.LAST_CONNECT_METHOD, "sstp")
         dataUtil.lastVPNConnection = conn
@@ -1092,6 +1117,7 @@ class AndroidConnectionAdapter(
         service: Class<*>,
         teardownAttemptId: Int = 0,
         expectedSoftEtherOwnerToken: String? = null,
+        expectedSstpOwnerToken: String? = null,
     ) {
         val intent = Intent(context, service).setAction(action)
         if (service == SoftEtherVpnService::class.java &&
@@ -1104,6 +1130,16 @@ class AndroidConnectionAdapter(
             intent.putExtra(
                 SoftEtherVpnService.EXTRA_EXPECTED_SESSION_OWNER_TOKEN,
                 expectedSoftEtherOwnerToken,
+            )
+        }
+        if (service == SstpVpnService::class.java && action == ACTION_VPN_DISCONNECT) {
+            if (expectedSstpOwnerToken.isNullOrBlank()) {
+                Log.w(TAG, "Skipping SSTP teardown without the attempt's owner token")
+                return
+            }
+            intent.putExtra(
+                SstpVpnService.EXTRA_EXPECTED_SESSION_OWNER_TOKEN,
+                expectedSstpOwnerToken,
             )
         }
         // Stage 2F-F.28AD-B: stamp the teardown identity onto the request, so the service
@@ -1140,12 +1176,14 @@ class AndroidConnectionAdapter(
                     TAG,
                     "background startService refused; falling back to stopService (${e.message})",
                 )
-                if (service == SoftEtherVpnService::class.java &&
-                    !expectedSoftEtherOwnerToken.isNullOrBlank()
+                if ((service == SoftEtherVpnService::class.java &&
+                        !expectedSoftEtherOwnerToken.isNullOrBlank()) ||
+                    (service == SstpVpnService::class.java &&
+                        !expectedSstpOwnerToken.isNullOrBlank())
                 ) {
                     // stopService() bypasses the service's owner-token admission guard.
-                    // Fail closed rather than allowing a stale cleanup to kill a replacement.
-                    Log.e(TAG, "Not using stopService fallback for owner-scoped SoftEther teardown")
+                    // Fail closed rather than allowing stale cleanup to kill a replacement.
+                    Log.e(TAG, "Not using stopService fallback for owner-scoped VPN teardown")
                 } else {
                     try {
                         context.stopService(intent)
