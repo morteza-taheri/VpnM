@@ -1520,12 +1520,22 @@ enum class AttemptOutcome {
         // A stop may arrive while teardown is non-cancellable. Do not publish
         // ERROR_NO_NETWORK over the user's Disconnected state or arm a retry
         // using the post-stop epoch.
-        if (sessionEpoch.get() != expectedEpoch) {
+        val stillCurrent = synchronized(transitionLock) {
+            if (sessionEpoch.get() != expectedEpoch) {
+                false
+            } else {
+                // Publish the terminal state and release the run slot under the
+                // same lock as stop(). Otherwise a stop could land just after
+                // the epoch check and have its Disconnected state overwritten.
+                setState(AutoModeState.Error(ERROR_NO_NETWORK))
+                job = null
+                true
+            }
+        }
+        if (!stillCurrent) {
             adapter.log("[AUTO] Network-loss handling superseded by user stop")
             return
         }
-        setState(AutoModeState.Error(ERROR_NO_NETWORK))
-        job = null
         scheduleNetworkRetry(expectedEpoch)
     }
 
