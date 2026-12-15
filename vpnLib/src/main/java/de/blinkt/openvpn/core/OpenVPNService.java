@@ -396,7 +396,10 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     }
 
     public void openvpnStopped() {
-        openvpnStopped(getSessionOwnerToken());
+        // A no-argument process callback cannot prove which OpenVPNThread ended.
+        // The standard thread uses openvpnStopped(capturedOwner); keep this legacy
+        // entry point fail-closed until every optional backend carries its owner.
+        VpnStatus.logWarning("Ignoring unscoped OpenVPN process-stop callback");
     }
 
     private boolean isAlwaysActiveEnabled()
