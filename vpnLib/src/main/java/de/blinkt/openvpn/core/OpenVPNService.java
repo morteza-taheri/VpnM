@@ -243,7 +243,8 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         }
 
         @Override
-        public boolean stopVPNForSession(boolean replaceConnection, String expectedOwnerToken) throws RemoteException {
+        @Override
+    public boolean stopVPNForSession(boolean replaceConnection, String expectedOwnerToken) throws RemoteException {
             return OpenVPNService.this.stopVPNForSession(replaceConnection, expectedOwnerToken);
         }
 
@@ -677,7 +678,6 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             mDeviceStateReceiver.userPause(shouldBePaused);
     }
 
-    @Override
     /**
      * Legacy Binder entry point has no session identity and therefore cannot
      * safely stop a live OpenVPN session.
@@ -745,7 +745,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             VpnStatus.addByteCountListener(this);
         }
 
-remove old disconnect branch        if (intent != null && PAUSE_VPN.equals(intent.getAction())) {
+        if (intent != null && PAUSE_VPN.equals(intent.getAction())) {
             if (mDeviceStateReceiver != null)
                 mDeviceStateReceiver.userPause(true);
             return START_NOT_STICKY;
