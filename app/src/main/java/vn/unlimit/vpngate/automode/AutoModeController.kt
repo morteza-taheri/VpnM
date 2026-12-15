@@ -3465,6 +3465,15 @@ enum class AttemptOutcome {
             var lastAttemptStartedAt: Long? = null
             for (protocol in protocolOrder) {
                 if (!currentCoroutineContext().isActive) return
+                // A local connect exception can continue to the next protocol
+                // without passing through the post-await network check below.
+                // Re-check physical connectivity at the protocol boundary too,
+                // so one failed local dial cannot cause remaining protocols to
+                // be attempted while the device is already offline.
+                if (!isNetworkAvailable()) {
+                    stopForNetworkLoss("before ${protocol.id} protocol attempt", runEpoch)
+                    return
+                }
                 // The configured timeout is a PER-PROTOCOL attempt budget.
                 // Do not share one deadline across the server's protocols: with
                 // three usable protocols and T=8s, each protocol receives its
