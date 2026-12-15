@@ -81,14 +81,29 @@ internal class SstpTileService : TileService() {
         prefs.unregisterOnSharedPreferenceChangeListener(listener)
     }
 
-    private fun startVpnService(action: String) {
+    private fun startVpnService(action: String): Boolean {
         val intent = Intent(this, SstpVpnService::class.java).setAction(action)
+        when (action) {
+            ACTION_VPN_CONNECT -> {
+                intent.putExtra(
+                    SstpVpnService.EXTRA_SESSION_OWNER_TOKEN,
+                    java.util.UUID.randomUUID().toString(),
+                )
+            }
+            ACTION_VPN_DISCONNECT -> {
+                val expectedOwner = SstpVpnService.getPersistedSessionOwnerToken(this)
+                    ?: return false
+                intent.putExtra(SstpVpnService.EXTRA_EXPECTED_SESSION_OWNER_TOKEN, expectedOwner)
+            }
+            else -> return false
+        }
 
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && action == ACTION_VPN_CONNECT) {
             startForegroundService(intent)
         } else {
             startService(intent)
         }
+        return true
     }
 
     override fun onClick() {
@@ -96,9 +111,11 @@ internal class SstpTileService : TileService() {
 
         flipTileState()
 
-        when (qsTile.state) {
+        val dispatched = when (qsTile.state) {
             Tile.STATE_ACTIVE -> startVpnService(ACTION_VPN_CONNECT)
             Tile.STATE_INACTIVE -> startVpnService(ACTION_VPN_DISCONNECT)
+            else -> false
         }
+        if (!dispatched) updateTileState()
     }
 }
