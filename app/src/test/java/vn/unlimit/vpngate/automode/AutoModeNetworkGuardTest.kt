@@ -105,6 +105,7 @@ class AutoModeNetworkGuardTest {
         servers: List<AutoModeCandidate>,
         isNetworkAvailable: () -> Boolean,
         autoReconnectEnabled: () -> Boolean = { true },
+        wedgeTracker: WedgeTracker = WedgeTracker(),
     ) = AutoModeController(
         scope = scope,
         adapter = adapter,
@@ -113,7 +114,7 @@ class AutoModeNetworkGuardTest {
         attemptTimeoutMsProvider = { 300L },
         isNetworkAvailable = isNetworkAvailable,
         autoReconnectEnabled = autoReconnectEnabled,
-        wedgeTracker = WedgeTracker(),
+        wedgeTracker = wedgeTracker,
     )
 
     private suspend fun AutoModeController.awaitTerminal(timeoutMs: Long = 10_000): AutoModeState {
@@ -155,6 +156,34 @@ class AutoModeNetworkGuardTest {
             "the run must say why it stopped: ${adapter.logs}",
             adapter.logs.any { it.contains("No network available; stopping before any attempt") },
         )
+    }
+
+    @Test
+    fun localConnectingStatePublicationDoesNotConsumeProtocolDialTimeout() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val adapter = RecordingAdapter()
+        val candidate = server("s1")
+        val wedges = WedgeTracker()
+        val c = controller(
+            scope = scope,
+            adapter = adapter,
+            servers = listOf(candidate),
+            isNetworkAvailable = { true },
+            wedgeTracker = wedges,
+        )
+        // Simulate a slow synchronous UI/notification observer. This is local
+        // preparation before connect(), not time spent attempting the endpoint.
+        c.onStateChange = { state ->
+            if (state is AutoModeState.Connecting) Thread.sleep(450)
+        }
+
+        c.start()
+        val terminal = c.awaitTerminal()
+
+        assertTrue("expected the server to connect after local setup delay, got $terminal", terminal is AutoModeState.Connected)
+        assertEquals("the endpoint must actually be dialled", 1, adapter.connects.size)
+        assertEquals("pre-dial UI delay must not create a server wedge", 0, c.wedgeCountFor(candidate))
+        scope.cancel()
     }
 
     // A local exception advances to the next protocol. That transition must
