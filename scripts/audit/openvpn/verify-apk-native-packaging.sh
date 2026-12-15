@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+set -Eeuo pipefail
+
+# Read-only APK audit. It inspects the packaged OpenVPN 2 executable/JNI
+# chain; it never modifies application sources or native payloads.
+if [[ $# -ne 2 ]]; then
+  echo "Usage: $0 <apk-path> <comma-separated-abis>" >&2
+  exit 2
+fi
+APK="$1"
+ABI_CSV="$2"
+[[ -s "$APK" ]] || { echo "APK not found or empty: $APK" >&2; exit 1; }
+command -v unzip >/dev/null 2>&1 || { echo "unzip is required" >&2; exit 1; }
+command -v sha256sum >/dev/null 2>&1 || { echo "sha256sum is required" >&2; exit 1; }
+READELF="${READELF:-$(command -v llvm-readelf || command -v readelf || true)}"
+NM="${NM:-$(command -v llvm-nm || command -v nm || true)}"
+[[ -n "$READELF" && -x "$READELF" ]] || { echo "llvm-readelf/readelf not found" >&2; exit 1; }
+[[ -n "$NM" && -x "$NM" ]] || { echo "llvm-nm/nm not found" >&2; exit 1; }
+
+IFS=',' read -r -a ABIS <<< "$ABI_CSV"
+(("${#ABIS[@]}" > 0)) || { echo "No ABIs supplied" >&2; exit 2; }
+tmp="$(mktemp -d)"
+trap 'rm -rf "$tmp"' EXIT
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+pass() { echo "PASS: $*"; }
+
+machine_for_abi() {
+  case "$1" in
+    arm64-v8a) echo "AArch64" ;;
+    armeabi-v7a) echo "ARM" ;;
+    x86) echo "Intel 80386" ;;
+    x86_64) echo "Advanced Micro Devices X86-64" ;;
+    *) fail "Unsupported ABI: $1" ;;
+  esac
+}
+
+check_elf() {
+  local file="$1" abi="$2" role="$3" expected actual header program dynamic symbols
+  expected="$(machine_for_abi "$abi")"
+  header="$("$READELF" -h "$file" 2>&1)" || fail "$role is not a readable ELF for $abi"
+  grep -Eq 'Type:[[:space:]]+DYN' <<< "$header" || fail "$role is not ET_DYN for $abi"
+  grep -Fq "Machine:                           $expected" <<< "$header" ||
+    grep -Fq "Machine:                          $expected" <<< "$header" ||
+    grep -Fq "Machine:                         $expected" <<< "$header" ||
+    grep -Fq "Machine:                        $expected" <<< "$header" ||
+    fail "$role machine does not match $abi (expected $expected)"
+  pass "$role ELF class/machine/type: $abi"
+
+  if [[ "$role" == "libovpnexec.so" || "$role" == "pie_openvpn asset" ]]; then
+    program="$("$READELF" -l "$file" 2>&1)" || fail "Cannot read program headers: $role"
+    grep -q 'INTERP' <<< "$program" || fail "$role has no PT_INTERP (expected Android PIE executable)"
+    dynamic="$("$READELF" -d "$file" 2>&1)" || fail "Cannot read dynamic section: $role"
+    grep -Fq 'Shared library: [libopenvpn.so]' <<< "$dynamic" ||
+      fail "$role does not declare DT_NEEDED libopenvpn.so"
+    pass "$role is PIE and depends on libopenvpn.so"
+  fi
+}
+
+zip_list="$(unzip -Z1 "$APK")" || fail "Cannot list APK: $APK"
+for abi in "${ABIS[@]}"; do
+  machine_for_abi "$abi" >/dev/null
+  for lib in libopenvpn.so libovpnexec.so libovpnutil.so; do
+    entry="lib/$abi/$lib"
+    grep -Fxq "$entry" <<< "$zip_list" || fail "Missing APK entry: $entry"
+    unzip -p "$APK" "$entry" > "$tmp/$abi-$lib"
+    [[ -s "$tmp/$abi-$lib" ]] || fail "Empty APK entry: $entry"
+    check_elf "$tmp/$abi-$lib" "$abi" "$lib"
+    printf '%s  %s\n' "$(sha256sum "$tmp/$abi-$lib" | awk '{print $1}')" "$entry"
+  done
+
+  assets_entry="assets/pie_openvpn.$abi"
+  grep -Fxq "$assets_entry" <<< "$zip_list" || fail "Missing legacy executable asset: $assets_entry"
+  unzip -p "$APK" "$assets_entry" > "$tmp/$abi-pie_openvpn"
+  [[ -s "$tmp/$abi-pie_openvpn" ]] || fail "Empty APK asset: $assets_entry"
+  check_elf "$tmp/$abi-pie_openvpn" "$abi" "pie_openvpn asset"
+  printf '%s  %s\n' "$(sha256sum "$tmp/$abi-pie_openvpn" | awk '{print $1}')" "$assets_entry"
+
+  # The JNI bridge must export the exact symbols declared by NativeUtils.
+  symbols="$("$NM" -D --defined-only "$tmp/$abi-libovpnutil.so" 2>&1)" ||
+    fail "Cannot inspect libovpnutil exports for $abi"
+  for symbol in \
+    Java_de_blinkt_openvpn_core_NativeUtils_getJNIAPI \
+    Java_de_blinkt_openvpn_core_NativeUtils_getOpenVPN2GitVersion \
+    Java_de_blinkt_openvpn_core_NativeUtils_getOpenVPN3GitVersion; do
+    grep -Fq "$symbol" <<< "$symbols" || fail "Missing JNI export $symbol in $abi/libovpnutil.so"
+  done
+  pass "NativeUtils JNI exports present: $abi"
+
+done
+
+# Ensure the source-level loader agrees with the packaged JNI library name.
+NATIVE_UTILS="vpnLib/src/main/java/de/blinkt/openvpn/core/NativeUtils.java"
+[[ -f "$NATIVE_UTILS" ]] || fail "Cannot find $NATIVE_UTILS (run from repository root)"
+grep -Fq 'System.loadLibrary("ovpnutil")' "$NATIVE_UTILS" ||
+  fail "NativeUtils no longer loads the packaged ovpnutil library"
+pass "NativeUtils loader matches libovpnutil.so"
+
+echo "APK: $APK"
+echo "ABIs audited: $ABI_CSV"
+echo "PASS: OpenVPN 2 APK native packaging and JNI linkage checks completed."
