@@ -93,6 +93,9 @@ jobs:
       - name: Test consumer TLS policy UI and fail-closed contract
         working-directory: vpnm
         run: python3 SoftEtherEngine/tests/test_android_tls_policy_ui_contract.py
+      - name: Test VPN Gate API and SSL-VPN TCP correlation
+        working-directory: vpnm
+        run: python3 SoftEtherEngine/tests/test_vpngate_server_discovery.py
 
       - name: Checkout pinned official SoftEther source
         uses: actions/checkout@v7
