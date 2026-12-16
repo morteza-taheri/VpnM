@@ -58,8 +58,10 @@ The eventual settings UI must expose these modes with clear explanations:
 ## VPN Gate public-server testing
 
 - Treat VPN Gate servers as untrusted public endpoints.
-- Do not infer SoftEther listener port, virtual hub, credentials, or certificate trust from the OpenVPN configuration fields in the VPN Gate API.
-- Prefer standard validation or a verified CA trust anchor.
+- The official VPN Gate server-list page publishes a per-server SSL-VPN TCP listener value (shown as `TCP: <port>`); the port varies between relays. The `/api/iphone/` CSV fields do not include this SoftEther port, so correlate the selected API record with the matching row in the official HTML server list (prefer exact hostname and IP) and never substitute the OpenVPN port or a global default.
+- The official VPN Gate page documents the public relay credentials as username `vpn` and password `vpn`; the SoftEther VPN Gate extension documents the `VPNGATE` virtual hub and its public `vpn` user. Use these only for relays actually listed by VPN Gate, and keep credentials configurable in the harness rather than hard-coding them for arbitrary SoftEther servers.
+- Do not infer certificate trust from the public listing or OpenVPN configuration fields.
+- Prefer standard validation or a verified CA trust anchor. The server-list presence, public credentials, and a reachable SSL-VPN port do not authenticate the TLS certificate.
 - If the server certificate cannot be validated and no trustworthy CA can be established, record the endpoint as TLS-unverified and skip secure acceptance. Do not disable verification merely to make the public-server test pass.
 - Any explicitly insecure exploratory connection must be labelled non-acceptance and must not count as a secure test pass.
 
