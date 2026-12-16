@@ -17,6 +17,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.join
 
 
 internal fun shouldReplyToLcpEcho(isLcpOpened: Boolean): Boolean = isLcpOpened
@@ -93,5 +94,11 @@ internal class PPPClient(val bridge: SharedBridge) {
     internal fun cancel() {
         jobControl?.cancel()
         mailbox.close()
+    }
+
+    /** Join after terminal closure has unblocked any in-flight TLS write. */
+    internal suspend fun joinAndCleanup() {
+        jobControl?.join()
+        mailbox.cancel()
     }
 }
