@@ -29,3 +29,24 @@ The existing pure JVM tests in `NetworkRecoveryPolicyTest` cover rejection of an
 - A fresh CI run for the current callback-lifecycle change is required and remains pending until an exact run for the new head completes.
 - No physical-device test or live VPN Gate SSTP interoperability test is claimed.
 - No change to `main`, no production engine switch, and no merge were made.
+
+## Follow-up: disconnect / reconnect / teardown race review
+
+The current service and controller implementations were re-read after the callback change, including the complete onStartCommand() branches, generation helpers, bootstrap resolver publication, reconnect scheduler, onDestroy(), and Controller.kill().
+
+### Interleavings checked
+
+- **Manual disconnect vs. queued network-loss callback:** disconnect advances the generation before unregistering the callback. The callback's immutable registration generation is rejected, including at the coroutine-side synchronized check.
+- **Manual disconnect vs. already-started automatic teardown:** Controller.kill() serializes teardown with its mutex. If the network-loss path acquired it first, the manual disconnect receives the same destruction job; that job's later reconnect request is rejected because disconnect already advanced the service generation.
+- **Explicit CONNECT vs. old reconnect delay:** CONNECT advances the generation before cancelling/joining the reconnect job. The reconnect worker checks its captured generation before changing retry state and again before initialization; the synchronized initializer checks it once more.
+- **Explicit CONNECT vs. previous controller cleanup:** CONNECT waits for the previous controller's returned teardown job before DNS/bootstrap. Old teardown cannot close the new service generation.
+- **Old bootstrap result vs. newer session:** bootstrap resolution is cancellable; the result is published only inside the synchronized initializeClientIfCurrentAfterBootstrap() after comparing its captured generation. A stale result cannot replace the active controller or publish its network/IP.
+- **Service destruction:** onDestroy() advances the generation, unregisters the callback, cancels bootstrap and service-scope work, and requests controller teardown. Controller cleanup runs in its independent root IO job, so cancellation of the service scope does not abort descriptor cleanup.
+
+### Review conclusion
+
+No additional deterministic race defect was established in these paths, so no speculative synchronization changes were made. The generation-bound callback fix remains the only code change from this pass. The Android service-level interleavings still require physical/device validation; current JVM policy tests do not emulate Android lifecycle scheduling.
+
+### CI note
+
+A fresh workflow run for the callback-generation commit was not returned by the GitHub Actions lookup at the time of this follow-up. The earlier successful run 49872079979 predates the callback-generation change and must not be treated as validation of it.
