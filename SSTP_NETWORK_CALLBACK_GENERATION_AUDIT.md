@@ -49,4 +49,4 @@ No additional deterministic race defect was established in these paths, so no sp
 
 ### CI note
 
-A fresh workflow run for the callback-generation commit was not returned by the GitHub Actions lookup at the time of this follow-up. The earlier successful run 49872079979 predates the callback-generation change and must not be treated as validation of it.
+A fresh Android CI run was subsequently found for the exact callback-generation code commit f0731af7231c5b6b394bbaef69f46bbd6158ce43: run 49883192058 (run number 2826). At the latest inspection, build-pro was in progress. The Unit tests and Split-routing, SSTP and SoftEther unit tests steps had completed successfully; app Android instrumentation compilation was still in progress and remaining build/package steps were pending. This is not a completed CI pass. The earlier successful run 49872079979 predates this change and is not validation of it.
