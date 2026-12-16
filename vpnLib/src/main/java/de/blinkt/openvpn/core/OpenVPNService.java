@@ -759,7 +759,6 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
 
     @Override
     public int onStartCommand(Intent intent, int flags, int startId) {
-        mIsUserDisconnect = false;
         if (intent != null && intent.getBooleanExtra(ALWAYS_SHOW_NOTIFICATION, false))
             mNotificationAlwaysVisible = true;
 
@@ -799,9 +798,12 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         }
 
 
-        if (intent != null && START_SERVICE.equals(intent.getAction()))
+        if (intent != null && START_SERVICE.equals(intent.getAction())) {
+            mCommandHandler.post(this::registerServiceListeners);
             return START_NOT_STICKY;
+        }
         if (intent != null && START_SERVICE_STICKY.equals(intent.getAction())) {
+            mCommandHandler.post(this::registerServiceListeners);
             return START_REDELIVER_INTENT;
         }
 
@@ -823,13 +825,18 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             // Listener registration shares the command queue with disconnect
             // cleanup so an older teardown cannot remove listeners for a newer
             // start that arrived while cleanup was in progress.
-            VpnStatus.addStateListener(this);
-            if (mDisplaySpeed)
-                VpnStatus.addByteCountListener(this);
+            registerServiceListeners();
+            mIsUserDisconnect = false;
             startOpenVPN(intent, startId);
         });
 
         return START_STICKY;
+    }
+
+    private void registerServiceListeners() {
+        VpnStatus.addStateListener(this);
+        if (mDisplaySpeed)
+            VpnStatus.addByteCountListener(this);
     }
 
     @RequiresApi(Build.VERSION_CODES.N_MR1)
