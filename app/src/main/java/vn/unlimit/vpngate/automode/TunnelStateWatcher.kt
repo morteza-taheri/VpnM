@@ -100,13 +100,15 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
     private var prefs: SharedPreferences? = null
     private val sstpListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            if (key == OscPrefKey.ROOT_STATE.toString()) {
-                val isUp = prefs?.getBoolean(OscPrefKey.ROOT_STATE.toString(), false) == true
-                if (watching == AutoModeProtocol.MS_SSTP && isUp) {
-                    connectedStack = Stack.SSTP
-                    onTunnelUp?.invoke(AutoModeProtocol.MS_SSTP)
-                } else if (!isUp && connectedStack == Stack.SSTP) {
-                    reportLost(Stack.SSTP)
+            synchronized(this@TunnelStateWatcher) {
+                if (key == OscPrefKey.ROOT_STATE.toString()) {
+                    val isUp = prefs?.getBoolean(OscPrefKey.ROOT_STATE.toString(), false) == true
+                    if (watching == AutoModeProtocol.MS_SSTP && isUp) {
+                        connectedStack = Stack.SSTP
+                        onTunnelUp?.invoke(AutoModeProtocol.MS_SSTP)
+                    } else if (!isUp && connectedStack == Stack.SSTP) {
+                        reportLost(Stack.SSTP)
+                    }
                 }
             }
         }
@@ -157,6 +159,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
     }
 
     /** Arm the watcher for one attempt of [protocol]. */
+    @Synchronized
     fun beginAttempt(protocol: AutoModeProtocol, onUp: (AutoModeProtocol) -> Unit) {
         watching = protocol
         onTunnelUp = onUp
@@ -197,6 +200,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
             null
         }
 
+    @Synchronized
     fun endAttempt() {
         watching = null
         onTunnelUp = null
@@ -424,6 +428,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
     @Volatile
     var onAttemptFailed: (() -> Unit)? = null
 
+    @Synchronized
     override fun onSoftEtherStateChanged(state: String, assignedIp: String) {
         // BLOCK v1.0.81 (review finding #3): one read of the volatile, used for
         // every decision below.
@@ -454,6 +459,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
         // Not used
     }
 
+    @Synchronized
     override fun updateState(
         state: String,
         logmessage: String,
