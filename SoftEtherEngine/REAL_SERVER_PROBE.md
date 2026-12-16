@@ -20,7 +20,7 @@ The required success markers are `REAL_SERVER_AUTH_DHCP_PASS` and `REAL_SERVER_S
 - This is a protocol/session integration test, not final VPN acceptance.
 - The isolated probe Service acknowledges the socket callback; it does not call `VpnService.protect()` or bind a socket to a selected Android `Network`.
 - No Android TUN descriptor is established. The test does not prove user-traffic routing, leak prevention, DNS routing for tunneled apps, or throughput.
-- The test account CFG explicitly sets `checkServerCert=false` because disposable test servers commonly use self-signed certificates. This is test-only and must not be copied into production policy.
+- The real-server test sets `checkServerCert=true`. For a private test CA, pass its DER certificate through the `ca_der_base64` instrumentation argument; the test installs that trust anchor before connecting. Separate negative TLS probes verify rejection of an untrusted chain and, when a CA is supplied, a hostname mismatch. Never disable certificate verification to make a test server connect.
 - Use a disposable test hub and account. Never use a personal or production credential.
 
 ## Server requirements
@@ -32,7 +32,7 @@ Use a reachable SoftEther VPN Server with:
 - a dedicated password-authenticated test user in that hub;
 - IPv4 enabled and a working DHCP service for the hub (for example, SecureNAT DHCP or an explicitly configured external DHCP service).
 
-The `-HostName` value is the hostname placed in the SoftEther account. The test's injected DNS callback maps that name to `-ServerIPv4`; an external DNS record is not required. The IPv4 address must be reachable from the Android device on the selected TCP listener port.
+The `-HostName` value is the hostname placed in the SoftEther account. The test's injected DNS callback maps that name to `-ServerIPv4`; an external DNS record is not required. The IPv4 address must be reachable from the Android device on the selected TCP listener port. Supply the matching CA DER as `ca_der_base64` to the instrumentation runner when using a private CA; the hostname in the certificate must match `-HostName`.
 
 ## Run on a physical Android device
 
