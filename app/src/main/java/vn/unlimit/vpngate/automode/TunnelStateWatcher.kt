@@ -10,16 +10,6 @@ import vn.unlimit.softether.SoftEtherVpnService
 import vn.unlimit.softether.TeardownCompletion
 
 /**
- * Bridges the three existing VPN stacks' "tunnel is genuinely up"
- * signals (§14) into a single suspend wait used by Auto Mode:
- * - SoftEther: [SoftEtherVpnService.StateListener] STATE_CONNECTED
- * - OpenVPN:   [VpnStatus.StateListener] LEVEL_CONNECTED
- * - SSTP:      kittoku OSC ROOT_STATE pref flip
- *
- * Register/unregister with [attach]/[detach] from an app-scoped
- * context (not an Activity).
- */
-/**
  * Lease-based ownership for the process-wide tunnel-loss callback.
  *
  * A stale controller may finish teardown after a replacement callback has
@@ -49,6 +39,16 @@ internal class TunnelLossHandlerRegistry {
     fun clearAll() = synchronized(lock) { current = null }
 }
 
+/**
+ * Bridges the three existing VPN stacks' "tunnel is genuinely up"
+ * signals (§14) into a single suspend wait used by Auto Mode:
+ * - SoftEther: [SoftEtherVpnService.StateListener] STATE_CONNECTED
+ * - OpenVPN:   [VpnStatus.StateListener] LEVEL_CONNECTED
+ * - SSTP:      kittoku OSC ROOT_STATE pref flip
+ *
+ * Register/unregister with [attach]/[detach] from an app-scoped
+ * context (not an Activity).
+ */
 object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateListener,
     SoftEtherVpnService.TeardownListener, SoftEtherVpnService.NativeBusyListener {
 
