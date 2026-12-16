@@ -409,9 +409,15 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                 failedManagement.stopVPN(false);
             } catch (RuntimeException stopFailure) {
                 VpnStatus.logException("Could not close failed OpenVPN management session", stopFailure);
+            } finally {
+                // Even an unexpected process-stop failure must not skip service
+                // detachment, receiver cleanup, or foreground-service shutdown.
+                try {
+                    forceStopOpenVpnProcess();
+                } finally {
+                    endVpnService();
+                }
             }
-            forceStopOpenVpnProcess();
-            endVpnService();
         });
     }
 
