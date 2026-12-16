@@ -66,6 +66,11 @@ class TunnelLossIdentityTest {
             "fun endAttempt()",
             "override fun onSoftEtherStateChanged(state: String, assignedIp: String)",
             "override fun updateState(",
+            "fun rewindTeardownSequenceForTests()",
+            "fun armTeardown(expectedAttemptId: Int, onResult: (TeardownCompletion) -> Unit): Long",
+            "fun disarmTeardown(token: Long)",
+            "private fun deliver(result: TeardownCompletion)",
+            "override fun onSoftEtherNativeBusy(sessionId: Int, owner: String)",
         )) {
             val index = source.indexOf(signature)
             assertTrue("missing watcher API: $signature", index >= 0)
@@ -83,6 +88,19 @@ class TunnelLossIdentityTest {
             "attempt callback publication must be serialized with callback delivery",
             2,
             Regex("@Synchronized set\\(value\\)").findAll(source).count(),
+        )
+        assertTrue(
+            "teardown waiter arm/disarm/delivery must be atomic with one another",
+            listOf(
+                "fun rewindTeardownSequenceForTests()",
+                "fun armTeardown(expectedAttemptId: Int, onResult: (TeardownCompletion) -> Unit): Long",
+                "fun disarmTeardown(token: Long)",
+                "private fun deliver(result: TeardownCompletion)",
+                "override fun onSoftEtherNativeBusy(sessionId: Int, owner: String)",
+            ).all { signature ->
+                val index = source.indexOf(signature)
+                index >= 0 && source.substring(maxOf(0, index - 40), index).contains("@Synchronized")
+            },
         )
     }
 
