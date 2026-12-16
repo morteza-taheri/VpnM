@@ -156,3 +156,16 @@ The management reader previously called `OpenVPNService.openTun()` before enteri
 The `sendTunFD()` path now takes the same `mSocketLifecycleLock` used by `stopOpenVPN()`, checks `mShuttingDown`, and performs `openTun()` while holding that lock. If shutdown wins first, no establish call is made. If TUN establishment wins first, shutdown can publish only after it returns; the subsequent descriptor hand-off checks shutdown again and closes the local PFD without queueing it. This creates an explicit two-stage boundary: serialize interface establishment with shutdown publication, then serialize descriptor transmission with shutdown publication/management writes.
 
 This is a source-level lifecycle correction. CI can verify compilation and existing tests, but only Android instrumentation/device execution can confirm the platform interface and descriptor teardown behavior under real scheduling. No claim is made that the Android kernel has been runtime-tested by this change.
+
+
+### Additional finding: VPN Builder setup exceptions escaped the OPENTUN failure path
+
+The public `openTun()` wrapper previously reset `mLastTunCfg` and `tunConfig` only after the private Builder/establish routine returned normally. Several Builder configuration operations occur before the existing `establish()` try/catch. A platform `RuntimeException` (for example, an `IllegalStateException` or `SecurityException` from a Builder operation) could therefore escape the management command handler, terminate its reader thread, and leave the configuration accumulator partially populated for a later attempt.
+
+The wrapper now snapshots the configuration being consumed, converts runtime setup failures to a logged null result (the existing management path responds to OPENTUN with `cancel`), and resets the mutable configuration in a `finally` block on both success and failure. `mLastTunCfg` records the exact attempted configuration so the existing `PERSIST_TUN_ACTION` comparison retains its prior semantics. This does not catch fatal VM errors, nor does it prove Android's interface teardown behavior at runtime.
+
+### Descriptor queue ownership review
+
+The current `mFDList` is mutated by the management reader thread: ancillary batches are enqueued after each successful read, and `PROTECTFD` commands dequeue on that same thread. The same runner's `finally` block drains and closes all unconsumed entries. `stopOpenVPN()` publishes shutdown and closes sockets but does not concurrently drain the queue, avoiding a second queue owner racing the reader. On an ancillary receive `IOException`, the runner returns and its `finally` closes previously queued descriptors. On queue overflow, the incoming batch is closed immediately and the runner's `finally` closes earlier queued descriptors.
+
+The remaining edge worth exercising on-device is the platform behavior when descriptor cleanup itself fails: `fdClose()` is best-effort, so an OS-level close error cannot be promoted into proof that the descriptor was released. The instrumentation cases currently added cover descriptor delivery/ordering, not deliberate close failures or FD-count return-to-baseline under repeated session teardown.

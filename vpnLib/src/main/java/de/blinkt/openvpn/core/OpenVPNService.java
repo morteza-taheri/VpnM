@@ -1129,12 +1129,22 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     }
 
     public ParcelFileDescriptor openTun() {
-        ParcelFileDescriptor pfd = openTun(tunConfig);
-
-        // Reset information
-        mLastTunCfg = tunConfig;
-        tunConfig = new TunConfig();
-        return pfd;
+        // Snapshot the configuration being consumed. Builder setup can fail
+        // before establish() (for example, a platform Builder setter can throw
+        // IllegalStateException/SecurityException). Always retire this attempt's
+        // mutable config so a later OPENTUN request cannot inherit partial state.
+        final TunConfig requestedConfig = tunConfig;
+        try {
+            return openTun(requestedConfig);
+        } catch (RuntimeException e) {
+            // Keep platform/runtime failures on the normal OPENTUN cancel path
+            // instead of letting the management reader thread die unexpectedly.
+            VpnStatus.logException("Could not configure or establish the VPN interface", e);
+            return null;
+        } finally {
+            mLastTunCfg = requestedConfig;
+            tunConfig = new TunConfig();
+        }
     }
     private ParcelFileDescriptor openTun(TunConfig tc) {
 
