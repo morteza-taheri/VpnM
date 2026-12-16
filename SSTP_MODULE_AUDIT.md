@@ -1523,3 +1523,8 @@ The changes are isolated to the SSTP module and this audit branch. CI on the res
 ### Validation boundary
 
 Code and unit-test commits: `9f9e0df5a0259bfb11a077d6f83fa09f129eb678` and `86125a55cfb1f6b8b740ffd17cbd62a4b4f0656b`. Android CI run `49866525224` was observed pending at the time of this report; do not count this pass as CI-validated until that exact run completes successfully. This is application-owned heap-buffer cleanup only; it cannot erase JVM/provider cryptographic internals or immutable strings. No physical-device or live VPN Gate interoperability test is claimed. Changes remain isolated to `audit/sstp-module-wiring`; no merge to `main` or production engine change was made.
+
+
+### CI rerun note
+
+The first push-triggered run `49866525224` for test commit `86125a55cfb1f6b8b740ffd17cbd62a4b4f0656b` was cancelled before jobs were exposed. A later documentation commit superseded the run while it was pending. Validation remains **PENDING**; the latest branch head must receive a fresh complete Android CI run before this pass can be accepted.
