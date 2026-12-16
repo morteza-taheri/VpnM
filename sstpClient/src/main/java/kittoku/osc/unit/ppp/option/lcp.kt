@@ -65,6 +65,11 @@ internal class AuthOption : Option() {
         buffer.putShort(protocol)
         buffer.put(holder)
     }
+
+    override fun clearPayloadData() {
+        holder.fill(0)
+        holder = ByteArray(0)
+    }
 }
 
 internal class LCPOptionPack(givenLength: Int = 0) : OptionPack(givenLength) {
