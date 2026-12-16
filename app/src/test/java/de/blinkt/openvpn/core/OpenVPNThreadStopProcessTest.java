@@ -114,6 +114,24 @@ public class OpenVPNThreadStopProcessTest {
     }
 
     @Test
+    public void api26EscalatesWhenGracefulWaitIsInterruptedAndRestoresInterrupt() {
+        TrackingProcess process = new TrackingProcess();
+        process.interruptTimedWait = true;
+
+        try {
+            OpenVPNThread.destroyProcess(process, 26);
+
+            assertTrue(process.destroyCalled);
+            assertTrue(process.timedWaitCalled);
+            assertTrue(process.destroyForciblyCalled);
+            assertTrue(Thread.currentThread().isInterrupted());
+        } finally {
+            // Do not leak the test's interrupt flag into the JUnit worker.
+            Thread.interrupted();
+        }
+    }
+
+    @Test
     public void stopBeforeProcessPublicationUnblocksStdinWaiter() {
         OpenVPNThread runner = new OpenVPNThread(null, new String[0], "", "");
         runner.stopProcess();
@@ -193,6 +211,7 @@ public class OpenVPNThreadStopProcessTest {
         private boolean timedWaitCalled;
         private boolean destroyForciblyCalled;
         private boolean timedWaitResult;
+        private boolean interruptTimedWait;
 
         @Override
         public OutputStream getOutputStream() {
@@ -215,8 +234,10 @@ public class OpenVPNThreadStopProcessTest {
         }
 
         @Override
-        public boolean waitFor(long timeout, TimeUnit unit) {
+        public boolean waitFor(long timeout, TimeUnit unit) throws InterruptedException {
             timedWaitCalled = true;
+            if (interruptTimedWait)
+                throw new InterruptedException("simulated interruption");
             return timedWaitResult;
         }
 
