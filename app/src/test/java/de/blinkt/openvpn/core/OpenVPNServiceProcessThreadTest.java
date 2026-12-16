@@ -28,6 +28,21 @@ public class OpenVPNServiceProcessThreadTest {
         assertFalse(OpenVPNService.isManagementSessionCurrent(null, first));
     }
 
+
+    @Test
+    public void openVpn3StartupRequiresAnInitializedManagementRunner() {
+        assertFalse(OpenVPNService.isManagementRunnerAvailable(true, null));
+        assertTrue(OpenVPNService.isManagementRunnerAvailable(true, createManagementStub()));
+        assertTrue(OpenVPNService.isManagementRunnerAvailable(false, null));
+    }
+
+    private static OpenVPNManagement createManagementStub() {
+        return (OpenVPNManagement) java.lang.reflect.Proxy.newProxyInstance(
+                OpenVPNManagement.class.getClassLoader(),
+                new Class<?>[]{OpenVPNManagement.class},
+                (proxy, method, args) -> null);
+    }
+
     @Test
     public void nullAndTerminatedThreadsAreNotAlive() {
         assertFalse(OpenVPNService.isProcessThreadAlive(null));

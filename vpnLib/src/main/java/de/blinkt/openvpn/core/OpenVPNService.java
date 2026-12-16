@@ -947,11 +947,23 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             newManagement = instantiateOpenVPN3Core();
         }
 
+        // OpenVPN 3 core construction is reflective and may fail. Never publish
+        // a null runner: Thread(null) would silently start an empty thread and
+        // leave the service believing a VPN session had been launched.
+        if (!isManagementRunnerAvailable(useOpenVPN3, newManagement)) {
+            VpnStatus.logError("Could not initialize the OpenVPN 3 core; refusing to start an empty session");
+            endVpnService();
+            return;
+        }
+
         Runnable processThread = useOpenVPN3
                 ? (Runnable) newManagement
                 : new OpenVPNThread(this, argv, nativeLibraryDirectory, tmpDir);
+        final Thread processRunnerThread = new Thread(processThread, "OpenVPNProcessThread");
 
         boolean processStarted = false;
+        RuntimeException startupFailure = null;
+        Error startupError = null;
         synchronized (mProcessLock) {
             // onDestroy() publishes revocation under this same lock. If teardown
             // wins, this session remains local and is explicitly retired below.
@@ -960,21 +972,43 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             if (!mVpnPermissionRevoked) {
                 mManagement = newManagement;
                 mOpenVPNThread = processThread;
-                mProcessThread = new Thread(processThread, "OpenVPNProcessThread");
-                // Start the accept thread only after publishing its owner. Start
-                // it before the child so the native process cannot outrun accept().
-                if (socketManagerThread != null) {
-                    socketManagerThread.start();
-                    VpnStatus.logInfo("started Socket Thread");
+                mProcessThread = processRunnerThread;
+                try {
+                    // Start the accept thread only after publishing its owner.
+                    // It must be ready before the native child can connect.
+                    if (socketManagerThread != null) {
+                        socketManagerThread.start();
+                        VpnStatus.logInfo("started Socket Thread");
+                    }
+                    processRunnerThread.start();
+                    processStarted = true;
+                } catch (RuntimeException startFailure) {
+                    startupFailure = startFailure;
+                } catch (Error startFailure) {
+                    // Thread.start() can fail with an Error (notably resource
+                    // exhaustion) after ownership has already been published.
+                    startupError = startFailure;
                 }
-                mProcessThread.start();
-                processStarted = true;
             }
         }
         if (!processStarted) {
-            if (newManagement != null)
-                newManagement.stopVPN(false);
+            if (startupFailure != null)
+                VpnStatus.logException("Could not start OpenVPN session threads", startupFailure);
+            if (startupError != null)
+                VpnStatus.logException("Could not start OpenVPN session threads", startupError);
+            // Stop the exact just-published owner. forceStopOpenVpnProcess()
+            // destroys/joins a child if it did start and interrupts its runner.
+            if (newManagement != null) {
+                try {
+                    newManagement.stopVPN(false);
+                } catch (RuntimeException stopFailure) {
+                    VpnStatus.logException("Could not close partially started OpenVPN management session", stopFailure);
+                }
+            }
+            forceStopOpenVpnProcess();
             endVpnService();
+            if (startupError != null)
+                throw startupError;
             return;
         }
 
@@ -1039,6 +1073,10 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         }
 
         forceStopOpenVpnProcess();
+    }
+
+    static boolean isManagementRunnerAvailable(boolean useOpenVPN3, OpenVPNManagement management) {
+        return !useOpenVPN3 || management != null;
     }
 
     static boolean isProcessThreadAlive(Thread processThread) {
