@@ -238,7 +238,8 @@ class SstpVpnService : VpnService() {
                 val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
                 setSound(soundUri, AudioAttributes.Builder()
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)                    .build())
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
+                    .build())
             }
             notificationManager.createNotificationChannel(channel)
         }
@@ -516,7 +517,8 @@ class SstpVpnService : VpnService() {
      * `Controller.kill()` runs its cleanup asynchronously. A reconnect used to
      * call `controller?.kill(false, null)` and immediately build a new
      * controller, so the OLD cleanup could reach `bridge.service.close()`
-     * (`stopForeground` + `stopSelf`) AFTER the new session had started and tear     * it down. Every session now carries the generation it was created in, and
+     * (`stopForeground` + `stopSelf`) AFTER the new session had started and tear
+     * it down. Every session now carries the generation it was created in, and
      * only the current generation may stop the service.
      */
     private val sessionGeneration = java.util.concurrent.atomic.AtomicInteger(0)
@@ -1015,7 +1017,8 @@ class SstpVpnService : VpnService() {
             inBytes = totalInBytes,
             outBytes = totalOutBytes,
             diffInBytes = (totalInBytes - lastPublishedInBytes).coerceAtLeast(0L),
-            diffOutBytes = (totalOutBytes - lastPublishedOutBytes).coerceAtLeast(0L),            intervalMs = interval,
+            diffOutBytes = (totalOutBytes - lastPublishedOutBytes).coerceAtLeast(0L),
+            intervalMs = interval,
             timestampMs = now
         )
 
