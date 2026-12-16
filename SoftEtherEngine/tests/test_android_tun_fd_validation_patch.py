@@ -76,6 +76,33 @@ void VLanAndroidSetTunFd(VLAN_ANDROID *v, int fd)
         self.assertIn("v->TunFd = fd;\n\treturn true;", patched)
         self.assertIn("if (v == NULL || fd < 0 || v->TunFd >= 0)", patched)
 
+    def test_packet_pump_uses_acquire_load_and_atomic_fd_snapshot(self):
+        source = """\t\t\tint i;
+
+\t\t\tif (v->Halt || s->Halt || s->ForceStopFlag)
+\t\t\t{
+\t\t\t\tbreak;
+\t\t\t}
+
+\t\t\t// L3 event processing (ARP, DHCP renew, IPv6 ND/RA, received queues)
+\t\t\tif (v->TunFd < 0)
+\t\t\t{
+\t\t\t\tcontinue;
+\t\t\t}
+\t\t\tstruct pollfd pfd;
+\t\t\tpfd.fd = v->TunFd;
+\t\t\ti = read(v->TunFd, tun_buf, ANDROID_TUN_READ_BUF);
+\t\t\ti = write(v->TunFd, ((UCHAR *)pending->Buf) + pending_ofs,
+"""
+        patched = MODULE.patch_packet_pump(source)
+        self.assertIn("__atomic_load_n(&v->TunFd, __ATOMIC_ACQUIRE)", patched)
+        self.assertIn("pfd.fd = tun_fd;", patched)
+        self.assertIn("read(tun_fd,", patched)
+        self.assertIn("write(tun_fd,", patched)
+        self.assertNotIn("pfd.fd = v->TunFd;", patched)
+        self.assertNotIn("read(v->TunFd,", patched)
+        self.assertNotIn("write(v->TunFd,", patched)
+
     def test_jni_checks_live_handle_under_disconnect_lock(self):
         source = """#include <pthread.h>
 JNIEXPORT void JNICALL
