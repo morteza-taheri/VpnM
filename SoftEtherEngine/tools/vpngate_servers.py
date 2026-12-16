@@ -23,7 +23,7 @@ SERVER_LIST_URL = "https://www.vpngate.net/en/"
 USER_AGENT = "VpnM-SoftEther-Test-Discovery/1.0"
 HOST_RE = re.compile(r"(?i)\b[a-z0-9](?:[a-z0-9.-]*[a-z0-9])?\.opengw\.net\b")
 TCP_RE = re.compile(r"(?i)\bTCP\s*:\s*(\d{1,5})\b")
-IP_RE = re.compile(r"(?<![\\d.])(?:\\d{1,3}\\.){3}\\d{1,3}(?![\\d.])")
+IP_RE = re.compile(r"(?<![\d.])(?:\d{1,3}\.){3}\d{1,3}(?![\d.])")
 
 
 class ServerTableParser(HTMLParser):
