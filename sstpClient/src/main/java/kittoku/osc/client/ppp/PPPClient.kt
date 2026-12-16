@@ -38,6 +38,17 @@ internal class PPPClient(val bridge: SharedBridge) {
 
     private var jobControl: Job? = null
 
+    /** Send a generated PPP frame and erase its source and serialized buffers. */
+    private suspend fun sendAndClear(frame: Frame) {
+        val encoded = frame.toByteBuffer()
+        try {
+            bridge.sslTerminal!!.send(encoded)
+        } finally {
+            frame.clearPayloadData()
+            if (encoded.hasArray() && !encoded.isReadOnly) encoded.array().fill(0)
+        }
+    }
+
     internal fun launchJobControl() {
         jobControl = bridge.service.scope.launch(bridge.handler) {
             while (isActive) {
@@ -47,7 +58,7 @@ internal class PPPClient(val bridge: SharedBridge) {
                     is LCPEchoRequest -> {
                         // RFC 1661: Echo-Request is answered only while LCP is Opened.
                         if (shouldReplyToLcpEcho(bridge.isLcpOpened)) {
-                            bridge.sslTerminal!!.send(createLcpEchoReply(received).toByteBuffer())
+                            sendAndClear(createLcpEchoReply(received))
                         }
                     }
 
@@ -56,10 +67,7 @@ internal class PPPClient(val bridge: SharedBridge) {
                     is LcpDiscardRequest -> { }
 
                     is LCPTerminalRequest -> {
-                        LCPTerminalAck().also {
-                            it.id = received.id
-                            bridge.sslTerminal!!.send(it.toByteBuffer())
-                        }
+                        sendAndClear(LCPTerminalAck().also { it.id = received.id })
 
                         bridge.controlMailbox.send(
                             ControlMessage(Where.PPP, Result.ERR_TERMINATE_REQUESTED)
