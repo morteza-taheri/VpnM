@@ -451,10 +451,15 @@ internal class Controller(
                         Log.w("SSTPController", "kill(): final control packet failed", throwable)
                     }
 
-                    // Stop the producer before closing client mailboxes.
+                    // Stop inbound dispatch first so no new frames can reach clients.
                     incomingManager?.cancelAndJoin()
-                    outgoingManager?.cancelAndJoin()
+
+                    // Request cancellation for every client before releasing shared I/O.
+                    // OutgoingManager closes TLS/TUN to unblock any synchronous I/O
+                    // still in progress; only then is it safe to join all client workers.
                     cancelClients()
+                    outgoingManager?.cancelAndJoin()
+                    joinClients()
                     closeTerminals()
 
                     if (isReconnectionRequested && isReconnectionAvailable) {
@@ -487,6 +492,18 @@ internal class Controller(
         ipv6cpClient?.cancel()
         sstpClient?.cancel()
         pppClient?.cancel()
+    }
+
+    /** Every client worker must be complete before the session can be replaced. */
+    private suspend fun joinClients() {
+        lcpClient?.joinAndCleanup()
+        papClient?.joinAndCleanup()
+        chapClient?.joinAndCleanup()
+        eapClient?.joinAndCleanup()
+        ipcpClient?.joinAndCleanup()
+        ipv6cpClient?.joinAndCleanup()
+        sstpClient?.joinAndCleanup()
+        pppClient?.joinAndCleanup()
     }
 
     private suspend fun closeTerminals() {
