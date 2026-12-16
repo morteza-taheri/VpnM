@@ -27,7 +27,7 @@ class TlsPolicyUiContractTest(unittest.TestCase):
         self.assertIn("nativeAddCaCert(caDer) == 1", self.service)
         self.assertIn("caDer.fill(0)", self.service)
         self.assertIn("checkServerCert = tlsMode != TLS_MODE_INSECURE", self.service)
-        self.assertLess(self.service.index("nativeAddCaCert(caDer)"), self.service.index("nativeConnect"))
+        self.assertLess(self.service.index("nativeAddCaCert(caDer)"), self.service.index("sessionOwner.start()"))
         self.assertIn("TLS_CUSTOM_CA_INSTALLED", self.service)
 
     def test_insecure_mode_requires_explicit_confirmation_and_is_visible(self):
