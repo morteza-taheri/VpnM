@@ -718,6 +718,9 @@ class AndroidConnectionAdapter(
         // old silent `return` in connectOpenVpn produced — a full timeout billed to a
         // server that was never contacted, reported as TIMED_OUT.
         if (lastMissingConfig) {
+            // This verdict returns before awaitArmedTunnel(), so release the
+            // watcher arm that would otherwise survive into the next protocol.
+            disarmArmedTunnelWatch()
             logClassification(protocol, AutoModeController.AttemptOutcome.MISSING_CONFIG)
             return AutoModeController.AttemptOutcome.MISSING_CONFIG
         }
@@ -725,6 +728,8 @@ class AndroidConnectionAdapter(
         // physical uplink. This is deliberately independent of the VPN tunnel
         // state: the VPN interface itself must not count as internet access.
         val up = if (!GlobalVpnTracker.isAnyNetworkAvailable()) {
+            // No wait will be started on this path; do not leave the armed attempt behind.
+            disarmArmedTunnelWatch()
             false
         } else {
             coroutineScope {
