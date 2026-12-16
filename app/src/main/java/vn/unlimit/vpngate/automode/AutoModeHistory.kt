@@ -142,17 +142,11 @@ internal fun historyComparator(
     val b = if (network == NetworkType.WIFI && wifiSsidHistory.isNotEmpty()) adjustedForWifiFallback(right) else history.viewOf(right)
 
     if (network == NetworkType.WIFI && wifiSsidHistory.isNotEmpty()) {
-        // SSID evidence refines Wi-Fi history, but must not hide a newer
-        // server-attributable failure streak on Wi-Fi itself. This matters
-        // when the current SSID is unavailable or has no row while another
-        // server has caused the global SSID snapshot to be non-empty.
-        fun wifiTier(candidate: AutoModeCandidate): Int {
-            val view = history.viewOf(candidate)
-            if (view?.consecutiveFailuresOn(NetworkType.WIFI)?.let { it > 0 } == true) return 3
-            return wifiSsidTierOf(candidate, wifiSsidHistory)
-        }
-        val leftTier = wifiTier(left)
-        val rightTier = wifiTier(right)
+        // When an SSID snapshot is available, it is the authoritative Wi-Fi
+        // scope. Do not leak aggregate failures from a different SSID into this
+        // one: a server with no row for this SSID remains unexplored here.
+        val leftTier = wifiSsidTierOf(left, wifiSsidHistory)
+        val rightTier = wifiSsidTierOf(right, wifiSsidHistory)
         if (leftTier != rightTier) return@Comparator leftTier.compareTo(rightTier)
 
         // In the three explicit Wi-Fi tiers, compare recency only within the
