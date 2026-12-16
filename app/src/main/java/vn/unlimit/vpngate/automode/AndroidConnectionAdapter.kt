@@ -358,6 +358,10 @@ class AndroidConnectionAdapter(
         }
 
         override suspend fun disconnect() {
+            // A connect exception, timeout, or cancellation can reach disconnect()
+            // without ever entering awaitArmedTunnel(). Release only this adapter's
+            // currently owned watcher attempt so it cannot leak into the next protocol.
+            disarmArmedTunnelWatch()
             val protocol = currentProtocol ?: return
             val expectedOwnerToken = softEtherSessionOwnerToken
             val expectedSstpOwnerToken = sstpSessionOwnerToken
@@ -834,6 +838,21 @@ class AndroidConnectionAdapter(
 
     @Volatile
     private var pendingArm: AutoModeProtocol? = null
+
+    /**
+     * Idempotent, owner-scoped cleanup for paths that never reach awaitArmedTunnel().
+     * The synchronized identity check prevents a stale cleanup from clearing a newer arm.
+     */
+    @Synchronized
+    private fun disarmArmedTunnelWatch() {
+        val attemptId = armedAttemptId ?: return
+        armedAttemptId = null
+        pendingArm = null
+        armedTunnel = null
+        armedNativeBusy = null
+        armedAttemptFailed = null
+        TunnelStateWatcher.endAttempt(attemptId)
+    }
 
     /** Identity of the watcher attempt currently owned by this adapter. */
     @Volatile
