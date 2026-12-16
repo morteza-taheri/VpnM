@@ -149,7 +149,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                 synchronized (this) {
                     try {
                         java.io.OutputStream outputStream = acceptedSocket.getOutputStream();
-                        outputStream.write("signal SIGINT\\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        outputStream.write("signal SIGINT\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
                         outputStream.flush();
                         sendCMD = true;
                     } catch (IOException | RuntimeException writeFailure) {
