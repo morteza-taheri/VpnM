@@ -1361,3 +1361,24 @@ Closing the TLS/TUN terminals is intended to unblock blocking I/O, but the contr
 - CI run 2570 completed successfully, including SSTP/SoftEther unit tests, instrumentation-test compilation and Pro APK assembly. It does not substitute for physical Android testing or interoperability against the user's real SSTP server.
 
 No production SoftEther engine change or merge to `main` was made.
+
+## Thirty-ninth-pass client-worker teardown barrier (2026-12-16)
+
+### Implementation
+
+The stage-38 synchronization gap is now addressed at the client lifecycle boundary:
+
+- ConfigClient and PPPClient expose suspendable joinAndCleanup() methods. They await their negotiation/control worker and then cancel the closed mailbox.
+- SstpClient awaits both request and control workers before cancelling its mailbox.
+- PAP, CHAP and EAP no longer rely on asynchronous invokeOnCompletion callbacks as the only cleanup barrier. Their suspendable joinAndCleanup() methods wait for the auth worker, drain queued frames, and then dispose of the mailbox. CHAP/EAP additionally clear their response caches and algorithm-owned authentication secrets after the worker has stopped.
+- Controller.kill() now stops and joins the incoming dispatcher, requests cancellation of all clients, then invokes OutgoingManager.cancelAndJoin() to close TLS/TUN and unblock synchronous I/O. Only after that resource-unblock step does it join and clean up every client worker, before the final idempotent terminal close and service-generation transition.
+
+The split between cancel() and joinAndCleanup() is intentional: sequentially joining a client before closing the blocking TLS/TUN resources could wait indefinitely for a worker stuck in synchronous I/O. All clients receive cancellation first; the outgoing manager then closes the resources; the controller finally waits for completion.
+
+### Validation and limits
+
+- Source changes are committed on audit/sstp-module-wiring only.
+- Android CI was triggered for the branch head; its result must be checked before treating this pass as validated.
+- This pass adds explicit completion barriers but does not yet provide a dedicated deterministic fake-terminal/controller-ordering test. CI compilation and existing JVM suites are necessary but do not prove every blocking-I/O race.
+- No physical Android run or real SSTP server interoperability result is claimed.
+- No production SoftEther engine change or merge to main was made.
