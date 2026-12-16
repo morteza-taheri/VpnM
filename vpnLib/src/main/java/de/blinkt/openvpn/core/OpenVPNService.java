@@ -1195,12 +1195,21 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                     mDeviceStateReceiver = null;
                     mManagement = null;
                 }
-                if (receiverToUnregister != null)
-                    unregisterDeviceStateReceiver(receiverToUnregister);
-                mCommandHandlerThread.quit();
-                // Just in case unregister for state
-                VpnStatus.removeStateListener(this);
-                VpnStatus.flushLog();
+                try {
+                    if (receiverToUnregister != null)
+                        unregisterDeviceStateReceiver(receiverToUnregister);
+                } finally {
+                    try {
+                        mCommandHandlerThread.quit();
+                    } finally {
+                        try {
+                            // Just in case unregister for state
+                            VpnStatus.removeStateListener(this);
+                        } finally {
+                            VpnStatus.flushLog();
+                        }
+                    }
+                }
             }
         }
     }
