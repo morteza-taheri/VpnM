@@ -4481,8 +4481,8 @@ val sstp = AutoModeCandidate(
         val registry = TunnelLossHandlerRegistry()
         var oldCalls = 0
         var newCalls = 0
-        val oldLease = registry.install { oldCalls++ }
-        val newLease = registry.install { newCalls++ }
+        val oldLease = registry.install { _ -> { oldCalls++ } }
+        val newLease = registry.install { _ -> { newCalls++ } }
 
         assertNotEquals(oldLease, newLease)
         assertFalse(registry.clear(oldLease))
