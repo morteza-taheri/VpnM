@@ -265,3 +265,41 @@ The historical build IDs and status notes in the opening sections above describe
 - Live device qualification is still **NOT TESTED**. The remaining gate is a physical Android device plus an authorized, known-good MS-SSTP endpoint and dedicated test credentials entered only on-device. Do not send credentials, private keys, or authentication response material in chat.
 
 The next operator action is to complete Sections 2–5 of this plan on the device, attach sanitized logs and server-side correlation evidence, and update the results worksheet. No production-engine switch or merge is authorized by this test handoff.
+
+
+## VPN Gate public SSTP test-source handoff (2026-12-16)
+
+The test operator has confirmed that public VPN Gate relay servers are acceptable test endpoints and that no private server credentials or confidential endpoint data are involved. Physical-device testing is unavailable until the morning of 2026-12-17; do not mark any device test as executed while the device is unavailable. Continue source review and CI work independently.
+
+### Approved public discovery sources
+
+- Primary server directory: https://www.vpngate.net/en/
+- Secondary public API supplied by the operator: http://www.vpngate.net/api/iphone/
+- Protocol guide: https://www.vpngate.net/en/howto.aspx
+
+The VPN Gate directory explicitly lists MS-SSTP as a supported protocol for Windows clients and exposes an MS-SSTP / SSTP Hostname entry for individual relays. Use the live directory as the authoritative discovery source for SSTP endpoints. Select only rows that visibly expose an SSTP Hostname entry. Capture the hostname exactly as displayed and the port only when explicitly supplied. If a row does not provide an unambiguous endpoint/port, do not infer a nonstandard port; verify the endpoint using the site's own connection guide before testing.
+
+The /api/iphone/ CSV/API response includes common relay metadata and an OpenVPN_ConfigData_Base64 field. It is useful for supplemental server metadata/health and OpenVPN configuration, but it does not expose the SSTP hostname/port field from the website table. Do not derive an SSTP endpoint from an OpenVPN profile, OpenVPN port, or API IP alone. Correlate a candidate with the live website row before using it for SSTP.
+
+### Public account and privacy boundaries
+
+VPN Gate's public guide states the shared public test username/password as vpn / vpn. Re-check the live guide at test time; use only the public credentials currently documented there. Enter credentials locally into the test app. Do not place passwords, private keys, TLS secrets, or authentication response material in chat, issue comments, commits, or uploaded logs.
+
+These are volunteer-operated public relays, not controlled test infrastructure. Their availability, configuration, certificate chain, operator policy, and logging behavior can change without notice. Use only benign connectivity/protocol checks, avoid sensitive traffic, and record the relay hostname, displayed port, country, observation timestamp, and the exact source row used. Treat public-relay TLS identity/certificate behavior as an observation: do not weaken certificate validation or turn a certificate mismatch into a pass. Where a selected public relay has a certificate/hostname mismatch, record the result and select another properly identified relay for the positive TLS test.
+
+### Candidate selection procedure for the next physical run
+
+1. Open the live VPN Gate server directory immediately before testing; do not rely on a stale server list or cached hostname.
+2. Filter/inspect rows for the explicit MS-SSTP entry. Prefer a relay with a currently displayed SSTP hostname, explicit port where applicable, recent uptime, low ping, and modest session load. These are selection heuristics, not proof of reachability.
+3. Record at least three candidates, with one primary and two fallbacks. Keep the endpoint host and port paired exactly as published.
+4. Cross-check general IP, country, uptime, ping, sessions and other available metadata against the API only when a reliable hostname/IP match exists. The API is supplemental and is not the SSTP endpoint authority.
+5. Before entering credentials, perform a bounded TCP reachability check to the published SSTP endpoint. A successful TCP connect is not proof of TLS, SSTP, PPP, or data-plane success.
+6. Run the positive connection test and then the applicable negative/failure and cleanup tests from the worksheet. If a relay disappears or becomes unavailable, mark that attempt BLOCKED/NOT TESTED as appropriate and move to a fallback; do not classify a server outage as an SSTP client defect without corroborating evidence.
+7. Record source observation time and re-check the endpoint immediately before each new test session because public relays are dynamic.
+
+### Current execution status
+
+- Public source preference: RECORDED.
+- Public SSTP endpoint retrieval for the next run: PENDING until test time; no endpoint is frozen into this plan.
+- Physical Android SSTP interoperability tests: NOT TESTED pending device availability on 2026-12-17.
+- CI success remains build/automated-test evidence only and must not be represented as a live VPN Gate connection result.
