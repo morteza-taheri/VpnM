@@ -1151,7 +1151,7 @@ enum class AttemptOutcome {
                 connectedWatcher = null
                 // R8: disarm BEFORE tearing down — this is a deliberate user move,
                 // never an unexpected drop (path F).
-                TunnelStateWatcher.onTunnelLost = null
+                clearOwnedTunnelLossHandler()
                 stopLivenessProbe()
                 connectedCandidate = null
                 job?.cancel()
@@ -1424,7 +1424,7 @@ enum class AttemptOutcome {
         // Reconnects intentionally retain sessionEpoch, so epoch alone cannot
         // distinguish a delayed callback from the tunnel that just got replaced.
         val watchedCandidate = connectedCandidate
-        TunnelStateWatcher.onTunnelLost = {
+        val lossHandlerLease = TunnelStateWatcher.installTunnelLossHandler {
             if (_state.value is AutoModeState.Connected &&
                 sessionEpoch.get() == watcherEpoch &&
                 connectedTunnelGeneration.get() == tunnelGeneration
@@ -1438,9 +1438,11 @@ enum class AttemptOutcome {
                     HistoryFailureReason.LOST_EXTERNAL,
                     expectedEpoch = watcherEpoch,
                     expectedTunnelGeneration = tunnelGeneration,
+                    expectedHandlerLease = lossHandlerLease,
                 )
             }
         }
+        ownedTunnelLossHandlerLease.set(lossHandlerLease)
         val probe = livenessProbeFactory?.let { factory ->
             factory(scope).also { it.start(protocol) }
         }
@@ -1718,6 +1720,7 @@ enum class AttemptOutcome {
         lossReason: String = HistoryFailureReason.UNKNOWN,
         expectedEpoch: Int = sessionEpoch.get(),
         expectedTunnelGeneration: Long = connectedTunnelGeneration.get(),
+        expectedHandlerLease: Long = 0L,
     ) {
         // Serialize ownership of the loss event with stop()/disconnectNow().
         //
@@ -2205,6 +2208,12 @@ enum class AttemptOutcome {
      * Stop and forget the liveness probe. Idempotent, and used by every path
      * that ends a connection so no code path can leave a probe running.
      */
+    /** Clear only the callback lease installed by this controller instance. */
+    private fun clearOwnedTunnelLossHandler() {
+        val lease = ownedTunnelLossHandlerLease.getAndSet(0L)
+        if (lease != 0L) TunnelStateWatcher.clearTunnelLossHandler(lease)
+    }
+
     private fun stopLivenessProbe() {
         livenessProbe?.stop()
         livenessProbe = null
