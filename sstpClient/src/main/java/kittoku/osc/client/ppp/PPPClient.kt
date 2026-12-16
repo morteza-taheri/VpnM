@@ -41,7 +41,9 @@ internal class PPPClient(val bridge: SharedBridge) {
     internal fun launchJobControl() {
         jobControl = bridge.service.scope.launch(bridge.handler) {
             while (isActive) {
-                when (val received = mailbox.receive()) {
+                val received = mailbox.receive()
+                try {
+                when (received) {
                     is LCPEchoRequest -> {
                         // RFC 1661: Echo-Request is answered only while LCP is Opened.
                         if (shouldReplyToLcpEcho(bridge.isLcpOpened)) {
@@ -85,6 +87,9 @@ internal class PPPClient(val bridge: SharedBridge) {
                             ControlMessage(Where.PPP, Result.ERR_UNEXPECTED_MESSAGE)
                         )
                     }
+                }
+                } finally {
+                    received.clearPayloadData()
                 }
             }
         }
