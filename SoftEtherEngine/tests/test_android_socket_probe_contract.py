@@ -40,6 +40,9 @@ assert "Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_native
 assert "Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcp6LoopbackProbe" in jni
 assert "Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunUdpLoopbackProbe" in jni
 assert "NewUDP4(0, NULL)" in jni and "NewUDP6(0, NULL)" in jni
+udp_probe = jni[jni.index("Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunUdpLoopbackProbe"):]
+assert "if (sock == NULL)" in udp_probe and "return JNI_FALSE;" in udp_probe
+assert "return JNI_TRUE;" in udp_probe
 kotlin_protector = (ROOT / "SoftEtherEngine/android/kotlin/OfficialSoftEtherSocketProtector.kt").read_text(encoding="utf-8")
 assert "nativeRunTcp6LoopbackProbe()" in kotlin_protector
 assert "nativeRunUdpLoopbackProbe(ipv6: Boolean)" in kotlin_protector
@@ -49,4 +52,4 @@ workflow = workflow_path.read_text(encoding="utf-8")
 assert "Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpLoopbackProbe" in workflow
 assert "Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcp6LoopbackProbe" in workflow
 
-print("PASS: INTERNET permission, callback-before-init ordering, TCP4 plus ephemeral UDP4/UDP6 probe wiring, and JNI exports are guarded.")
+print("PASS: INTERNET permission, callback-before-init ordering, TCP4/TCP6 plus fail-closed ephemeral UDP4/UDP6 probe wiring, and JNI exports are guarded.")
