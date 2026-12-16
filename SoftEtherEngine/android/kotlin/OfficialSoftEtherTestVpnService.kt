@@ -16,6 +16,8 @@ import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.annotation.Keep
 import java.io.File
+import java.net.Inet6Address
+import java.net.InetAddress
 import vn.unlimit.softether.NativeLifetimeRegistry
 import vn.unlimit.softether.NativeLifetimeRegistryOfficialProcessLease
 import vn.unlimit.softether.TunInstallResult
@@ -110,6 +112,9 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         val password = intent.getStringExtra(EXTRA_PASSWORD).orEmpty()
         val port = intent.getIntExtra(EXTRA_PORT, DEFAULT_PORT)
         val dns = intent.getStringExtra(EXTRA_DNS_IPV4)?.trim().orEmpty()
+        val dnsIpv6 = intent.getStringExtra(EXTRA_DNS_IPV6)?.trim().orEmpty()
+        val useIpv4 = intent.getBooleanExtra(EXTRA_USE_IPV4, true)
+        val useIpv6 = intent.getBooleanExtra(EXTRA_USE_IPV6, false)
         val mtu = intent.getIntExtra(EXTRA_MTU, DEFAULT_MTU)
         val tlsMode = intent.getStringExtra(EXTRA_TLS_MODE) ?: TLS_MODE_STANDARD
         val insecureConfirmed = intent.getBooleanExtra(EXTRA_INSECURE_CONFIRMED, false)
@@ -117,7 +122,10 @@ class OfficialSoftEtherTestVpnService : VpnService() {
             (tlsMode == TLS_MODE_INSECURE && !insecureConfirmed) ||
             (tlsMode == TLS_MODE_CUSTOM_CA && !File(filesDir, CUSTOM_CA_FILE).isFile) ||
             host.isBlank() || hub.isBlank() || username.isBlank() || password.isEmpty() ||
-            port !in 1..65535 || mtu !in 576..9000
+            port !in 1..65535 || mtu !in 576..9000 ||
+            (!useIpv4 && !useIpv6) ||
+            (dns.isNotEmpty() && (!useIpv4 || !isIpv4Literal(dns))) ||
+            (dnsIpv6.isNotEmpty() && (!useIpv6 || !isIpv6Literal(dnsIpv6)))
         ) {
             serviceStatus = "INVALID_CONFIGURATION"
             stopForeground(STOP_FOREGROUND_REMOVE)
@@ -153,7 +161,9 @@ class OfficialSoftEtherTestVpnService : VpnService() {
                         hubName = hub,
                         username = username,
                         password = password,
-                        checkServerCert = tlsMode != TLS_MODE_INSECURE
+                        checkServerCert = tlsMode != TLS_MODE_INSECURE,
+                        useIpv4 = useIpv4,
+                        useIpv6 = useIpv6
                     ).also {
                         if (tlsMode == TLS_MODE_CUSTOM_CA) {
                             val caFile = File(filesDir, CUSTOM_CA_FILE)
@@ -172,8 +182,8 @@ class OfficialSoftEtherTestVpnService : VpnService() {
                         }
                     }
                 },
-                useIpv4 = true,
-                useIpv6 = false
+                useIpv4 = useIpv4,
+                useIpv6 = useIpv6
             )
             val sessionOwner = OfficialSoftEtherAndroidSessionOwner(
                 service = this,
@@ -200,20 +210,27 @@ class OfficialSoftEtherTestVpnService : VpnService() {
 
             val negotiated = sessionOwner.negotiatedAddresses()
                 ?: throw IllegalStateException("Native session returned no negotiated interface addresses")
-            val address = negotiated.ipv4Address
-                ?: throw IllegalStateException("IPv4 was enabled but no IPv4 address was negotiated")
-            val prefix = negotiated.ipv4PrefixLength
-                ?: throw IllegalStateException("Negotiated IPv4 prefix is missing")
-
             serviceStatus = "ESTABLISHING_ANDROID_TUN"
             val builder = Builder()
                 .setSession("VpnM official SoftEther test")
                 .setMtu(mtu)
-                .addAddress(address, prefix)
-                .addRoute("0.0.0.0", 0)
-            if (dns.isNotEmpty()) {
-                require(isIpv4Literal(dns)) { "Optional DNS server must be an IPv4 literal" }
-                builder.addDnsServer(dns)
+            if (useIpv4) {
+                val address = negotiated.ipv4Address
+                    ?: throw IllegalStateException("IPv4 was enabled but no IPv4 address was negotiated")
+                val prefix = negotiated.ipv4PrefixLength
+                    ?: throw IllegalStateException("Negotiated IPv4 prefix is missing")
+                builder.addAddress(address, prefix)
+                    .addRoute("0.0.0.0", 0)
+                if (dns.isNotEmpty()) builder.addDnsServer(dns)
+            }
+            if (useIpv6) {
+                val address = negotiated.ipv6Address
+                    ?: throw IllegalStateException("IPv6 was enabled but no autonomous IPv6 address was negotiated")
+                val prefix = negotiated.ipv6PrefixLength
+                    ?: throw IllegalStateException("Negotiated IPv6 prefix is missing")
+                builder.addAddress(address, prefix)
+                    .addRoute("::", 0)
+                if (dnsIpv6.isNotEmpty()) builder.addDnsServer(dnsIpv6)
             }
             // Serialize this initial metadata update with network callbacks.
             // Otherwise an older startup snapshot could overwrite a newer callback.
@@ -405,6 +422,17 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         }
     }
 
+    private fun isIpv6Literal(value: String): Boolean {
+        if (value.isEmpty() || ':' !in value || '%' in value ||
+            value.any { it !in "0123456789abcdefABCDEF:." }
+        ) return false
+        return try {
+            InetAddress.getByName(value) is Inet6Address
+        } catch (_: Exception) {
+            false
+        }
+    }
+
     override fun onRevoke() {
         requestStop()
         super.onRevoke()
@@ -451,6 +479,9 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         const val EXTRA_USERNAME = "username"
         const val EXTRA_PASSWORD = "password"
         const val EXTRA_DNS_IPV4 = "dns_ipv4"
+        const val EXTRA_DNS_IPV6 = "dns_ipv6"
+        const val EXTRA_USE_IPV4 = "use_ipv4"
+        const val EXTRA_USE_IPV6 = "use_ipv6"
         const val EXTRA_MTU = "mtu"
         const val EXTRA_TLS_MODE = "tls_mode"
         const val EXTRA_INSECURE_CONFIRMED = "tls_insecure_confirmed"
