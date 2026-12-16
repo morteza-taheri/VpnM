@@ -19,6 +19,14 @@ import java.nio.ByteBuffer
 
 private const val PREFIX_SIZE = 8
 
+/** Erase a TUN datagram after the sender has copied or rejected it. */
+internal fun clearOutgoingPacketBuffer(buffer: ByteBuffer) {
+    if (buffer.hasArray() && !buffer.isReadOnly) {
+        buffer.array().fill(0)
+        buffer.clear()
+    }
+}
+
 internal class OutgoingManager(private val bridge: SharedBridge) {
     private var jobMain: Job? = null
     private var jobRetrieve: Job? = null
@@ -37,12 +45,19 @@ internal class OutgoingManager(private val bridge: SharedBridge) {
                     mainBuffer.clear()
 
                     val firstPacket = channel.receiveCatching().getOrNull() ?: return@launch
-                    if (!load(firstPacket)) continue
+                    try {
+                        load(firstPacket)
+                    } finally {
+                        clearOutgoingPacketBuffer(firstPacket)
+                    }
 
                     while (isActive) {
-                        channel.tryReceive().getOrNull()?.also {
-                            load(it)
-                        } ?: break
+                        val nextPacket = channel.tryReceive().getOrNull() ?: break
+                        try {
+                            load(nextPacket)
+                        } finally {
+                            clearOutgoingPacketBuffer(nextPacket)
+                        }
 
                         if (mainBuffer.remaining() < minCapacity) break
                     }
