@@ -630,3 +630,40 @@ A source-level pass traced the complete Android outbound-socket path across the 
 **Coverage gap retained:** the deterministic native instrumentation probe currently exercises the exact IPv4 TCP connector path (`ConnectTimeoutIPv4` / `BindConnectTimeoutIPv4`) and asserts that the JNI callback was reached. The patcher and CI verify the presence and placement of all four TCP/UDP family hooks, but there is not yet a dedicated runtime callback probe for IPv6 TCP, IPv4 UDP and IPv6 UDP. This is a test-coverage gap, not evidence that those three paths fail. Add explicit family-specific runtime probes before treating all four socket classes as device-accepted.
 
 This source audit does not prove successful socket routing on a physical device, correct underlay choice during simultaneous Wi-Fi/cellular availability, or traffic forwarding through an established VPN. Section 29's underlay-selection limitation remains open. No production engine integration or merge to `main` has occurred.
+
+
+## 32. Socket-family runtime callback probes — CI verification — 2026-12-16
+
+The socket-probe coverage gap recorded in section 31 has been partially closed in commit `49da37ccf94cfbf121419bc29e93078332bbb41e`. The isolated instrumentation suite now has the following explicit probe coverage:
+
+- **IPv4 TCP:** exercises the patched IPv4 connector path and verifies callback reachability.
+- **IPv4 UDP and IPv6 UDP:** invoke the corresponding `NewUDP4(0, NULL)` / `NewUDP6(0, NULL)` ephemeral-socket constructors. The JNI probe now returns failure when socket creation returns null; previously that condition could incorrectly be reported as success.
+- **IPv6 TCP:** a dedicated JNI probe creates an `AF_INET6 / SOCK_STREAM / IPPROTO_TCP` descriptor, passes it through `VpnMProtectOutboundSocket()`, and verifies that the registered Java callback count increases. This is a direct descriptor-to-callback-gate probe. It does **not** invoke the production IPv6 TCP connector callsite; that callsite remains covered by exact-source patch anchors and native compilation, not by this direct probe.
+
+The Kotlin facade exposes the IPv6 TCP probe, the headless instrumentation test asserts its callback reachability, the JNI export workflow checks the new native symbol, and the host-side socket-probe contract test checks the JNI/Kotlin/workflow wiring and UDP fail-closed result.
+
+### CI results for commit `49da37ccf94cfbf121419bc29e93078332bbb41e`
+
+All four workflows associated with this checkpoint completed with conclusion **success**:
+
+- Android CI — run `49715621656`: socket-protector lifecycle, native DNS callback-gate, network-scoped DNS, unit and SoftEther tests passed; instrumentation APKs compiled and were uploaded; Debug and signed ARM64 Release APK build/package steps passed.
+- Official JNI build-inclusion POC — run `49715621613`: API 24 and API 29 arm64 jobs passed source regression tests, Cedar/Mayaqua/VpnM JNI compilation, native export checks, AAR and consumer APK packaging, and isolated VpnService composition checks.
+- Official API 24 compatibility probe — run `49715621673`: official arm64 sample build and minimum-SDK verification passed.
+- Official API 29 comparison probe — run `49715621730`: official arm64 sample build and minimum-SDK verification passed.
+
+Unexpired artifacts were present when inspected:
+
+- `softether-official-runtime-api24-arm64` — artifact `16962490124`.
+- `softether-official-runtime-api29-arm64` — artifact `16961576982`.
+- `softether-official-android-api24-probe-arm64` — artifact `16960639790`.
+- `softether-official-android-api29-probe-arm64` — artifact `16960684992`.
+- `softether-instrumentation-apks` — artifact `16962980809`.
+- `vpnm-pro-arm64-android8-release-apk` — artifact `16962608960`.
+
+The artifacts establish that the corresponding CI outputs were produced and retained at inspection time; they are not physical-device acceptance evidence.
+
+### Acceptance boundary
+
+The section 31 coverage-gap statement about the absence of dedicated IPv6 TCP and UDP runtime probes is superseded by this section for the isolated test harness. The new probes verify native callback invocation and fail-closed behavior in the test composition, whose Java callback is a deterministic stub. They do **not** verify real `VpnService.protect()`, `Network.bindSocket()`, correct physical-underlay selection, or packet routing on a device. The IPv6 TCP direct probe also does not execute the production IPv6 connector callsite.
+
+No configured real-server instrumentation run, physical-device acceptance, TUN attachment, bidirectional packet forwarding, or DNS-through-tunnel result is claimed. The simultaneous-network/default-underlay selection limitation in section 29 remains open. The engine remains isolated on `feature/softether-native-engine`; no production service wiring, engine switch, or merge to `main` has occurred.
