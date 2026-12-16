@@ -667,3 +667,32 @@ The artifacts establish that the corresponding CI outputs were produced and reta
 The section 31 coverage-gap statement about the absence of dedicated IPv6 TCP and UDP runtime probes is superseded by this section for the isolated test harness. The new probes verify native callback invocation and fail-closed behavior in the test composition, whose Java callback is a deterministic stub. They do **not** verify real `VpnService.protect()`, `Network.bindSocket()`, correct physical-underlay selection, or packet routing on a device. The IPv6 TCP direct probe also does not execute the production IPv6 connector callsite.
 
 No configured real-server instrumentation run, physical-device acceptance, TUN attachment, bidirectional packet forwarding, or DNS-through-tunnel result is claimed. The simultaneous-network/default-underlay selection limitation in section 29 remains open. The engine remains isolated on `feature/softether-native-engine`; no production service wiring, engine switch, or merge to `main` has occurred.
+
+
+## 33. Underlay binding race review — 2026-12-16
+
+A follow-up review of `OfficialSoftEtherTestVpnService` found that `protectAndBindSocket()` read `selectedNetwork` without sharing the lock used by `updateSelectedNetwork()` to publish candidate changes. A network-change callback could therefore publish a replacement underlay between the socket callback's snapshot and its `protect()` / `Network.bindSocket()` operations.
+
+Commit `acacad04f7c0e98772f9f6c8b00458728485e57f` changes the socket callback to hold `networkLock` across:
+1. reading the selected physical `Network`,
+2. duplicating the native descriptor,
+3. calling `VpnService.protect()`, and
+4. binding that same socket to the selected `Network`.
+
+Candidate mutation and publication use the same lock, so an underlay update cannot interleave between selection and completion of the protect/bind operation. The native callback gate itself still does not hold its C mutex while calling into Java. A host-side contract assertion was added in `test_android_socket_probe_contract.py` to guard the lock scope and operation order (commits `fbbcb601c9f3bf25404a0787fd4ccda00cc2ac2b` and `75c5d69bbdbccfa8ed4c9da5b566d38ec82612b1`).
+
+### Remaining underlay-selection limitation
+
+This serialization fixes a stale-snapshot race; it does **not** fix or prove the selection policy. The current candidate selection still uses `candidates.keys.firstOrNull()`, which is insertion order, not a demonstrated Android default-route or preferred-underlay decision. When multiple validated non-VPN networks coexist, the chosen candidate may not be the preferred/default physical network. No Wi-Fi/cellular preference heuristic has been introduced without device evidence.
+
+### TUN and acceptance boundary
+
+The isolated Service currently configures the native session, obtains negotiated IPv4 parameters, creates an Android TUN with an IPv4 default route, and then attaches the service-owned descriptor to the native VLan. The source-level ownership and attachment checks do not prove that packets traverse the full path. The existing real-server instrumentation test explicitly runs without establishing Android's TUN/VpnService; it is a real-session/socket/DNS probe, not end-to-end VPN acceptance.
+
+Still required before considering the native engine accepted:
+- a physical-device run that confirms the intended underlay on Wi-Fi and cellular, including handover and simultaneous availability;
+- evidence that actual sockets are both protected and bound to the intended physical `Network` while the VPN is active;
+- a real-server `VpnService` run that attaches the TUN and verifies bidirectional traffic through it (not merely Service status `RUNNING`);
+- DNS resolution and packet routing checks through the established tunnel, plus stop/reconnect and failure cleanup.
+
+The native engine remains isolated on `feature/softether-native-engine`; no production engine switch or merge to `main` has occurred.
