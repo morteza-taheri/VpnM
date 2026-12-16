@@ -1470,3 +1470,18 @@ A source review of `SSLTerminal` confirmed that the socket write is synchronous,
 This covers application-owned heap buffers only. It cannot erase SSLEngine/provider internals, JVM copies, socket/kernel buffers, immutable proxy credential strings, or the caller-owned PPP receive buffer. No TLS engine destruction API is available through the current SSLEngine contract. This is source-level hardening plus CI; it is not a physical Android test or a live SSTP interoperability result.
 
 No change was made to `main` or the production SoftEther engine.
+
+
+## Forty-fourth-pass PPP/IP plaintext buffer lifetime (2026-12-16)
+
+### Findings and changes
+
+The data-plane review found three application-owned plaintext retention points beyond the TLS record buffers addressed in pass 43:
+
+- `OutgoingManager.mainBuffer` aggregates raw PPP/IP payloads before TLS wrapping and previously retained the completed batch until the next clear/reuse.
+- The two TUN read buffers owned by the retrieve worker retained IP datagrams for the entire session and were not explicitly erased when that worker ended.
+- `IncomingManager` used a reusable aggregate TLS-plaintext buffer. Successfully parsed SSTP frames and any partial tail could remain in its backing array after consumption or worker termination.
+
+Changes now wipe the outgoing aggregate immediately after the TLS send attempt returns, wipe both TUN read buffers in the retrieve worker's `finally` after descriptor shutdown/join, wipe each synchronously consumed incoming frame while preserving coalesced unread frames, and wipe the complete incoming aggregate on dispatcher completion. The frame-range helper validates its bounds and is isolated for regression testing.
+
+These changes do not wipe kernel TUN/socket buffers, SSLEngine internals, copies made by Android/JVM, or parser-owned protocol objects; those have separate ownership and cleanup paths. The changes are confined to application-owned heap buffers and do not alter packet contents or wire framing.

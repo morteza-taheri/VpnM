@@ -48,7 +48,14 @@ internal class OutgoingManager(private val bridge: SharedBridge) {
                     }
 
                     mainBuffer.flip()
-                    bridge.sslTerminal!!.send(mainBuffer)
+                    try {
+                        bridge.sslTerminal!!.send(mainBuffer)
+                    } finally {
+                        // The TLS engine has finished consuming this plaintext
+                        // aggregate; erase it before the next TUN batch.
+                        mainBuffer.array().fill(0)
+                        mainBuffer.clear()
+                    }
                 }
             } catch (exception: Exception) {
                 // Closing the socket to interrupt a blocking write is part of
@@ -66,7 +73,8 @@ internal class OutgoingManager(private val bridge: SharedBridge) {
                 val bufferBeta = ByteBuffer.allocate(bridge.PPP_MTU)
                 var isBlockingAlpha = true
 
-                while (isActive) {
+                try {
+                    while (isActive) {
                     isBlockingAlpha = if (isBlockingAlpha) {
                         when (bridge.ipTerminal!!.readPacket(bufferAlpha)) {
                             -1 -> {
@@ -88,6 +96,13 @@ internal class OutgoingManager(private val bridge: SharedBridge) {
                         }
                         true
                     }
+                    }
+                } finally {
+                    // Both TUN read buffers are owned by this worker. The
+                    // Controller closes the descriptor and joins this job
+                    // before session teardown proceeds, so no read can race wipe.
+                    bufferAlpha.array().fill(0)
+                    bufferBeta.array().fill(0)
                 }
             } catch (exception: Exception) {
                 // Closing the TUN descriptor interrupts FileInputStream.read().

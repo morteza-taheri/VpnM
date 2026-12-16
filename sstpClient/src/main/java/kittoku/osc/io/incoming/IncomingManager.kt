@@ -61,6 +61,14 @@ internal const val MIN_CONTROL_PACKET_SIZE = 9
 /** SEC-F13: SSTP control header = version(2) + length(2) + type(2) + count(2). */
 internal const val MIN_SSTP_CONTROL_HEADER_SIZE = 8
 
+/** Zero a consumed region of a heap buffer without disturbing unread frames. */
+internal fun clearByteBufferRange(buffer: ByteBuffer, start: Int, end: Int) {
+    require(start >= 0 && end >= start && end <= buffer.capacity())
+    if (buffer.hasArray() && !buffer.isReadOnly) {
+        buffer.array().fill(0, start, end)
+    }
+}
+
 internal fun shouldRunPppEchoMonitoring(isLcpOpened: Boolean): Boolean = isLcpOpened
 
 /** Preserve a newer phase registration when a delayed owner unregisters. */
@@ -328,8 +336,19 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
                     if (buffer.position() < frameEnd) {
                         buffer.position(frameEnd)
                     }
+                    // This frame has been synchronously parsed/dispatched (IP
+                    // payloads have already been written to TUN); preserve any
+                    // coalesced following frame while erasing this one.
+                    clearByteBufferRange(buffer, frameStart, frameEnd)
                 }
             }
+        }
+        // Job completion is after the final receive/parser operation. Clear a
+        // partial frame or unread tail that remained when the connection stopped.
+        jobMain?.invokeOnCompletion {
+            buffer.array().fill(0)
+            buffer.clear()
+            buffer.limit(0)
         }
     }
 
