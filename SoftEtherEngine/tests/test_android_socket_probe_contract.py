@@ -9,6 +9,7 @@ test_path = ROOT / "SoftEtherEngine/android/official-runtime-library/consumer/sr
 jni_path = ROOT / "SoftEtherEngine/android/vpnm_socket_protector_jni.c"
 workflow_path = ROOT / ".github/workflows/softether-official-jni-poc.yml"
 socket_patcher_path = ROOT / "SoftEtherEngine/patches/apply_android_socket_protector.py"
+service_path = ROOT / "SoftEtherEngine/android/kotlin/OfficialSoftEtherTestVpnService.kt"
 
 android = "{http://schemas.android.com/apk/res/android}"
 manifest = ET.parse(manifest_path).getroot()
@@ -60,6 +61,14 @@ assert "s = INVALID_SOCKET;" in patcher
 assert "return NULL;" in patcher
 assert "NewUDP4 hook" in patcher and "NewUDP6 hook" in patcher
 assert "IPv4 outbound TCP hook" in patcher and "IPv6 outbound TCP hook" in patcher
+
+service = svcLine = svc_path = service_path.read_text(encoding="utf-8")
+protect_method = service[service.index("fun protectAndBindSocket(fd: Int): Boolean {"):]
+protect_method = protect_method[:protect_method.index("\n    }") + 6]
+assert "synchronized(networkLock)" in protect_method
+assert protect_method.index("synchronized(networkLock)") < protect_method.index("selectedNetwork.get()")
+assert protect_method.index("selectedNetwork.get()") < protect_method.index("network.bindSocket(")
+assert "return@synchronized false" in protect_method
 
 workflow = workflow_path.read_text(encoding="utf-8")
 assert "Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpLoopbackProbe" in workflow
