@@ -4601,6 +4601,52 @@ val sstp = AutoModeCandidate(
         }
 
         @Test
+        fun aggregateWifiFailureFromAnotherSsidDoesNotDemoteCurrentSsidCandidate() {
+            val priorities = listOf(AutoModeProtocol.SOFTETHER_TCP)
+            val failedElsewhere = candidateWith("failed-elsewhere", seTcp = 443)
+            val unexplored = candidateWith("unexplored", seTcp = 443)
+            val sameSample = ThroughputRankingSample(2, 20_000L, 10_000L, 15_000L)
+            val samples = mapOf(
+                "failed-elsewhere\\u001fSOFTETHER_TCP" to sameSample,
+                "unexplored\\u001fSOFTETHER_TCP" to sameSample,
+            )
+            val history = mapOf(
+                "failed-elsewhere" to ServerHistoryView(
+                    hostName = "failed-elsewhere",
+                    successCount = 1,
+                    failureCount = 2,
+                    consecutiveFailures = 2,
+                    lastSuccessAt = 700L,
+                    wifiSuccessCount = 1,
+                    cellularSuccessCount = 0,
+                    unknownNetworkSuccessCount = 0,
+                    wifiConsecutiveFailures = 2,
+                ),
+            )
+            val c = controller(
+                servers = emptyList(),
+                priorities = priorities,
+                history = history,
+                networkType = NetworkType.WIFI,
+            )
+            val ranked = with(c) {
+                listOf(failedElsewhere, unexplored)
+                    .withMeasuredThroughput(priorities, emptyMap(), samples)
+                    .sortedForAutoConnect(
+                        network = NetworkType.WIFI,
+                        wifiSsidHistory = mapOf(
+                            "unrelated" to ServerWifiSsidHistoryView("unrelated", 900L, null, null),
+                        ),
+                    )
+            }
+            assertEquals(
+                "a failure on a different Wi-Fi SSID must not leak into this SSID's ranking",
+                listOf("failed-elsewhere", "unexplored"),
+                ranked.map { it.hostname },
+            )
+        }
+
+        @Test
         fun exactSsidPreferenceBreaksOnlyEqualMeasuredQualityTies() {
             val priorities = listOf(AutoModeProtocol.SOFTETHER_TCP)
             val exactSsid = candidateWith("exact-ssid", seTcp = 443)
