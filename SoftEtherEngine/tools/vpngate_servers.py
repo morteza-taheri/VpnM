@@ -84,9 +84,10 @@ def parse_server_list_html(source: str) -> dict[tuple[str, str], int]:
         if not host_match:
             continue
         host = host_match.group(0).lower().rstrip(".")
-        ip = next((cell.strip() for cell in cells if _is_ipv4(cell.strip())), None)
-        if ip is None:
+        ip_match = next((match for cell in cells if (match := IP_RE.search(cell)) and _is_ipv4(match.group(0))), None)
+        if ip_match is None:
             continue
+        ip = ip_match.group(0)
 
         # Only inspect the cell explicitly labelled SSL-VPN. Do not accidentally
         # borrow a later OpenVPN TCP port when the SoftEther listener is UDP-only.
