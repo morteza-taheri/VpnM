@@ -14,6 +14,9 @@ internal const val CHAP_CODE_FAILURE: Byte = 4
 internal abstract class ChapFrame : Frame() {
     override val protocol = PPP_PROTOCOL_CHAP
     internal open fun clearSensitiveData() {}
+
+    /** Make generic PPP queue disposal erase CHAP credential-bearing payloads too. */
+    override fun clearPayloadData() = clearSensitiveData()
 }
 
 internal abstract class ChapValueNameFrame : ChapFrame() {
