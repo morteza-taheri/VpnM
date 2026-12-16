@@ -1424,7 +1424,7 @@ enum class AttemptOutcome {
         // Reconnects intentionally retain sessionEpoch, so epoch alone cannot
         // distinguish a delayed callback from the tunnel that just got replaced.
         val watchedCandidate = connectedCandidate
-        TunnelStateWatcher.installTunnelLossHandler { lease ->
+        val lossHandlerLease = TunnelStateWatcher.installTunnelLossHandler { lease ->
             // Record ownership before the registry makes this handler visible.
             ownedTunnelLossHandlerLease.set(lease)
             val handler: () -> Unit = {
@@ -2105,6 +2105,9 @@ enum class AttemptOutcome {
 
     /** Monotonic identity of each established tunnel, independent of the Auto Mode session. */
     private val connectedTunnelGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+
+    /** Lease for the process-wide tunnel-loss handler installed by this controller. */
+    private val ownedTunnelLossHandlerLease = java.util.concurrent.atomic.AtomicLong(0L)
 
     /**
      * Bounded exponential backoff with jitter. A run of bad servers now pauses
