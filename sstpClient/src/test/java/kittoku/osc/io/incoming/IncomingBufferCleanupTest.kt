@@ -3,6 +3,7 @@ package kittoku.osc.io.incoming
 import java.nio.ByteBuffer
 import kittoku.osc.unit.ppp.LCPProtocolReject
 import org.junit.Assert.assertArrayEquals
+import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class IncomingBufferCleanupTest {
