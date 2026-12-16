@@ -345,11 +345,10 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
                 }
             }
         }
-    }
 
-    // Registered outside the coroutine body, so early returns, cancellation,
-    // and exceptions all erase a partial frame or unread tail after worker exit.
-    jobMain?.invokeOnCompletion {
+        // Registered outside the coroutine body, so early returns, cancellation,
+        // and exceptions all erase a partial frame or unread tail after worker exit.
+        jobMain?.invokeOnCompletion {
         buffer.array().fill(0)
         buffer.clear()
         buffer.limit(0)
