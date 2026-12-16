@@ -316,12 +316,15 @@ Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunUdpLo
     (void)thiz;
 
     sock = ipv6 == JNI_TRUE ? NewUDP6(0, NULL) : NewUDP4(0, NULL);
-    if (sock != NULL)
+    if (sock == NULL)
     {
-        Disconnect(sock);
-        ReleaseSock(sock);
+        /* A failed protect/bind callback makes NewUDP return NULL: fail the probe. */
+        return JNI_FALSE;
     }
 
-    /* Callback reachability is measured independently by the bound Service. */
+    Disconnect(sock);
+    ReleaseSock(sock);
+
+    /* The caller also asserts that the bound Service observed the callback. */
     return JNI_TRUE;
 }
