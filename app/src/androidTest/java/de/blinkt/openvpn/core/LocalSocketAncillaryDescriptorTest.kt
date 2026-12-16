@@ -133,4 +133,65 @@ class LocalSocketAncillaryDescriptorTest {
         }
     }
 
+
+    @Test
+    fun preservesDescriptorBatchesWhenProductionSizedReadCoalescesStreamData() {
+        val socketName = "vpnm-fd-bulk-${UUID.randomUUID()}"
+        val server = LocalServerSocket(socketName)
+        val client = LocalSocket()
+        var accepted: LocalSocket? = null
+        val firstPipe = ParcelFileDescriptor.createPipe()
+        val secondPipe = ParcelFileDescriptor.createPipe()
+        val receivedBatches = mutableListOf<Array<java.io.FileDescriptor>>()
+
+        try {
+            client.connect(
+                LocalSocketAddress(socketName, LocalSocketAddress.Namespace.ABSTRACT)
+            )
+            val peer = server.accept()
+            accepted = peer
+
+            // Queue two separate descriptor-bearing management writes before reading.
+            client.setFileDescriptorsForSend(arrayOf(firstPipe[0].fileDescriptor))
+            client.outputStream.write("PROTECTFD\\n".toByteArray(Charsets.UTF_8))
+            client.outputStream.flush()
+            client.setFileDescriptorsForSend(arrayOf(secondPipe[0].fileDescriptor))
+            client.outputStream.write("PROTECTFD\\n".toByteArray(Charsets.UTF_8))
+            client.outputStream.flush()
+
+            val expected = "PROTECTFD\\nPROTECTFD\\n"
+            val actual = StringBuilder()
+            val buffer = ByteArray(2048)
+            while (actual.length < expected.length) {
+                val count = peer.inputStream.read(buffer)
+                assertTrue("peer must receive stream bytes", count > 0)
+                actual.append(String(buffer, 0, count, Charsets.UTF_8))
+
+                // Match production: read a large chunk, then drain ancillary data.
+                val batch = peer.ancillaryFileDescriptors
+                if (batch != null)
+                    receivedBatches.add(batch)
+            }
+
+            assertEquals("management byte stream must remain ordered", expected, actual.toString())
+            assertEquals("both descriptor-bearing writes must be observable", 2,
+                receivedBatches.sumOf { it.size })
+            assertTrue(receivedBatches.all { batch -> batch.all { it.valid() } })
+            assertTrue(firstPipe[0].fileDescriptor.valid())
+            assertTrue(secondPipe[0].fileDescriptor.valid())
+        } finally {
+            receivedBatches.forEach { batch ->
+                batch.forEach { fd ->
+                    if (fd.valid())
+                        runCatching { Os.close(fd) }
+                }
+            }
+            accepted?.close()
+            client.close()
+            server.close()
+            firstPipe.forEach { it.close() }
+            secondPipe.forEach { it.close() }
+        }
+    }
+
 }

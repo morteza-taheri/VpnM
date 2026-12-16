@@ -133,3 +133,17 @@ A final pass over every `PROTECTFD` failure branch found one inconsistent path: 
 ### Additional finding: buffered commands continued after synchronous stream retirement
 
 Reviewing the actual parser loop after the missing-descriptor fix found that `processInput()` continued iterating over complete lines already present in its current buffer even after a command synchronously called `stopOpenVPN()`. Closing the socket prevents future reads, but does not erase bytes already copied into `pendingInput`; therefore later buffered management commands could still reach `processCommand()` unless the parser itself observes shutdown. The parser loop now checks the session shutdown state before every command iteration and discards the remaining buffered input as soon as shutdown is published. Focused JVM tests cover the parser continuation predicate in both active and retired states. This closes the buffered-command gap at source level; Android runtime scheduling and actual peer behavior remain separate verification gates.
+
+
+### Additional SCM_RIGHTS review: Android stream-read boundary
+
+The Android `LocalSocket` API documents that received descriptors are retrieved only after a read and that the returned set is the most recent ancillary set. Its send API is one-deep: queued descriptors accompany the next ordinary write and are delivered as one ancillary message. The Android framework implementation serializes reads with a read monitor; its JNI receive path uses `recvmsg`/the platform descriptor-vector helper and publishes the descriptors returned for that read. This supports the current receive order of performing one stream read and immediately draining `getAncillaryFileDescriptors()` before issuing the next read.
+
+The existing instrumentation covered one descriptor batch and multiple descriptor-bearing writes while the peer consumed the stream one byte at a time. That did not closely match the production reader's 2048-byte read size. A third instrumentation case now queues two separate descriptor-bearing management writes before the peer reads, then drains the stream using a 2048-byte buffer and collects ancillary descriptors after each read. It verifies that the complete command byte stream remains ordered and that both descriptor batches are accounted for, whether the kernel exposes them in one read or separate reads.
+
+This test is compiled by CI but has not yet been executed on a physical Android device. Android versions/OEM kernels can differ; the test is an acceptance probe, not a claim that every stream segmentation/coalescing pattern has already been proven. The current VpnM repository contains the pinned-source manifest and prebuilt OpenVPN libraries, not the editable OpenVPN C implementation, so this review does not claim a source-level audit of the exact shipped native `sendmsg` call site.
+
+Reference contracts reviewed:
+- Android `LocalSocket` API: https://developer.android.com/reference/android/net/LocalSocket
+- Android framework `LocalSocketImpl` read/descriptor hand-off: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/net/LocalSocketImpl.java
+- Android JNI receive implementation: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/jni/android_net_LocalSocketImpl.cpp
