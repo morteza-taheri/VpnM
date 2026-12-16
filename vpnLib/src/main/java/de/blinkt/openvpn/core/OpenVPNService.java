@@ -1177,26 +1177,32 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             management = mManagement;
         }
 
-        if (management != null)
-            management.stopVPN(true);
-
-        // Management SIGINT is best-effort and may not reach a process whose
-        // management socket never connected. Always destroy/join the exact
-        // published runner before this service drops its references.
-        forceStopOpenVpnProcess();
-
-        final DeviceStateReceiver receiverToUnregister;
-        synchronized (mDeviceStateReceiverLock) {
-            receiverToUnregister = mDeviceStateReceiver;
-            mDeviceStateReceiver = null;
-            mManagement = null;
+        try {
+            if (management != null)
+                management.stopVPN(true);
+        } catch (RuntimeException stopFailure) {
+            VpnStatus.logException("Could not stop OpenVPN management during service destruction", stopFailure);
+        } finally {
+            // Management SIGINT is best-effort and may not reach a process whose
+            // management socket never connected. Always attempt to destroy/join
+            // the exact published runner, even if management shutdown throws.
+            try {
+                forceStopOpenVpnProcess();
+            } finally {
+                final DeviceStateReceiver receiverToUnregister;
+                synchronized (mDeviceStateReceiverLock) {
+                    receiverToUnregister = mDeviceStateReceiver;
+                    mDeviceStateReceiver = null;
+                    mManagement = null;
+                }
+                if (receiverToUnregister != null)
+                    unregisterDeviceStateReceiver(receiverToUnregister);
+                mCommandHandlerThread.quit();
+                // Just in case unregister for state
+                VpnStatus.removeStateListener(this);
+                VpnStatus.flushLog();
+            }
         }
-        if (receiverToUnregister != null)
-            unregisterDeviceStateReceiver(receiverToUnregister);
-        mCommandHandlerThread.quit();
-        // Just in case unregister for state
-        VpnStatus.removeStateListener(this);
-        VpnStatus.flushLog();
     }
 
     private static String getTunConfigString(TunConfig tc) {
