@@ -17,7 +17,6 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.join
 
 
 internal fun shouldReplyToLcpEcho(isLcpOpened: Boolean): Boolean = isLcpOpened
