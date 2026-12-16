@@ -27,6 +27,10 @@ internal class IpcpAddressOption(override val type: Byte) : Option() {
 
         buffer.put(address)
     }
+
+    override fun clearPayloadData() {
+        address.fill(0)
+    }
 }
 
 internal class IpcpOptionPack(givenLength: Int = 0) : OptionPack(givenLength) {
