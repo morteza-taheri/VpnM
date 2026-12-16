@@ -23,6 +23,7 @@ import vn.unlimit.softether.SoftEtherVpnService
 class TunnelLossIdentityTest {
 
     private var losses = 0
+    private var lossHandlerLease = 0L
 
     /**
      * NOTE: `TunnelStateWatcher.detach()` must NOT be used here.
@@ -35,13 +36,16 @@ class TunnelLossIdentityTest {
     @Before
     fun setUp() {
         losses = 0
-        TunnelStateWatcher.onTunnelLost = { losses++ }
+        lossHandlerLease = TunnelStateWatcher.installTunnelLossHandler { _ -> { losses++ } }
     }
 
     @After
     fun tearDown() {
         TunnelStateWatcher.endAttempt()
-        TunnelStateWatcher.onTunnelLost = null
+        if (lossHandlerLease != 0L) {
+            TunnelStateWatcher.clearTunnelLossHandler(lossHandlerLease)
+            lossHandlerLease = 0L
+        }
         losses = 0
     }
 
