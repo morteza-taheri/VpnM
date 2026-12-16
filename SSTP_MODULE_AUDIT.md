@@ -1428,3 +1428,8 @@ Added `SstpControlPacketCleanupTest` to verify Nonce cleanup on Call-Connect-Ack
 ### Outgoing Crypto Binding buffer lifetime
 
 The outgoing Call-Connected path was also checked: its HLAK cleanup already existed, but the object-owned Nonce/certificate-hash/compound-MAC arrays and the serialized zero-MAC input buffer remained live after the TLS write. The method now retains the serialized packet buffer and, in an outer `finally`, clears that transport buffer, the CMAC input buffer, and the Call-Connected object's binding arrays. This is ordered after the synchronous `SSLTerminal.send(ByteBuffer)` call returns and also runs on failure.
+
+
+### Incoming parser failure and mailbox handoff
+
+The incoming SSTP control dispatcher now disposes a packet when parsing fails after partially populating an attribute, when no phase mailbox is registered, or when channel handoff throws before ownership transfers. Successfully enqueued packets remain owned by SstpClient and are disposed by its worker or post-join queue drain.

@@ -126,11 +126,24 @@ internal suspend fun IncomingManager.processControlPacket(type: Short, buffer: B
         }
     }
 
-    tryReadDataUnit(packet, buffer)?.also {
+    if (tryReadDataUnit(packet, buffer) != null) {
+        // Parsing may have populated only part of a variable-length attribute.
+        packet.clearPayloadData()
         return false
     }
 
-    sstpMailbox?.send(packet)
+    val mailbox = sstpMailbox
+    if (mailbox == null) {
+        packet.clearPayloadData()
+    } else {
+        try {
+            mailbox.send(packet)
+        } catch (failure: Throwable) {
+            // Ownership transfers only when the channel accepts the packet.
+            packet.clearPayloadData()
+            throw failure
+        }
+    }
     markSstpActivity()
 
     return true
