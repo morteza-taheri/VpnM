@@ -751,15 +751,11 @@ class AndroidConnectionAdapter(
                 }
             }
         }
-        // A terminal failure wins over CONNECTED when both callbacks were
-        // observed before the waiter unwound. In particular, synchronous CONNECTED
-        // replay during arm must not mask an immediately following terminal failure.
-        val outcome = when {
-            lastArmedFailure -> AutoModeController.AttemptOutcome.NATIVE_ERROR
-            lastArmedBusyRefused -> AutoModeController.AttemptOutcome.NATIVE_BUSY
-            up -> AutoModeController.AttemptOutcome.TUNNEL_UP
-            else -> AutoModeController.AttemptOutcome.TIMED_OUT
-        }
+        val outcome = resolveArmedAttemptOutcome(
+            tunnelUp = up,
+            terminalFailure = lastArmedFailure,
+            nativeBusyRefusal = lastArmedBusyRefused,
+        )
         logClassification(protocol, outcome)
         return outcome
     }
@@ -1362,4 +1358,23 @@ internal fun classifyAttempt(
     AutoModeController.AttemptOutcome.TIMED_OUT -> AutoConnectAttemptClass.TIMEOUT_NO_VERDICT
     AutoModeController.AttemptOutcome.NATIVE_ERROR -> AutoConnectAttemptClass.ENDPOINT_REJECTED
     AutoModeController.AttemptOutcome.MISSING_CONFIG -> AutoConnectAttemptClass.MISSING_CONFIG
+}
+
+
+/**
+ * Resolve callbacks captured for one armed Auto Mode attempt.
+ *
+ * A terminal failure or native admission refusal must not be hidden by a
+ * CONNECTED signal that was replayed synchronously while arming the watcher.
+ * Failure takes precedence over refusal, and both take precedence over UP.
+ */
+internal fun resolveArmedAttemptOutcome(
+    tunnelUp: Boolean,
+    terminalFailure: Boolean,
+    nativeBusyRefusal: Boolean,
+): AutoModeController.AttemptOutcome = when {
+    terminalFailure -> AutoModeController.AttemptOutcome.NATIVE_ERROR
+    nativeBusyRefusal -> AutoModeController.AttemptOutcome.NATIVE_BUSY
+    tunnelUp -> AutoModeController.AttemptOutcome.TUNNEL_UP
+    else -> AutoModeController.AttemptOutcome.TIMED_OUT
 }
