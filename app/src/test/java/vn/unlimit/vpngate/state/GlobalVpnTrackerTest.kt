@@ -182,6 +182,22 @@ class GlobalVpnTrackerTest {
         )
     }
 
+    @Test
+    fun `delayedVpnLossUsesTheHandlerCapturedWhenTheNetworkEventArrived`() {
+        val source = sourceOf("src/main/java/vn/unlimit/vpngate/state/GlobalVpnTracker.kt")
+        val callback = source.substringAfter("override fun onLost(network: Network)")
+            .substringBefore("\n                }")
+        assertTrue(
+            "onLost must capture the currently armed tunnel owner before posting the delayed re-check",
+            callback.contains("val lossHandler = TunnelStateWatcher.onTunnelLost"),
+        )
+        assertTrue(
+            "the delayed callback must invoke its captured owner, not re-read the global callback",
+            callback.contains("lossHandler?.invoke()") &&
+                !callback.contains("TunnelStateWatcher.onTunnelLost?.invoke()"),
+        )
+    }
+
     // ── A-3 (§3.3): the protocol egates are gone ───────────────────────
 
     @Test
