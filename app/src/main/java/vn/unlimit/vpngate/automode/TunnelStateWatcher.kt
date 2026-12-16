@@ -222,15 +222,13 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
         }
 
     /**
-     * End only the attempt that owns [expectedAttemptId]. A stale waiter must
-     * never clear callbacks installed by a newer attempt.
-     *
-     * The nullable default preserves source compatibility for legacy test
-     * callers; production adapter paths always pass the exact id.
+     * End only the attempt that owns [expectedAttemptId]. The id is mandatory:
+     * an unscoped cleanup cannot prove ownership and must never clear callbacks
+     * installed by a newer attempt.
      */
     @Synchronized
-    fun endAttempt(expectedAttemptId: Long? = null): Boolean {
-        if (expectedAttemptId != null && currentAttemptId != expectedAttemptId) return false
+    fun endAttempt(expectedAttemptId: Long): Boolean {
+        if (currentAttemptId != expectedAttemptId) return false
         if (currentAttemptId == 0L) return false
         currentAttemptId = 0L
         watching = null
