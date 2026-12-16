@@ -983,6 +983,13 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         synchronized (mProcessLock) {
             if (mProcessThread != null && mProcessThread.isAlive()) {
                 VpnStatus.logError("Refusing to start a replacement OpenVPN session while the previous process thread is still alive");
+                // The old runner is deliberately retained so a later start can
+                // observe that it has not exited. However, this start request
+                // has already replaced the profile metadata and scheduled the
+                // keep-alive job above. Retire the service state for this
+                // rejected startId without erasing the live runner reference;
+                // stopSelf(startId) also cannot cancel a newer queued start.
+                endVpnService(startId);
                 return;
             }
         }
