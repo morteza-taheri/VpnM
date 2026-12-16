@@ -175,3 +175,20 @@ The pinned upstream already contains the Android `VLanAndroid` L3 packet adapter
 The isolated `SeNative` facade now exposes the upstream negotiated IPv4/IPv6 getters, TUN-FD attachment, connection diagnostics, address-cache reset, core-version and CA-anchor JNI methods. The official JNI workflow now checks their exported symbols. This is an API-surface/build gate only; no service integration or TUN attachment has been performed.
 
 See [SoftEther Native Engine — TUN Integration Audit](../docs/SOFTETHER_NATIVE_ENGINE_TUN_INTEGRATION_AUDIT.md) for the verified call order, ownership constraints and remaining acceptance gates.
+
+
+## Project end goal — complete Android-native SoftEther module
+
+This branch is a complete-module development project, not a permanent JNI proof of concept. The isolated consumer APKs, disposable upstream builds, and instrumentation probes are intermediate validation tools only. The intended deliverable is a reusable Android library/engine built from the pinned official SoftEther Cedar/Mayaqua source, with a VpnM-owned Kotlin/JNI adapter and production-quality lifecycle, security, networking, and TUN integration.
+
+The module is not complete until all of the following are implemented and verified:
+- Build and package the official native runtime for the supported Android ABIs and the app's minimum API level, with pinned toolchains/dependencies and a reproducible build.
+- Expose a stable Kotlin API for configuration, connect, state/events, cancellation, disconnect, diagnostics, and error mapping; keep credentials and native handles out of logs.
+- Own Cedar/Mayaqua process initialization and teardown safely, including concurrent callers, retries, callback lifetime, worker joins, and partial-start failure.
+- Implement fail-closed protection and selected-physical-network binding for every native outbound TCP/UDP path, plus network-scoped DNS without VPN recursion.
+- Integrate the official Android VLan/TUN packet path with VpnM's existing single VpnService and TUN ownership; do not create a competing service or second tunnel.
+- Map negotiated IPv4/IPv6 addresses, routes, DNS, MTU and split-routing behavior into the existing VpnM service, and verify bidirectional traffic and no leaks.
+- Enforce the approved TLS policy (secure validation by default, explicit additional CA, separately gated insecure exploration only); never silently downgrade and do not claim certificate pinning without implementation and tests.
+- Exercise real authentication, DHCP/configuration, data traffic, reconnect, handover, cancellation, stress and teardown on physical Android devices, then compare performance against the current engine and official desktop client.
+
+**Current boundary:** a passing POC/consumer build, JNI packaging check, offline CFG test, or callback unit test does not mean the full Android module is integrated or accepted. Until the gates above pass and the user explicitly approves rollout, keep this branch isolated, leave `main` and the production SoftEther backend unchanged, and treat the existing engine as the production implementation.
