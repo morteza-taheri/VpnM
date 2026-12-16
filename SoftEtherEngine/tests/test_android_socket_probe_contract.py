@@ -38,6 +38,9 @@ assert '127.0.0.1:1' in test
 jni = jni_path.read_text(encoding="utf-8")
 assert "Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpLoopbackProbe" in jni
 assert "Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcp6LoopbackProbe" in jni
+tcp6_probe = jni[jni.index("Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcp6LoopbackProbe"):]
+assert "socket(AF_INET6, SOCK_STREAM, IPPROTO_TCP)" in tcp6_probe
+assert "VpnMProtectOutboundSocket((int)socket_fd)" in tcp6_probe
 assert "Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunUdpLoopbackProbe" in jni
 assert "NewUDP4(0, NULL)" in jni and "NewUDP6(0, NULL)" in jni
 udp_probe = jni[jni.index("Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunUdpLoopbackProbe"):]
