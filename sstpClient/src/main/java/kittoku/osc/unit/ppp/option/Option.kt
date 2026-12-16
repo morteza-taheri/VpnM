@@ -9,6 +9,8 @@ import java.nio.ByteBuffer
 internal abstract class Option : DataUnit() {
     internal abstract val type: Byte
 
+    internal open fun clearPayloadData() = Unit
+
     protected val headerSize = 2
     protected var givenLength = 0
     internal val declaredLength: Int
@@ -54,10 +56,21 @@ internal class UnknownOption(unknownType: Byte) : Option() {
         writeHeader(buffer)
         buffer.put(holder)
     }
+
+    override fun clearPayloadData() {
+        holder.fill(0)
+        holder = ByteArray(0)
+    }
 }
 
 internal abstract class OptionPack(private val givenLength: Int) : DataUnit() {
     internal abstract val knownOptions: List<Option>
+
+    internal fun clearPayloadData() {
+        allOptions.forEach { it.clearPayloadData() }
+        unknownOptions = emptyList()
+        order.clear()
+    }
     internal var unknownOptions = listOf<UnknownOption>()
     internal val allOptions: List<Option>
         get() = knownOptions + unknownOptions
