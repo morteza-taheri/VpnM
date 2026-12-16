@@ -138,27 +138,34 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             mSocket = null;
         }
 
-        mResumeHandler.removeCallbacks(mResumeHoldRunnable);
-        mResumeHandler.removeCallbacks(mDeferredHoldReleaseRunnable);
-        mResumeHandler.removeCallbacks(orbotStatusTimeOutRunnable);
-        OrbotHelper.get(mOpenVPNService).removeStatusCallback(statusCallback);
         boolean sendCMD = false;
-        if (acceptedSocket != null) {
-            // Serialize SIGINT with other management writes on this session.
-            synchronized (this) {
-                try {
-                    java.io.OutputStream outputStream = acceptedSocket.getOutputStream();
-                    outputStream.write("signal SIGINT\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
-                    outputStream.flush();
-                    sendCMD = true;
-                } catch (IOException ignored) {
-                    // The peer may already have exited or the socket may be closed.
+        try {
+            mResumeHandler.removeCallbacks(mResumeHoldRunnable);
+            mResumeHandler.removeCallbacks(mDeferredHoldReleaseRunnable);
+            mResumeHandler.removeCallbacks(orbotStatusTimeOutRunnable);
+            OrbotHelper.get(mOpenVPNService).removeStatusCallback(statusCallback);
+            if (acceptedSocket != null) {
+                // Serialize SIGINT with other management writes on this session.
+                synchronized (this) {
+                    try {
+                        java.io.OutputStream outputStream = acceptedSocket.getOutputStream();
+                        outputStream.write("signal SIGINT\\n".getBytes(java.nio.charset.StandardCharsets.UTF_8));
+                        outputStream.flush();
+                        sendCMD = true;
+                    } catch (IOException | RuntimeException writeFailure) {
+                        // The peer may already have exited or the socket may be closed.
+                        VpnStatus.logDebug("Could not send OpenVPN management shutdown signal: "
+                                + writeFailure.getClass().getSimpleName());
+                    }
                 }
             }
+        } finally {
+            // Socket ownership was detached above. Always close every owned FD,
+            // even if callback removal or management signaling unexpectedly fails.
+            closeSocketQuietly(acceptedSocket);
+            closeServerSocketQuietly(serverSocket);
+            closeSocketQuietly(managementSocketOwner);
         }
-        closeSocketQuietly(acceptedSocket);
-        closeServerSocketQuietly(serverSocket);
-        closeSocketQuietly(managementSocketOwner);
         return sendCMD;
     }
 
