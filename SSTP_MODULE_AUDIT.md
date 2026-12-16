@@ -1319,3 +1319,21 @@ Scope and limits:
 The incoming dispatcher previously used suspending Channel.send for PAP/CHAP/EAP frames. If a phase mailbox was full or closed during phase teardown, the incoming coroutine could suspend or fail while retaining an authentication frame. A missing mailbox also left the parsed frame without an explicit disposal path.
 
 PAP, CHAP, and EAP delivery now uses a non-suspending trySend ownership handoff. A successful offer transfers ownership to the consumer; a missing, full, or closed mailbox causes immediate frame payload disposal. Unit tests cover successful ownership transfer, absent/closed mailboxes, and a full rendezvous mailbox. This avoids blocking the incoming dispatcher on an obsolete authentication phase.
+
+
+## Thirty-seventh-pass CHAP/EAP serialized-buffer lifetime follow-up (2026-12-16)
+
+### Confirmed defects and fixes
+
+A focused review of the stage-35 frame disposal and stage-36 non-blocking handoff found two remaining transient-array lifetime gaps:
+
+- CHAP and EAP response send paths created an anonymous `bytes.copyOf()` for the TLS plaintext ByteBuffer. The original serialized array was wiped in `finally`, but the distinct transport copy had no retained reference and therefore could only be reclaimed by GC.
+- EAP's conflicting-Identifier rejection used `continue` before wiping the temporary serialized request array produced by `toByteBuffer().array()`. The frame-level cleanup did not own that independent serialization copy.
+
+Both CHAP and EAP now retain the transport copy in a local variable and zero-fill it in the same `finally` block as the original serialized array. EAP also zero-fills the temporary request serialization before rejecting a conflicting Identifier.
+
+### Scope and validation boundary
+
+The change relies on the already source-reviewed `SSLTerminal.send(ByteBuffer)` contract: it consumes the supplied plaintext buffer synchronously before returning. The cleanup therefore runs after the transport no longer needs the caller-owned plaintext. This does not erase TLS-provider, socket/kernel, JVM, or immutable String copies.
+
+Focused JVM tests and branch-head CI remain necessary. This source change does not establish Android physical-device or real SSTP-server interoperability. No main-branch merge or production SoftEther engine change was made.
