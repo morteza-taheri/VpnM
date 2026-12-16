@@ -759,3 +759,37 @@ traffic probe across the TUN; DNS and route-policy checks; and Wi-Fi/cellular
 handover plus teardown/reconnect stress. Until those are complete, this
 isolated test harness remains an integration checkpoint, not a production
 VPN backend acceptance.
+
+
+## 36. Atomic TUN-FD publication and latest CI verification — 2026-12-16
+
+A source-level race review found that the VLan packet-pump worker could start before JNI attached the Android TUN descriptor. The original code published `v->TunFd` with an ordinary store while the packet pump read the same field without synchronization. The isolated patch now applies a consistent atomic publication contract:
+
+- `VLanAndroidSetTunFd` checks the existing descriptor with `__atomic_load_n(..., __ATOMIC_ACQUIRE)`, validates the supplied descriptor with `F_GETFL/F_SETFL`, drains stale queued packets, and publishes the accepted descriptor with `__atomic_store_n(..., __ATOMIC_RELEASE)`.
+- The packet pump takes one acquire-loaded local snapshot per iteration and uses that snapshot consistently for the availability check, `poll`, `read`, and `write`; it no longer directly accesses `v->TunFd` in those operations.
+- The JNI attachment path validates the OS descriptor, verifies the handle is still the live adapter while holding the same `g_lock` used by disconnect, and reports success only after the VLan adapter accepts publication. This serializes attachment against object teardown.
+- The stale/already-attached guard was also changed from a plain read to an acquire atomic load. A host regression test asserts this exact guard and checks that the packet pump uses only its local descriptor snapshot.
+- The stale-queue drain retries interrupted reads but fails closed after more than 16 consecutive `EINTR` results; unexpected read errors do not publish the descriptor.
+
+### CI results for exact branch head
+
+The above patch/test checkpoint is commit `70559571288633ee455bcffa18a6c57f7e3c652f`. All four workflows associated with this exact commit completed with conclusion **success**:
+
+- Official JNI library build-inclusion POC — run `49747404633`: API 24 and API 29 ARM64 builds passed, including the native Cedar/Mayaqua/JNI compilation, export verification, AAR and consumer APK packaging, and isolated VpnService manifest/composition checks.
+- Official API 24 compatibility probe — run `49747404650`: ARM64 sample APK build and minimum-SDK verification passed.
+- Official API 29 comparison probe — run `49747404617`: ARM64 sample APK build and minimum-SDK verification passed.
+- Android CI — run `49747404639`: socket-protector lifecycle, DNS callback-gate, network-scoped DNS, unit tests, SoftEther tests, instrumentation APK compilation/collection, and ARM64 Debug/Release APK build steps passed.
+
+Unexpired artifacts were present at inspection time:
+
+- `softether-official-runtime-api24-arm64` — 18,645,495 bytes.
+- `softether-official-runtime-api29-arm64` — 18,520,460 bytes.
+- `softether-official-android-api24-probe-arm64` — 15,654,059 bytes.
+- `softether-official-android-api29-probe-arm64` — 14,795,130 bytes.
+- Android CI also uploaded `softether-instrumentation-apks`, `vpnm-pro-arm64-android8-release-apk`, and unit-test reports.
+
+### Verification boundary
+
+This checkpoint verifies host-side source-patch contracts, Android native compilation, JNI export checks, packaging, and instrumentation-test compilation. The Java callback used by the isolated socket instrumentation harness remains deterministic test behavior; these results do not establish actual `VpnService.protect()` / `Network.bindSocket()` acceptance on the target device. They also do not prove a real SoftEther server login, TUN packet forwarding in both directions, DNS-through-tunnel, or Wi-Fi/cellular handover.
+
+The service-level official engine remains a test composition and is not wired into production `SoftEtherVpnService`. The underlay-selection and established-session handover limitations in sections 29 and 34 remain open. Physical-device acceptance is still required before any production integration. The branch remains isolated; no merge to `main` or production engine switch has occurred.
