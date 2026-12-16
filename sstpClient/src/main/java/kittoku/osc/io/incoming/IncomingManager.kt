@@ -173,8 +173,10 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
     }
 
     internal fun launchJobMain() {
+        // Allocate outside the coroutine so the completion callback can be
+        // registered even if the worker exits through an early return.
+        val buffer = ByteBuffer.allocate(bufferSize).also { it.limit(0) }
         jobMain = bridge.service.scope.launch(bridge.handler) {
-            val buffer = ByteBuffer.allocate(bufferSize).also { it.limit(0) }
 
             sstpTimer.tick()
             markPppActivity()
@@ -343,13 +345,14 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
                 }
             }
         }
-        // Job completion is after the final receive/parser operation. Clear a
-        // partial frame or unread tail that remained when the connection stopped.
-        jobMain?.invokeOnCompletion {
-            buffer.array().fill(0)
-            buffer.clear()
-            buffer.limit(0)
-        }
+    }
+
+    // Registered outside the coroutine body, so early returns, cancellation,
+    // and exceptions all erase a partial frame or unread tail after worker exit.
+    jobMain?.invokeOnCompletion {
+        buffer.array().fill(0)
+        buffer.clear()
+        buffer.limit(0)
     }
 
     private fun getPacketSize(buffer: ByteBuffer): Int {
