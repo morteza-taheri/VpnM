@@ -13,7 +13,9 @@ start = service[service.index("private fun startTunnel("):service.index("private
 assert start.index("sessionOwner.start()") < start.index("sessionOwner.negotiatedAddresses()")
 assert start.index("sessionOwner.negotiatedAddresses()") < start.index("tunOwnership.install(sessionId)")
 assert start.index("tunOwnership.install(sessionId)") < start.index("sessionOwner.attachOwnedTunFd()")
-assert start.index("sessionOwner.attachOwnedTunFd()") < start.index('serviceStatus = "RUNNING"')
+assert start.index("sessionOwner.attachOwnedTunFd()") < start.index('serviceStatus = if (tlsMode == TLS_MODE_INSECURE)')
+assert 'serviceStatus = "RUNNING_TLS_VALIDATION_DISABLED_UNSAFE"' in start
+assert 'serviceStatus = "RUNNING_TLS_VALIDATION_ENABLED"' in start
 assert ".addAddress(address, prefix)" in start
 assert '.addRoute("0.0.0.0", 0)' in start
 assert "builder.establish()" in start
