@@ -109,8 +109,13 @@ internal class SstpClient(val bridge: SharedBridge) {
                 try {
                     when (packet) {
                     is SstpEchoRequest -> {
-                        SstpEchoResponse().also {
-                            bridge.sslTerminal!!.send(it.toByteBuffer())
+                        val response = SstpEchoResponse()
+                        val encoded = response.toByteBuffer()
+                        try {
+                            bridge.sslTerminal!!.send(encoded)
+                        } finally {
+                            response.clearPayloadData()
+                            if (encoded.hasArray() && !encoded.isReadOnly) encoded.array().fill(0)
                         }
                     }
 
@@ -158,7 +163,12 @@ internal class SstpClient(val bridge: SharedBridge) {
                     return@launch
                 }
 
-                bridge.sslTerminal!!.send(request.toByteBuffer())
+                val encodedRequest = request.toByteBuffer()
+                try {
+                    bridge.sslTerminal!!.send(encodedRequest)
+                } finally {
+                    if (encodedRequest.hasArray() && !encodedRequest.isReadOnly) encodedRequest.array().fill(0)
+                }
 
                 received = withTimeoutOrNull(SSTP_REQUEST_INTERVAL) { mailbox.receive() } ?: continue
 
