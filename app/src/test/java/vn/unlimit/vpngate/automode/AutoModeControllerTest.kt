@@ -2686,8 +2686,12 @@ val sstp = AutoModeCandidate(
         )
         assertEquals(
             "OS callback, passive poll, and watchdog must all carry the installing lease",
-            3,
+            2,
             Regex("""expectedHandlerLease = lossHandlerLease""").findAll(watcherBody).count(),
+        )
+        assertTrue(
+            "the OS callback must carry the lease provided by the registry factory",
+            watcherBody.contains("expectedHandlerLease = lease"),
         )
         // One owned production dispatch (launchRecovery) and the definition
         // itself. The @VisibleForTesting seam also routes through launchRecovery.
