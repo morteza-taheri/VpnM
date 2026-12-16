@@ -13,6 +13,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.join
 import kotlinx.coroutines.withTimeoutOrNull
 
 
@@ -231,5 +232,11 @@ internal abstract class ConfigClient<T: Frame>(private val where: Where, protect
     internal fun cancel() {
         jobNegotiation?.cancel()
         mailbox.close()
+    }
+
+    /** Wait until the negotiation worker has fully stopped before teardown releases shared terminals. */
+    internal suspend fun joinAndCleanup() {
+        jobNegotiation?.join()
+        mailbox.cancel()
     }
 }
