@@ -2684,6 +2684,11 @@ val sstp = AutoModeCandidate(
             "the watcher must not repeat the disarm sequence inline",
             !watcherBody.contains("TunnelStateWatcher.onTunnelLost = null"),
         )
+        assertEquals(
+            "OS callback, passive poll, and watchdog must all carry the installing lease",
+            3,
+            Regex("""expectedHandlerLease = lossHandlerLease""").findAll(watcherBody).count(),
+        )
         // One owned production dispatch (launchRecovery) and the definition
         // itself. The @VisibleForTesting seam also routes through launchRecovery.
         assertEquals(
@@ -2709,7 +2714,10 @@ val sstp = AutoModeCandidate(
             "connectedWatcher?.cancel()",
             "connectedWatcher = null",
             "stopLivenessProbe()",
-            "TunnelStateWatcher.onTunnelLost = null",
+            "if (expectedHandlerLease != 0L)",
+            "TunnelStateWatcher.clearTunnelLossHandler(expectedHandlerLease)",
+            "ownedTunnelLossHandlerLease.compareAndSet(expectedHandlerLease, 0L)",
+            "clearOwnedTunnelLossHandler()",
         )
         var previous = -1
         for (step in order) {
