@@ -154,6 +154,11 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
             // A detached watcher must not retain the connected-stack identity.
             synchronized(this@TunnelStateWatcher) {
                 connectedStack = null
+                currentAttemptId = 0L
+                watching = null
+                onTunnelUp = null
+                onNativeBusy = null
+                onAttemptFailed = null
                 armedTeardown = null
                 lastTeardownAttemptId = 0
             }
