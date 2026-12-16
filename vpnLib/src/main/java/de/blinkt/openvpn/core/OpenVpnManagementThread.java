@@ -1025,7 +1025,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         // Shutdown may win immediately after establish() returns. In that case
         // sendCommandWithFd() observes mShuttingDown and closes this local PFD
         // without queuing or transmitting it.
-        String cmd = String.format("needok '%s' %s\\n", needed, "ok");
+        String cmd = String.format("needok '%s' %s\n", needed, "ok");
         return sendCommandWithFd(cmd, pfd);
     }
 
