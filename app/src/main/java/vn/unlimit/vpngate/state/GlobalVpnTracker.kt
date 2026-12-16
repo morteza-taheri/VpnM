@@ -709,6 +709,11 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
                 override fun onLost(network: Network) {
                     Log.d("GlobalVpnTracker", "System VPN network lost: $network")
                     if (systemVpnNetwork == network) systemVpnNetwork = null
+                    // Bind this delayed OS event to the loss handler that owned
+                    // the tunnel when the event arrived. Looking up the global
+                    // callback after the delay could dispatch an old network-loss
+                    // event into a replacement tunnel's newly installed handler.
+                    val lossHandler = TunnelStateWatcher.onTunnelLost
                     // A-2 (§3.2): this re-check used to wait 500 ms, which meant a
                     // lost system VPN stayed published as CONNECTED for half a
                     // second — long enough for the UI to look healthy and for
@@ -730,7 +735,7 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
                         }
                         if (!hasVpnTransport && currentStatus == VpnConnectionStatus.CONNECTED) {
                             Log.w("GlobalVpnTracker", "All system VPN transports lost while connected! Triggering fast disconnect.")
-                            TunnelStateWatcher.onTunnelLost?.invoke()
+                            lossHandler?.invoke()
                             updateState(VpnConnectionStatus.DISCONNECTED)
                             runCatching {
                                 val ctx = appContext ?: return@runCatching
