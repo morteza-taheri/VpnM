@@ -8,6 +8,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
 import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -323,6 +324,48 @@ class AutoModeReconnectTest {
         assertTrue(
             "a single established tunnel can be claimed at most once",
             adapter.logs.count { it.contains("Unexpected disconnect (test simulation)") } <= 1,
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // T3d — A recovery decision already in progress cannot publish stale state
+    //       over a fresh user start after Stop.
+    // ------------------------------------------------------------------
+    @Test
+    fun staleRecoveryDecisionCannotOverwriteFreshStart() = runBlocking {
+        val decisionEntered = CountDownLatch(1)
+        val releaseDecision = CountDownLatch(1)
+        val controller = controller(
+            servers = listOf(candidate("alpha"), candidate("beta")),
+            isConnectingToAnotherServer = {
+                decisionEntered.countDown()
+                releaseDecision.await()
+                false
+            },
+        )
+        controller.start()
+        controller.awaitConnected()
+
+        // The loss callback owns transitionLock while evaluating the synchronous
+        // recovery decision. Stop must serialize behind it, not be overwritten.
+        controller.onUnexpectedDisconnectForTests()
+        assertTrue("recovery decision should enter its guard", decisionEntered.await(2, TimeUnit.SECONDS))
+
+        val stopper = Thread { controller.disconnectNow() }
+        stopper.start()
+        Thread.sleep(50)
+        releaseDecision.countDown()
+        stopper.join(2_000)
+
+        assertFalse("Stop must complete after the decision releases the lock", stopper.isAlive)
+        assertTrue(controller.state.value is AutoModeState.Disconnected)
+
+        controller.start()
+        controller.awaitConnected()
+        delay(300)
+        assertTrue(
+            "the cancelled old recovery must not overwrite the fresh Connected state",
+            controller.state.value is AutoModeState.Connected,
         )
     }
 
