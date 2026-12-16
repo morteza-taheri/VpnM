@@ -54,6 +54,34 @@ class TunnelLossIdentityTest {
     }
 
     @Test
+    fun `watcher lifecycle and lease mutation are serialized on one monitor`() {
+        val source = sourceOf("src/main/java/vn/unlimit/vpngate/automode/TunnelStateWatcher.kt")
+
+        for (signature in listOf(
+            "fun attach(context: android.content.Context)",
+            "fun detach()",
+            "fun installTunnelLossHandler(handlerFactory: (Long) -> (() -> Unit)): Long",
+            "fun clearTunnelLossHandler(lease: Long): Boolean",
+        )) {
+            val index = source.indexOf(signature)
+            assertTrue("missing watcher API: $signature", index >= 0)
+            val prefix = source.substring(maxOf(0, index - 40), index)
+            assertTrue(
+                "$signature must be synchronized with attach/detach and lease updates",
+                prefix.contains("@Synchronized"),
+            )
+        }
+    }
+
+    private fun sourceOf(relativePath: String): String {
+        for (path in listOf(relativePath, "../$relativePath", "app/$relativePath")) {
+            val file = java.io.File(path)
+            if (file.isFile) return file.readText(Charsets.UTF_8)
+        }
+        error("source file not found: $relativePath (cwd=${java.io.File(".").absolutePath})")
+    }
+
+    @Test
     fun `a late SoftEther disconnect does not tear down an OpenVPN session`() {
         arm(AutoModeProtocol.OPENVPN_TCP)
         // OpenVPN reports CONNECTED: it is now the stack carrying the session.
