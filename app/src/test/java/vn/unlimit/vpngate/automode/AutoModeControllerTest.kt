@@ -4607,8 +4607,8 @@ val sstp = AutoModeCandidate(
             val unexplored = candidateWith("unexplored", seTcp = 443)
             val sameSample = ThroughputRankingSample(2, 20_000L, 10_000L, 15_000L)
             val samples = mapOf(
-                "failed-elsewhere\\u001fSOFTETHER_TCP" to sameSample,
-                "unexplored\\u001fSOFTETHER_TCP" to sameSample,
+                "failed-elsewhere\u001fSOFTETHER_TCP" to sameSample,
+                "unexplored\u001fSOFTETHER_TCP" to sameSample,
             )
             val history = mapOf(
                 "failed-elsewhere" to ServerHistoryView(
