@@ -269,6 +269,48 @@ class AutoModeHistoryOrderingTest {
     }
 
     @Test
+    fun `current Wi-Fi failure streak is not hidden by unrelated SSID history`() {
+        val ssid = mapOf(
+            // One unrelated server is enough to make the SSID snapshot non-empty.
+            "unrelated" to ServerWifiSsidHistoryView("unrelated", 900L, null, null),
+        )
+        val history = mapOf(
+            "failed" to view(
+                "failed",
+                successes = 1,
+                failures = 2,
+                consecutive = 2,
+                wifiSuccesses = 1,
+            ).copy(wifiConsecutiveFailures = 2),
+            "new" to view("new"),
+        )
+        val sorted = listOf(candidate("failed"), candidate("new"))
+            .sortedWith(historyComparator(history, NetworkType.WIFI, ssid))
+        assertEquals(listOf("new", "failed"), sorted.names())
+    }
+
+    @Test
+    fun `current Wi-Fi failure streak supersedes exact SSID success`() {
+        val ssid = mapOf(
+            "stale" to ServerWifiSsidHistoryView("stale", 700L, 900L, null),
+            "healthy" to ServerWifiSsidHistoryView("healthy", 800L, null, null),
+        )
+        val history = mapOf(
+            "stale" to view(
+                "stale",
+                successes = 1,
+                failures = 1,
+                consecutive = 1,
+                wifiSuccesses = 1,
+            ).copy(wifiConsecutiveFailures = 1),
+            "healthy" to view("healthy", successes = 1, wifiSuccesses = 1, lastSuccessAt = 800L),
+        )
+        val sorted = listOf(candidate("stale"), candidate("healthy"))
+            .sortedWith(historyComparator(history, NetworkType.WIFI, ssid))
+        assertEquals(listOf("healthy", "stale"), sorted.names())
+    }
+
+    @Test
     fun `other Wi-Fi success is preferred over a new server`() {
         val ssid = mapOf("other" to ServerWifiSsidHistoryView("other", null, null, 800L))
         val history = mapOf("other" to view("other", successes = 1, wifiSuccesses = 1, lastSuccessAt = 800L))
