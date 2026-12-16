@@ -944,7 +944,10 @@ class AndroidConnectionAdapter(
     override suspend fun awaitTunnel(protocol: AutoModeProtocol, timeoutMs: Long): Boolean {
         val deferred = CompletableDeferred<Boolean>()
         activeTunnelWait = deferred
-        val attemptId = TunnelStateWatcher.beginAttempt(protocol) { deferred.complete(true) }
+        val attemptId = TunnelStateWatcher.beginAttempt(
+            protocol = protocol,
+            onUp = { deferred.complete(true) },
+        )
         try {
             return withTimeoutOrNull(timeoutMs) { deferred.await() } ?: false
         } finally {
