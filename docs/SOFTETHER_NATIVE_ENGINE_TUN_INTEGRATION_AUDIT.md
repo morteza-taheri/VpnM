@@ -793,3 +793,28 @@ Unexpired artifacts were present at inspection time:
 This checkpoint verifies host-side source-patch contracts, Android native compilation, JNI export checks, packaging, and instrumentation-test compilation. The Java callback used by the isolated socket instrumentation harness remains deterministic test behavior; these results do not establish actual `VpnService.protect()` / `Network.bindSocket()` acceptance on the target device. They also do not prove a real SoftEther server login, TUN packet forwarding in both directions, DNS-through-tunnel, or Wi-Fi/cellular handover.
 
 The service-level official engine remains a test composition and is not wired into production `SoftEtherVpnService`. The underlay-selection and established-session handover limitations in sections 29 and 34 remain open. Physical-device acceptance is still required before any production integration. The branch remains isolated; no merge to `main` or production engine switch has occurred.
+
+
+## 37. Physical-acceptance controls in isolated consumer APK — 2026-12-16
+
+The isolated consumer Activity now provides a controlled manual acceptance path without changing the production VpnM application:
+
+- Inputs for server host, port, virtual hub, username, password, optional IPv4 DNS and MTU are collected in the test-only consumer app. The password field is cleared after the service start request and is not written to the probe-stage file or emitted by the Activity to Logcat.
+- The Activity requests the normal Android `VpnService.prepare()` consent before starting `OfficialSoftEtherTestVpnService`, and exposes an explicit stop action.
+- The offline CFG/JNI smoke test is refused once the Activity has requested the VPN service or Android reports an active VPN. This prevents the offline smoke test from releasing process-global Cedar/Mayaqua while the test VPN may own it. Reopen the Activity after stopping the service before running the offline test again.
+- The HTTPS traffic check opens the configured HTTPS URL in a separate browser application. The consumer app's own UID is excluded from its VPN tunnel; running the request inside the consumer Activity would therefore risk a false positive. The Activity first checks that Android reports a VPN as its active default network, then launches the browser, whose separate UID is routed by the test VPN. A successful page load is the user's observable bidirectional-traffic check; launching the browser alone is not reported as a pass.
+- The default probe URL is `https://1.1.1.1/cdn-cgi/trace`. The user may replace it with another HTTPS endpoint reachable from the SoftEther hub's egress. This IP-literal default does not test DNS resolution.
+
+### Build verification
+
+The UI and test controls are committed on `feature/softether-native-engine` at `6ae35e55d8b9146d4a4a506b07e88901325d0977`.
+
+The API 29 arm64 JNI workflow — run `49754570475`, job `153274219189` — completed with conclusion **success**. It passed the patched official Cedar/Mayaqua/JNI build, native export verification, standalone AAR and consumer APK build, native-library packaging checks, isolated VpnService manifest checks, and uploaded artifact `softether-official-runtime-api29-arm64` (artifact ID `16978261985`, 18,527,845 bytes). The API 29 consumer application ID is `vn.unlimit.softether.engine.consumer.api29`; its minimum SDK is 24.
+
+The API 24 JNI build, API 24/29 upstream sample probes, and main Android CI for this exact commit were still running at the time of this entry. Their outcomes must be recorded separately when they complete.
+
+### Physical acceptance still required
+
+The API 29 APK has not yet been installed or run on a physical device. Its successful build and manifest checks do not prove real-server authentication, TUN traffic forwarding, DNS through the tunnel, or handover. The manual test service still uses a deliberately narrow IPv4-only profile with one IPv4 default route; it is not the production VpnM route/DNS/IPv6/split-tunnel policy. It also requires a server certificate trusted by the official Cedar configuration because the test account builder keeps certificate verification enabled.
+
+For physical acceptance, install only the isolated consumer APK, grant the Android VPN consent, connect to a permitted test SoftEther server, verify the service reaches its TUN-attached state, open the HTTPS probe in a separate browser and confirm the page loads, then stop the service and verify teardown completes. Record Logcat tag `VpnMSoftEtherTestVpn` for service lifecycle and tag `VpnMSoftEtherPOC` for the Activity. No production source-set wiring, engine switch, or merge to `main` has occurred.
