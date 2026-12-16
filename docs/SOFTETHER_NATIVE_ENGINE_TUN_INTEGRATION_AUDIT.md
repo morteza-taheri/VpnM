@@ -722,3 +722,40 @@ Before production use, test at least:
 If the current Cedar/Mayaqua session cannot migrate safely, the implementation will need an explicit owner-level stop/join/recreate policy with a bounded retry strategy; it must not simply rebind an established descriptor or start a second native Session beside the first. This policy remains unimplemented pending physical-device evidence and lifecycle design review.
 
 No production integration or merge to `main` has occurred.
+
+## 35. Test VpnService TUN path — source-level boundary review — 2026-12-16
+
+A fresh review of `OfficialSoftEtherTestVpnService.kt` and
+`OfficialSoftEtherAndroidSessionOwner.kt` confirms that the isolated test
+service now exercises a real Android `VpnService.Builder.establish()` path
+and passes the service-owned descriptor to the native VLan adapter. This is
+meaningful progress beyond the callback-counter probe, but the following
+limits remain explicit:
+
+- The service is a consumer-APK test harness. The owner KDoc still states
+  that it is not instantiated by the production `SoftEtherVpnService`;
+  no production source-set/backend wiring has been changed.
+- The test builder currently installs only the negotiated IPv4 address,
+  one IPv4 default route (`0.0.0.0/0`), a configured MTU, and an optional
+  explicitly supplied IPv4 DNS literal. It disables IPv6 in its native
+  session. This is a narrow smoke-test profile, not VpnM's full route,
+  DNS, IPv6, split-tunnel, or per-app policy translation.
+- `RUNNING` is assigned after successful TUN establishment and native FD
+  attachment. That proves these setup calls returned successfully; it does
+  not by itself prove packets traverse the adapter in both directions.
+- The real-server instrumentation test remains a distinct protocol/DHCP
+  test and explicitly does not establish Android TUN. It must not be cited
+  as evidence of this service path or packet forwarding.
+- Underlay selection still uses the first entry in the validated non-VPN
+  candidate map. The service serializes selection with new socket protection
+  and binding, but established transport sockets are not migrated when that
+  selection changes. A Wi-Fi/cellular transition still needs a controlled
+  reconnect policy and device evidence.
+
+Next acceptance evidence must therefore include: service instrumentation on
+the target Android device; confirmation that the established TUN descriptor
+is attached to the native VLan; packet counters or a controlled bidirectional
+traffic probe across the TUN; DNS and route-policy checks; and Wi-Fi/cellular
+handover plus teardown/reconnect stress. Until those are complete, this
+isolated test harness remains an integration checkpoint, not a production
+VPN backend acceptance.
