@@ -208,3 +208,6 @@ The Android permission-revocation callback and the local `PROTECTFD` failure cal
 
 
 The same exception boundary existed in `onDestroy()`: an unchecked failure from `management.stopVPN(true)` could skip the subsequent process force-stop, receiver unregistration, and command-handler shutdown. Service destruction now logs ordinary runtime stop failures and performs process termination plus the remaining service cleanup from nested `finally` blocks. This makes the revoke, PROTECTFD-failure, and destruction paths consistent about cleanup ordering. The injected failure path is not yet covered by a dedicated unit/instrumentation test.
+
+
+A follow-up review of the `onDestroy()` cleanup tail found that a runtime failure while shutting down/unregistering the device-state receiver could still prevent the command HandlerThread from being quit and the VPN state listener from being removed. The cleanup tail is now nested so each subsequent retirement step is attempted even if the previous one throws: receiver unregister, command-thread quit, state-listener removal, then log flush. The final log flush remains the terminal operation. This is defensive exception isolation; Android framework failure injection and on-device lifecycle verification are still required.
