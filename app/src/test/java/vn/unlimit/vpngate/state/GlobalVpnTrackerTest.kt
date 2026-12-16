@@ -201,6 +201,31 @@ class GlobalVpnTrackerTest {
     // ── A-3 (§3.3): the protocol egates are gone ───────────────────────
 
     @Test
+    fun `staleVpnNetworkLossCannotAffectAReplacementNetwork`() {
+        val source = sourceOf("src/main/java/vn/unlimit/vpngate/state/GlobalVpnTracker.kt")
+        val callback = source.substringAfter("override fun onLost(network: Network)")
+            .substringBefore("\n                }")
+
+        assertTrue(
+            "onLost must ignore a Network that is no longer the tracked VPN network",
+            callback.contains("if (systemVpnNetwork != network) return"),
+        )
+        assertTrue(
+            "onLost must capture the generation of the network it is retiring",
+            callback.contains("val lossNetworkGeneration = systemVpnNetworkGeneration.get()"),
+        )
+        assertTrue(
+            "a newer onAvailable must invalidate the delayed loss re-check",
+            callback.contains("systemVpnNetworkGeneration.get() != lossNetworkGeneration") &&
+                callback.contains("return@postDelayed"),
+        )
+        assertTrue(
+            "each newly available VPN network must advance the generation",
+            source.contains("systemVpnNetworkGeneration.incrementAndGet()"),
+        )
+    }
+
+    @Test
     fun `terminalBranchesNoLongerDropWrongProtocolEvents`() {
         val source = sourceOf("src/main/java/vn/unlimit/vpngate/state/GlobalVpnTracker.kt")
 
