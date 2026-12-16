@@ -87,7 +87,7 @@ class MainActivity : Activity() {
         parent: LinearLayout,
         label: String,
         hint: String,
-        inputType: Int,
+        inputType: Int = InputType.TYPE_CLASS_TEXT,
         defaultValue: String = ""
     ): EditText {
         parent.addView(TextView(this).apply {
