@@ -481,6 +481,33 @@ class AutoModeLifecycleF28Test {
     }
 
     @Test
+    fun `stale attempt end cannot clear newer same protocol attempt`() {
+        var firstUp = 0
+        var secondUp = 0
+        var secondBusy = 0
+        var secondFailed = 0
+        val protocol = AutoModeProtocol.SOFTETHER_UDP
+
+        val firstId = TunnelStateWatcher.beginAttempt(protocol) { firstUp++ }
+        val secondId = TunnelStateWatcher.beginAttempt(
+            protocol,
+            onUp = { secondUp++ },
+            onBusy = { secondBusy++ },
+            onFailed = { secondFailed++ },
+        )
+
+        assertTrue("attempt ids must be unique", secondId > firstId)
+        assertFalse("stale owner must not end the replacement", TunnelStateWatcher.endAttempt(firstId))
+
+        TunnelStateWatcher.onSoftEtherNativeBusy(0, "regression-test")
+        assertEquals(0, firstUp)
+        assertEquals(0, secondUp)
+        assertEquals(1, secondBusy)
+        assertEquals(0, secondFailed)
+        assertTrue(TunnelStateWatcher.endAttempt(secondId))
+    }
+
+    @Test
     fun `endAttempt stops the watcher delivering CONNECTED`() {
         val seen = mutableListOf<AutoModeProtocol>()
         TunnelStateWatcher.beginAttempt(AutoModeProtocol.SOFTETHER_UDP) { seen += it }
