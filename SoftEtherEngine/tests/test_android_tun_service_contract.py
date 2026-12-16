@@ -35,7 +35,7 @@ assert stop.index("current.stop()") < stop.index("tunOwnership.releaseIfOwnedOrA
 assert "if (!stopped)" in stop and "FAILED_RETAINED" in stop
 
 attach = owner[owner.index("fun attachOwnedTunFd(): Boolean"):owner.index("fun negotiatedAddresses()")]
-assert "lifecycle.state != OfficialSoftEtherLifecycleState.RUNNING" in attach
+assert "if (lifecycle.state != OfficialSoftEtherLifecycleState.RUNNING) return false" in attach
 assert "withServiceTunFd" in attach
 assert "nativeSession.attachTunFd(ownedFd)" in attach
 
