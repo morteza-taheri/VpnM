@@ -18,7 +18,7 @@ permissions:
 
 concurrency:
   group: auto-mode-instrumentation-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 jobs:
   auto-mode-instrumentation:
@@ -75,7 +75,10 @@ jobs:
             exit 1
           fi
           sudo chmod 666 /dev/kvm || true
-          echo "no" | avdmanager create avd --force --name auto-mode-api30 --package "system-images;android-30;google_apis;x86_64" --device "pixel_2"
+          if ! timeout 120s bash -o pipefail -c 'echo "no" | avdmanager create avd --force --name auto-mode-api30 --package "system-images;android-30;google_apis;x86_64" --device "pixel_2"'; then
+            echo "::error::AVD creation did not complete within 120 seconds"
+            exit 1
+          fi
           emulator -avd auto-mode-api30 -no-window -no-audio -no-boot-anim -no-snapshot -no-snapshot-load -wipe-data -no-metrics -gpu swiftshader_indirect -accel on -memory 4096 -cores 2 > emulator.log 2>&1 &
           echo $! > emulator.pid
           if ! timeout 180s adb wait-for-device; then
