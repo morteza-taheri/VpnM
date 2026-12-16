@@ -120,6 +120,7 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
                         if (responseCache.hasConflictingIdentifier(received.id, requestBytes)) {
                             // RFC 3748: a new Request must change Identifier; only an
                             // exact retransmission may reuse the previous Identifier.
+                            requestBytes.fill(0)
                             continue
                         }
                         val isExactRetransmission = responseCache.isExactDuplicateRequest(requestBytes)
@@ -205,6 +206,7 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
 
     protected suspend fun sendResponse(response: EAPResponse) {
         val bytes = response.toByteBuffer().array()
+        val transportBytes = bytes.copyOf()
         try {
             responseCache.storeResponse(bytes)
             if (response.id == outstandingRequestIdentifier) {
@@ -214,8 +216,10 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
             // Identity (1) and Notification (2) are pre-method exchanges.
             // Nak remains legal until the first authentication-method response (type >= 4).
             if (isEapAuthenticationMethodResponse(response.type)) hasSentMethodResponse = true
-            bridge.sslTerminal!!.send(ByteBuffer.wrap(bytes.copyOf()))
+            bridge.sslTerminal!!.send(ByteBuffer.wrap(transportBytes))
         } finally {
+            // Erase the separate plaintext copy after the synchronous TLS write.
+            transportBytes.fill(0)
             bytes.fill(0)
             response.clearSensitiveData()
         }
