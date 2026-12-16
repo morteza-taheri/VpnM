@@ -253,21 +253,17 @@ internal abstract class EAPClient(protected val bridge: SharedBridge) {
     protected open fun clearAuthenticationSecrets() {}
 
     internal fun cancel() {
-        val job = jobAuth
-        if (job == null) {
-            clearQueuedFrames()
-            responseCache.clear()
-            clearAuthenticationSecrets()
-        } else {
-            // Wait for the auth coroutine to stop touching auth state before wiping it.
-            job.invokeOnCompletion {
-                clearQueuedFrames()
-                responseCache.clear()
-                clearAuthenticationSecrets()
-            }
-            job.cancel()
-        }
+        jobAuth?.cancel()
         mailbox.close()
+    }
+
+    /** Join before draining frames or wiping state that the auth worker may still access. */
+    internal suspend fun joinAndCleanup() {
+        jobAuth?.join()
+        clearQueuedFrames()
+        responseCache.clear()
+        clearAuthenticationSecrets()
+        mailbox.cancel()
     }
 
     private fun clearQueuedFrames() {
