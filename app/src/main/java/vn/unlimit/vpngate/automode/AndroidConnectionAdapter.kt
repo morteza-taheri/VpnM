@@ -751,24 +751,13 @@ class AndroidConnectionAdapter(
                 }
             }
         }
+        // A terminal failure wins over CONNECTED when both callbacks were
+        // observed before the waiter unwound. In particular, synchronous CONNECTED
+        // replay during arm must not mask an immediately following terminal failure.
         val outcome = when {
-            up -> AutoModeController.AttemptOutcome.TUNNEL_UP
-            // AUTOCONNECT-AUDIT D-4: the stack reported a terminal failure while this
-            // attempt was armed. That is a verdict about the endpoint, not an expired
-            // budget, and it is checked before the slot because a finished operation
-            // cannot still own it.
             lastArmedFailure -> AutoModeController.AttemptOutcome.NATIVE_ERROR
-            // v1.0.37 (AUTOCONNECT-FIX-7, Fix-1): classify on whether the REFUSAL fired,
-            // not on whether the slot happens to be busy now.
-            //
-            // `isNativeSlotBusy()` answers "yes" both when a previous operation holds the
-            // slot (a genuine refusal) and when our own attempt is still unwinding after
-            // its timeout (not a refusal at all). Using it here is what turned a
-            // slow-but-recoverable endpoint into `ERROR_NATIVE_UNRESOLVED` twice in the
-            // v1.0.36 device run, 7.7 s before the native stack reached its own verdict
-            // (DEVICE_VERIFY_AUTOCONNECT_FIX_6_REPORT.md §7.1). The deferred is the exact
-            // fact: it completes only when the service refused the start.
             lastArmedBusyRefused -> AutoModeController.AttemptOutcome.NATIVE_BUSY
+            up -> AutoModeController.AttemptOutcome.TUNNEL_UP
             else -> AutoModeController.AttemptOutcome.TIMED_OUT
         }
         logClassification(protocol, outcome)
