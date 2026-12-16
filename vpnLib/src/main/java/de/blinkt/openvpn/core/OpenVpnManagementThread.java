@@ -609,7 +609,10 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                 protectFileDescriptor(fdtoprotect);
             } else {
                 VpnStatus.logError("OpenVPN sent PROTECTFD without an ancillary descriptor");
-                mOpenVPNService.onProtectFdFailure(this);
+                // Use the same synchronous stream retirement as every other
+                // PROTECTFD failure. Posting only the service callback would
+                // leave this reader free to process buffered native commands.
+                failProtectFdAndRetireSession();
             }
         } else {
             Log.i(TAG, "Got unrecognized line from management (content omitted)");

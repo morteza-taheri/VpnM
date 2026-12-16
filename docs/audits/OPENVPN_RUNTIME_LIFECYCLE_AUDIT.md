@@ -123,3 +123,8 @@ This is not proof of a working VPN session. The following still require executio
 7. Capture process exit code, service state transitions, and logcat evidence for each run.
 
 No production binary, release artifact, or `main` branch was changed by this audit.
+
+
+### Additional finding: missing PROTECTFD descriptor did not synchronously retire the stream
+
+A final pass over every `PROTECTFD` failure branch found one inconsistent path: when the native peer sent a `PROTECTFD` command while the pending ancillary-descriptor queue was empty, the code posted `onProtectFdFailure()` to the service handler but did not synchronously stop the management reader. Because service dispatch is asynchronous, the current reader could continue processing additional commands already buffered in the same read. This path now calls the shared `failProtectFdAndRetireSession()` helper, which posts the service-level failure and immediately invokes `stopOpenVPN()` on the reader thread. The shutdown flag is published and the accepted socket is retired before the reader can process another command. This aligns the empty-queue case with null-descriptor, `VpnService.protect()` rejection, and reflection-failure handling. CI validates compilation and unit-test compatibility; runtime scheduling and descriptor behavior still require Android instrumentation.
