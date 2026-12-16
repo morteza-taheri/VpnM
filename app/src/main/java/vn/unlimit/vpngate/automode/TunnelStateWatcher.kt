@@ -88,9 +88,11 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
     val onTunnelLost: (() -> Unit)?
         get() = lossHandlerRegistry.currentHandler()
 
+    @Synchronized
     fun installTunnelLossHandler(handlerFactory: (Long) -> (() -> Unit)): Long =
         lossHandlerRegistry.install(handlerFactory)
 
+    @Synchronized
     fun clearTunnelLossHandler(lease: Long): Boolean =
         lossHandlerRegistry.clear(lease)
 
@@ -122,6 +124,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
         onTunnelLost?.invoke()
     }
 
+    @Synchronized
     fun attach(context: android.content.Context) {
         if (prefs != null) return
         prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
@@ -132,6 +135,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
         VpnStatus.addStateListener(this)
     }
 
+    @Synchronized
     fun detach() {
         prefs?.unregisterOnSharedPreferenceChangeListener(sstpListener)
         prefs = null
