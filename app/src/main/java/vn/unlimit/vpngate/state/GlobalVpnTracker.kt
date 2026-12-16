@@ -267,6 +267,37 @@ internal object VpnStackLedger {
  * App-wide centralized tracker for VPN connection states across
  * SoftEther, OpenVPN, and SSTP protocols.
  */
+/**
+ * Pure identity/generation ledger for overlapping VPN Network callbacks.
+ *
+ * Each distinct available network is retained until its own onLost arrives.
+ * A delayed loss check is valid only while no newer availability/loss event
+ * has changed the set, preventing stale checks from racing a handover.
+ */
+internal class TrackedVpnNetworks<T> {
+    private val lock = Any()
+    private val networks = LinkedHashSet<T>()
+    private var generation = 0L
+
+    fun onAvailable(network: T): Long = synchronized(lock) {
+        networks.remove(network)
+        networks.add(network)
+        ++generation
+    }
+
+    fun onLost(network: T): Long? = synchronized(lock) {
+        if (!networks.remove(network)) return@synchronized null
+        ++generation
+    }
+
+    fun isCurrentGeneration(expected: Long): Boolean =
+        synchronized(lock) { generation == expected }
+
+    fun hasNetworks(): Boolean = synchronized(lock) { networks.isNotEmpty() }
+
+    fun latest(): T? = synchronized(lock) { networks.lastOrNull() }
+}
+
 object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateListener {
 
     private val _vpnState = MutableStateFlow(GlobalVpnState())
@@ -367,11 +398,13 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
      * Volatile because it is written from a ConnectivityManager callback
      * thread and read from the collector's IO dispatchers.
      */
-    @Volatile
-    private var systemVpnNetwork: Network? = null
-
-    /** Invalidates delayed loss checks when a newer VPN Network is observed. */
-    private val systemVpnNetworkGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+    /**
+     * Tracks every VPN Network delivered by ConnectivityManager, not just the
+     * most recently available one. Multiple VPN transports can overlap during
+     * handover; dropping the older identity would otherwise make its eventual
+     * onLost event look stale and leave the published state stuck CONNECTED.
+     */
+    private val trackedVpnNetworks = TrackedVpnNetworks<Network>()
 
     private var appContext: Context? = null
 
@@ -572,7 +605,7 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
      * in the app — including the tunnel's own control channel — depend on a
      * network that can disappear underneath it.
      */
-    fun currentVpnNetwork(): Network? = systemVpnNetwork
+    fun currentVpnNetwork(): Network? = trackedVpnNetworks.latest()
 
     // v1.0.52 (§1.6.44): `prefersVpnForCollector()` was REMOVED here, together
     // with the Settings switch, the DataUtil accessors and the `preferVpn`
@@ -704,21 +737,15 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
             val callback = object : ConnectivityManager.NetworkCallback() {
                 override fun onAvailable(network: Network) {
                     Log.d("GlobalVpnTracker", "System VPN network available: $network")
-                    // R4b: retain the reference so a collector request can be
-                    // bound to it. See [systemVpnNetwork].
-                    systemVpnNetworkGeneration.incrementAndGet()
-                    systemVpnNetwork = network
+                    // R4b: retain every overlapping VPN network identity.
+                    trackedVpnNetworks.onAvailable(network)
                 }
 
                 override fun onLost(network: Network) {
                     Log.d("GlobalVpnTracker", "System VPN network lost: $network")
-                    // Ignore stale loss events for a network that is no longer
-                    // the one currently tracked. In particular, a delayed onLost
-                    // from the previous VPN must not start a check against a
-                    // replacement tunnel.
-                    if (systemVpnNetwork != network) return
-                    val lossNetworkGeneration = systemVpnNetworkGeneration.get()
-                    systemVpnNetwork = null
+                    // Ignore duplicate/stale loss events, but retain identities
+                    // for all overlapping VPN networks so each can retire once.
+                    val lossNetworkGeneration = trackedVpnNetworks.onLost(network) ?: return
                     // Bind this delayed OS event to the loss handler that owned
                     // the tunnel when the event arrived. Looking up the global
                     // callback after the delay could dispatch an old network-loss
@@ -741,7 +768,7 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
                         // A newer onAvailable means this loss belongs to an
                         // obsolete network generation (e.g. Wi-Fi/mobile or VPN
                         // replacement handover). Do not publish a disconnect.
-                        if (systemVpnNetworkGeneration.get() != lossNetworkGeneration) return@postDelayed
+                        if (!trackedVpnNetworks.isCurrentGeneration(lossNetworkGeneration)) return@postDelayed
                         val hasVpnTransport = cm.allNetworks.any { net ->
                             runCatching {
                                 cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
