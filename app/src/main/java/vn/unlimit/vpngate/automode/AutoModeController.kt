@@ -1708,51 +1708,63 @@ enum class AttemptOutcome {
         lossReason: String = HistoryFailureReason.UNKNOWN,
         expectedEpoch: Int = sessionEpoch.get(),
     ) {
-        // Reject a callback from a tunnel/session that the user has already
-        // stopped. The check must happen BEFORE launchRecovery: capturing the
-        // current epoch at callback time would accidentally bless a late SSTP
-        // callback with the post-Stop epoch.
-        if (expectedEpoch != sessionEpoch.get()) {
-            adapter.log("[AUTO] Ignoring tunnel-loss callback from an ended session")
-            return
-        }
-        if (_state.value !is AutoModeState.Connected || dropped == null) {
-            adapter.log("[AUTO] Ignoring tunnel-loss callback without an Auto Mode-owned tunnel")
-            return
-        }
-        // v1.0.88: exactly one loss report per established tunnel.
+        // Serialize ownership of the loss event with stop()/disconnectNow().
         //
-        // Three armed sources can report the same loss (the OS callback, the
-        // 1 s `GlobalVpnTracker` poll and the liveness watchdog). The disarm
-        // below closes all three, but two of them can fire in the same instant
-        // before it runs. That was harmless when the only consumer was a
-        // session-wide backoff ladder; it is NOT harmless now that a
-        // per-protocol attempt counter is incremented here — a double report
-        // would spend two of the server's attempts for one drop and move on
-        // early. Compare-and-set, so exactly one caller wins.
-        if (!lossReported.compareAndSet(false, true)) {
-            adapter.log("[AUTO] Duplicate loss report ignored (already handling this drop)")
-            return
-        }
-        adapter.log(reason)
-        connectedWatcher?.cancel()
-        connectedWatcher = null
-        stopLivenessProbe()
-        TunnelStateWatcher.onTunnelLost = null
-        // F.29 §8.4: record the loss against the server we were connected to.
-        // The protocol is captured BEFORE the launch (and the field cleared
-        // synchronously) so the non-awaited coroutine can never observe a
-        // half-updated pair. A loss never erases the CONNECTED record — it is
-        // a separate event with NEUTRAL outcome.
-        val droppedProtocol = connectedProtocolForHistory
-        val droppedNetworkSnapshot = connectedNetworkSnapshot
-        recordLoss(dropped, lossReason, droppedProtocol, droppedNetworkSnapshot)
-        connectedProtocolForHistory = null
-        connectedNetworkSnapshot = null
-        noteTunnelUptime(dropped, droppedProtocol)
-        launchRecovery(dropped, droppedProtocol, expectedEpoch)
-    }
+        // Checking the epoch and Connected state outside transitionLock is not
+        // sufficient: a callback can pass both checks, then lose the race to a
+        // manual disconnect which clears the candidate/protocol/uptime fields.
+        // The callback would still win lossReported and could write a phantom
+        // CONNECTION_LOST event for a deliberately closed tunnel. The epoch
+        // guard would prevent reconnect, but it cannot undo that bad history.
+        //
+        // Claiming and snapshotting the event under the same lock as explicit
+        // teardown gives the race a single ordering: either the loss owns the
+        // connected session first, or the user disconnect owns it first.
+        synchronized(transitionLock) {
+            // Reject a callback from a tunnel/session that the user has already
+            // stopped. Never capture the current epoch here: a late SSTP callback
+            // must not be blessed with the post-Stop epoch.
+            if (expectedEpoch != sessionEpoch.get()) {
+                adapter.log("[AUTO] Ignoring tunnel-loss callback from an ended session")
+                return
+            }
+            if (_state.value !is AutoModeState.Connected || dropped == null) {
+                adapter.log("[AUTO] Ignoring tunnel-loss callback without an Auto Mode-owned tunnel")
+                return
+            }
 
+            // v1.0.88: exactly one loss report per established tunnel. The OS
+            // callback, passive poll and liveness watchdog may race; CAS remains
+            // the once-per-tunnel guard while transitionLock also serializes the
+            // claim against explicit user teardown.
+            if (!lossReported.compareAndSet(false, true)) {
+                adapter.log("[AUTO] Duplicate loss report ignored (already handling this drop)")
+                return
+            }
+            adapter.log(reason)
+            connectedWatcher?.cancel()
+            connectedWatcher = null
+            stopLivenessProbe()
+            TunnelStateWatcher.onTunnelLost = null
+
+            // Snapshot the server/protocol/network tuple before any state
+            // transition can clear its members. The loss record is a distinct,
+            // neutral event; it does not erase the earlier CONNECTED record.
+            val droppedProtocol = connectedProtocolForHistory
+            val droppedNetworkSnapshot = connectedNetworkSnapshot
+            connectedProtocolForHistory = null
+            connectedNetworkSnapshot = null
+            recordLoss(dropped, lossReason, droppedProtocol, droppedNetworkSnapshot)
+
+            // Must precede recovery admission: short-lived tunnels are quarantined
+            // before the next run filters its candidate/protocol list.
+            noteTunnelUptime(dropped, droppedProtocol)
+            // launchRecovery uses the same transitionLock. A concurrent Stop
+            // after this point will see and cancel the owned recovery job; a Stop
+            // before this point makes the epoch/state checks reject the callback.
+            launchRecovery(dropped, droppedProtocol, expectedEpoch)
+        }
+    }
     /**
      * v1.0.87 — record how long the lost tunnel actually lived.
      *
