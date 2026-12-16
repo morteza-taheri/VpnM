@@ -157,6 +157,14 @@ public class OpenVPNThread implements Runnable {
                 VpnStatus.logError("Illegal Thread state: " + ite.getLocalizedMessage());
             } catch (InterruptedException ie) {
                 VpnStatus.logError("InterruptedException: " + ie.getLocalizedMessage());
+                // waitFor() clears the interrupted flag when it throws. Ensure a
+                // child that outlived the interrupted wait is still asked to stop.
+                try {
+                    destroyProcess(mProcess);
+                } catch (RuntimeException stopFailure) {
+                    VpnStatus.logException("Stopping interrupted OpenVPN process", stopFailure);
+                }
+                Thread.currentThread().interrupt();
             }
             if (exitvalue != 0) {
                 VpnStatus.logError("Process exited with exit value " + exitvalue);
@@ -204,49 +212,52 @@ public class OpenVPNThread implements Runnable {
             setProcessForTesting(pb.start());
             // Close the output, since we don't need it
 
-            InputStream in = mProcess.getInputStream();
-            OutputStream out = mProcess.getOutputStream();
-            BufferedReader br = new BufferedReader(new InputStreamReader(in, StandardCharsets.UTF_8));
+            // Own both child-process pipes in this scope. The service receives stdin
+            // through mStreamFuture, while this runner remains responsible for closing
+            // it when stdout reaches EOF or log processing fails.
+            try (OutputStream out = mProcess.getOutputStream();
+                 BufferedReader br = new BufferedReader(new InputStreamReader(
+                         mProcess.getInputStream(), StandardCharsets.UTF_8))) {
+                mOutputStream = out;
+                mStreamFuture.run();
 
-            mOutputStream = out;
-            mStreamFuture.run();
+                while (true) {
+                    String logline = readBoundedLine(br, MAX_NATIVE_LOG_LINE_LENGTH);
+                    if (logline == null)
+                        return;
 
-            while (true) {
-                String logline = readBoundedLine(br, MAX_NATIVE_LOG_LINE_LENGTH);
-                if (logline == null)
-                    return;
+                    if (logline.startsWith(DUMP_PATH_STRING))
+                        mDumpPath = logline.substring(DUMP_PATH_STRING.length());
 
-                if (logline.startsWith(DUMP_PATH_STRING))
-                    mDumpPath = logline.substring(DUMP_PATH_STRING.length());
+                    Matcher m = LOG_PATTERN.matcher(logline);
+                    if (m.matches()) {
+                        long flags = parseLogFlags(m.group(3));
+                        String msg = sanitizeManagementCommandLog(m.group(4));
+                        int logLevel = (int) (flags & 0x0F);
 
-                Matcher m = LOG_PATTERN.matcher(logline);
-                if (m.matches()) {
-                    long flags = parseLogFlags(m.group(3));
-                    String msg = sanitizeManagementCommandLog(m.group(4));
-                    int logLevel = (int) (flags & 0x0F);
+                        VpnStatus.LogLevel logStatus = VpnStatus.LogLevel.INFO;
 
-                    VpnStatus.LogLevel logStatus = VpnStatus.LogLevel.INFO;
+                        if ((flags & M_FATAL) != 0)
+                            logStatus = VpnStatus.LogLevel.ERROR;
+                        else if ((flags & M_NONFATAL) != 0)
+                            logStatus = VpnStatus.LogLevel.WARNING;
+                        else if ((flags & M_WARN) != 0)
+                            logStatus = VpnStatus.LogLevel.WARNING;
+                        else if ((flags & M_DEBUG) != 0)
+                            logStatus = VpnStatus.LogLevel.VERBOSE;
 
-                    if ((flags & M_FATAL) != 0)
-                        logStatus = VpnStatus.LogLevel.ERROR;
-                    else if ((flags & M_NONFATAL) != 0)
-                        logStatus = VpnStatus.LogLevel.WARNING;
-                    else if ((flags & M_WARN) != 0)
-                        logStatus = VpnStatus.LogLevel.WARNING;
-                    else if ((flags & M_DEBUG) != 0)
-                        logStatus = VpnStatus.LogLevel.VERBOSE;
+                        if (msg.startsWith("MANAGEMENT: CMD"))
+                            logLevel = Math.max(4, logLevel);
 
-                    if (msg.startsWith("MANAGEMENT: CMD"))
-                        logLevel = Math.max(4, logLevel);
+                        VpnStatus.logMessageOpenVPN(logStatus, logLevel, msg);
+                        VpnStatus.addExtraHints(msg);
+                    } else {
+                        VpnStatus.logInfo("P:" + sanitizeManagementCommandLog(logline));
+                    }
 
-                    VpnStatus.logMessageOpenVPN(logStatus, logLevel, msg);
-                    VpnStatus.addExtraHints(msg);
-                } else {
-                    VpnStatus.logInfo("P:" + sanitizeManagementCommandLog(logline));
-                }
-
-                if (Thread.interrupted()) {
-                    throw new InterruptedException("OpenVpn process was killed form java code");
+                    if (Thread.interrupted()) {
+                        throw new InterruptedException("OpenVpn process was killed form java code");
+                    }
                 }
             }
         } catch (InterruptedException | IOException e) {
