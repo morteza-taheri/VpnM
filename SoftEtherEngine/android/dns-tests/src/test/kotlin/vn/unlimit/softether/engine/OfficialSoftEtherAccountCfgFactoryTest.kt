@@ -15,14 +15,16 @@ class OfficialSoftEtherAccountCfgFactoryTest {
         "AccountDatabase/Account0/AndroidOptions", "folder", "AndroidOptions"
     )
 
-    private fun input() = OfficialAccountCfgInput(
+    private fun input(useIpv4: Boolean = true, useIpv6: Boolean = false) = OfficialAccountCfgInput(
         hostname = "vpn.example.test",
         port = 443,
         hubName = "VPN",
         username = "",
         password = "",
         authMethod = OfficialAccountAuthMethod.ANONYMOUS,
-        checkServerCert = true
+        checkServerCert = true,
+        useIpv4 = useIpv4,
+        useIpv6 = useIpv6
     )
 
     private open class FakeNativeApi(
@@ -72,6 +74,21 @@ class OfficialSoftEtherAccountCfgFactoryTest {
         assertTrue(native.composed!!.asList().contains("true"))
         assertEquals(0, native.hashCalls)
         assertEquals(0, native.encryptCalls)
+    }
+
+
+    @Test
+    fun createPreservesExplicitIpv4AndIpv6Selection() {
+        val native = FakeNativeApi(defaults)
+        OfficialSoftEtherAccountCfgFactory(native).create(
+            "VpnM dual-stack test",
+            input(useIpv4 = true, useIpv6 = true)
+        )
+
+        val triples = native.composed!!.toList().chunked(3).associate { it[0] to it[2] }
+        val options = "AccountDatabase/Account0/AndroidOptions/"
+        assertEquals("true", triples[options + "UseIPv4"])
+        assertEquals("true", triples[options + "UseIPv6"])
     }
 
     @Test
