@@ -81,7 +81,7 @@ bool VLanAndroidSetTunFd(VLAN_ANDROID *v, int fd)
 	UINT interrupted = 0;
 	int flags, n;
 
-	if (v == NULL || fd < 0 || v->TunFd >= 0)
+	if (v == NULL || fd < 0 || __atomic_load_n(&v->TunFd, __ATOMIC_ACQUIRE) >= 0)
 	{
 		return false;
 	}
