@@ -37,9 +37,16 @@ private fun splitConfigureOptions(options: ByteArray): List<ByteArray>? {
     val parsed = mutableListOf<ByteArray>()
     var offset = 0
     while (offset < options.size) {
-        if (options.size - offset < 2) return null
+        if (options.size - offset < 2) {
+            parsed.forEach { it.fill(0) }
+            return null
+        }
         val length = options[offset + 1].toInt() and 0xFF
-        if (length < 2 || length > options.size - offset) return null
+        if (length < 2 || length > options.size - offset) {
+            // A malformed trailing option must not strand copies of earlier options.
+            parsed.forEach { it.fill(0) }
+            return null
+        }
         parsed += options.copyOfRange(offset, offset + length)
         offset += length
     }
@@ -58,25 +65,36 @@ private fun areOrderedConfigureOptionsSubset(
 ): Boolean {
     if (responseOptions.isEmpty()) return false
     val requested = splitConfigureOptions(requestOptions) ?: return false
-    val response = splitConfigureOptions(responseOptions) ?: return false
-    if (response.isEmpty()) return false
+    val response = splitConfigureOptions(responseOptions)
+    if (response == null) {
+        requested.forEach { it.fill(0) }
+        return false
+    }
 
-    var requestIndex = 0
-    for (responseOption in response) {
-        while (requestIndex < requested.size) {
-            val requestOption = requested[requestIndex]
-            val matches = if (requireExactBytes) {
-                requestOption.contentEquals(responseOption)
-            } else {
-                requestOption[0] == responseOption[0]
+    try {
+        if (response.isEmpty()) return false
+
+        var requestIndex = 0
+        for (responseOption in response) {
+            while (requestIndex < requested.size) {
+                val requestOption = requested[requestIndex]
+                val matches = if (requireExactBytes) {
+                    requestOption.contentEquals(responseOption)
+                } else {
+                    requestOption[0] == responseOption[0]
+                }
+                if (matches) break
+                requestIndex++
             }
-            if (matches) break
+            if (requestIndex >= requested.size) return false
             requestIndex++
         }
-        if (requestIndex >= requested.size) return false
-        requestIndex++
+        return true
+    } finally {
+        // These parsed option slices are temporary validation copies, not state.
+        requested.forEach { it.fill(0) }
+        response.forEach { it.fill(0) }
     }
-    return true
 }
 
 /** A Configure-Nak may only modify requested options, preserving order and multiplicity. */
