@@ -220,46 +220,55 @@ internal class SstpClient(val bridge: SharedBridge) {
     internal suspend fun sendCallConnected() {
         val call = SstpCallConnected()
         val cmacInputBuffer = ByteBuffer.allocate(call.length)
-        val hashSetting = HashSetting(bridge.hashProtocol)
-
-        bridge.nonce.copyInto(call.binding.nonce)
-        val certificateHash = MessageDigest.getInstance(hashSetting.digestProtocol)
-            .digest(bridge.sslTerminal!!.getServerCertificate())
-        try {
-            certificateHash.copyInto(call.binding.certHash)
-        } finally {
-            certificateHash.fill(0)
-        }
-
-        call.binding.hashProtocol = bridge.hashProtocol
-        call.write(cmacInputBuffer)
-
-        val hlak = when (bridge.currentAuth) {
-            AUTH_PROTOCOl_PAP -> ByteArray(32)
-            AUTH_PROTOCOL_MSCHAPv2, AUTH_PROTOCOL_EAP_MSCHAPv2 -> bridge.hlak!!
-            else -> throw NotImplementedError(bridge.currentAuth)
-        }
+        var encodedPacket: ByteBuffer? = null
 
         try {
-            val cmac = calculateSstpCompoundMac(
-                bridge.hashProtocol,
-                hlak,
-                cmacInputBuffer.array()
-            )
+            val hashSetting = HashSetting(bridge.hashProtocol)
+            bridge.nonce.copyInto(call.binding.nonce)
+            val certificateHash = MessageDigest.getInstance(hashSetting.digestProtocol)
+                .digest(bridge.sslTerminal!!.getServerCertificate())
             try {
-                cmac.copyInto(call.binding.compoundMac)
+                certificateHash.copyInto(call.binding.certHash)
             } finally {
-                cmac.fill(0)
+                certificateHash.fill(0)
             }
 
-            bridge.sslTerminal!!.send(call.toByteBuffer())
-        } finally {
-            // HLAK is single-use for this SSTP crypto-binding operation.
-            // Clear the bridge reference even if the TLS write fails.
-            hlak.fill(0)
-            if (bridge.currentAuth != AUTH_PROTOCOl_PAP) {
-                bridge.hlak = null
+            call.binding.hashProtocol = bridge.hashProtocol
+            call.write(cmacInputBuffer)
+
+            val hlak = when (bridge.currentAuth) {
+                AUTH_PROTOCOl_PAP -> ByteArray(32)
+                AUTH_PROTOCOL_MSCHAPv2, AUTH_PROTOCOL_EAP_MSCHAPv2 -> bridge.hlak!!
+                else -> throw NotImplementedError(bridge.currentAuth)
             }
+
+            try {
+                val cmac = calculateSstpCompoundMac(
+                    bridge.hashProtocol,
+                    hlak,
+                    cmacInputBuffer.array()
+                )
+                try {
+                    cmac.copyInto(call.binding.compoundMac)
+                } finally {
+                    cmac.fill(0)
+                }
+
+                encodedPacket = call.toByteBuffer()
+                bridge.sslTerminal!!.send(encodedPacket!!)
+            } finally {
+                // HLAK is single-use for this SSTP crypto-binding operation.
+                // Clear the bridge reference even if the TLS write fails.
+                hlak.fill(0)
+                if (bridge.currentAuth != AUTH_PROTOCOl_PAP) {
+                    bridge.hlak = null
+                }
+            }
+        } finally {
+            // The caller-owned serialized packet is consumed synchronously by SSLTerminal.send().
+            encodedPacket?.let { if (it.hasArray()) it.array().fill(0) }
+            cmacInputBuffer.array().fill(0)
+            call.clearPayloadData()
         }
     }
 

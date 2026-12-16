@@ -1423,3 +1423,8 @@ This disposes only arrays owned by parsed packet/attribute objects. It does not 
 ### Stage-41 focused disposal tests
 
 Added `SstpControlPacketCleanupTest` to verify Nonce cleanup on Call-Connect-Ack, all three Crypto Binding arrays on Call-Connected, Status-Info and trailing NAK payload disposal, and optional Status-Info disposal on terminate packets. The Call-Connect-Ack test models the post-copy ownership boundary: the packet's Nonce is cleared only after the request worker has copied it into the session bridge.
+
+
+### Outgoing Crypto Binding buffer lifetime
+
+The outgoing Call-Connected path was also checked: its HLAK cleanup already existed, but the object-owned Nonce/certificate-hash/compound-MAC arrays and the serialized zero-MAC input buffer remained live after the TLS write. The method now retains the serialized packet buffer and, in an outer `finally`, clears that transport buffer, the CMAC input buffer, and the Call-Connected object's binding arrays. This is ordered after the synchronous `SSLTerminal.send(ByteBuffer)` call returns and also runs on failure.
