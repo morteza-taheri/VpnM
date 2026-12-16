@@ -10,6 +10,24 @@ import static org.junit.Assert.assertTrue;
 
 public class OpenVPNServiceProcessThreadTest {
 
+    
+    @Test
+    public void managementExitOnlyMatchesTheExactActiveSession() {
+        OpenVPNManagement first = (OpenVPNManagement) java.lang.reflect.Proxy.newProxyInstance(
+                OpenVPNManagement.class.getClassLoader(),
+                new Class<?>[]{OpenVPNManagement.class},
+                (proxy, method, args) -> null);
+        OpenVPNManagement second = (OpenVPNManagement) java.lang.reflect.Proxy.newProxyInstance(
+                OpenVPNManagement.class.getClassLoader(),
+                new Class<?>[]{OpenVPNManagement.class},
+                (proxy, method, args) -> null);
+
+        assertTrue(OpenVPNService.isManagementSessionCurrent(first, first));
+        assertFalse(OpenVPNService.isManagementSessionCurrent(first, second));
+        assertFalse(OpenVPNService.isManagementSessionCurrent(first, null));
+        assertFalse(OpenVPNService.isManagementSessionCurrent(null, first));
+    }
+
     @Test
     public void nullAndTerminatedThreadsAreNotAlive() {
         assertFalse(OpenVPNService.isProcessThreadAlive(null));

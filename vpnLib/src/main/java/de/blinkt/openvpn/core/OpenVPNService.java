@@ -368,6 +368,38 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         });
     }
 
+    /**
+     * A management reader that exits unexpectedly has lost the only control
+     * channel to its native child. Retire the exact owning session on the command
+     * handler; a late callback from an old reader must never stop a replacement.
+     */
+    public void onManagementReaderExit(OpenVPNManagement failedManagement) {
+        if (failedManagement == null)
+            return;
+        mCommandHandler.post(() -> {
+            synchronized (mDeviceStateReceiverLock) {
+                if (!isManagementSessionCurrent(mManagement, failedManagement)) {
+                    VpnStatus.logDebug("Ignoring management-reader exit from a retired OpenVPN session");
+                    return;
+                }
+            }
+
+            VpnStatus.logError("OpenVPN management reader exited unexpectedly; stopping its native process");
+            try {
+                failedManagement.stopVPN(false);
+            } catch (RuntimeException stopFailure) {
+                VpnStatus.logException("Could not close failed OpenVPN management session", stopFailure);
+            }
+            forceStopOpenVpnProcess();
+            endVpnService();
+        });
+    }
+
+    static boolean isManagementSessionCurrent(
+            OpenVPNManagement activeManagement, OpenVPNManagement candidateManagement) {
+        return candidateManagement != null && activeManagement == candidateManagement;
+    }
+
     // Compatibility callback for management implementations that do not expose
     // their runner identity (currently the optional OpenVPN 3 path).
     public void openvpnStopped() {
@@ -1012,6 +1044,8 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     static boolean isProcessThreadAlive(Thread processThread) {
         return processThread != null && processThread.isAlive();
     }
+
+
 
     public void forceStopOpenVpnProcess() {
         final Thread processThread;

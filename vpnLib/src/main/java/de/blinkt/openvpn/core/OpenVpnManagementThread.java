@@ -350,8 +350,12 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             // itself encounters an unexpected runtime failure.
             final LocalSocket acceptedSocket = mSocket;
             try {
-                if (!mShuttingDown)
+                if (!mShuttingDown) {
+                    // Notify the service before local shutdown so it can destroy
+                    // the exact native child, not merely send a best-effort SIGINT.
+                    mOpenVPNService.onManagementReaderExit(this);
                     stopOpenVPN();
+                }
             } catch (RuntimeException cleanupError) {
                 VpnStatus.logException("Failed to retire OpenVPN management session after reader exit", cleanupError);
             } finally {
