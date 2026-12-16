@@ -269,14 +269,14 @@ class AutoModeHistoryOrderingTest {
     }
 
     @Test
-    fun `current Wi-Fi failure streak is not hidden by unrelated SSID history`() {
+    fun `aggregate Wi-Fi failure on another SSID does not condemn an unexplored SSID`() {
         val ssid = mapOf(
-            // One unrelated server is enough to make the SSID snapshot non-empty.
+            // This is the exact-SSID snapshot; the failed server has no row here.
             "unrelated" to ServerWifiSsidHistoryView("unrelated", 900L, null, null),
         )
         val history = mapOf(
-            "failed" to view(
-                "failed",
+            "failed-elsewhere" to view(
+                "failed-elsewhere",
                 successes = 1,
                 failures = 2,
                 consecutive = 2,
@@ -284,9 +284,11 @@ class AutoModeHistoryOrderingTest {
             ).copy(wifiConsecutiveFailures = 2),
             "new" to view("new"),
         )
-        val sorted = listOf(candidate("failed"), candidate("new"))
+        val sorted = listOf(candidate("failed-elsewhere"), candidate("new"))
             .sortedWith(historyComparator(history, NetworkType.WIFI, ssid))
-        assertEquals(listOf("new", "failed"), sorted.names())
+        // Neither server has evidence on the current SSID, so the stable
+        // incoming order is retained instead of importing another SSID's failure.
+        assertEquals(listOf("failed-elsewhere", "new"), sorted.names())
     }
 
     @Test
