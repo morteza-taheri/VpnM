@@ -207,22 +207,52 @@ class GlobalVpnTrackerTest {
             .substringBefore("\n                }")
 
         assertTrue(
-            "onLost must ignore a Network that is no longer the tracked VPN network",
-            callback.contains("if (systemVpnNetwork != network) return"),
+            "onLost must retire only a network identity present in the tracked set",
+            callback.contains("trackedVpnNetworks.onLost(network) ?: return"),
         )
         assertTrue(
-            "onLost must capture the generation of the network it is retiring",
-            callback.contains("val lossNetworkGeneration = systemVpnNetworkGeneration.get()"),
+            "the loss check must use the generation returned by that exact retirement",
+            callback.contains("val lossNetworkGeneration = trackedVpnNetworks.onLost(network) ?: return"),
         )
         assertTrue(
-            "a newer onAvailable must invalidate the delayed loss re-check",
-            callback.contains("systemVpnNetworkGeneration.get() != lossNetworkGeneration") &&
+            "any newer availability or loss must invalidate the delayed check",
+            callback.contains("trackedVpnNetworks.isCurrentGeneration(lossNetworkGeneration)") &&
                 callback.contains("return@postDelayed"),
         )
         assertTrue(
-            "each newly available VPN network must advance the generation",
-            source.contains("systemVpnNetworkGeneration.incrementAndGet()"),
+            "each available VPN network must be added to the identity ledger",
+            source.contains("trackedVpnNetworks.onAvailable(network)"),
         )
+    }
+
+    @Test
+    fun `overlapping VPN networks are each retired exactly once`() {
+        val networks = TrackedVpnNetworks<String>()
+
+        networks.onAvailable("vpn-A")
+        val secondGeneration = networks.onAvailable("vpn-B")
+        assertEquals("vpn-B", networks.latest())
+        assertTrue(networks.hasNetworks())
+
+        val retireSecond = networks.onLost("vpn-B")
+        assertTrue("the second network must retire", retireSecond != null)
+        assertEquals("vpn-A", networks.latest())
+        assertTrue("the first network is still live", networks.hasNetworks())
+        assertTrue(
+            "the second network's delayed check is still current until another callback",
+            networks.isCurrentGeneration(retireSecond!!),
+        )
+
+        val retireFirst = networks.onLost("vpn-A")
+        assertTrue("the first network must also retire", retireFirst != null)
+        assertFalse("no VPN network remains", networks.hasNetworks())
+        assertFalse(
+            "retiring the first network invalidates the second network's older delayed check",
+            networks.isCurrentGeneration(retireSecond),
+        )
+        assertTrue(networks.isCurrentGeneration(retireFirst!!))
+        assertEquals("duplicate loss must be ignored", null, networks.onLost("vpn-A"))
+        assertFalse(networks.isCurrentGeneration(secondGeneration))
     }
 
     @Test
