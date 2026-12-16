@@ -62,6 +62,10 @@ class TunnelLossIdentityTest {
             "fun detach()",
             "fun installTunnelLossHandler(handlerFactory: (Long) -> (() -> Unit)): Long",
             "fun clearTunnelLossHandler(lease: Long): Boolean",
+            "fun beginAttempt(protocol: AutoModeProtocol, onUp: (AutoModeProtocol) -> Unit)",
+            "fun endAttempt()",
+            "override fun onSoftEtherStateChanged(state: String, assignedIp: String)",
+            "override fun updateState(",
         )) {
             val index = source.indexOf(signature)
             assertTrue("missing watcher API: $signature", index >= 0)
@@ -71,6 +75,10 @@ class TunnelLossIdentityTest {
                 prefix.contains("@Synchronized"),
             )
         }
+        assertTrue(
+            "SSTP preference callbacks must share the attempt lifecycle monitor",
+            source.contains("synchronized(this@TunnelStateWatcher)"),
+        )
     }
 
     private fun sourceOf(relativePath: String): String {
