@@ -411,6 +411,9 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
      */
     @Volatile
     var onNativeBusy: (() -> Unit)? = null
+        @Synchronized set(value) {
+            field = value
+        }
 
     /**
      * AUTOCONNECT-AUDIT D-4: the armed attempt reached a terminal failure.
@@ -427,6 +430,9 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
      */
     @Volatile
     var onAttemptFailed: (() -> Unit)? = null
+        @Synchronized set(value) {
+            field = value
+        }
 
     @Synchronized
     override fun onSoftEtherStateChanged(state: String, assignedIp: String) {
