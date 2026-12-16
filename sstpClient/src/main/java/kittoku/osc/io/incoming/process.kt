@@ -92,10 +92,17 @@ internal fun <T> offerAuthFrameOrDispose(
     return false
 }
 
-private suspend fun IncomingManager.tryReadDataUnit(unit: DataUnit, buffer: ByteBuffer): Exception? {
+private suspend fun IncomingManager.tryReadDataUnit(
+    unit: DataUnit,
+    buffer: ByteBuffer,
+    clearOnFailure: () -> Unit = {}
+): Exception? {
     try {
         unit.read(buffer)
     } catch (e: Exception) { // need to save packet log
+        // A parser may have allocated payload arrays before discovering a
+        // malformed trailing field. Dispose those arrays before abandoning it.
+        runCatching(clearOnFailure)
         bridge.controlMailbox.send(
             ControlMessage(Where.INCOMING, Result.ERR_PARSING_FAILED)
         )
@@ -159,7 +166,7 @@ internal suspend fun IncomingManager.processLcpFrame(code: Byte, buffer: ByteBuf
             else -> throw NotImplementedError(code.toString())
         }
 
-        tryReadDataUnit(configureFrame, buffer)?.also {
+        tryReadDataUnit(configureFrame, buffer) { configureFrame.clearPayloadData() }?.also {
             return false
         }
 
@@ -181,7 +188,7 @@ internal suspend fun IncomingManager.processLcpFrame(code: Byte, buffer: ByteBuf
             else -> throw NotImplementedError(code.toString())
         }
 
-        tryReadDataUnit(frame, buffer)?.also {
+        tryReadDataUnit(frame, buffer) { frame.frame.clearPayloadData() }?.also {
             return false
         }
 
@@ -217,7 +224,7 @@ internal suspend fun IncomingManager.processPAPFrame(code: Byte, buffer: ByteBuf
         }
     }
 
-    tryReadDataUnit(frame, buffer)?.also {
+    tryReadDataUnit(frame, buffer) { frame.frame.clearSensitiveData() }?.also {
         return false
     }
 
@@ -242,7 +249,7 @@ internal suspend fun IncomingManager.processChapFrame(code: Byte, buffer: ByteBu
         }
     }
 
-    tryReadDataUnit(frame, buffer)?.also {
+    tryReadDataUnit(frame, buffer) { frame.frame.clearSensitiveData() }?.also {
         return false
     }
 
@@ -267,7 +274,7 @@ internal suspend fun IncomingManager.processEAPFrame(code: Byte, buffer: ByteBuf
         }
     }
 
-    tryReadDataUnit(frame, buffer)?.also {
+    tryReadDataUnit(frame, buffer) { frame.frame.clearSensitiveData() }?.also {
         return false
     }
 
@@ -292,7 +299,7 @@ internal suspend fun IncomingManager.processIpcpFrame(code: Byte, buffer: ByteBu
         }
     }
 
-    tryReadDataUnit(frame, buffer)?.also {
+    tryReadDataUnit(frame, buffer) { frame.frame.clearPayloadData() }?.also {
         return false
     }
 
@@ -317,7 +324,7 @@ internal suspend fun IncomingManager.processIpv6cpFrame(code: Byte, buffer: Byte
         }
     }
 
-    tryReadDataUnit(frame, buffer)?.also {
+    tryReadDataUnit(frame, buffer) { frame.frame.clearPayloadData() }?.also {
         return false
     }
 

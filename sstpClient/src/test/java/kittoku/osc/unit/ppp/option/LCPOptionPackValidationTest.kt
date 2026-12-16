@@ -56,6 +56,21 @@ class LCPOptionPackValidationTest {
     }
 
     @Test
+    fun clearsPreviouslyParsedSensitiveOptionWhenLaterOptionIsMalformed() {
+        val pack = LCPOptionPack(8)
+        val malformedTail = byteArrayOf(
+            3, 5, 0xC2.toByte(), 0x23, 0x81.toByte(),
+            99, 1, 0
+        )
+
+        assertThrows(ParsingDataUnitException::class.java) {
+            pack.read(ByteBuffer.wrap(malformedTail))
+        }
+
+        assertTrue(pack.authOption!!.holder.isEmpty())
+    }
+
+    @Test
     fun rejectsDuplicateKnownLcpOptions() {
         val duplicateMru = byteArrayOf(1, 4, 0x05, 0xDC.toByte(), 1, 4, 0x05, 0xDC.toByte())
         assertThrows(ParsingDataUnitException::class.java) {
