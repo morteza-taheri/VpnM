@@ -1099,21 +1099,39 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
 
     private void stopOldOpenVPNProcess(OpenVPNManagement management,
                                        Runnable mamanagmentThread) {
-        if (management != null) {
-            if (mamanagmentThread instanceof OpenVPNThread) {
-                ((OpenVPNThread) mamanagmentThread).setReplaceConnection();
-            }
-            if (management.stopVPN(true)) {
-                // an old was asked to exit, wait 1s
+        boolean interrupted = false;
+        try {
+            if (management != null) {
+                if (mamanagmentThread instanceof OpenVPNThread) {
+                    ((OpenVPNThread) mamanagmentThread).setReplaceConnection();
+                }
                 try {
-                    Thread.sleep(1000);
-                } catch (InterruptedException e) {
-                    //ignore
+                    if (management.stopVPN(true)) {
+                        // Give the old session a short graceful-exit window.
+                        Thread.sleep(1000);
+                    }
+                } catch (InterruptedException stopWaitInterrupted) {
+                    // Still force retirement below; restore the flag only after
+                    // process teardown so join() is not short-circuited.
+                    interrupted = true;
+                } catch (RuntimeException managementStopFailure) {
+                    // A broken management channel must not prevent replacement
+                    // from destroying the old native process and retiring it.
+                    VpnStatus.logException(
+                            "Could not request graceful shutdown of previous OpenVPN session",
+                            managementStopFailure);
                 }
             }
+        } finally {
+            try {
+                // Always retire the previous runner, including when management
+                // shutdown throws or the graceful wait is interrupted.
+                forceStopOpenVpnProcess();
+            } finally {
+                if (interrupted)
+                    Thread.currentThread().interrupt();
+            }
         }
-
-        forceStopOpenVpnProcess();
     }
 
     static boolean isManagementRunnerAvailable(boolean useOpenVPN3, OpenVPNManagement management) {
