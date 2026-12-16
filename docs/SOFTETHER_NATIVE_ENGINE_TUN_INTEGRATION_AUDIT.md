@@ -696,3 +696,29 @@ Still required before considering the native engine accepted:
 - DNS resolution and packet routing checks through the established tunnel, plus stop/reconnect and failure cleanup.
 
 The native engine remains isolated on `feature/softether-native-engine`; no production engine switch or merge to `main` has occurred.
+
+
+## 34. Existing-session underlay handover review — 2026-12-16
+
+The current network-change path was traced across `OfficialSoftEtherTestVpnService.updateSelectedNetwork()`, `OfficialSoftEtherAndroidSessionOwner.onSelectedPhysicalNetworkChanged()`, and `updateSelectedPhysicalNetwork()`.
+
+Observed behavior:
+- The Service updates its selected physical `Network` for subsequent socket callbacks.
+- The owner callback updates the network-scoped DNS backend.
+- It does not currently stop/recreate the native Cedar/Mayaqua Session, signal an explicit transport migration, or rebind sockets that were already protected and bound to the previous `Network`.
+- Android's `Network.bindSocket()` is applied when a socket is created/protected; changing the Service's selected `Network` does not retroactively move an established socket to a different network.
+
+Therefore the lock correction in section 33 prevents a stale selection race for **new socket callbacks**, but it does not establish continuity of an already-connected SoftEther transport across Wi-Fi/cellular handover. A native session may retain a transport associated with the old underlay until it fails or is explicitly restarted. No automatic reconnect policy is claimed.
+
+### Required handover acceptance
+
+Before production use, test at least:
+1. Start a real SoftEther session over Wi-Fi and verify bidirectional traffic.
+2. Remove Wi-Fi while cellular remains validated; record whether the existing transport survives or fails cleanly.
+3. Verify whether the owner detects transport loss and performs a bounded, cancellation-safe reconnect using the newly selected underlay.
+4. Repeat cellular-to-Wi-Fi and simultaneous validated-network scenarios.
+5. Confirm that DNS callbacks use the new underlay and that no old callback/context survives teardown.
+
+If the current Cedar/Mayaqua session cannot migrate safely, the implementation will need an explicit owner-level stop/join/recreate policy with a bounded retry strategy; it must not simply rebind an established descriptor or start a second native Session beside the first. This policy remains unimplemented pending physical-device evidence and lifecycle design review.
+
+No production integration or merge to `main` has occurred.
