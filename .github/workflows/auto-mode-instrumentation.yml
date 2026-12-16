@@ -116,7 +116,9 @@ jobs:
           adb shell settings put global animator_duration_scale 0
 
       - name: Run Auto Mode Android instrumentation tests
-        run: ./gradlew --no-daemon :app:connectedProDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=vn.unlimit.vpngate.automode.AutoModeMainLooperDispatchTest
+        run: |
+          chmod +x ./gradlew
+          ./gradlew --no-daemon :app:connectedProDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=vn.unlimit.vpngate.automode.AutoModeMainLooperDispatchTest
 
       - name: Upload instrumentation reports
         if: always()
