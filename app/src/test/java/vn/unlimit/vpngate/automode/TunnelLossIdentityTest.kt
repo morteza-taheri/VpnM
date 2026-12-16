@@ -79,6 +79,11 @@ class TunnelLossIdentityTest {
             "SSTP preference callbacks must share the attempt lifecycle monitor",
             source.contains("synchronized(this@TunnelStateWatcher)"),
         )
+        assertEquals(
+            "attempt callback publication must be serialized with callback delivery",
+            2,
+            Regex("@Synchronized set\\(value\\)").findAll(source).count(),
+        )
     }
 
     private fun sourceOf(relativePath: String): String {
