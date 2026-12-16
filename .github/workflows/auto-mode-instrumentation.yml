@@ -79,7 +79,13 @@ jobs:
             echo "::error::AVD creation did not complete within 120 seconds"
             exit 1
           fi
-          emulator -avd auto-mode-api30 -no-window -no-audio -no-boot-anim -no-snapshot -no-snapshot-load -wipe-data -no-metrics -gpu swiftshader_indirect -accel on -memory 4096 -cores 2 > emulator.log 2>&1 &
+          EMULATOR_BIN="$ANDROID_HOME/emulator/emulator"
+          if [[ ! -x "$EMULATOR_BIN" ]]; then
+            echo "::error::Android emulator binary is missing or not executable: $EMULATOR_BIN"
+            find "$ANDROID_HOME" -maxdepth 4 -type f -name emulator -print || true
+            exit 1
+          fi
+          "$EMULATOR_BIN" -avd auto-mode-api30 -no-window -no-audio -no-boot-anim -no-snapshot -no-snapshot-load -wipe-data -no-metrics -gpu swiftshader_indirect -accel on -memory 4096 -cores 2 > emulator.log 2>&1 &
           echo $! > emulator.pid
           if ! timeout 180s adb wait-for-device; then
             echo "::error::ADB did not detect the emulator within 180 seconds"
