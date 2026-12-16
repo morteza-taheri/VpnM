@@ -78,6 +78,7 @@ bool VLanAndroidSetTunFd(VLAN_ANDROID *v, int fd)
 {
 	char *buf;
 	UINT dropped = 0;
+	UINT interrupted = 0;
 	int flags, n;
 
 	if (v == NULL || fd < 0 || v->TunFd >= 0)
@@ -99,11 +100,18 @@ bool VLanAndroidSetTunFd(VLAN_ANDROID *v, int fd)
 		n = read(fd, buf, ANDROID_TUN_READ_BUF);
 		if (n > 0)
 		{
+			interrupted = 0;
 			dropped++;
 			continue;
 		}
 		if (n < 0 && errno == EINTR)
 		{
+			// Do not let a sustained signal storm pin native startup forever.
+			if (++interrupted > 16)
+			{
+				Free(buf);
+				return false;
+			}
 			continue;
 		}
 		if (n < 0 && (errno == EAGAIN || errno == EWOULDBLOCK))
