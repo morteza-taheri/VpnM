@@ -1,6 +1,8 @@
 package vn.unlimit.softether.engine.consumer
 
 import android.app.Activity
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import android.net.VpnService
 import android.os.Build
 import android.os.Bundle
@@ -16,6 +18,8 @@ import android.widget.TextView
 import org.softether.android.SeNative
 import vn.unlimit.softether.engine.OfficialSoftEtherTestVpnService
 import java.io.File
+import java.net.URL
+import javax.net.ssl.HttpsURLConnection
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
@@ -27,6 +31,8 @@ class MainActivity : Activity() {
     private lateinit var passwordField: EditText
     private lateinit var dnsField: EditText
     private lateinit var mtuField: EditText
+    private lateinit var trafficProbeUrlField: EditText
+    private lateinit var trafficProbeButton: Button
     private var pendingVpnStart: android.content.Intent? = null
 
     private fun recordStage(message: String) {
@@ -169,6 +175,56 @@ class MainActivity : Activity() {
             .onFailure { status.text = "Could not request VPN stop: ${it.message}" }
     }
 
+    /**
+     * A successful HTTPS response while Android reports the VPN as its active
+     * network is an end-to-end bidirectional packet check for this test TUN.
+     * The endpoint is configurable because the VPN hub must provide egress to it.
+     */
+    private fun runTunnelTrafficProbe() {
+        val endpoint = runCatching { URL(trafficProbeUrlField.text.toString().trim()) }.getOrNull()
+        if (endpoint == null || endpoint.protocol != "https" || endpoint.host.isBlank()) {
+            status.text = "Enter a valid HTTPS endpoint reachable through the VPN."
+            return
+        }
+        trafficProbeButton.isEnabled = false
+        status.text = "Checking VPN default route and HTTPS round trip…"
+        Thread({
+            val result = runCatching {
+                val connectivity = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+                val active = connectivity.activeNetwork
+                    ?: error("Android has no active default network")
+                val capabilities = connectivity.getNetworkCapabilities(active)
+                    ?: error("Android could not read active-network capabilities")
+                check(capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)) {
+                    "The active default network is not a VPN"
+                }
+                val connection = endpoint.openConnection() as? HttpsURLConnection
+                    ?: error("HTTPS connection could not be created")
+                try {
+                    connection.connectTimeout = 10_000
+                    connection.readTimeout = 15_000
+                    connection.requestMethod = "GET"
+                    connection.instanceFollowRedirects = false
+                    val code = connection.responseCode
+                    check(code in 200..299) { "HTTPS endpoint returned HTTP $code" }
+                    val body = connection.inputStream.bufferedReader().use { it.readText().take(4096) }
+                    check(body.isNotBlank()) { "HTTPS endpoint returned an empty response" }
+                    "PASS: active Android network is VPN; HTTPS returned HTTP $code with ${body.length} response characters. Bidirectional traffic crossed the test VPN route."
+                } finally {
+                    connection.disconnect()
+                }
+            }.fold(
+                onSuccess = { it },
+                onFailure = { "FAIL: ${it.javaClass.simpleName}: ${it.message ?: "no details"}" }
+            )
+            Log.i(TAG, "Tunnel traffic probe: $result")
+            runOnUiThread {
+                status.text = result
+                trafficProbeButton.isEnabled = true
+            }
+        }, "softether-tun-traffic-probe").start()
+    }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
 
@@ -210,11 +266,23 @@ class MainActivity : Activity() {
         passwordField = addField(form, "Password", "Test account password", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         dnsField = addField(form, "Optional tunnel DNS IPv4", "Leave blank to omit", InputType.TYPE_CLASS_TEXT)
         mtuField = addField(form, "TUN MTU", "1400", InputType.TYPE_CLASS_NUMBER, "1400")
+        trafficProbeUrlField = addField(
+            form,
+            "HTTPS endpoint for bidirectional VPN test",
+            "https://1.1.1.1/cdn-cgi/trace",
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI,
+            "https://1.1.1.1/cdn-cgi/trace"
+        )
 
         form.addView(Button(this).apply {
             text = "Request VPN permission and start test tunnel"
             setOnClickListener { requestVpnPermissionAndStart() }
         })
+        trafficProbeButton = Button(this).apply {
+            text = "Test bidirectional traffic through VPN"
+            setOnClickListener { runTunnelTrafficProbe() }
+        }
+        form.addView(trafficProbeButton)
         form.addView(Button(this).apply {
             text = "Stop test tunnel"
             setOnClickListener { requestVpnStop() }
