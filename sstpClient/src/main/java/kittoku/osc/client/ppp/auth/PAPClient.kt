@@ -88,17 +88,14 @@ internal class PAPClient(private val bridge: SharedBridge) {
     }
 
     internal fun cancel() {
-        val job = jobAuth
-        if (job == null) {
-            clearQueuedFrames()
-            mailbox.cancel()
-        } else {
-            // The receiver may still own one frame. Drain only after it has stopped.
-            job.invokeOnCompletion {
-                clearQueuedFrames()
-                mailbox.cancel()
-            }
-            job.cancel()
-        }
+        jobAuth?.cancel()
+        mailbox.close()
+    }
+
+    /** The receiver may own a frame until its job completes; drain only after joining it. */
+    internal suspend fun joinAndCleanup() {
+        jobAuth?.join()
+        clearQueuedFrames()
+        mailbox.cancel()
     }
 }
