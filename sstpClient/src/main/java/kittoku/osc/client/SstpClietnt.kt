@@ -210,6 +210,7 @@ internal class SstpClient(val bridge: SharedBridge) {
                         ControlMessage(Where.SSTP_REQUEST, Result.ERR_UNEXPECTED_MESSAGE)
                     )
                 }
+                }
             } finally {
                 received.clearPayloadData()
             }

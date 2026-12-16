@@ -1418,3 +1418,8 @@ A focused ownership review found that parsed SSTP control packets could retain a
 ### Scope and validation boundary
 
 This disposes only arrays owned by parsed packet/attribute objects. It does not erase copies held by TLS providers, JVM internals, socket/kernel buffers, or immutable strings. Malformed parse paths and failure to enqueue are still reviewed separately; this change does not claim those paths are covered. CI on the updated branch head is required. No physical Android test or real SSTP server interoperability test is claimed, and no merge to main or production SoftEther engine change was made.
+
+
+### Stage-41 focused disposal tests
+
+Added `SstpControlPacketCleanupTest` to verify Nonce cleanup on Call-Connect-Ack, all three Crypto Binding arrays on Call-Connected, Status-Info and trailing NAK payload disposal, and optional Status-Info disposal on terminate packets. The Call-Connect-Ack test models the post-copy ownership boundary: the packet's Nonce is cleared only after the request worker has copied it into the session bridge.
