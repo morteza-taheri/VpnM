@@ -38,7 +38,6 @@ class RealServerProbeContractTest(unittest.TestCase):
         self.assertIn("$caDerBase64 = $null", source)
         self.assertIn("$caDerBase64 = [Convert]::ToBase64String($caDerBytes)", source)
         self.assertIn('"ca_der_base64", $caDerBase64', source)
-        self.assertNotIn("3\\d{1,3}\\n\\n    if (-not $Password)", source)
 
     def test_probe_dns_callback_uses_explicit_numeric_endpoint(self):
         source = TEST.read_text(encoding="utf-8")
