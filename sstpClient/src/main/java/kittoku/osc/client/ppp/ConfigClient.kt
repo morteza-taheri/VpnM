@@ -236,6 +236,12 @@ internal abstract class ConfigClient<T: Frame>(private val where: Where, protect
     /** Wait until the negotiation worker has fully stopped before teardown releases shared terminals. */
     internal suspend fun joinAndCleanup() {
         jobNegotiation?.join()
+        while (true) {
+            val queued = mailbox.tryReceive().getOrNull() ?: break
+            queued.clearPayloadData()
+        }
+        outstandingRequestOptions.fill(0)
+        outstandingRequestOptions = ByteArray(0)
         mailbox.cancel()
     }
 }
