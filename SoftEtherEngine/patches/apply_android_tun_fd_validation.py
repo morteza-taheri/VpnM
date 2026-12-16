@@ -127,10 +127,44 @@ bool VLanAndroidSetTunFd(VLAN_ANDROID *v, int fd)
 	{
 		Debug("VLanAndroidSetTunFd(): dropped %u stale TUN packet(s)\\n", dropped);
 	}
-	v->TunFd = fd;
+	__atomic_store_n(&v->TunFd, fd, __ATOMIC_RELEASE);
 	return true;
 }"""
-    return once(source, old, new, "VLanAndroidSetTunFd implementation")
+    source = once(source, old, new, "VLanAndroidSetTunFd implementation")
+    return patch_packet_pump(source)
+
+
+
+def patch_packet_pump(source: str) -> str:
+    anchor = """\t\t\tint i;
+
+\t\t\tif (v->Halt || s->Halt || s->ForceStopFlag)
+\t\t\t{
+\t\t\t\tbreak;
+\t\t\t}
+
+\t\t\t// L3 event processing (ARP, DHCP renew, IPv6 ND/RA, received queues)"""
+    replacement = """\t\t\tint i;
+\t\t\tint tun_fd;
+
+\t\t\tif (v->Halt || s->Halt || s->ForceStopFlag)
+\t\t\t{
+\t\t\t\tbreak;
+\t\t\t}
+
+\t\t\t// TunFd is published by JNI after this worker has started. Use an
+\t\t\t// acquire load so descriptor publication is race-free and visible here.
+\t\t\ttun_fd = __atomic_load_n(&v->TunFd, __ATOMIC_ACQUIRE);
+
+\t\t\t// L3 event processing (ARP, DHCP renew, IPv6 ND/RA, received queues)"""
+    source = once(source, anchor, replacement, "atomic TUN fd snapshot in packet pump")
+    source = once(source, "if (v->TunFd < 0)", "if (tun_fd < 0)", "packet-pump TUN availability")
+    source = once(source, "pfd.fd = v->TunFd;", "pfd.fd = tun_fd;", "packet-pump poll fd")
+    source = once(source, "i = read(v->TunFd, tun_buf, ANDROID_TUN_READ_BUF);",
+                  "i = read(tun_fd, tun_buf, ANDROID_TUN_READ_BUF);", "packet-pump TUN read")
+    source = once(source, "i = write(v->TunFd, ((UCHAR *)pending->Buf) + pending_ofs,",
+                  "i = write(tun_fd, ((UCHAR *)pending->Buf) + pending_ofs,", "packet-pump TUN write")
+    return source
 
 
 def patch_disconnect(source: str) -> str:
