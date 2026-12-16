@@ -100,10 +100,14 @@ internal abstract class ChapClient(protected val bridge: SharedBridge) {
 
     protected suspend fun sendResponse(response: ChapResponse) {
         val bytes = response.toByteBuffer().array()
+        val transportBytes = bytes.copyOf()
         try {
             responseCache.storeResponse(bytes)
-            bridge.sslTerminal!!.send(ByteBuffer.wrap(bytes.copyOf()))
+            bridge.sslTerminal!!.send(ByteBuffer.wrap(transportBytes))
         } finally {
+            // The TLS send consumes the buffer before returning; erase both
+            // the serialization array and the distinct transport copy.
+            transportBytes.fill(0)
             bytes.fill(0)
             response.clearSensitiveData()
         }
