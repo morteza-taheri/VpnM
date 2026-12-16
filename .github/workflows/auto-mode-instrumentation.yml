@@ -75,14 +75,27 @@ jobs:
             exit 1
           fi
           sudo chmod 666 /dev/kvm || true
-          if ! timeout 120s bash -o pipefail -c 'echo "no" | avdmanager create avd --force --name auto-mode-api30 --package "system-images;android-30;google_apis;x86_64" --device "pixel_2"'; then
-            echo "::error::AVD creation did not complete within 120 seconds"
+          export ANDROID_AVD_HOME="$HOME/.android/avd"
+          mkdir -p "$ANDROID_AVD_HOME"
+          AVDMANAGER_BIN="$ANDROID_HOME/cmdline-tools/latest/bin/avdmanager"
+          EMULATOR_BIN="$ANDROID_HOME/emulator/emulator"
+          if [[ ! -x "$AVDMANAGER_BIN" ]]; then
+            AVDMANAGER_BIN=$(find "$ANDROID_HOME/cmdline-tools" -type f -name avdmanager -perm -u+x | sort | tail -n 1)
+          fi
+          if [[ ! -x "$AVDMANAGER_BIN" || ! -x "$EMULATOR_BIN" ]]; then
+            echo "::error::Android AVD manager or emulator binary is unavailable"
+            find "$ANDROID_HOME" -maxdepth 5 -type f \( -name avdmanager -o -name emulator \) -print || true
             exit 1
           fi
-          EMULATOR_BIN="$ANDROID_HOME/emulator/emulator"
-          if [[ ! -x "$EMULATOR_BIN" ]]; then
-            echo "::error::Android emulator binary is missing or not executable: $EMULATOR_BIN"
-            find "$ANDROID_HOME" -maxdepth 4 -type f -name emulator -print || true
+          if ! timeout 120s bash -o pipefail -c 'printf "no\\n" | "$1" create avd --force --name auto-mode-api30 --package "system-images;android-30;google_apis;x86_64" --device "pixel_2"' _ "$AVDMANAGER_BIN"; then
+            echo "::error::AVD creation did not complete within 120 seconds"
+            "$AVDMANAGER_BIN" list avd || true
+            exit 1
+          fi
+          if [[ ! -f "$ANDROID_AVD_HOME/auto-mode-api30.ini" ]]; then
+            echo "::error::AVD manager did not create the expected AVD descriptor"
+            "$AVDMANAGER_BIN" list avd || true
+            find "$HOME/.android" -maxdepth 4 -type f -name '*.ini' -print || true
             exit 1
           fi
           "$EMULATOR_BIN" -avd auto-mode-api30 -no-window -no-audio -no-boot-anim -no-snapshot -no-snapshot-load -wipe-data -no-metrics -gpu swiftshader_indirect -accel on -memory 4096 -cores 2 > emulator.log 2>&1 &
