@@ -897,51 +897,51 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             return;
         }
 
-        // Start a new session by creating a new thread.
+        // Prepare the management and process runners locally first. Do not
+        // publish/start the management reader until it is atomically paired with
+        // the service session under mProcessLock.
         boolean useOpenVPN3 = VpnProfile.doUseOpenVPN3(this);
-
-        // Open the Management Interface
+        OpenVPNManagement newManagement;
+        Thread socketManagerThread = null;
         if (!useOpenVPN3) {
-            // start a Thread that handles incoming messages of the management socket
             OpenVpnManagementThread ovpnManagementThread = new OpenVpnManagementThread(mProfile, this);
-            if (ovpnManagementThread.openManagementInterface(this)) {
-                Thread mSocketManagerThread = new Thread(ovpnManagementThread, "OpenVPNManagementThread");
-                mSocketManagerThread.start();
-                mManagement = ovpnManagementThread;
-                VpnStatus.logInfo("started Socket Thread");
-            } else {
+            if (!ovpnManagementThread.openManagementInterface(this)) {
                 endVpnService();
                 return;
             }
+            newManagement = ovpnManagementThread;
+            socketManagerThread = new Thread(ovpnManagementThread, "OpenVPNManagementThread");
+        } else {
+            newManagement = instantiateOpenVPN3Core();
         }
 
-        Runnable processThread;
-        if (useOpenVPN3) {
-            OpenVPNManagement mOpenVPN3 = instantiateOpenVPN3Core();
-            processThread = (Runnable) mOpenVPN3;
-            mManagement = mOpenVPN3;
-        } else {
-            processThread = new OpenVPNThread(this, argv, nativeLibraryDirectory, tmpDir);
-        }
+        Runnable processThread = useOpenVPN3
+                ? (Runnable) newManagement
+                : new OpenVPNThread(this, argv, nativeLibraryDirectory, tmpDir);
 
         boolean processStarted = false;
         synchronized (mProcessLock) {
-            // onDestroy() publishes revocation under this same lock. Either the
-            // runner is fully published before teardown snapshots it, or this
-            // start is rejected and its management listener is closed below.
+            // onDestroy() publishes revocation under this same lock. If teardown
+            // wins, this session remains local and is explicitly retired below.
+            // If startup wins, management ownership and both runner references
+            // become visible before teardown can snapshot the active session.
             if (!mVpnPermissionRevoked) {
-                // Keep the Runnable identity paired with its executing Thread.
-                // Completion rejects stale sessions using this exact identity.
+                mManagement = newManagement;
                 mOpenVPNThread = processThread;
                 mProcessThread = new Thread(processThread, "OpenVPNProcessThread");
+                // Start the accept thread only after publishing its owner. Start
+                // it before the child so the native process cannot outrun accept().
+                if (socketManagerThread != null) {
+                    socketManagerThread.start();
+                    VpnStatus.logInfo("started Socket Thread");
+                }
                 mProcessThread.start();
                 processStarted = true;
             }
         }
         if (!processStarted) {
-            OpenVPNManagement rejectedManagement = mManagement;
-            if (rejectedManagement != null)
-                rejectedManagement.stopVPN(false);
+            if (newManagement != null)
+                newManagement.stopVPN(false);
             endVpnService();
             return;
         }
