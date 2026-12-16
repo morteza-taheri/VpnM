@@ -6,3 +6,7 @@ internal fun shouldRecoverSstpAfterNetworkChange(
     wasConnected: Boolean,
     recoveryAlreadyPending: Boolean,
 ): Boolean = matchesSelectedNetwork && wasConnected && !recoveryAlreadyPending
+
+/** Rejects a delayed Android network callback after the owning SSTP session changed. */
+internal fun isCurrentSstpNetworkEvent(callbackGeneration: Int, currentGeneration: Int): Boolean =
+    callbackGeneration == currentGeneration
