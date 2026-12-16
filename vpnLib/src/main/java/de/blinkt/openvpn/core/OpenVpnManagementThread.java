@@ -1012,9 +1012,20 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
 
             return false;
         }
-        ParcelFileDescriptor pfd = mOpenVPNService.openTun();
+        final ParcelFileDescriptor pfd;
+        // Serialize the potentially interface-creating establish() call with
+        // stopOpenVPN()'s shutdown publication. If stop wins this lock, no new
+        // TUN interface is established for the retired management session.
+        synchronized (mSocketLifecycleLock) {
+            if (mShuttingDown)
+                return false;
+            pfd = mOpenVPNService.openTun();
+        }
 
-        String cmd = String.format("needok '%s' %s\n", needed, "ok");
+        // Shutdown may win immediately after establish() returns. In that case
+        // sendCommandWithFd() observes mShuttingDown and closes this local PFD
+        // without queuing or transmitting it.
+        String cmd = String.format("needok '%s' %s\\n", needed, "ok");
         return sendCommandWithFd(cmd, pfd);
     }
 

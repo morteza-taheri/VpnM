@@ -147,3 +147,12 @@ Reference contracts reviewed:
 - Android `LocalSocket` API: https://developer.android.com/reference/android/net/LocalSocket
 - Android framework `LocalSocketImpl` read/descriptor hand-off: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/java/android/net/LocalSocketImpl.java
 - Android JNI receive implementation: https://android.googlesource.com/platform/frameworks/base/+/refs/heads/main/core/jni/android_net_LocalSocketImpl.cpp
+
+
+### Additional finding: OPENTUN could establish after shutdown publication
+
+The management reader previously called `OpenVPNService.openTun()` before entering the synchronized TUN descriptor hand-off. That meant `VpnService.Builder.establish()` could begin after the management session had already published shutdown. The later hand-off correctly rejected the descriptor and closed its local `ParcelFileDescriptor`, but it was preferable to prevent a new interface establishment from starting for a retired session.
+
+The `sendTunFD()` path now takes the same `mSocketLifecycleLock` used by `stopOpenVPN()`, checks `mShuttingDown`, and performs `openTun()` while holding that lock. If shutdown wins first, no establish call is made. If TUN establishment wins first, shutdown can publish only after it returns; the subsequent descriptor hand-off checks shutdown again and closes the local PFD without queueing it. This creates an explicit two-stage boundary: serialize interface establishment with shutdown publication, then serialize descriptor transmission with shutdown publication/management writes.
+
+This is a source-level lifecycle correction. CI can verify compilation and existing tests, but only Android instrumentation/device execution can confirm the platform interface and descriptor teardown behavior under real scheduling. No claim is made that the Android kernel has been runtime-tested by this change.
