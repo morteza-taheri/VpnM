@@ -81,7 +81,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
                     stopSelf(startId)
                     return START_NOT_STICKY
                 }
-                startForegroundCompat()
+                startForegroundCompat(intent.getStringExtra(EXTRA_TLS_MODE) ?: TLS_MODE_STANDARD)
                 io.execute { startTunnel(intent, startId) }
                 return START_NOT_STICKY
             }
@@ -110,7 +110,12 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         val port = intent.getIntExtra(EXTRA_PORT, DEFAULT_PORT)
         val dns = intent.getStringExtra(EXTRA_DNS_IPV4)?.trim().orEmpty()
         val mtu = intent.getIntExtra(EXTRA_MTU, DEFAULT_MTU)
-        if (host.isBlank() || hub.isBlank() || username.isBlank() || password.isEmpty() ||
+        val tlsMode = intent.getStringExtra(EXTRA_TLS_MODE) ?: TLS_MODE_STANDARD
+        val insecureConfirmed = intent.getBooleanExtra(EXTRA_INSECURE_CONFIRMED, false)
+        if (tlsMode !in setOf(TLS_MODE_STANDARD, TLS_MODE_CUSTOM_CA, TLS_MODE_INSECURE) ||
+            (tlsMode == TLS_MODE_INSECURE && !insecureConfirmed) ||
+            (tlsMode == TLS_MODE_CUSTOM_CA && !File(filesDir, CUSTOM_CA_FILE).isFile) ||
+            host.isBlank() || hub.isBlank() || username.isBlank() || password.isEmpty() ||
             port !in 1..65535 || mtu !in 576..9000
         ) {
             serviceStatus = "INVALID_CONFIGURATION"
@@ -119,7 +124,13 @@ class OfficialSoftEtherTestVpnService : VpnService() {
             return
         }
 
-        serviceStatus = "WAITING_FOR_PHYSICAL_NETWORK"
+        serviceStatus = when (tlsMode) {
+            TLS_MODE_STANDARD -> "TLS_STANDARD_VALIDATION"
+            TLS_MODE_CUSTOM_CA -> "TLS_CUSTOM_CA_VALIDATION"
+            TLS_MODE_INSECURE -> "TLS_INSECURE_VALIDATION_DISABLED"
+            else -> "TLS_INVALID_MODE"
+        }
+        Log.i(TAG, "TLS policy selected: $tlsMode")
         try {
             registerPhysicalNetworkCallback()
             if (selectedNetwork.get() == null &&
@@ -141,8 +152,24 @@ class OfficialSoftEtherTestVpnService : VpnService() {
                         hubName = hub,
                         username = username,
                         password = password,
-                        checkServerCert = true
-                    )
+                        checkServerCert = tlsMode != TLS_MODE_INSECURE
+                    ).also {
+                        if (tlsMode == TLS_MODE_CUSTOM_CA) {
+                            val caFile = File(filesDir, CUSTOM_CA_FILE)
+                            val caDer = caFile.readBytes()
+                            require(caDer.isNotEmpty() && caDer.size <= MAX_CA_CERT_BYTES) {
+                                "Custom CA certificate must be between 1 byte and $MAX_CA_CERT_BYTES bytes"
+                            }
+                            try {
+                                check(org.softether.android.SeNative.nativeAddCaCert(caDer) == 1) {
+                                    "Official Cedar runtime rejected the selected CA certificate"
+                                }
+                            } finally {
+                                caDer.fill(0)
+                            }
+                            Log.i(TAG, "TLS_CUSTOM_CA_INSTALLED file=${caFile.name}")
+                        }
+                    }
                 },
                 useIpv4 = true,
                 useIpv6 = false
@@ -208,8 +235,13 @@ class OfficialSoftEtherTestVpnService : VpnService() {
             if (!sessionOwner.attachOwnedTunFd()) {
                 throw IllegalStateException("Native VLanAndroid rejected the service-owned TUN fd")
             }
-            serviceStatus = "RUNNING"
-            Log.i(TAG, "Official SoftEther test VPN is running; session=$sessionId fd=${descriptor.fd}")
+            serviceStatus = if (tlsMode == TLS_MODE_INSECURE) {
+                "RUNNING_TLS_VALIDATION_DISABLED_UNSAFE"
+            } else {
+                "RUNNING_TLS_VALIDATION_ENABLED"
+            }
+            startForegroundCompat(tlsMode)
+            Log.i(TAG, "Official SoftEther test VPN is running; session=$sessionId fd=${descriptor.fd} tlsMode=$tlsMode")
         } catch (failure: Throwable) {
             Log.e(TAG, "Official SoftEther test VPN start failed", failure)
             serviceStatus = "START_FAILED: ${failure.javaClass.simpleName}: ${failure.message.orEmpty()}"
@@ -335,7 +367,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         }
     }
 
-    private fun startForegroundCompat() {
+    private fun startForegroundCompat(tlsMode: String = TLS_MODE_STANDARD) {
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             manager.createNotificationChannel(
@@ -348,9 +380,14 @@ class OfficialSoftEtherTestVpnService : VpnService() {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
+        val tlsLabel = when (tlsMode) {
+            TLS_MODE_INSECURE -> "WARNING: TLS certificate validation DISABLED"
+            TLS_MODE_CUSTOM_CA -> "TLS validation enabled (additional trusted CA)"
+            else -> "TLS certificate validation enabled"
+        }
         val notification = builder.setSmallIcon(android.R.drawable.stat_sys_warning)
             .setContentTitle("SoftEther native test VPN")
-            .setContentText("Starting isolated VPN test")
+            .setContentText(tlsLabel)
             .setOngoing(true)
             .build()
         if (Build.VERSION.SDK_INT >= 34) {
@@ -414,6 +451,13 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         const val EXTRA_PASSWORD = "password"
         const val EXTRA_DNS_IPV4 = "dns_ipv4"
         const val EXTRA_MTU = "mtu"
+        const val EXTRA_TLS_MODE = "tls_mode"
+        const val EXTRA_INSECURE_CONFIRMED = "tls_insecure_confirmed"
+        const val TLS_MODE_STANDARD = "STANDARD"
+        const val TLS_MODE_CUSTOM_CA = "CUSTOM_CA"
+        const val TLS_MODE_INSECURE = "INSECURE"
+        const val CUSTOM_CA_FILE = "softether-custom-ca.der"
+        private const val MAX_CA_CERT_BYTES = 1_048_576
         private const val DEFAULT_PORT = 443
         private const val DEFAULT_MTU = 1400
         private const val NETWORK_WAIT_SECONDS = 15L
