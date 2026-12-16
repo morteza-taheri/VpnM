@@ -27,6 +27,7 @@ class AutoModeEngineDedupeTest {
         l2tp: Boolean = false,
         hasConfig: Boolean = false,
         ovpnUdp: Int = 0,
+        sstpPort: Int = if (sstp) 443 else 0,
     ) = AutoModeCandidate(
         hostname = host,
         ip = ip,
@@ -42,6 +43,7 @@ class AutoModeEngineDedupeTest {
         openVpnUdpPort = ovpnUdp,
         l2tpSupported = l2tp,
         sstpSupported = sstp,
+        sstpConnectPort = sstpPort,
         openVpnConfigAvailable = hasConfig,
     )
 
@@ -169,6 +171,7 @@ class AutoModeEngineDedupeTest {
         val unusableProfile = candidate(
             "profile-only.example",
             "203.0.113.50",
+            seTcp = 0,
             hasConfig = true,
         ).copy(openVpnTcpPort = 0, openVpnUdpPort = 0)
         val dialableSoftEther = candidate(
@@ -197,6 +200,7 @@ class AutoModeEngineDedupeTest {
             seUdp = 500,
             seUdpSupported = true,
             sstp = true,
+            sstpPort = 0,
             l2tp = true,
         ).copy(seTcpPort = 0)
         val trulyDialable = candidate(
