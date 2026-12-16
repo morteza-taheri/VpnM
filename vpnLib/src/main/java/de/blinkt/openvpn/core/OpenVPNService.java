@@ -965,7 +965,9 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             }
         }
 
-        final OpenVPNManagement newManagement = mManagement;
+        // Reuse the locally owned management instance published above. It is
+        // intentionally not re-read from the mutable service field here: teardown
+        // may already have detached that field while this registration is queued.
         final DeviceStateReceiver newDeviceStateReceiver = new DeviceStateReceiver(newManagement);
 
         guiHandler.post(() -> {
