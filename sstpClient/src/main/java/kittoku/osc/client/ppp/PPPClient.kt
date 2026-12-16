@@ -98,6 +98,10 @@ internal class PPPClient(val bridge: SharedBridge) {
     /** Join after terminal closure has unblocked any in-flight TLS write. */
     internal suspend fun joinAndCleanup() {
         jobControl?.join()
+        while (true) {
+            val queued = mailbox.tryReceive().getOrNull() ?: break
+            queued.clearPayloadData()
+        }
         mailbox.cancel()
     }
 }
