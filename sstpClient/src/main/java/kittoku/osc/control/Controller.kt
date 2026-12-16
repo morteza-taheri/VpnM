@@ -455,6 +455,8 @@ internal class Controller(
                     incomingManager?.cancelAndJoin()
 
                     // Request cancellation for every client before releasing shared I/O.
+                    // Do not join a client yet: its synchronous TLS/TUN operation may
+                    // need descriptor closure below before the coroutine can complete.
                     // OutgoingManager closes TLS/TUN to unblock any synchronous I/O
                     // still in progress; only then is it safe to join all client workers.
                     cancelClients()
