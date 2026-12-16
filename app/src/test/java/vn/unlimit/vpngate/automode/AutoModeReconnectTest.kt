@@ -382,7 +382,12 @@ class AutoModeReconnectTest {
         val originalTunnelGeneration = controller.tunnelGenerationForTests()
 
         // First loss is valid and causes a reconnect inside the SAME session.
+        // The controller may still expose the old Connected state immediately
+        // after scheduling recovery, so wait for the second dial before waiting
+        // for the replacement tunnel to become Connected.
+        val originalDial = adapter.connects.last()
         controller.onUnexpectedDisconnectForTests(originalEpoch, originalTunnelGeneration)
+        awaitDialCount(originalDial.first!!, originalDial.second, 2)
         controller.awaitConnected()
         val replacementGeneration = controller.tunnelGenerationForTests()
         assertTrue("a successful reconnect must receive a new tunnel identity", replacementGeneration > originalTunnelGeneration)
