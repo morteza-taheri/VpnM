@@ -86,6 +86,9 @@ jobs:
       - name: Test Kotlin native prepare order, smoke button and TLS contracts
         working-directory: vpnm
         run: python3 SoftEtherEngine/tests/test_kotlin_native_prepare_and_smoke_order.py
+      - name: Test real-server probe TLS and injected DNS contract
+        working-directory: vpnm
+        run: python3 SoftEtherEngine/tests/test_real_server_probe_contract.py
 
       - name: Checkout pinned official SoftEther source
         uses: actions/checkout@v7
