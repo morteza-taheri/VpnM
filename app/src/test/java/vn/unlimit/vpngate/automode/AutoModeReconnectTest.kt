@@ -370,6 +370,44 @@ class AutoModeReconnectTest {
     }
 
     // ------------------------------------------------------------------
+    // T3e — A callback from a replaced tunnel cannot claim the replacement
+    //       tunnel's loss merely because both belong to the same Auto Mode run.
+    // ------------------------------------------------------------------
+    @Test
+    fun lateLossFromPreviousTunnelCannotDisconnectReplacementTunnel() = runBlocking {
+        val controller = controller(servers = listOf(candidate("alpha"), candidate("beta")))
+        controller.start()
+        controller.awaitConnected()
+        val originalEpoch = controller.sessionEpochForTests()
+        val originalTunnelGeneration = controller.tunnelGenerationForTests()
+
+        // First loss is valid and causes a reconnect inside the SAME session.
+        controller.onUnexpectedDisconnectForTests(originalEpoch, originalTunnelGeneration)
+        controller.awaitConnected()
+        val replacementGeneration = controller.tunnelGenerationForTests()
+        assertTrue("a successful reconnect must receive a new tunnel identity", replacementGeneration > originalTunnelGeneration)
+        val dialsAfterReplacement = adapter.connects.size
+
+        // Simulate a delayed terminal callback from the old service/tunnel.
+        controller.onUnexpectedDisconnectForTests(originalEpoch, originalTunnelGeneration)
+        delay(350)
+
+        assertTrue(
+            "the replacement tunnel must remain Connected",
+            controller.state.value is AutoModeState.Connected,
+        )
+        assertEquals(
+            "a stale callback must not trigger another reconnect",
+            dialsAfterReplacement,
+            adapter.connects.size,
+        )
+        assertTrue(
+            "the old tunnel callback should be rejected explicitly",
+            adapter.logs.any { it.contains("replaced tunnel") },
+        )
+    }
+
+    // ------------------------------------------------------------------
     // T4 — Bounded recovery: after the configured number of consecutive
     //      losses Auto Mode PAUSES and then resumes. It must not enter a
     //      terminal Error state (the old ERROR_RECONNECT_LIMIT defect).
