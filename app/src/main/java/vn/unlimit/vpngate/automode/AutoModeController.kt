@@ -1412,7 +1412,7 @@ enum class AttemptOutcome {
      * (see [TunnelLivenessProbe]): the watchdog fires when no such round trip
      * has completed for a while, which is the case the passive checks miss.
      */
-    private fun startConnectedWatcher(protocol: AutoModeProtocol) {
+    private fun startConnectedWatcher(protocol: AutoModeProtocol, tunnelGeneration: Long) {
         connectedWatcher?.cancel()
         // A new tunnel invalidates the previous probe entirely.
         stopLivenessProbe()
@@ -1420,16 +1420,24 @@ enum class AttemptOutcome {
         // this tunnel. A callback already queued when the user presses Stop
         // must not capture the *new* epoch and schedule a fresh reconnect.
         val watcherEpoch = sessionEpoch.get()
+        // Capture the exact tunnel owner, not only the wider Auto Mode session.
+        // Reconnects intentionally retain sessionEpoch, so epoch alone cannot
+        // distinguish a delayed callback from the tunnel that just got replaced.
+        val watchedCandidate = connectedCandidate
         TunnelStateWatcher.onTunnelLost = {
-            if (_state.value is AutoModeState.Connected && sessionEpoch.get() == watcherEpoch) {
+            if (_state.value is AutoModeState.Connected &&
+                sessionEpoch.get() == watcherEpoch &&
+                connectedTunnelGeneration.get() == tunnelGeneration
+            ) {
                 // A-4 (path A): an OS-level revocation is an event, so this is
                 // the fastest detector — but it is the only one that must not
                 // assume it runs inside the watcher coroutine.
                 reportArmedTunnelLoss(
                     "[AUTO] Tunnel disconnected externally / revoked by system",
-                    connectedCandidate,
+                    watchedCandidate,
                     HistoryFailureReason.LOST_EXTERNAL,
                     expectedEpoch = watcherEpoch,
+                    expectedTunnelGeneration = tunnelGeneration,
                 )
             }
         }
@@ -1455,9 +1463,10 @@ enum class AttemptOutcome {
                     // volunteers a loss.
                     reportArmedTunnelLoss(
                         "[AUTO] GlobalVpnTracker confirmed disconnected",
-                        connectedCandidate,
+                        watchedCandidate,
                         HistoryFailureReason.LOST_PASSIVE,
                         expectedEpoch = watcherEpoch,
+                        expectedTunnelGeneration = tunnelGeneration,
                     )
                     break
                 }
@@ -1484,9 +1493,10 @@ enum class AttemptOutcome {
                             "[AUTO] No proof of life for " +
                                 "${TunnelLivenessWatchdog.DEFAULT_SILENCE_TIMEOUT_MS}ms; " +
                                 "tunnel considered lost",
-                            connectedCandidate,
+                            watchedCandidate,
                             HistoryFailureReason.LOST_SILENT,
                             expectedEpoch = watcherEpoch,
+                            expectedTunnelGeneration = tunnelGeneration,
                         )
                         break
                     }
@@ -1707,6 +1717,7 @@ enum class AttemptOutcome {
         dropped: AutoModeCandidate?,
         lossReason: String = HistoryFailureReason.UNKNOWN,
         expectedEpoch: Int = sessionEpoch.get(),
+        expectedTunnelGeneration: Long = connectedTunnelGeneration.get(),
     ) {
         // Serialize ownership of the loss event with stop()/disconnectNow().
         //
@@ -1726,6 +1737,10 @@ enum class AttemptOutcome {
             // must not be blessed with the post-Stop epoch.
             if (expectedEpoch != sessionEpoch.get()) {
                 adapter.log("[AUTO] Ignoring tunnel-loss callback from an ended session")
+                return
+            }
+            if (expectedTunnelGeneration != connectedTunnelGeneration.get()) {
+                adapter.log("[AUTO] Ignoring tunnel-loss callback from a replaced tunnel")
                 return
             }
             if (_state.value !is AutoModeState.Connected || dropped == null) {
@@ -2009,15 +2024,22 @@ enum class AttemptOutcome {
      * in main source calls it.
      */
     @androidx.annotation.VisibleForTesting
-    internal fun onUnexpectedDisconnectForTests(expectedEpoch: Int = sessionEpoch.get()) {
+    internal fun onUnexpectedDisconnectForTests(
+        expectedEpoch: Int = sessionEpoch.get(),
+        expectedTunnelGeneration: Long = connectedTunnelGeneration.get(),
+    ) {
         // Exercise the same ownership/epoch gate as the device callback without
         // loading Android's TunnelStateWatcher in the JVM test process.
         reportArmedTunnelLoss(
             "[AUTO] Unexpected disconnect (test simulation)",
             connectedCandidate,
             expectedEpoch = expectedEpoch,
+            expectedTunnelGeneration = expectedTunnelGeneration,
         )
     }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun tunnelGenerationForTests(): Long = connectedTunnelGeneration.get()
 
     @androidx.annotation.VisibleForTesting
     internal fun sessionEpochForTests(): Int = sessionEpoch.get()
@@ -2067,6 +2089,9 @@ enum class AttemptOutcome {
      * compare-and-set for why that matters.
      */
     private val lossReported = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    /** Monotonic identity of each established tunnel, independent of the Auto Mode session. */
+    private val connectedTunnelGeneration = java.util.concurrent.atomic.AtomicLong(0L)
 
     /**
      * Bounded exponential backoff with jitter. A run of bad servers now pauses
@@ -2754,6 +2779,7 @@ enum class AttemptOutcome {
         // A fresh user start/stop resets the counters.
         // ...and re-arms the once-per-tunnel loss guard for the new tunnel.
         lossReported.set(false)
+        val tunnelGeneration = connectedTunnelGeneration.incrementAndGet()
         onSuccess(server, protocol)
         rememberRemaining(servers, server)
         // A verified tunnel ends the previous failed-server demotion window.
@@ -2786,7 +2812,7 @@ enum class AttemptOutcome {
         // delivered the instant onTunnelLost is installed, and the loss
         // record needs this protocol.
         connectedProtocolForHistory = protocol
-        startConnectedWatcher(protocol)
+        startConnectedWatcher(protocol, tunnelGeneration)
         // A verified handshake is provisional, not a behavioural success.
         // AutoModeEngine records CONNECTED only after the traffic monitor
         // qualifies sustained real bidirectional traffic for this tunnel.
