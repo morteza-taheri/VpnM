@@ -5,6 +5,7 @@ import vn.unlimit.softether.engine.OfficialAccountAuthMethod
 import vn.unlimit.softether.engine.OfficialAccountCfgInput
 import vn.unlimit.softether.engine.OfficialSoftEtherAccountCfgFactory
 import vn.unlimit.softether.engine.OfficialSoftEtherCfgNativeApi
+import vn.unlimit.softether.engine.OfficialSoftEtherCfgSecretChecks
 import java.io.File
 
 /**
@@ -17,15 +18,48 @@ object SeNative {
 
     /**
      * Explicit loading lets the consumer persist a diagnostic marker first.
-     * An UnsatisfiedLinkError is then reported by the managed test harness
-     * instead of escaping from Kotlin object initialization.
+     * Loading is idempotent and synchronized; a failure is reported as a
+     * controlled IllegalStateException so the lifecycle owner can fail cleanly
+     * instead of leaving an ambiguous half-initialized state.
      */
     @Synchronized
     fun loadNativeLibrary() {
-        if (!nativeLibraryLoaded) {
+        if (nativeLibraryLoaded) return
+        try {
             System.loadLibrary("vpnm_softether_official")
             nativeLibraryLoaded = true
+        } catch (error: UnsatisfiedLinkError) {
+            throw IllegalStateException(
+                "Official SoftEther JNI library libvpnm_softether_official.so could not be loaded",
+                error
+            )
+        } catch (error: SecurityException) {
+            throw IllegalStateException(
+                "Official SoftEther JNI library loading was denied by the runtime",
+                error
+            )
         }
+    }
+
+    /** True only after System.loadLibrary succeeded in this process. */
+    fun isNativeLibraryLoaded(): Boolean = nativeLibraryLoaded
+
+    /**
+     * Loads the JNI library, verifies the packaged hamcore asset is installed
+     * and readable, and configures the native runtime paths. Every JNI entry
+     * point (socket/DNS callback install, runtime initialization, CFG, connect)
+     * must run after this preparation. Idempotent: repeated calls do not reload
+     * the library or replace a valid hamcore file.
+     */
+    @Synchronized
+    fun prepareNativeRuntime(context: Context): Boolean {
+        loadNativeLibrary()
+        val hamcore = ensureHamcoreInstalled(context)
+        check(hamcore.isFile && hamcore.canRead() && hamcore.length() > 0L) {
+            "Official hamcore.se2 asset is missing or not readable at ${hamcore.absolutePath}"
+        }
+        nativeSetPaths(hamcore.absolutePath, context.cacheDir.absolutePath)
+        return true
     }
 
     external fun nativeSetPaths(hamcorePath: String?, tmpDir: String?)
@@ -166,6 +200,9 @@ object SeNative {
         return hamcore
     }
 
+    private fun decodeCfgBase64(value: String): ByteArray? =
+        runCatching { android.util.Base64.decode(value, android.util.Base64.DEFAULT) }.getOrNull()
+
     /**
      * Exercises official CFG JNI only after the same hamcore path setup and
      * Mayaqua/Cedar initialization sequence used by the upstream Android app.
@@ -297,9 +334,6 @@ object SeNative {
                 )
             )
             check(mappedCfg.isNotBlank()) { "VpnM account factory returned an empty CFG" }
-            check(!mappedCfg.contains(smokePassword)) {
-                "Mapped CFG unexpectedly contains the plaintext test password"
-            }
             val mappedReparsed = nativeCfgParse(mappedCfg)
                 ?: error("Official parser rejected VpnM-mapped Account CFG")
             check(mappedReparsed.isNotEmpty() && mappedReparsed.size % 3 == 0) {
@@ -307,6 +341,17 @@ object SeNative {
             }
             val mappedValues = mappedReparsed.toList().chunked(3)
                 .associate { triple -> triple[0] to triple[2] }
+            // Sensitive fields are validated individually: a whole-CFG substring
+            // check false-positives when the password shares characters with the
+            // username, hostname or account name.
+            val secretViolations = OfficialSoftEtherCfgSecretChecks.passwordLeakViolations(
+                mappedValues,
+                smokePassword,
+                ::decodeCfgBase64
+            )
+            check(secretViolations.isEmpty()) {
+                "Mapped CFG sensitive-field validation failed: ${secretViolations.joinToString("; ")}"
+            }
             val accountRoot = "AccountDatabase/Account0/"
             val clientOption = accountRoot + "ClientOption/"
             val clientAuth = accountRoot + "ClientAuth/"

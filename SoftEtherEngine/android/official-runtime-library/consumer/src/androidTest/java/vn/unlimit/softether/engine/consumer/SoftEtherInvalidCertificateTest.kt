@@ -1,0 +1,248 @@
+package vn.unlimit.softether.engine.consumer
+
+import android.Manifest
+import android.content.ComponentName
+import android.content.Context
+import android.content.Intent
+import android.content.ServiceConnection
+import android.content.pm.PackageManager
+import android.net.ConnectivityManager
+import android.net.Network
+import android.net.NetworkCapabilities
+import android.os.IBinder
+import android.os.SystemClock
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.softether.android.SeNative
+import vn.unlimit.softether.engine.OfficialSoftEtherDnsBackend
+import vn.unlimit.softether.engine.OfficialSoftEtherDnsResolver
+import vn.unlimit.softether.engine.OfficialSoftEtherSocketProtector
+import java.io.File
+import java.util.concurrent.CountDownLatch
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
+
+/**
+ * Negative TLS acceptance test: with CheckServerCert=true and no trust anchor
+ * installed, the official runtime must reject the server's certificate instead
+ * of silently connecting. A successful connection here would mean certificate
+ * verification is disabled or bypassed.
+ *
+ * Uses the same instrumentation arguments as SoftEtherRealServerIntegrationTest
+ * except ca_der_base64 (no CA is installed on purpose).
+ */
+@RunWith(AndroidJUnit4::class)
+class SoftEtherInvalidCertificateTest {
+    @Test(timeout = 90_000)
+    fun rejectsUntrustedServerCertificateWhenNoTrustAnchorIsInstalled() {
+        val args = InstrumentationRegistry.getArguments()
+        fun required(name: String): String =
+            args.getString(name)?.takeIf { it.isNotBlank() }
+                ?: throw AssertionError("Missing instrumentation argument: $name")
+
+        val hostname = required("host")
+        val dnsIpv4 = required("dns_ipv4")
+        val port = required("port").toIntOrNull()
+            ?: throw AssertionError("Instrumentation argument 'port' must be an integer")
+        val hubName = required("hub")
+        val username = required("username")
+        val passwordFileName = required("password_file")
+        require(passwordFileName == "vpnm-real-server-password.tmp") {
+            "Unexpected password file name"
+        }
+        assertTrue("Server port is outside 1..65535", port in 1..65535)
+
+        val instrumentation = InstrumentationRegistry.getInstrumentation()
+        val context = instrumentation.targetContext
+        val connectivity = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        fun isEligibleUnderlay(network: Network): Boolean {
+            val capabilities = connectivity.getNetworkCapabilities(network) ?: return false
+            return capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) &&
+                capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) &&
+                !capabilities.hasTransport(NetworkCapabilities.TRANSPORT_VPN)
+        }
+        val active = connectivity.activeNetwork?.takeIf(::isEligibleUnderlay)
+        val underlay = active ?: connectivity.allNetworks.firstOrNull(::isEligibleUnderlay)
+            ?: throw AssertionError("No validated non-VPN physical Network is available for the TLS rejection probe")
+
+        val passwordFile = File(context.filesDir, passwordFileName)
+        val passwordBytes = try {
+            passwordFile.readBytes()
+        } finally {
+            passwordFile.delete()
+        }
+        val password = try {
+            passwordBytes.toString(Charsets.UTF_8)
+        } finally {
+            passwordBytes.fill(0)
+        }
+        assertTrue("Disposable test password file was empty", password.isNotEmpty())
+        assertTrue(
+            "Probe APK must declare android.permission.INTERNET",
+            context.checkSelfPermission(Manifest.permission.INTERNET) == PackageManager.PERMISSION_GRANTED
+        )
+
+        SeNative.loadNativeLibrary()
+        val hamcore = SeNative.ensureHamcoreInstalled(context)
+        assertTrue("Official hamcore asset is missing", hamcore.isFile && hamcore.length() > 0L)
+
+        val serviceConnected = CountDownLatch(1)
+        var probeService: NativeSessionProbeService? = null
+        val connection = object : ServiceConnection {
+            override fun onServiceConnected(name: ComponentName, binder: IBinder) {
+                probeService = (binder as NativeSessionProbeService.LocalBinder).service
+                serviceConnected.countDown()
+            }
+
+            override fun onServiceDisconnected(name: ComponentName) = Unit
+        }
+        assertTrue(
+            "Could not bind the native-session callback Service",
+            context.bindService(
+                Intent(context, NativeSessionProbeService::class.java),
+                connection,
+                Context.BIND_AUTO_CREATE
+            )
+        )
+
+        val protector = OfficialSoftEtherSocketProtector()
+        val dnsCalls = AtomicInteger(0)
+        val dnsResolver = OfficialSoftEtherDnsResolver(OfficialSoftEtherDnsBackend { requested ->
+            if (requested.trimEnd('.').equals(hostname.trimEnd('.'), ignoreCase = true)) {
+                dnsCalls.incrementAndGet()
+                runCatching {
+                    underlay.getAllByName(requested)
+                        .map { it.address }
+                        .filter { it.size == 4 || it.size == 16 }
+                        .distinctBy { it.contentToString() }
+                        .toTypedArray()
+                        .takeIf { it.isNotEmpty() }
+                }.getOrNull()
+            } else {
+                null
+            }
+        })
+
+        var socketInstalled = false
+        var dnsInstalled = false
+        var initAttempted = false
+        var handle = 0L
+        var callbacksClosed = false
+        try {
+            assertTrue("Native-session callback Service did not bind", serviceConnected.await(10, TimeUnit.SECONDS))
+            val service = probeService
+                ?: throw AssertionError("Native-session callback Service returned no binder")
+            assertTrue("Native socket-protection callback installation failed", protector.install(service))
+            socketInstalled = true
+            assertTrue("Native DNS callback installation failed", dnsResolver.install())
+            dnsInstalled = true
+
+            SeNative.nativeSetPaths(hamcore.absolutePath, context.cacheDir.absolutePath)
+            initAttempted = true
+            SeNative.nativeInitMayaqua()
+            SeNative.nativeInitCedar()
+            SeNative.nativeCreateCedar()
+            // Deliberately no nativeAddCaCert(): the server certificate is not
+            // anchored, so TLS verification must fail.
+            Log.i(TAG, "INVALID_CERT_PROBE_BEGIN no trust anchor installed endpoint=$hostname:$port")
+
+            val cfg = SeNative.buildPasswordAccountCfg(
+                accountName = "VpnM TLS rejection probe",
+                hostname = hostname,
+                port = port,
+                hubName = hubName,
+                username = username,
+                password = password,
+                checkServerCert = true
+            )
+            val cfgValues = SeNative.nativeCfgParse(cfg)?.toList()?.chunked(3)
+                ?.associate { triple -> triple[0] to triple[2] }
+                ?: throw AssertionError("Official parser rejected the TLS rejection probe CFG")
+            assertTrue(
+                "TLS rejection probe must enable server certificate verification",
+                cfgValues["AccountDatabase/Account0/CheckServerCert"] == "true"
+            )
+            assertTrue("Official SeCfgLoadAccount rejected the TLS rejection probe CFG", SeNative.nativeCfgLoadAccount(cfg))
+
+            handle = SeNative.nativeConnect(cfg, false)
+            assertTrue("Official nativeConnect rejected the TLS rejection probe CFG", handle != 0L)
+
+            val deadline = SystemClock.elapsedRealtime() + 45_000L
+            var status = 0
+            var statusText = "Connecting."
+            while (SystemClock.elapsedRealtime() < deadline) {
+                status = SeNative.nativeGetStatus(handle)
+                statusText = SeNative.nativeGetStatusText(handle)
+                Log.i(TAG, "INVALID_CERT_SESSION_STATUS code=$status text=$statusText")
+                if (status == 1 || status == 2 || status == 3) break
+                SystemClock.sleep(250L)
+            }
+
+            assertFalse(
+                "Runtime connected to a server whose certificate is not anchored: TLS verification is bypassed",
+                status == 1
+            )
+            val lower = statusText.lowercase()
+            val rejectedForCertificate = lower.contains("cert") ||
+                lower.contains("hostname") ||
+                lower.contains("(85)") ||
+                lower.contains("(149)")
+            assertTrue(
+                "Connection failed but not for a certificate verification reason; status=$status text=$statusText",
+                rejectedForCertificate
+            )
+            Log.i(TAG, "INVALID_CERT_REJECTED_PASS status=$status dnsCallbacks=${dnsCalls.get()}")
+        } finally {
+            var workersStopped = handle == 0L
+            var cleanupFailure: Throwable? = null
+            if (handle != 0L) {
+                workersStopped = runCatching { SeNative.nativeDisconnect(handle) }
+                    .onFailure { cleanupFailure = it }
+                    .getOrDefault(false)
+                if (workersStopped) handle = 0L
+            }
+            if (workersStopped) {
+                if (dnsInstalled) {
+                    val cleared = runCatching { dnsResolver.clearAfterNativeWorkersStopped() }
+                        .onFailure { cleanupFailure = it }
+                        .getOrDefault(false)
+                    if (cleared) dnsInstalled = false
+                }
+                if (socketInstalled) {
+                    val cleared = runCatching { protector.clearAfterNativeWorkersStopped() }
+                        .onFailure { cleanupFailure = it }
+                        .getOrDefault(false)
+                    if (cleared) socketInstalled = false
+                }
+                callbacksClosed = !dnsInstalled && !socketInstalled
+                if (callbacksClosed && initAttempted) {
+                    runCatching { SeNative.nativeRelease() }
+                        .onSuccess { initAttempted = false }
+                        .onFailure { cleanupFailure = it }
+                }
+                if (callbacksClosed) {
+                    runCatching { context.unbindService(connection) }
+                }
+            }
+            passwordFile.delete()
+            if (cleanupFailure != null) {
+                throw AssertionError("Fail-closed TLS rejection probe teardown failed", cleanupFailure)
+            }
+            if (!workersStopped || !callbacksClosed || initAttempted) {
+                throw AssertionError(
+                    "TLS rejection probe teardown incomplete: workersStopped=$workersStopped " +
+                        "callbacksClosed=$callbacksClosed runtimeReleasePending=$initAttempted"
+                )
+            }
+        }
+    }
+
+    private companion object {
+        const val TAG = "VpnMSoftEtherInvalidCert"
+    }
+}

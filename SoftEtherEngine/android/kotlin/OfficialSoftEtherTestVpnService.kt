@@ -421,5 +421,60 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         private const val CHANNEL_ID = "vpnm_softether_native_test"
         private const val NOTIFICATION_ID = 2401
         private const val TAG = "VpnMSoftEtherTestVpn"
+
+        /**
+         * Instrumentation-only entry point. Runs the exact owner/lifecycle
+         * composition used by startTunnel() (native runtime preparation, socket
+         * and DNS callback install, native session start, teardown) against an
+         * unreachable endpoint, without VPN consent or a TUN descriptor.
+         *
+         * Returns a compact status string so the test can prove the native
+         * library was loaded before the first callback install and that a failed
+         * connect still completes the fail-closed teardown (state=FAILED, not
+         * FAILED_RETAINED).
+         */
+        @JvmStatic
+        fun runUnreachableStartPathForInstrumentation(
+            service: android.app.Service,
+            network: Network,
+            host: String,
+            port: Int,
+            hub: String,
+            username: String,
+            password: String
+        ): String {
+            val context = service.applicationContext
+            val native = OfficialSoftEtherNativeSessionLifecycleImpl(
+                context = context,
+                accountCfgProvider = {
+                    org.softether.android.SeNative.buildPasswordAccountCfg(
+                        accountName = "VpnM native start-order probe",
+                        hostname = host,
+                        port = port,
+                        hubName = hub,
+                        username = username,
+                        password = password,
+                        checkServerCert = true
+                    )
+                },
+                useIpv4 = true,
+                useIpv6 = false,
+                connectTimeoutMillis = 10_000L,
+                pollIntervalMillis = 250L
+            )
+            val owner = OfficialSoftEtherAndroidSessionOwner(
+                service = service,
+                selectedNetworkProvider = { network },
+                nativeSession = native,
+                processLease = NativeLifetimeRegistryOfficialProcessLease(NativeLifetimeRegistry.process),
+                withServiceTunFd = { false },
+                releaseServiceTun = { true }
+            )
+            val started = owner.start()
+            val state = owner.state
+            val stopped = owner.stop()
+            return "started=$started state=${state.name} stopped=$stopped " +
+                "nativeLoaded=${org.softether.android.SeNative.isNativeLibraryLoaded()}"
+        }
     }
 }

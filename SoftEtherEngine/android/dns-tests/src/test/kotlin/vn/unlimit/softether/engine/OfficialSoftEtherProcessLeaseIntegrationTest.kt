@@ -25,6 +25,7 @@ class OfficialSoftEtherProcessLeaseIntegrationTest {
         var joinOk = true
         var clearDnsOk = true
         var releaseTunOk = true
+        override fun prepareNativeRuntime() = true.also { calls += "prepare-native" }
         override fun installSocketProtection() = true.also { calls += "socket-install" }
         override fun installDnsResolver() = true.also { calls += "dns-install" }
         override fun startNativeSession() = startOk.also { calls += "native-start" }
@@ -43,7 +44,7 @@ class OfficialSoftEtherProcessLeaseIntegrationTest {
         assertEquals(listOf("acquire", "native-entered", "connected"), lease.calls)
         assertTrue(coordinator.stop())
         assertEquals(listOf("acquire", "native-entered", "connected", "teardown", "release"), lease.calls)
-        assertEquals(listOf("socket-install", "dns-install", "native-start", "native-join", "tun-release", "dns-clear", "socket-clear", "native-release"), ops.calls)
+        assertEquals(listOf("prepare-native", "socket-install", "dns-install", "native-start", "native-join", "tun-release", "dns-clear", "socket-clear", "native-release"), ops.calls)
     }
 
 
@@ -61,7 +62,7 @@ class OfficialSoftEtherProcessLeaseIntegrationTest {
         ops.releaseTunOk = true
         assertTrue(coordinator.stop())
         assertEquals(2, ops.calls.count { it == "tun-release" })
-        assertEquals(listOf("socket-install", "dns-install", "native-start", "native-join", "tun-release", "tun-release", "dns-clear", "socket-clear", "native-release"), ops.calls)
+        assertEquals(listOf("prepare-native", "socket-install", "dns-install", "native-start", "native-join", "tun-release", "tun-release", "dns-clear", "socket-clear", "native-release"), ops.calls)
         assertEquals(1, lease.calls.count { it == "release" })
     }
 

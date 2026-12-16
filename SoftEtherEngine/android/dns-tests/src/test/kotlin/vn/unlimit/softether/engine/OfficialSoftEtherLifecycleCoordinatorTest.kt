@@ -23,12 +23,18 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
 
     private class FakeOperations : OfficialSoftEtherLifecycleOperations {
         val calls = mutableListOf<String>()
+        var prepareRuntime = true
         var socketInstall = true
         var dnsInstall = true
         var nativeStart = true
         var nativeStopJoin = true
         var dnsClear = true
         var socketClear = true
+
+        override fun prepareNativeRuntime(): Boolean {
+            calls += "prepare-native"
+            return prepareRuntime
+        }
 
         override fun installSocketProtection(): Boolean {
             calls += "install-socket"
@@ -73,7 +79,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         assertEquals(OfficialSoftEtherLifecycleState.STOPPED, coordinator.state)
         assertEquals(
             listOf(
-                "install-socket", "install-dns", "start-native",
+                "prepare-native", "install-socket", "install-dns", "start-native",
                 "stop-join-native", "clear-dns", "clear-socket"
             ),
             ops.calls
@@ -86,7 +92,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
 
         assertFalse(coordinator.start())
         assertEquals(OfficialSoftEtherLifecycleState.FAILED, coordinator.state)
-        assertEquals(listOf("install-socket", "install-dns", "clear-socket"), ops.calls)
+        assertEquals(listOf("prepare-native", "install-socket", "install-dns", "clear-socket"), ops.calls)
     }
 
     @Test fun failedNativeStartStillRequiresStopAndJoinBeforeClear() {
@@ -97,7 +103,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         assertEquals(OfficialSoftEtherLifecycleState.FAILED, coordinator.state)
         assertEquals(
             listOf(
-                "install-socket", "install-dns", "start-native",
+                "prepare-native", "install-socket", "install-dns", "start-native",
                 "stop-join-native", "clear-dns", "clear-socket"
             ),
             ops.calls
@@ -113,7 +119,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         assertEquals(OfficialSoftEtherLifecycleState.FAILED_RETAINED, coordinator.state)
         assertEquals(
             listOf(
-                "install-socket", "install-dns", "start-native", "stop-join-native"
+                "prepare-native", "install-socket", "install-dns", "start-native", "stop-join-native"
             ),
             ops.calls
         )
@@ -123,7 +129,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         assertEquals(OfficialSoftEtherLifecycleState.STOPPED, coordinator.state)
         assertEquals(
             listOf(
-                "install-socket", "install-dns", "start-native",
+                "prepare-native", "install-socket", "install-dns", "start-native",
                 "stop-join-native", "stop-join-native", "clear-dns", "clear-socket"
             ),
             ops.calls
@@ -139,7 +145,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         assertEquals(OfficialSoftEtherLifecycleState.FAILED_RETAINED, coordinator.state)
         assertEquals(
             listOf(
-                "install-socket", "install-dns", "start-native",
+                "prepare-native", "install-socket", "install-dns", "start-native",
                 "stop-join-native", "clear-dns"
             ),
             ops.calls
@@ -150,7 +156,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         assertEquals(OfficialSoftEtherLifecycleState.STOPPED, coordinator.state)
         assertEquals(
             listOf(
-                "install-socket", "install-dns", "start-native",
+                "prepare-native", "install-socket", "install-dns", "start-native",
                 "stop-join-native", "clear-dns", "clear-dns", "clear-socket"
             ),
             ops.calls
@@ -192,7 +198,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         assertEquals(OfficialSoftEtherLifecycleState.FAILED_RETAINED, coordinator.state)
         assertFalse(coordinator.start())
         assertEquals(
-            listOf("install-socket", "install-dns", "clear-socket"),
+            listOf("prepare-native", "install-socket", "install-dns", "clear-socket"),
             ops.calls
         )
 
@@ -208,6 +214,10 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         val ops = object : OfficialSoftEtherLifecycleOperations {
             val calls = java.util.Collections.synchronizedList(mutableListOf<String>())
 
+            override fun prepareNativeRuntime(): Boolean {
+                calls += "prepare-native"
+                return true
+            }
             override fun installSocketProtection(): Boolean {
                 calls += "install-socket"
                 return true
@@ -251,7 +261,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
             assertEquals(OfficialSoftEtherLifecycleState.STOPPED, coordinator.state)
             assertEquals(
                 listOf(
-                    "install-socket", "install-dns", "start-native-enter",
+                    "prepare-native", "install-socket", "install-dns", "start-native-enter",
                     "start-native-exit", "stop-join-native", "clear-dns", "clear-socket"
                 ),
                 ops.calls.toList()
@@ -274,8 +284,8 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         assertEquals(OfficialSoftEtherLifecycleState.RUNNING, coordinator.state)
         assertEquals(
             listOf(
-                "install-socket", "install-dns", "clear-socket",
-                "install-socket", "install-dns", "start-native"
+                "prepare-native", "install-socket", "install-dns", "clear-socket",
+                "prepare-native", "install-socket", "install-dns", "start-native"
             ),
             ops.calls
         )
@@ -294,9 +304,9 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         assertEquals(OfficialSoftEtherLifecycleState.RUNNING, coordinator.state)
         assertEquals(
             listOf(
-                "install-socket", "install-dns", "start-native",
+                "prepare-native", "install-socket", "install-dns", "start-native",
                 "stop-join-native", "clear-dns", "clear-socket",
-                "install-socket", "install-dns", "start-native"
+                "prepare-native", "install-socket", "install-dns", "start-native"
             ),
             ops.calls
         )
@@ -315,7 +325,8 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         assertEquals(OfficialSoftEtherLifecycleState.RUNNING, coordinator.state)
         assertEquals(
             listOf(
-                "install-socket", "install-socket", "install-dns", "start-native"
+                "prepare-native", "install-socket", "prepare-native", "install-socket",
+                "install-dns", "start-native"
             ),
             ops.calls
         )
@@ -333,6 +344,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
             override fun confirmTeardown(): Boolean { events += "lease-confirm"; return true }
         }
         val ops = object : OfficialSoftEtherLifecycleOperations {
+            override fun prepareNativeRuntime(): Boolean { events += "prepare-native"; return true }
             override fun installSocketProtection(): Boolean { events += "install-socket"; return true }
             override fun installDnsResolver(): Boolean { events += "install-dns"; return true }
             override fun startNativeSession(): Boolean { events += "start-native"; return true }
@@ -348,7 +360,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         assertTrue(coordinator.stop())
         assertEquals(
             listOf(
-                "lease-acquire",
+                "lease-acquire", "prepare-native",
                 "install-socket", "install-dns",
                 "lease-native-entered", "start-native", "lease-connected",
                 "lease-teardown", "stop-join", "release-tun", "clear-dns", "clear-socket", "release-runtime",
@@ -363,6 +375,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         val ops = object : OfficialSoftEtherLifecycleOperations {
             val calls = mutableListOf<String>()
             var releaseAttempts = 0
+            override fun prepareNativeRuntime() = true
             override fun installSocketProtection() = true
             override fun installDnsResolver() = true
             override fun startNativeSession() = true
@@ -460,7 +473,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         assertFalse(coordinator.start())
         assertEquals(OfficialSoftEtherLifecycleState.FAILED, coordinator.state)
         assertFalse(ops.calls.contains("start-native"))
-        assertEquals(listOf("install-socket", "install-dns", "clear-dns", "clear-socket"), ops.calls)
+        assertEquals(listOf("prepare-native", "install-socket", "install-dns", "clear-dns", "clear-socket"), ops.calls)
         assertTrue(confirmed)
     }
 
@@ -480,7 +493,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         assertEquals(OfficialSoftEtherLifecycleState.FAILED, coordinator.state)
         assertEquals(
             listOf(
-                "install-socket", "install-dns", "start-native",
+                "prepare-native", "install-socket", "install-dns", "start-native",
                 "stop-join-native", "clear-dns", "clear-socket"
             ),
             ops.calls
@@ -495,6 +508,10 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         val cancellationRequested = java.util.concurrent.atomic.AtomicBoolean(false)
         val calls = java.util.Collections.synchronizedList(mutableListOf<String>())
         val ops = object : OfficialSoftEtherLifecycleOperations {
+            override fun prepareNativeRuntime(): Boolean {
+                calls += "prepare-native"
+                return true
+            }
             override fun installSocketProtection(): Boolean {
                 calls += "install-socket"
                 return true
@@ -542,7 +559,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
             assertEquals(OfficialSoftEtherLifecycleState.FAILED, coordinator.state)
             assertEquals(
                 listOf(
-                    "install-socket", "install-dns", "start-native-enter",
+                    "prepare-native", "install-socket", "install-dns", "start-native-enter",
                     "start-native-exit", "stop-join-native", "clear-dns",
                     "clear-socket", "release-runtime"
                 ),
@@ -591,6 +608,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
             }
         }
         val ops = object : OfficialSoftEtherLifecycleOperations {
+            override fun prepareNativeRuntime(): Boolean { events += "prepare-native"; return true }
             override fun installSocketProtection(): Boolean { events += "install-socket"; return true }
             override fun installDnsResolver(): Boolean { events += "install-dns"; return true }
             override fun startNativeSession(): Boolean { events += "start-native"; return true }
@@ -611,7 +629,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         assertEquals(0, leaseConfirmations)
         assertEquals(
             listOf(
-                "lease-acquire", "install-socket", "install-dns",
+                "lease-acquire", "prepare-native", "install-socket", "install-dns",
                 "lease-native-entered", "start-native", "lease-connected",
                 "lease-teardown", "stop-join", "release-tun"
             ),
@@ -625,7 +643,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         assertEquals(1, leaseConfirmations)
         assertEquals(
             listOf(
-                "lease-acquire", "install-socket", "install-dns",
+                "lease-acquire", "prepare-native", "install-socket", "install-dns",
                 "lease-native-entered", "start-native", "lease-connected",
                 "lease-teardown", "stop-join", "release-tun", "release-tun",
                 "clear-dns", "clear-socket", "release-runtime", "lease-confirm"
@@ -637,6 +655,7 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
     @Test fun failedTunReleaseNeverClearsNativeCallbacksPrematurely() {
         val events = mutableListOf<String>()
         val ops = object : OfficialSoftEtherLifecycleOperations {
+            override fun prepareNativeRuntime(): Boolean = true
             override fun installSocketProtection(): Boolean = true
             override fun installDnsResolver(): Boolean = true
             override fun startNativeSession(): Boolean = true
@@ -655,6 +674,41 @@ class OfficialSoftEtherLifecycleCoordinatorTest {
         assertFalse(events.contains("clear-dns"))
         assertFalse(events.contains("clear-socket"))
         assertFalse(events.contains("release-runtime"))
+    }
+
+    @Test fun nativeRuntimePreparationRunsBeforeAnyCallbackInstallOrNativeStart() {
+        val ops = FakeOperations()
+        val coordinator = createCoordinator(ops)
+
+        assertTrue(coordinator.start())
+        assertEquals(
+            listOf("prepare-native", "install-socket", "install-dns", "start-native"),
+            ops.calls
+        )
+        assertEquals(OfficialSoftEtherLifecycleState.RUNNING, coordinator.state)
+        assertTrue(coordinator.stop())
+    }
+
+    @Test fun failedNativeRuntimePreparationSkipsCallbacksAndCanBeRetried() {
+        val ops = FakeOperations().apply { prepareRuntime = false }
+        val coordinator = createCoordinator(ops)
+
+        assertFalse(coordinator.start())
+        assertEquals(OfficialSoftEtherLifecycleState.FAILED, coordinator.state)
+        // No JNI callback install and no session start after a failed prepare.
+        assertEquals(listOf("prepare-native"), ops.calls)
+
+        ops.prepareRuntime = true
+        assertTrue(coordinator.start())
+        assertEquals(OfficialSoftEtherLifecycleState.RUNNING, coordinator.state)
+        assertEquals(
+            listOf(
+                "prepare-native",
+                "prepare-native", "install-socket", "install-dns", "start-native"
+            ),
+            ops.calls
+        )
+        assertTrue(coordinator.stop())
     }
 
 }

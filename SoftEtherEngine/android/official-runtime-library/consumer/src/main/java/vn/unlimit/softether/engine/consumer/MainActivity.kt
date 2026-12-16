@@ -34,6 +34,7 @@ class MainActivity : Activity() {
     private lateinit var trafficProbeButton: Button
     private var pendingVpnStart: android.content.Intent? = null
     private var vpnStartRequested = false
+    private val smokeTestRunning = java.util.concurrent.atomic.AtomicBoolean(false)
 
     private fun recordStage(message: String) {
         // Persist before touching JNI. If native code aborts the process, the
@@ -50,35 +51,50 @@ class MainActivity : Activity() {
     }
 
     private fun startSmokeTest() {
+        if (!smokeTestRunning.compareAndSet(false, true)) {
+            if (::status.isInitialized) {
+                status.text = "The offline JNI smoke test is already running."
+            }
+            return
+        }
         val connectivity = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
         val active = connectivity.activeNetwork
         val isVpnActive = active?.let(connectivity::getNetworkCapabilities)
             ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
         if (vpnStartRequested || isVpnActive) {
-            status.text = "Stop the test VPN and reopen this app before running the offline JNI smoke test; both use process-global Cedar/Mayaqua."
+            smokeTestRunning.set(false)
+            if (::status.isInitialized) {
+                status.text = "Stop the test VPN and reopen this app before running the offline JNI smoke test; both use process-global Cedar/Mayaqua."
+            }
             return
         }
         runButton.isEnabled = false
         runButton.text = "Test running…"
         recordStage("Starting offline JNI smoke test")
         Thread({
-            val result = runCatching {
-                SeNative.runCfgSmokeTest(
-                    context = applicationContext,
-                    onStage = { stage -> recordStage(stage) }
+            try {
+                val result = runCatching {
+                    SeNative.runCfgSmokeTest(
+                        context = applicationContext,
+                        onStage = { stage -> recordStage(stage) }
+                    )
+                }.fold(
+                    onSuccess = { "PASS\n\n$it" },
+                    onFailure = { error ->
+                        Log.e(TAG, "JNI smoke test failed", error)
+                        "FAIL\n\n${error.javaClass.name}: ${error.message ?: "no details"}"
+                    }
                 )
-            }.fold(
-                onSuccess = { "PASS\n\n$it" },
-                onFailure = { error ->
-                    Log.e(TAG, "JNI smoke test failed", error)
-                    "FAIL\n\n${error.javaClass.name}: ${error.message ?: "no details"}"
+                Log.i(TAG, "Probe finished: $result")
+                recordStage("Offline test finished: $result")
+            } finally {
+                smokeTestRunning.set(false)
+                runOnUiThread {
+                    if (::runButton.isInitialized) {
+                        runButton.isEnabled = true
+                        runButton.text = "Run offline JNI test again"
+                    }
                 }
-            )
-            Log.i(TAG, "Probe finished: $result")
-            recordStage("Offline test finished: $result")
-            runOnUiThread {
-                runButton.isEnabled = true
-                runButton.text = "Run offline JNI test again"
             }
         }, "softether-jni-smoke").start()
     }
@@ -221,6 +237,7 @@ class MainActivity : Activity() {
         }.getOrNull()
 
         status = TextView(this).apply {
+            tag = STATUS_VIEW_TAG
             textSize = 14f
             setPadding(8, 12, 8, 12)
             gravity = Gravity.CENTER_VERTICAL
@@ -275,10 +292,13 @@ class MainActivity : Activity() {
             text = "Stop test tunnel"
             setOnClickListener { requestVpnStop() }
         })
-        form.addView(Button(this).apply {
+        // Assign the lateinit field before the button is attached: startSmokeTest()
+        // reads runButton.isEnabled/text on the UI thread.
+        runButton = Button(this).apply {
             text = "Run offline JNI smoke test"
             setOnClickListener { startSmokeTest() }
-        })
+        }
+        form.addView(runButton)
         form.addView(status, LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT,
             ViewGroup.LayoutParams.WRAP_CONTENT
@@ -290,10 +310,11 @@ class MainActivity : Activity() {
         Log.i(TAG, "Isolated SoftEther test activity ready")
     }
 
-    private companion object {
+    companion object {
         const val TAG = "VpnMSoftEtherPOC"
         const val VPN_LOG_TAG = "VpnMSoftEtherTestVpn"
         const val STAGE_FILE = "softether-probe-stage.txt"
+        const val STATUS_VIEW_TAG = "vpnm_softether_status"
         const val VPN_PERMISSION_REQUEST = 2402
     }
 }

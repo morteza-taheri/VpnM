@@ -12,6 +12,13 @@ import vn.unlimit.softether.contract.OfficialSoftEtherProcessLease
  * This coordinator is deliberately not wired into the production service.
  */
 internal interface OfficialSoftEtherLifecycleOperations {
+    /**
+     * Load the JNI library and verify the official hamcore asset before the
+     * first native method call (callback install or runtime initialization).
+     * Must be idempotent; false aborts the start before any callback is installed.
+     */
+    fun prepareNativeRuntime(): Boolean
+
     /** Install the socket callback before any native worker can be started. */
     fun installSocketProtection(): Boolean
 
@@ -92,6 +99,18 @@ internal class OfficialSoftEtherLifecycleCoordinator(
             return@synchronized false
         }
         processLeaseHeld = true
+
+        // The JNI library must be loaded and the hamcore asset verified before
+        // installSocketProtection()/installDnsResolver() make their first JNI
+        // calls. A preparation failure is clean: no callback was installed.
+        if (!safe { operations.prepareNativeRuntime() }) {
+            state = if (releaseLeaseAfterCleanFailure()) {
+                OfficialSoftEtherLifecycleState.FAILED
+            } else {
+                OfficialSoftEtherLifecycleState.FAILED_RETAINED
+            }
+            return@synchronized false
+        }
 
         if (!safe { operations.installSocketProtection() }) {
             state = if (releaseLeaseAfterCleanFailure()) {

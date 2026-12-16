@@ -27,6 +27,7 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
     private val cancellationRequested = AtomicBoolean(false)
     private val appContext = context.applicationContext
     private var runtimeReleasePending = false
+    private var runtimePrepared = false
     private var nativeHandle: Long? = null
     private var connected = false
     private var tunAttachAttempted = false
@@ -46,6 +47,24 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
     }
 
     /**
+     * Loads the JNI library, verifies the packaged hamcore asset and configures
+     * the native paths before any other JNI entry point can run (including the
+     * socket/DNS callback installation performed by the lifecycle coordinator).
+     * Idempotent: a repeated call reuses the loaded library and hamcore file.
+     */
+    override fun prepareNativeRuntime(): Boolean = synchronized(lock) {
+        if (cancellationRequested.get()) return@synchronized false
+        if (runtimePrepared) return@synchronized true
+        try {
+            SeNative.prepareNativeRuntime(appContext)
+            runtimePrepared = true
+            true
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    /**
      * Initializes Mayaqua/Cedar and starts the official Session.
      *
      * runtimeReleasePending is armed before the first JNI initializer because
@@ -57,9 +76,10 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
         if (runtimeReleasePending || nativeHandle != null || cancellationRequested.get()) return@synchronized false
 
         try {
-            SeNative.loadNativeLibrary()
-            val hamcore = SeNative.ensureHamcoreInstalled(appContext)
-            SeNative.nativeSetPaths(hamcore.absolutePath, appContext.cacheDir.absolutePath)
+            // The coordinator calls prepareNativeRuntime() before installing the
+            // socket/DNS callbacks. Keep the guard for direct callers; it is
+            // idempotent and never reloads an already loaded library.
+            if (!prepareNativeRuntime()) return@synchronized false
 
             runtimeReleasePending = true
             SeNative.nativeInitMayaqua()
@@ -143,6 +163,9 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
         return@synchronized try {
             SeNative.nativeRelease()
             runtimeReleasePending = false
+            // Paths may be cleared by nativeRelease; a later start re-runs
+            // prepareNativeRuntime() (library load is a no-op, paths are reset).
+            runtimePrepared = false
             true
         } catch (_: Throwable) {
             // Keep the release obligation armed so a later stop() can retry.

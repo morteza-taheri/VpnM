@@ -11,6 +11,7 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.IBinder
 import android.os.SystemClock
+import android.util.Base64
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -18,6 +19,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.softether.android.SeNative
+import vn.unlimit.softether.engine.OfficialSoftEtherCfgSecretChecks
 import vn.unlimit.softether.engine.OfficialSoftEtherDnsBackend
 import vn.unlimit.softether.engine.OfficialSoftEtherDnsResolver
 import vn.unlimit.softether.engine.OfficialSoftEtherSocketProtector
@@ -42,6 +44,7 @@ import java.util.concurrent.atomic.AtomicInteger
  *   hub        virtual hub name
  *   username   test account username
  *   password   disposable test account password
+ *   ca_der_base64  Base64 DER of the trust anchor for the test server certificate
  */
 @RunWith(AndroidJUnit4::class)
 class SoftEtherRealServerIntegrationTest {
@@ -169,6 +172,22 @@ class SoftEtherRealServerIntegrationTest {
             SeNative.nativeCreateCedar()
             Log.i(TAG, "REAL_SERVER_NATIVE_RUNTIME_READY endpoint=$hostname:$port hub=$hubName")
 
+            // TLS peer and hostname verification stay enabled. The acceptance
+            // server uses a private certificate, so its DER trust anchor is
+            // supplied as Base64 and installed through the official CA list.
+            val caBase64 = required("ca_der_base64")
+            val caDer = try {
+                Base64.decode(caBase64, Base64.DEFAULT)
+            } catch (error: IllegalArgumentException) {
+                throw AssertionError("Instrumentation argument 'ca_der_base64' is not valid Base64", error)
+            }
+            assertTrue("ca_der_base64 did not decode to a DER certificate", caDer.isNotEmpty())
+            assertTrue(
+                "Official runtime rejected the trusted CA certificate",
+                SeNative.nativeAddCaCert(caDer) == 1
+            )
+            Log.i(TAG, "REAL_SERVER_CA_INSTALLED bytes=${caDer.size}")
+
             val cfg = SeNative.buildPasswordAccountCfg(
                 accountName = "VpnM real-server integration",
                 hostname = hostname,
@@ -176,11 +195,8 @@ class SoftEtherRealServerIntegrationTest {
                 hubName = hubName,
                 username = username,
                 password = password,
-                // Test server uses a disposable self-signed certificate.
-                // Production profiles must use the app's explicit trust policy.
-                checkServerCert = false
+                checkServerCert = true
             )
-            assertTrue("Generated integration CFG contains the plaintext password", !cfg.contains(password))
 
             // Do not let a static-IP profile accidentally satisfy the
             // CONFIG_OK gate and be reported as a DHCP success.
@@ -189,6 +205,23 @@ class SoftEtherRealServerIntegrationTest {
             assertTrue("Real-server CFG triples are malformed", cfgTriples.isNotEmpty() && cfgTriples.size % 3 == 0)
             val cfgValues = cfgTriples.toList().chunked(3)
                 .associate { triple -> triple[0] to triple[2] }
+            // Sensitive fields are checked individually. A whole-CFG substring
+            // check false-positives when a short password shares characters with
+            // the username, hostname or account name.
+            val secretViolations = OfficialSoftEtherCfgSecretChecks.passwordLeakViolations(
+                cfgValues,
+                password,
+                ::decodeCfgBase64
+            )
+            assertTrue(
+                "Generated integration CFG exposed the plaintext password or a malformed hash: " +
+                    secretViolations.joinToString("; "),
+                secretViolations.isEmpty()
+            )
+            assertTrue(
+                "Real-server probe must enable server certificate verification",
+                cfgValues[OfficialSoftEtherCfgSecretChecks.ACCOUNT_ROOT + "CheckServerCert"] == "true"
+            )
             val androidOptions = "AccountDatabase/Account0/AndroidOptions/"
             assertTrue("Real-server probe must explicitly request IPv4", cfgValues[androidOptions + "UseIPv4"] == "true")
             assertTrue("Real-server probe must explicitly use DHCP, not static IPv4", cfgValues[androidOptions + "IPv4Mode"] == "dhcp")
@@ -321,6 +354,9 @@ class SoftEtherRealServerIntegrationTest {
         assertTrue("Native callback gates were not closed", callbacksClosed)
         Log.i(TAG, "REAL_SERVER_SESSION_TEARDOWN_PASS")
     }
+
+    private fun decodeCfgBase64(value: String): ByteArray? =
+        runCatching { Base64.decode(value, Base64.DEFAULT) }.getOrNull()
 
     private companion object {
         const val TAG = "VpnMSoftEtherRealServer"

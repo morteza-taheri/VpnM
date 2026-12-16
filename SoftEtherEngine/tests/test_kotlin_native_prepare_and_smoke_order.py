@@ -1,0 +1,177 @@
+#!/usr/bin/env python3
+"""Host contract tests for the run-3 Kotlin fixes (D1, D2, D3, D5).
+
+These tests read the checked-in Kotlin sources so the CI build verifies the
+fixes even before the Android instrumentation suite runs on a device.
+"""
+from __future__ import annotations
+
+import pathlib
+import unittest
+
+ROOT = pathlib.Path(__file__).resolve().parents[1]
+ANDROID = ROOT / "android"
+CONSUMER = ANDROID / "official-runtime-library" / "consumer"
+
+
+def read(relative: str) -> str:
+    return (ANDROID / relative).read_text(encoding="utf-8")
+
+
+class NativePrepareOrderContractTest(unittest.TestCase):
+    def test_coordinator_prepares_native_runtime_before_any_callback_install(self):
+        source = read("kotlin-core/OfficialSoftEtherLifecycleCoordinator.kt")
+        self.assertIn("fun prepareNativeRuntime(): Boolean", source)
+        start = source[source.index("fun start(): Boolean"):source.index("fun stop(): Boolean")]
+        prepare = start.index("operations.prepareNativeRuntime()")
+        self.assertLess(prepare, start.index("operations.installSocketProtection()"))
+        self.assertLess(prepare, start.index("operations.installDnsResolver()"))
+        self.assertLess(prepare, start.index("operations.startNativeSession()"))
+        # Failure must release the lease cleanly without installing callbacks.
+        failure = start[prepare:start.index("operations.installSocketProtection()")]
+        self.assertIn("releaseLeaseAfterCleanFailure()", failure)
+
+    def test_owner_wires_prepare_to_native_session(self):
+        source = read("kotlin/OfficialSoftEtherAndroidSessionOwner.kt")
+        interface = source[source.index("internal interface OfficialSoftEtherNativeSessionLifecycle"):]
+        self.assertIn("fun prepareNativeRuntime(): Boolean", interface)
+        operations = source[source.index("object : OfficialSoftEtherLifecycleOperations"):]
+        self.assertIn("override fun prepareNativeRuntime(): Boolean", operations)
+        self.assertIn("nativeSession.prepareNativeRuntime()", operations)
+        wiring = operations.index("nativeSession.prepareNativeRuntime()")
+        self.assertLess(wiring, operations.index("socketProtector.install(service)"))
+
+    def test_native_session_prepares_before_first_native_initializer(self):
+        source = read("kotlin/OfficialSoftEtherNativeSessionLifecycleImpl.kt")
+        prepare = source[source.index("override fun prepareNativeRuntime()"):]
+        self.assertIn("SeNative.prepareNativeRuntime(appContext)", prepare)
+        self.assertIn("runtimePrepared = true", prepare)
+        start = source[source.index("override fun start(): Boolean"):]
+        self.assertLess(start.index("prepareNativeRuntime()"), start.index("SeNative.nativeInitMayaqua()"))
+        self.assertNotIn("SeNative.ensureHamcoreInstalled(appContext)", start)
+        release = source[source.index("override fun releaseRuntime()"):]
+        self.assertIn("runtimePrepared = false", release)
+
+    def test_se_native_has_controlled_idempotent_load_and_hamcore_verification(self):
+        source = read("official-runtime-library/official-runtime/src/main/java/org/softether/android/SeNative.kt")
+        load = source[source.index("fun loadNativeLibrary()"):source.index("fun isNativeLibraryLoaded()")]
+        self.assertIn("if (nativeLibraryLoaded) return", load)
+        self.assertIn('System.loadLibrary("vpnm_softether_official")', load)
+        self.assertIn("catch (error: UnsatisfiedLinkError)", load)
+        self.assertIn("IllegalStateException", load)
+        # The flag is only set after a successful load.
+        self.assertLess(load.index("System.loadLibrary"), load.index("nativeLibraryLoaded = true"))
+        prepare = source[source.index("fun prepareNativeRuntime(context: Context): Boolean"):]
+        self.assertLess(prepare.index("loadNativeLibrary()"), prepare.index("ensureHamcoreInstalled(context)"))
+        self.assertIn("hamcore.canRead()", prepare)
+        self.assertIn("nativeSetPaths(", prepare)
+
+
+class SmokeButtonContractTest(unittest.TestCase):
+    def test_run_button_is_assigned_before_use(self):
+        source = read("official-runtime-library/consumer/src/main/java/vn/unlimit/softether/engine/consumer/MainActivity.kt")
+        self.assertIn("runButton = Button(this).apply", source)
+        self.assertIn("form.addView(runButton)", source)
+        self.assertLess(source.index("runButton = Button(this).apply"), source.index("form.addView(runButton)"))
+        # No anonymous Button may remain as the smoke-test button.
+        self.assertNotIn('form.addView(Button(this).apply {\n            text = "Run offline JNI smoke test"', source)
+
+    def test_smoke_test_has_concurrency_guard_and_always_restores_button(self):
+        source = read("official-runtime-library/consumer/src/main/java/vn/unlimit/softether/engine/consumer/MainActivity.kt")
+        start = source[source.index("private fun startSmokeTest()"):source.index("private fun addField(")]
+        self.assertIn("smokeTestRunning.compareAndSet(false, true)", start)
+        self.assertIn("smokeTestRunning.set(false)", start)
+        self.assertIn("finally {", start)
+        self.assertIn("if (::runButton.isInitialized)", start)
+        self.assertIn("runButton.isEnabled = false", start)
+        self.assertIn("runButton.isEnabled = true", start)
+
+    def test_instrumentation_regression_tests_exist(self):
+        smoke = CONSUMER / "src/androidTest/java/vn/unlimit/softether/engine/consumer/MainActivitySmokeButtonTest.kt"
+        self.assertTrue(smoke.is_file())
+        smoke_text = smoke.read_text(encoding="utf-8")
+        self.assertIn("startActivitySync", smoke_text)
+        self.assertIn("button.performClick()", smoke_text)
+        self.assertIn("Offline test finished: PASS", smoke_text)
+
+        start_order = CONSUMER / "src/androidTest/java/vn/unlimit/softether/engine/consumer/OfficialSoftEtherNativeStartOrderTest.kt"
+        self.assertTrue(start_order.is_file())
+        order_text = start_order.read_text(encoding="utf-8")
+        self.assertIn("prepareNativeRuntimeLoadsLibraryAndHamcoreBeforeCallbackInstall", order_text)
+        self.assertIn("runUnreachableStartPathForInstrumentation", order_text)
+        service = read("kotlin/OfficialSoftEtherTestVpnService.kt")
+        self.assertIn("fun runUnreachableStartPathForInstrumentation(", service)
+        self.assertIn("OfficialSoftEtherAndroidSessionOwner(", service)
+
+
+class PasswordSecretFieldContractTest(unittest.TestCase):
+    def test_integration_test_checks_sensitive_fields_not_whole_cfg(self):
+        source = (CONSUMER / "src/androidTest/java/vn/unlimit/softether/engine/consumer/"
+                  "SoftEtherRealServerIntegrationTest.kt").read_text(encoding="utf-8")
+        self.assertIn("OfficialSoftEtherCfgSecretChecks.passwordLeakViolations(", source)
+        self.assertNotIn("!cfg.contains(password)", source)
+        self.assertNotIn("cfg.contains(password)", source)
+        smoke = read("official-runtime-library/official-runtime/src/main/java/org/softether/android/SeNative.kt")
+        self.assertIn("OfficialSoftEtherCfgSecretChecks.passwordLeakViolations(", smoke)
+        self.assertNotIn("!mappedCfg.contains(smokePassword)", smoke)
+
+    def test_secret_checks_are_compiled_into_the_runtime_library(self):
+        build = (ANDROID / "official-runtime-library" / "official-runtime" / "build.gradle").read_text(encoding="utf-8")
+        self.assertIn("**/OfficialSoftEtherCfgSecretChecks.kt", build)
+        helper = (ANDROID / "kotlin-core" / "OfficialSoftEtherCfgSecretChecks.kt").read_text(encoding="utf-8")
+        for marker in (
+            "HashedPassword contains the plaintext password",
+            "EncryptedPassword must be 0 for hashed-password authentication",
+            "HashedPassword decodes to the plaintext password",
+            "HashedPassword is not valid Base64",
+            "OFFICIAL_HASH_SIZE = 20",
+        ):
+            self.assertIn(marker, helper)
+        self.assertIn("object OfficialSoftEtherCfgSecretChecks", helper)
+
+    def test_secret_field_tests_cover_short_long_and_substring_passwords(self):
+        tests = (ANDROID / "dns-tests" / "src" / "test" / "kotlin" / "vn" / "unlimit" / "softether" /
+                 "engine" / "OfficialSoftEtherCfgSecretChecksTest.kt").read_text(encoding="utf-8")
+        for name in (
+            "shortPasswordSharedWithUsernameAndHostnameIsNotReported",
+            "longPasswordIsNotReported",
+            "passwordThatIsSubstringOfUsernameAndHubIsNotReported",
+            "passwordThatContainsTheUsernameIsNotReported",
+            "hashedPasswordEqualToPlaintextBase64IsRejected",
+            "encryptedPasswordFieldContainingPlaintextIsRejected",
+        ):
+            self.assertIn(name, tests)
+
+
+class TlsVerificationContractTest(unittest.TestCase):
+    def test_acceptance_test_enables_server_certificate_verification(self):
+        source = (CONSUMER / "src/androidTest/java/vn/unlimit/softether/engine/consumer/"
+                  "SoftEtherRealServerIntegrationTest.kt").read_text(encoding="utf-8")
+        self.assertNotIn("checkServerCert = false", source)
+        self.assertIn("checkServerCert = true", source)
+        self.assertIn('required("ca_der_base64")', source)
+        self.assertIn("SeNative.nativeAddCaCert(caDer)", source)
+        self.assertIn('== "true"', source)
+        # No trust-all shortcut is introduced anywhere in the runtime sources.
+        for path in (ANDROID / "kotlin").rglob("*.kt"):
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("X509TrustManager", text, str(path))
+            self.assertNotIn("checkServerTrusted", text, str(path))
+
+    def test_negative_certificate_test_exists(self):
+        negative = CONSUMER / "src/androidTest/java/vn/unlimit/softether/engine/consumer/SoftEtherInvalidCertificateTest.kt"
+        self.assertTrue(negative.is_file())
+        source = negative.read_text(encoding="utf-8")
+        self.assertIn("checkServerCert = true", source)
+        self.assertIn("no trust anchor", source.lower())
+        self.assertNotIn("SeNative.nativeAddCaCert(", source)
+        self.assertIn("TLS verification is bypassed", source)
+
+    def test_service_uses_certificate_verification(self):
+        service = read("kotlin/OfficialSoftEtherTestVpnService.kt")
+        self.assertIn("checkServerCert = true", service)
+        self.assertNotIn("checkServerCert = false", service)
+
+
+if __name__ == "__main__":
+    unittest.main()

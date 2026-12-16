@@ -17,6 +17,12 @@ internal interface OfficialSoftEtherNativeSessionLifecycle {
     /** Reset a prior cancellation before a new lifecycle start is admitted. */
     fun prepareForStart()
 
+    /**
+     * Load the JNI library and verify the official hamcore asset before any
+     * native callback install or session start. Idempotent.
+     */
+    fun prepareNativeRuntime(): Boolean
+
     /** Non-blocking signal; must not wait for the native-session monitor. */
     fun requestCancellation()
 
@@ -76,6 +82,9 @@ internal class OfficialSoftEtherAndroidSessionOwner(
 
     private val lifecycle = OfficialSoftEtherLifecycleCoordinator(
         object : OfficialSoftEtherLifecycleOperations {
+            override fun prepareNativeRuntime(): Boolean =
+                nativeSession.prepareNativeRuntime()
+
             override fun installSocketProtection(): Boolean =
                 socketProtector.install(service)
 
