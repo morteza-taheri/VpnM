@@ -61,6 +61,14 @@ The eventual settings UI must expose these modes with clear explanations:
 - UI and diagnostics visibly identify an insecure session.
 - TLS mode does not leak into other protocol modules or silently alter existing profiles.
 
+## VPN Gate endpoint discovery helper
+
+- `SoftEtherEngine/tools/vpngate_servers.py` fetches the official VPN Gate API CSV and public server-list HTML, then joins records by exact hostname and IPv4 address.
+- It extracts the TCP port only from the cell explicitly labelled SSL-VPN. If the SSL-VPN cell is UDP-only, the server is excluded; the tool must never borrow a later OpenVPN TCP port.
+- Candidate ranking uses the API score, ping, speed and session count. The OpenVPN Base64 field is ignored.
+- Output marks `tls_trust: unverified` intentionally. The public listing does not provide a trusted CA chain or prove certificate identity.
+- Run locally with `python3 SoftEtherEngine/tools/vpngate_servers.py --limit 25`. For offline parser tests use `--api-file` and `--html-file`.
+
 ## VPN Gate public-server testing
 
 - Treat VPN Gate servers as untrusted public endpoints.
