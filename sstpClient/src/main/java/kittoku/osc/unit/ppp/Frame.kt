@@ -31,6 +31,9 @@ internal abstract class Frame : DataUnit() {
 
     internal var id: Byte = 0
 
+    /** Zero-fill payload arrays retained by parsed frames before discarding queued instances. */
+    internal open fun clearPayloadData() = Unit
+
     protected fun readHeader(buffer: ByteBuffer) {
         if (buffer.remaining() < headerSize) {
             throw ParsingDataUnitException()
