@@ -1765,7 +1765,12 @@ enum class AttemptOutcome {
             connectedWatcher?.cancel()
             connectedWatcher = null
             stopLivenessProbe()
-            clearOwnedTunnelLossHandler()
+            if (expectedHandlerLease != 0L) {
+                TunnelStateWatcher.clearTunnelLossHandler(expectedHandlerLease)
+                ownedTunnelLossHandlerLease.compareAndSet(expectedHandlerLease, 0L)
+            } else {
+                clearOwnedTunnelLossHandler()
+            }
 
             // Snapshot the server/protocol/network tuple before any state
             // transition can clear its members. The loss record is a distinct,
