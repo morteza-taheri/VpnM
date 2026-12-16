@@ -216,6 +216,16 @@ class SoftEtherHeadlessRuntimeTest {
                 "LIFECYCLE_CASE_6_TCP_HOOK_DIRECT_PASS count=$directTcpCallbacks"
             )
 
+            // Exercise an IPv6 TCP descriptor through the native/JNI callback gate.
+            // The exact production IPv6 connector insertion is separately guarded
+            // by the patcher's pinned-source anchor and native build.
+            val tcp6Baseline = service.socketCallbackCount()
+            Log.i(TAG, "LIFECYCLE_CASE_6_TCP6_HOOK_DIRECT_BEGIN")
+            assertTrue("Native IPv6 TCP callback probe failed", protector.runNativeTcp6LoopbackProbe())
+            val tcp6Callbacks = service.socketCallbackCount() - tcp6Baseline
+            assertTrue("IPv6 TCP descriptor did not reach the JNI socket-protection callback", tcp6Callbacks > 0)
+            Log.i(TAG, "LIFECYCLE_CASE_6_TCP6_HOOK_DIRECT_PASS count=$tcp6Callbacks")
+
             // Exercise both ephemeral UDP constructors independently. Each
             // probe uses port=0 and must reach protectAndBindSocket before bind.
             val udp4Baseline = service.socketCallbackCount()
