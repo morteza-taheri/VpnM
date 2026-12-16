@@ -80,6 +80,14 @@ import kotlinx.coroutines.channels.Channel
 
 
 
+/** Erase both the source PPP frame and its serialized copy after synchronous TLS send. */
+internal fun clearOutgoingPppFrame(frame: kittoku.osc.unit.ppp.Frame, encoded: ByteBuffer) {
+    frame.clearPayloadData()
+    if (encoded.hasArray() && !encoded.isReadOnly) {
+        encoded.array().fill(0)
+    }
+}
+
 /** Offer a parsed auth frame without suspending behind a closing/full phase mailbox. */
 internal fun <T> offerAuthFrameOrDispose(
     mailbox: Channel<T>?,
@@ -335,14 +343,20 @@ internal suspend fun IncomingManager.processIpv6cpFrame(code: Byte, buffer: Byte
 }
 
 internal suspend fun IncomingManager.processUnknownProtocol(protocol: Short, packetSize: Int, buffer: ByteBuffer): Boolean {
-    LCPProtocolReject().also {
+    val reject = LCPProtocolReject().also {
         it.rejectedProtocol = protocol
         it.id = bridge.allocateNewFrameID()
         val infoStart = buffer.position() + 8
         val infoStop = buffer.position() + packetSize
         it.holder = buffer.array().sliceArray(infoStart until infoStop)
-
-        bridge.sslTerminal!!.send(it.toByteBuffer())
+    }
+    val encoded = reject.toByteBuffer()
+    try {
+        bridge.sslTerminal!!.send(encoded)
+    } finally {
+        // send() consumes the plaintext synchronously; neither retained copy is
+        // needed once it returns or throws.
+        clearOutgoingPppFrame(reject, encoded)
     }
 
     buffer.move(packetSize)
