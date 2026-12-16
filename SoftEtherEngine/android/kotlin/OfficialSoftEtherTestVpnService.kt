@@ -269,19 +269,24 @@ class OfficialSoftEtherTestVpnService : VpnService() {
     @Keep
     fun protectAndBindSocket(fd: Int): Boolean {
         if (fd < 0) return false
-        val network = selectedNetwork.get() ?: return false
-        return try {
-            ParcelFileDescriptor.fromFd(fd).use { socket ->
-                if (!protect(socket.fd)) {
-                    false
-                } else {
-                    network.bindSocket(socket.fileDescriptor)
-                    true
+        // Serialize the selected-Network snapshot and socket binding with
+        // candidate updates. A callback must not bind to a stale underlay while
+        // a concurrent network-change callback is publishing a replacement.
+        return synchronized(networkLock) {
+            val network = selectedNetwork.get() ?: return@synchronized false
+            try {
+                ParcelFileDescriptor.fromFd(fd).use { socket ->
+                    if (!protect(socket.fd)) {
+                        false
+                    } else {
+                        network.bindSocket(socket.fileDescriptor)
+                        true
+                    }
                 }
+            } catch (failure: Throwable) {
+                Log.w(TAG, "Could not protect/bind native socket to physical network", failure)
+                false
             }
-        } catch (failure: Throwable) {
-            Log.w(TAG, "Could not protect/bind native socket to physical network", failure)
-            false
         }
     }
 
