@@ -19,6 +19,9 @@ internal abstract class PAPFrame : Frame() {
 
     /** Erase credential-bearing fields when a parsed frame is consumed or discarded. */
     internal open fun clearSensitiveData() {}
+
+    /** Make generic PPP queue disposal erase PAP credential and message payloads too. */
+    override fun clearPayloadData() = clearSensitiveData()
 }
 
 internal class PAPAuthenticateRequest : PAPFrame() {
@@ -105,10 +108,12 @@ internal abstract class PAPAuthenticateAcknowledgement : PAPFrame() {
     }
 
     override fun read(buffer: ByteBuffer) {
+        // A frame object may be reused; do not retain a previous peer message
+        // if this packet is malformed or carries an empty acknowledgement.
+        clearSensitiveData()
         readHeader(buffer)
 
         if (buffer.remaining() == 0) {
-            message = ByteArray(0)
             return
         }
 
