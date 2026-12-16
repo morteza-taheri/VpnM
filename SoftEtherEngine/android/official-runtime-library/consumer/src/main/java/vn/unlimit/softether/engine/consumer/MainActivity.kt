@@ -1,6 +1,7 @@
 package vn.unlimit.softether.engine.consumer
 
 import android.app.Activity
+import android.app.AlertDialog
 import android.net.ConnectivityManager
 import android.net.NetworkCapabilities
 import android.net.Uri
@@ -11,14 +12,18 @@ import android.text.InputType
 import android.util.Log
 import android.view.Gravity
 import android.view.ViewGroup
+import android.widget.ArrayAdapter
 import android.widget.Button
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
+import android.widget.Spinner
 import android.widget.TextView
 import org.softether.android.SeNative
 import vn.unlimit.softether.engine.OfficialSoftEtherTestVpnService
 import java.io.File
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
 
 class MainActivity : Activity() {
     private lateinit var status: TextView
@@ -32,6 +37,7 @@ class MainActivity : Activity() {
     private lateinit var mtuField: EditText
     private lateinit var trafficProbeUrlField: EditText
     private lateinit var trafficProbeButton: Button
+    private lateinit var tlsModeSpinner: Spinner
     private var pendingVpnStart: android.content.Intent? = null
     private var vpnStartRequested = false
     private val smokeTestRunning = java.util.concurrent.atomic.AtomicBoolean(false)
@@ -123,6 +129,12 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun selectedTlsMode(): String = when (tlsModeSpinner.selectedItemPosition) {
+        1 -> OfficialSoftEtherTestVpnService.TLS_MODE_CUSTOM_CA
+        2 -> OfficialSoftEtherTestVpnService.TLS_MODE_INSECURE
+        else -> OfficialSoftEtherTestVpnService.TLS_MODE_STANDARD
+    }
+
     private fun buildVpnStartIntent(): android.content.Intent? {
         val host = hostField.text.toString().trim()
         val port = portField.text.toString().trim().toIntOrNull()
@@ -131,8 +143,11 @@ class MainActivity : Activity() {
         val password = passwordField.text.toString()
         val dns = dnsField.text.toString().trim()
         val mtu = mtuField.text.toString().trim().toIntOrNull() ?: 1400
+        val tlsMode = selectedTlsMode()
+        val caFile = File(filesDir, OfficialSoftEtherTestVpnService.CUSTOM_CA_FILE)
         if (host.isBlank() || port == null || port !in 1..65535 || hub.isBlank() ||
-            username.isBlank() || password.isEmpty() || mtu !in 576..9000
+            username.isBlank() || password.isEmpty() || mtu !in 576..9000 ||
+            (tlsMode == OfficialSoftEtherTestVpnService.TLS_MODE_CUSTOM_CA && !caFile.isFile)
         ) {
             status.text = "Enter a valid server, port, hub, username and password. MTU must be 576..9000."
             return null
@@ -146,8 +161,15 @@ class MainActivity : Activity() {
             putExtra(OfficialSoftEtherTestVpnService.EXTRA_PASSWORD, password)
             putExtra(OfficialSoftEtherTestVpnService.EXTRA_DNS_IPV4, dns)
             putExtra(OfficialSoftEtherTestVpnService.EXTRA_MTU, mtu)
+            putExtra(OfficialSoftEtherTestVpnService.EXTRA_TLS_MODE, tlsMode)
+            putExtra(
+                OfficialSoftEtherTestVpnService.EXTRA_INSECURE_CONFIRMED,
+                tlsMode != OfficialSoftEtherTestVpnService.TLS_MODE_INSECURE || insecureTlsConfirmed
+            )
         }
     }
+
+    private var insecureTlsConfirmed = false
 
     private fun launchVpnService(intent: android.content.Intent) {
         try {
@@ -168,6 +190,28 @@ class MainActivity : Activity() {
 
     private fun requestVpnPermissionAndStart() {
         val intent = buildVpnStartIntent() ?: return
+        if (selectedTlsMode() == OfficialSoftEtherTestVpnService.TLS_MODE_INSECURE) {
+            AlertDialog.Builder(this)
+                .setTitle("Disable TLS certificate validation?")
+                .setMessage(
+                    "DANGER: the server identity will not be verified. A man-in-the-middle may impersonate the VPN server, intercept or modify traffic, and expose data. Use only for a disposable test on a network you trust. This is not a secure acceptance test."
+                )
+                .setNegativeButton("Cancel", null)
+                .setPositiveButton("I understand — continue") { _, _ ->
+                    insecureTlsConfirmed = true
+                    val confirmedIntent = android.content.Intent(intent).putExtra(
+                        OfficialSoftEtherTestVpnService.EXTRA_INSECURE_CONFIRMED, true
+                    )
+                    beginVpnPermissionFlow(confirmedIntent)
+                }
+                .show()
+        } else {
+            insecureTlsConfirmed = false
+            beginVpnPermissionFlow(intent)
+        }
+    }
+
+    private fun beginVpnPermissionFlow(intent: android.content.Intent) {
         pendingVpnStart = intent
         val permissionIntent = VpnService.prepare(this)
         if (permissionIntent == null) {
@@ -179,9 +223,58 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun importCustomCaCertificate() {
+        val intent = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
+            addCategory(android.content.Intent.CATEGORY_OPENABLE)
+            type = "*/*"
+        }
+        @Suppress("DEPRECATION")
+        startActivityForResult(intent, CA_CERTIFICATE_REQUEST)
+    }
+
+    private fun saveAndValidateCustomCa(uri: Uri) {
+        try {
+            val bytes = contentResolver.openInputStream(uri)?.use { input ->
+                val output = java.io.ByteArrayOutputStream()
+                val buffer = ByteArray(8192)
+                var total = 0
+                while (true) {
+                    val count = input.read(buffer)
+                    if (count < 0) break
+                    total += count
+                    require(total <= 1_048_576) { "CA certificate exceeds 1 MiB" }
+                    output.write(buffer, 0, count)
+                }
+                output.toByteArray()
+            } ?: throw IllegalArgumentException("Could not read selected certificate")
+            try {
+                val certificate = CertificateFactory.getInstance("X.509")
+                    .generateCertificate(bytes.inputStream()) as X509Certificate
+                require(certificate.basicConstraints >= 0) {
+                    "Selected certificate is not a CA certificate (basicConstraints)"
+                }
+                require(certificate.notAfter.time > System.currentTimeMillis()) {
+                    "Selected CA certificate has expired"
+                }
+                File(filesDir, OfficialSoftEtherTestVpnService.CUSTOM_CA_FILE).writeBytes(bytes)
+            } finally {
+                bytes.fill(0)
+            }
+            status.text = "Trusted CA installed for the next test session. TLS chain and hostname validation remain enabled."
+            Log.i(TAG, "A user-selected CA certificate was validated and stored in app-private storage")
+        } catch (failure: Throwable) {
+            status.text = "CA certificate rejected: ${failure.message ?: failure.javaClass.simpleName}"
+            Log.w(TAG, "Selected CA certificate was rejected", failure)
+        }
+    }
+
     @Deprecated("The isolated test harness uses the platform VPN consent activity.")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: android.content.Intent?) {
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == CA_CERTIFICATE_REQUEST) {
+            if (resultCode == RESULT_OK && data?.data != null) saveAndValidateCustomCa(data.data!!)
+            return
+        }
         if (requestCode != VPN_PERMISSION_REQUEST) return
         val pending = pendingVpnStart
         pendingVpnStart = null
@@ -271,6 +364,31 @@ class MainActivity : Activity() {
         passwordField = addField(form, "Password", "Test account password", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         dnsField = addField(form, "Optional tunnel DNS IPv4", "Leave blank to omit", InputType.TYPE_CLASS_TEXT)
         mtuField = addField(form, "TUN MTU", "1400", InputType.TYPE_CLASS_NUMBER, "1400")
+        form.addView(TextView(this).apply {
+            text = "TLS certificate policy"
+            textSize = 14f
+            setPadding(4, 12, 4, 2)
+        })
+        tlsModeSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                listOf(
+                    "Standard validation (recommended)",
+                    "Trust selected CA (validation stays enabled)",
+                    "Disable validation (dangerous; explicit warning)"
+                )
+            )
+        }
+        form.addView(tlsModeSpinner)
+        form.addView(Button(this).apply {
+            text = "Select trusted CA certificate (DER or X.509)"
+            setOnClickListener { importCustomCaCertificate() }
+        })
+        form.addView(TextView(this).apply {
+            text = "Standard is the default. Custom CA keeps certificate-chain and hostname checks enabled. Disabling validation permits server impersonation and MITM attacks."
+            textSize = 12f
+        })
         trafficProbeUrlField = addField(
             form,
             "HTTPS endpoint for bidirectional VPN test",
@@ -316,5 +434,6 @@ class MainActivity : Activity() {
         const val STAGE_FILE = "softether-probe-stage.txt"
         const val STATUS_VIEW_TAG = "vpnm_softether_status"
         const val VPN_PERMISSION_REQUEST = 2402
+        const val CA_CERTIFICATE_REQUEST = 2403
     }
 }
