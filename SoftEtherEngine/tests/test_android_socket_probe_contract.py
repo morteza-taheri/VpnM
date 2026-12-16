@@ -62,7 +62,7 @@ assert "return NULL;" in patcher
 assert "NewUDP4 hook" in patcher and "NewUDP6 hook" in patcher
 assert "IPv4 outbound TCP hook" in patcher and "IPv6 outbound TCP hook" in patcher
 
-service = svcLine = svc_path = service_path.read_text(encoding="utf-8")
+service = service_path.read_text(encoding="utf-8")
 protect_method = service[service.index("fun protectAndBindSocket(fd: Int): Boolean {"):]
 protect_method = protect_method[:protect_method.index("\n    }") + 6]
 assert "synchronized(networkLock)" in protect_method
