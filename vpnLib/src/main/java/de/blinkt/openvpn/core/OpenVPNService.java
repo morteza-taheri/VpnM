@@ -429,7 +429,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     // Compatibility callback for management implementations that do not expose
     // their runner identity (currently the optional OpenVPN 3 path).
     public void openvpnStopped() {
-        endVpnService();
+        mCommandHandler.post(this::endVpnService);
     }
 
     // OpenVPN 2 completion must be associated with the exact runner that ended.
@@ -462,6 +462,16 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
 
 
     private void endVpnService() {
+        endVpnServiceInternal(null);
+    }
+
+    // A notification disconnect is a distinct service start. Supplying its
+    // startId prevents an older disconnect from stopping a newer start request.
+    private void endVpnService(int disconnectStartId) {
+        endVpnServiceInternal(disconnectStartId);
+    }
+
+    private void endVpnServiceInternal(Integer stopStartId) {
         if (!isVpnAlwaysOnEnabled() && !isAlwaysActiveEnabled()) {
             /* if we should be an always on VPN, keep the timer running */
             keepVPNAlive.unscheduleKeepVPNAliveJobService(this);
@@ -509,7 +519,10 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             stopForeground(!mNotificationAlwaysVisible);
 
             if (!mNotificationAlwaysVisible) {
-                stopSelf();
+                if (stopStartId != null)
+                    stopSelf(stopStartId);
+                else
+                    stopSelf();
                 VpnStatus.removeStateListener(this);
             }
         }
@@ -750,17 +763,28 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         if (intent != null && intent.getBooleanExtra(ALWAYS_SHOW_NOTIFICATION, false))
             mNotificationAlwaysVisible = true;
 
-        VpnStatus.addStateListener(this);
-        if (mDisplaySpeed) {
-            VpnStatus.addByteCountListener(this);
-        }
-
         if (intent != null && DISCONNECT_VPN.equals(intent.getAction())) {
-            try {
-                stopVPN(false);
-            } catch (RemoteException e) {
-                VpnStatus.logException(e);
-            }
+            // Serialize notification disconnect with starts and all session
+            // teardown callbacks. Do not publish listener state on the caller
+            // thread: a newer start may arrive while this command is queued.
+            mCommandHandler.post(() -> {
+                mIsUserDisconnect = true;
+                OpenVPNManagement management = mManagement;
+                try {
+                    if (management != null)
+                        management.stopVPN(false);
+                } catch (RuntimeException stopFailure) {
+                    VpnStatus.logException("Could not stop OpenVPN management from notification disconnect", stopFailure);
+                } finally {
+                    // Also retire a child whose management socket was never
+                    // accepted, or whose management channel failed to stop.
+                    try {
+                        forceStopOpenVpnProcess();
+                    } finally {
+                        endVpnService(startId);
+                    }
+                }
+            });
             return START_NOT_STICKY;
         }
 
@@ -795,7 +819,15 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                 VpnStatus.getLastCleanLogMessage(this), NOTIFICATION_CHANNEL_NEWSTATUS_ID, 0, ConnectionStatus.LEVEL_START, null);
 
         /* start the OpenVPN process itself in a background thread */
-        mCommandHandler.post(() -> startOpenVPN(intent, startId));
+        mCommandHandler.post(() -> {
+            // Listener registration shares the command queue with disconnect
+            // cleanup so an older teardown cannot remove listeners for a newer
+            // start that arrived while cleanup was in progress.
+            VpnStatus.addStateListener(this);
+            if (mDisplaySpeed)
+                VpnStatus.addByteCountListener(this);
+            startOpenVPN(intent, startId);
+        });
 
         return START_STICKY;
     }
