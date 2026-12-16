@@ -1424,26 +1424,28 @@ enum class AttemptOutcome {
         // Reconnects intentionally retain sessionEpoch, so epoch alone cannot
         // distinguish a delayed callback from the tunnel that just got replaced.
         val watchedCandidate = connectedCandidate
-        val lossHandlerLease = TunnelStateWatcher.installTunnelLossHandler { lease ->
+        TunnelStateWatcher.installTunnelLossHandler { lease ->
+            // Record ownership before the registry makes this handler visible.
             ownedTunnelLossHandlerLease.set(lease)
-            {
-            if (_state.value is AutoModeState.Connected &&
-                sessionEpoch.get() == watcherEpoch &&
-                connectedTunnelGeneration.get() == tunnelGeneration
-            ) {
-                // A-4 (path A): an OS-level revocation is an event, so this is
-                // the fastest detector — but it is the only one that must not
-                // assume it runs inside the watcher coroutine.
-                reportArmedTunnelLoss(
-                    "[AUTO] Tunnel disconnected externally / revoked by system",
-                    watchedCandidate,
-                    HistoryFailureReason.LOST_EXTERNAL,
-                    expectedEpoch = watcherEpoch,
-                    expectedTunnelGeneration = tunnelGeneration,
-                    expectedHandlerLease = lease,
-                )
+            val handler: () -> Unit = {
+                if (_state.value is AutoModeState.Connected &&
+                    sessionEpoch.get() == watcherEpoch &&
+                    connectedTunnelGeneration.get() == tunnelGeneration
+                ) {
+                    // A-4 (path A): an OS-level revocation is an event, so this is
+                    // the fastest detector — but it is the only one that must not
+                    // assume it runs inside the watcher coroutine.
+                    reportArmedTunnelLoss(
+                        "[AUTO] Tunnel disconnected externally / revoked by system",
+                        watchedCandidate,
+                        HistoryFailureReason.LOST_EXTERNAL,
+                        expectedEpoch = watcherEpoch,
+                        expectedTunnelGeneration = tunnelGeneration,
+                        expectedHandlerLease = lease,
+                    )
+                }
             }
-            }
+            handler
         }
         val probe = livenessProbeFactory?.let { factory ->
             factory(scope).also { it.start(protocol) }
