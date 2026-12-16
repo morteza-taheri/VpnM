@@ -1322,7 +1322,7 @@ enum class AttemptOutcome {
             skipInFlight = true
             // No connectedWatcher was armed (we never owned this tunnel) and no
             // connectedCandidate exists; just make sure no stale OS callback fires.
-            TunnelStateWatcher.onTunnelLost = null
+            clearOwnedTunnelLossHandler()
             stopLivenessProbe()
             job?.cancel()
             job = scope.launch {
@@ -1424,7 +1424,8 @@ enum class AttemptOutcome {
         // Reconnects intentionally retain sessionEpoch, so epoch alone cannot
         // distinguish a delayed callback from the tunnel that just got replaced.
         val watchedCandidate = connectedCandidate
-        val lossHandlerLease = TunnelStateWatcher.installTunnelLossHandler {
+        var lossHandlerLease = 0L
+        lossHandlerLease = TunnelStateWatcher.installTunnelLossHandler {
             if (_state.value is AutoModeState.Connected &&
                 sessionEpoch.get() == watcherEpoch &&
                 connectedTunnelGeneration.get() == tunnelGeneration
@@ -1469,6 +1470,7 @@ enum class AttemptOutcome {
                         HistoryFailureReason.LOST_PASSIVE,
                         expectedEpoch = watcherEpoch,
                         expectedTunnelGeneration = tunnelGeneration,
+                        expectedHandlerLease = lossHandlerLease,
                     )
                     break
                 }
@@ -1763,7 +1765,7 @@ enum class AttemptOutcome {
             connectedWatcher?.cancel()
             connectedWatcher = null
             stopLivenessProbe()
-            TunnelStateWatcher.onTunnelLost = null
+            clearOwnedTunnelLossHandler()
 
             // Snapshot the server/protocol/network tuple before any state
             // transition can clear its members. The loss record is a distinct,
@@ -2230,7 +2232,7 @@ enum class AttemptOutcome {
         synchronized(transitionLock) {
             connectedWatcher?.cancel()
             connectedWatcher = null
-            TunnelStateWatcher.onTunnelLost = null
+            clearOwnedTunnelLossHandler()
             stopLivenessProbe()
             skipRequested.set(false)
             // v1.0.54 (§1.6.46) PART 1 / R-1: a stop ends any skip that was
@@ -2422,7 +2424,7 @@ enum class AttemptOutcome {
             recordQualityRejectIfEligible(connectedCandidate)
             connectedWatcher?.cancel()
             connectedWatcher = null
-            TunnelStateWatcher.onTunnelLost = null
+            clearOwnedTunnelLossHandler()
             stopLivenessProbe()
             skipRequested.set(false)
             // v1.0.54 (§1.6.46) PART 1 / R-1: see [stop].
