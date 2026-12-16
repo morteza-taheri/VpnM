@@ -1337,3 +1337,27 @@ Both CHAP and EAP now retain the transport copy in a local variable and zero-fil
 The change relies on the already source-reviewed `SSLTerminal.send(ByteBuffer)` contract: it consumes the supplied plaintext buffer synchronously before returning. The cleanup therefore runs after the transport no longer needs the caller-owned plaintext. This does not erase TLS-provider, socket/kernel, JVM, or immutable String copies.
 
 Focused JVM tests and branch-head CI remain necessary. This source change does not establish Android physical-device or real SSTP-server interoperability. No main-branch merge or production SoftEther engine change was made.
+
+
+## Thirty-eighth-pass control mailbox and coroutine teardown audit (2026-12-16)
+
+### Control-message ownership and phase transitions
+
+- `SharedBridge.controlMailbox` is a single `Channel<ControlMessage>(Channel.BUFFERED)` for the lifetime of one `SharedBridge`/Controller session. It is not shared across reconnect generations: the service creates a new bridge/controller for a new session.
+- `expectProceeded()` consumes one message at a time. It accepts `PROCEEDED` only after `assertAlways(received.from == where)` and treats non-IPv6CP stale errors as fatal. `awaitIpv6cpNegotiation()` likewise validates the success source and explicitly recognizes only the documented IPv6CP fallback errors.
+- PAP, CHAP and EAP authentication workers set their terminal state before publishing their one terminal result. Their receive loops suppress later queued frames after completion; CHAP/EAP also clear their response caches on successful completion, and EAP clears on terminal failure. The PAP/CHAP/EAP incoming dispatcher uses non-suspending `trySend` and disposes frames when the phase mailbox is absent, closed or full. Existing `IncomingAuthFrameOfferTest` covers accepted ownership, missing/closed mailbox disposal and full-mailbox disposal.
+- No source evidence was found that an ordinary duplicate PAP/CHAP/EAP terminal result can be emitted after the successful phase result. No speculative change was made to weaken phase-source assertions.
+
+### Confirmed teardown synchronization gap (left open)
+
+`Controller.kill()` stops the incoming dispatcher with `cancelAndJoin()`, then calls synchronous `cancelClients()`, and only afterward closes the terminals. However, client workers are launched directly in `bridge.service.scope`, not as children of the Controller orchestration coroutine. The current `cancelClients()` methods generally call `Job.cancel()` without joining those jobs. The CHAP/EAP/PAP clients defer sensitive-cache and queued-frame cleanup to `invokeOnCompletion`, while ConfigClient, PPPClient and SstpClient also do not provide a completion barrier.
+
+Closing the TLS/TUN terminals is intended to unblock blocking I/O, but the controller does not currently prove that every client worker has completed before the teardown coroutine returns or a new service generation starts. This is a deterministic source-level synchronization gap, not proof of a reproduced descriptor leak or cross-generation corruption. A proper fix should add suspendable `cancelAndJoin()` methods per client, ensure mailbox cleanup occurs after worker completion, and have Controller await all workers before final terminal release. This pass records the finding rather than making a broad lifecycle change without focused tests for each client family.
+
+### Remaining boundaries
+
+- `controlMailbox` messages contain phase/result metadata rather than credential payloads; buffered messages are bounded by the Channel capacity and become unreachable with their session bridge after teardown.
+- `ConfigClient`, `PPPClient` and `SstpClient` close their mailboxes but do not explicitly drain every queued object. The reviewed generic PPP/SSTP frame types do not expose the same sensitive-field wipe contract as PAP/CHAP/EAP. This is a memory-lifetime hardening opportunity; no claim is made that these non-authentication payloads contain credentials.
+- CI run 2570 completed successfully, including SSTP/SoftEther unit tests, instrumentation-test compilation and Pro APK assembly. It does not substitute for physical Android testing or interoperability against the user's real SSTP server.
+
+No production SoftEther engine change or merge to `main` was made.
