@@ -24,6 +24,7 @@ class TunnelLossIdentityTest {
 
     private var losses = 0
     private var lossHandlerLease = 0L
+    private var activeAttemptId = 0L
 
     /**
      * NOTE: `TunnelStateWatcher.detach()` must NOT be used here.
@@ -41,7 +42,10 @@ class TunnelLossIdentityTest {
 
     @After
     fun tearDown() {
-        TunnelStateWatcher.endAttempt()
+        if (activeAttemptId != 0L) {
+            TunnelStateWatcher.endAttempt(activeAttemptId)
+            activeAttemptId = 0L
+        }
         if (lossHandlerLease != 0L) {
             TunnelStateWatcher.clearTunnelLossHandler(lossHandlerLease)
             lossHandlerLease = 0L
@@ -50,7 +54,7 @@ class TunnelLossIdentityTest {
     }
 
     private fun arm(protocol: AutoModeProtocol) {
-        TunnelStateWatcher.beginAttempt(protocol) { }
+        activeAttemptId = TunnelStateWatcher.beginAttempt(protocol = protocol, onUp = { })
     }
 
     @Test
@@ -59,8 +63,8 @@ class TunnelLossIdentityTest {
 
         for (signature in listOf(
             "fun clearTunnelLossHandler(lease: Long): Boolean",
-            "fun beginAttempt(protocol: AutoModeProtocol, onUp: (AutoModeProtocol) -> Unit)",
-            "fun endAttempt()",
+            "fun beginAttempt(",
+            "fun endAttempt(expectedAttemptId: Long): Boolean",
             "override fun onSoftEtherStateChanged(state: String, assignedIp: String)",
             "override fun updateState(",
             "fun rewindTeardownSequenceForTests()",
