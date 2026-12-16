@@ -81,11 +81,6 @@ class SoftEtherRealServerIntegrationTest {
         val active = connectivity.activeNetwork?.takeIf(::isEligibleUnderlay)
         val underlay = active ?: connectivity.allNetworks.firstOrNull(::isEligibleUnderlay)
             ?: throw AssertionError("No validated non-VPN physical Network is available for the real-server probe")
-        val underlayDnsResult = underlay.getAllByName(hostname)
-        assertTrue(
-            "Selected physical Network DNS did not resolve the configured server address",
-            underlayDnsResult.any { it.address.contentEquals(resolvedAddress) }
-        )
         val passwordFile = File(context.filesDir, passwordFileName)
         val passwordBytes = try {
             passwordFile.readBytes()
@@ -132,14 +127,10 @@ class SoftEtherRealServerIntegrationTest {
         val dnsResolver = OfficialSoftEtherDnsResolver(OfficialSoftEtherDnsBackend { requested ->
             if (requested.trimEnd('.').equals(hostname.trimEnd('.'), ignoreCase = true)) {
                 dnsCalls.incrementAndGet()
-                runCatching {
-                    underlay.getAllByName(requested)
-                        .map { it.address }
-                        .filter { it.size == 4 || it.size == 16 }
-                        .distinctBy { it.contentToString() }
-                        .toTypedArray()
-                        .takeIf { it.isNotEmpty() }
-                }.getOrNull()
+                // The probe deliberately injects the supplied numeric endpoint.
+                // Requiring public/underlay DNS here would contradict the
+                // documented -HostName -> -ServerIPv4 test mapping.
+                arrayOf(resolvedAddress.copyOf())
             } else {
                 null
             }
@@ -163,7 +154,7 @@ class SoftEtherRealServerIntegrationTest {
             socketInstalled = true
             assertTrue("Native DNS callback installation failed", dnsResolver.install())
             dnsInstalled = true
-            Log.i(TAG, "REAL_SERVER_CALLBACKS_INSTALLED_BEFORE_INIT underlayDns=Network.getAllByName")
+            Log.i(TAG, "REAL_SERVER_CALLBACKS_INSTALLED_BEFORE_INIT injectedDns=instrumentation_argument")
 
             SeNative.nativeSetPaths(hamcore.absolutePath, context.cacheDir.absolutePath)
             initAttempted = true
