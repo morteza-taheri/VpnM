@@ -1528,3 +1528,28 @@ Code and unit-test commits: `9f9e0df5a0259bfb11a077d6f83fa09f129eb678` and `8612
 ### CI rerun note
 
 The first push-triggered run `49866525224` for test commit `86125a55cfb1f6b8b740ffd17cbd62a4b4f0656b` was cancelled before jobs were exposed. A later documentation commit superseded the run while it was pending. Validation remains **PENDING**; the latest branch head must receive a fresh complete Android CI run before this pass can be accepted.
+
+
+## Forty-seventh-pass stale underlying-network callback isolation (2026-12-16)
+
+### Finding
+
+`SstpVpnService.handleUnderlyingNetworkUnavailable()` performed its initial selected-network check before launching a coroutine, but the coroutine did not retain the session generation that owned the callback. Android network callbacks are asynchronous. A delayed `onLost`/capabilities event from an older session could therefore execute after a newer session had selected the same `Network` object and established a tunnel, then mistakenly request teardown of the newer Controller.
+
+### Change
+
+- Capture the current session generation when the network event is received.
+- Revalidate that generation inside the service monitor before inspecting the selected network, connected state, recovery coalescing flag, or active Controller.
+- Retrieve the active Controller and set the recovery-pending flag in the same synchronized section. A later session transition cannot cause the callback to select a different generation's Controller.
+- Ignore delayed events whose captured generation no longer matches the live session.
+- Added pure JVM regression tests for both stale-generation rejection and current-generation acceptance.
+
+The change is confined to `audit/sstp-module-wiring`. It does not alter first-connect retry policy, TLS validation, protocol negotiation, or production engine selection.
+
+### Validation boundary
+
+- Code commits: `5ae1d04353ac43a410ee9adfc71bc1c8b7b11f01` (policy), `eeb289a1b483bff20327b355883a8093eb3aef40` (service integration), and `ce848931198efcd56b672bc132b3541bbbbb0d3a` (regression tests).
+- Android CI run `49866735376` completed successfully for the earlier EAP-MSCHAPv2 cleanup head `0ec653687d96cc8b20db93f403c577695604581e`. It is not validation of the later network-callback change.
+- No push-triggered CI run was returned for the current head when checked. The new regression tests and service integration therefore remain **CI PENDING**.
+- No physical Android test or live SSTP interoperability result is claimed. In particular, a deterministic Android callback/session race test remains desirable; the pure policy tests verify the generation predicate, while CI compilation/unit tests will validate integration.
+- No merge to `main` or production SoftEther engine change was made.
