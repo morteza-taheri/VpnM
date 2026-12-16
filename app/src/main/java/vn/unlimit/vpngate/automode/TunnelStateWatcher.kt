@@ -31,10 +31,11 @@ internal class TunnelLossHandlerRegistry {
     private var nextLease = 0L
     private var current: Pair<Long, (() -> Unit)>? = null
 
-    fun install(handler: () -> Unit): Long = synchronized(lock) {
+    fun install(handlerFactory: (Long) -> (() -> Unit)): Long = synchronized(lock) {
         nextLease += 1L
-        current = nextLease to handler
-        nextLease
+        val lease = nextLease
+        current = lease to handlerFactory(lease)
+        lease
     }
 
     fun clear(lease: Long): Boolean = synchronized(lock) {
@@ -87,8 +88,8 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
     val onTunnelLost: (() -> Unit)?
         get() = lossHandlerRegistry.currentHandler()
 
-    fun installTunnelLossHandler(handler: () -> Unit): Long =
-        lossHandlerRegistry.install(handler)
+    fun installTunnelLossHandler(handlerFactory: (Long) -> (() -> Unit)): Long =
+        lossHandlerRegistry.install(handlerFactory)
 
     fun clearTunnelLossHandler(lease: Long): Boolean =
         lossHandlerRegistry.clear(lease)
