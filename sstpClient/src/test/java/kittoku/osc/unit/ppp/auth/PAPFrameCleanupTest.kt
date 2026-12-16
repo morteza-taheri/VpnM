@@ -60,6 +60,34 @@ class PAPFrameCleanupTest {
     }
 
     @Test
+    fun malformedReusedAcknowledgementDoesNotRetainPreviousMessage() {
+        val valid = PAPAuthenticateAck().toByteBuffer().array().copyOf(15)
+        ByteBuffer.wrap(valid).apply {
+            putShort(2, valid.size.toShort())
+            putShort(10, (valid.size - 8).toShort())
+            put(12, 2.toByte())
+            put(13, 0x41.toByte())
+            put(14, 0x42.toByte())
+        }
+
+        val reused = PAPAuthenticateAck()
+        reused.read(ByteBuffer.wrap(valid))
+        assertEquals(15, reused.length)
+
+        val malformed = valid.copyOf(14)
+        ByteBuffer.wrap(malformed).apply {
+            putShort(2, malformed.size.toShort())
+            putShort(10, (malformed.size - 8).toShort())
+        }
+        assertThrows(ParsingDataUnitException::class.java) {
+            reused.read(ByteBuffer.wrap(malformed))
+        }
+
+        // The old message was erased before parsing; malformed input was not published.
+        assertEquals(12, reused.length)
+    }
+
+    @Test
     fun malformedRequestDoesNotPublishPartiallyParsedCredentialFields() {
         val valid = PAPAuthenticateRequest().also {
             it.idFiled = byteArrayOf(1, 2, 3)
