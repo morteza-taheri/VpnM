@@ -84,6 +84,50 @@ class AutoModeHistoryOrderingTest {
     }
 
     @Test
+    fun `a later failure streak on the current network supersedes its older success`() {
+        val wifiFailedAfterSuccess = view(
+            "wifi",
+            successes = 1,
+            failures = 2,
+            consecutive = 2,
+            wifiSuccesses = 1,
+        ).copy(wifiConsecutiveFailures = 2)
+        assertEquals(HistoryTier.SERVER_FAILURES, historyTierOf(wifiFailedAfterSuccess, NetworkType.WIFI))
+
+        val cellularFailedAfterSuccess = view(
+            "cell",
+            successes = 1,
+            failures = 1,
+            consecutive = 1,
+            cellularSuccesses = 1,
+        ).copy(cellularConsecutiveFailures = 1)
+        assertEquals(HistoryTier.SERVER_FAILURES, historyTierOf(cellularFailedAfterSuccess, NetworkType.CELLULAR))
+
+        // The same old Wi-Fi success remains useful as cross-network evidence
+        // when the current network is cellular and no cellular failure exists.
+        assertEquals(
+            HistoryTier.OTHER_NETWORK_SUCCESS,
+            historyTierOf(wifiFailedAfterSuccess, NetworkType.CELLULAR),
+        )
+    }
+
+    @Test
+    fun `current network failure streak ranks below a clean same-network success`() {
+        val failed = view(
+            "failed",
+            successes = 1,
+            failures = 2,
+            consecutive = 2,
+            wifiSuccesses = 1,
+        ).copy(wifiConsecutiveFailures = 2)
+        val healthy = view("healthy", successes = 1, wifiSuccesses = 1, lastSuccessAt = 100L)
+        val history = mapOf("failed" to failed, "healthy" to healthy)
+        val sorted = listOf(candidate("healthy"), candidate("failed"))
+            .sortedWith(historyComparator(history, NetworkType.WIFI))
+        assertEquals(listOf("healthy", "failed"), sorted.names())
+    }
+
+    @Test
     fun `consecutive failures are the bottom tier`() {
         val v = view("a", failures = 3, consecutive = 3)
         assertEquals(HistoryTier.SERVER_FAILURES, historyTierOf(v, NetworkType.WIFI))
