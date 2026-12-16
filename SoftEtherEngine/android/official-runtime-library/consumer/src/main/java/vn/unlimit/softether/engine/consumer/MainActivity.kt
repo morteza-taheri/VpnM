@@ -253,10 +253,16 @@ class MainActivity : Activity() {
                 require(certificate.basicConstraints >= 0) {
                     "Selected certificate is not a CA certificate (basicConstraints)"
                 }
-                require(certificate.notAfter.time > System.currentTimeMillis()) {
-                    "Selected CA certificate has expired"
+                val now = System.currentTimeMillis()
+                require(certificate.notBefore.time <= now && certificate.notAfter.time > now) {
+                    "Selected CA certificate is not currently valid"
                 }
-                File(filesDir, OfficialSoftEtherTestVpnService.CUSTOM_CA_FILE).writeBytes(bytes)
+                val der = certificate.encoded
+                require(der.isNotEmpty() && der.size <= 1_048_576) {
+                    "Normalized DER CA certificate exceeds 1 MiB"
+                }
+                File(filesDir, OfficialSoftEtherTestVpnService.CUSTOM_CA_FILE).writeBytes(der)
+                der.fill(0)
             } finally {
                 bytes.fill(0)
             }
