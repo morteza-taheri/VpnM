@@ -174,3 +174,10 @@ The remaining edge worth exercising on-device is the platform behavior when desc
 ### TUN handoff cleanup: broaden close-failure handling
 
 The final local `ParcelFileDescriptor.close()` in `sendCommandWithFd()` previously handled only `IOException`. The handoff may already have queued or transmitted SCM_RIGHTS by that point; if an unchecked exception is raised during close, allowing it to escape would bypass the method's final fail-closed decision. The close handler now catches ordinary `Exception` (including runtime exceptions), records the failure, and retires the management session. This is defensive source-level handling; Android device testing is still required to validate actual descriptor release and interface teardown.
+
+
+### Additional finding: management reader exit could leave the native child without a live control channel
+
+The management runner's cleanup path previously closed its accepted socket, listener, and pending ancillary descriptors, but did not publish session shutdown when the reader exited unexpectedly (including EOF or an uncaught runtime failure outside the per-command parser guard). In that case the native child could remain alive after losing the Java management reader. The shared shutdown flag also remained false, so callbacks and management commands were not consistently retired until some separate process/service teardown happened.
+
+The runner's cleanup path now retires the management session whenever the runner exits while shutdown has not already been published. This sends the normal SIGINT request when the accepted channel is still writable, atomically detaches the accepted/listener ownership, cancels pending management callbacks, and prevents further commands from being issued. Cleanup is nested so the locally captured accepted socket, listener/owner pair, and pending SCM_RIGHTS descriptors are still closed if shutdown cleanup raises an ordinary runtime exception. Repeated closure remains intentionally idempotent. This is a source-level fail-closed correction; abrupt peer-close behavior and process exit timing still require Android runtime validation.

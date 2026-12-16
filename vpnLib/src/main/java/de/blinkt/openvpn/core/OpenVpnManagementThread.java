@@ -343,12 +343,22 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             if (!"socket closed".equals(message) && !"Connection reset by peer".equals(message))
                 VpnStatus.logException(e);
         } finally {
-            // EOF, socket errors, and normal stop all close only this
-            // management instance's sockets and any ancillary descriptors
-            // that were received but never consumed by a PROTECTFD command.
-            closeSocketQuietly(mSocket);
-            closeManagementListener(listener, listenerOwner);
-            closePendingFileDescriptors();
+            // A runner that exits while its session is still live has lost the
+            // only management reader. Retire the session as well as its sockets
+            // so the native child cannot remain alive without a management path.
+            // Keep a local accepted-socket reference for cleanup if stopOpenVPN()
+            // itself encounters an unexpected runtime failure.
+            final LocalSocket acceptedSocket = mSocket;
+            try {
+                if (!mShuttingDown)
+                    stopOpenVPN();
+            } catch (RuntimeException cleanupError) {
+                VpnStatus.logException("Failed to retire OpenVPN management session after reader exit", cleanupError);
+            } finally {
+                closeSocketQuietly(acceptedSocket);
+                closeManagementListener(listener, listenerOwner);
+                closePendingFileDescriptors();
+            }
         }
     }
 
