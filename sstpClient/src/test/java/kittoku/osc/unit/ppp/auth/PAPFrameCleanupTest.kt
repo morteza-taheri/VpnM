@@ -9,7 +9,7 @@ import java.nio.ByteBuffer
 
 class PAPFrameCleanupTest {
     @Test
-    fun clearsCredentialFieldsFromParsedPapRequest() {
+    fun clearsCredentialFieldsThroughGenericFrameDisposal() {
         val username = byteArrayOf(0x75, 0x73, 0x65, 0x72)
         val password = byteArrayOf(0x70, 0x77)
         val request = PAPAuthenticateRequest().also {
@@ -17,7 +17,7 @@ class PAPFrameCleanupTest {
             it.passwordFiled = password
         }
 
-        request.clearSensitiveData()
+        request.clearPayloadData()
 
         assertArrayEquals(byteArrayOf(0, 0, 0, 0), username)
         assertArrayEquals(byteArrayOf(0, 0), password)
@@ -32,12 +32,33 @@ class PAPFrameCleanupTest {
             it.passwordFiled = byteArrayOf(3, 4)
         }
 
-        request.clearSensitiveData()
-        request.clearSensitiveData()
+        request.clearPayloadData()
+        request.clearPayloadData()
 
         assertArrayEquals(byteArrayOf(), request.idFiled)
         assertArrayEquals(byteArrayOf(), request.passwordFiled)
     }
+
+    @Test
+    fun acknowledgementCleanupDropsPreviousPeerMessage() {
+        val wire = PAPAuthenticateAck().toByteBuffer().array().copyOf(15)
+        ByteBuffer.wrap(wire).apply {
+            putShort(2, wire.size.toShort())
+            putShort(10, (wire.size - 8).toShort())
+            put(12, 2.toByte())
+            put(13, 0x41.toByte())
+            put(14, 0x42.toByte())
+        }
+
+        val acknowledgement = PAPAuthenticateAck()
+        acknowledgement.read(ByteBuffer.wrap(wire))
+        assertEquals(15, acknowledgement.length)
+
+        acknowledgement.clearPayloadData()
+
+        assertEquals(12, acknowledgement.length)
+    }
+
     @Test
     fun malformedRequestDoesNotPublishPartiallyParsedCredentialFields() {
         val valid = PAPAuthenticateRequest().also {
@@ -59,5 +80,4 @@ class PAPFrameCleanupTest {
         assertEquals(0, parsed.idFiled.size)
         assertEquals(0, parsed.passwordFiled.size)
     }
-
 }
