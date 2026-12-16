@@ -513,22 +513,24 @@ class AndroidConnectionAdapter(
      * arm -> connect -> wait, closing the window in which a fast CONNECTED
      * arrives before anybody is listening.
      */
+    @Synchronized
     override fun armTunnelWatch(protocol: AutoModeProtocol) {
-        // The deferred MUST exist before beginAttempt() registers the callback:
-        // beginAttempt replays an already-terminal state synchronously, so a
-        // deferred created later would miss that replay.
+        // Create every deferred before registration: beginAttempt may replay CONNECTED
+        // synchronously. All callbacks are installed atomically with the new attempt id.
         val deferred = CompletableDeferred<Boolean>()
-        armedTunnel = deferred
-        pendingArm = protocol
-        TunnelStateWatcher.beginAttempt(protocol) { deferred.complete(true) }
-        // Stage 2F-F.28AA: arm a second deferred for the native-busy refusal, so an armed
-        // wait can end early with a cause instead of expiring on its timeout. Racing two
-        // deferreds keeps `awaitArmedTunnel`'s shape — one completion wins, the other is
-        // ignored — and means a refusal costs milliseconds rather than the full
-        // per-attempt timeout that made Auto Mode blame the server.
         val busy = CompletableDeferred<Boolean>()
+        val failed = CompletableDeferred<Boolean>()
+        val attemptId = TunnelStateWatcher.beginAttempt(
+            protocol = protocol,
+            onUp = { deferred.complete(true) },
+            onBusy = { busy.complete(true) },
+            onFailed = { failed.complete(true) },
+        )
+        armedTunnel = deferred
         armedNativeBusy = busy
-        TunnelStateWatcher.onNativeBusy = { busy.complete(true) }
+        armedAttemptFailed = failed
+        armedAttemptId = attemptId
+        pendingArm = protocol
         // AUTOCONNECT-AUDIT D-4: arm a third deferred for a terminal failure the stack
         // reports before the budget expires, so a fast failure ends the wait instead of
         // costing the full per-attempt timeout. Reset the per-attempt flag here, because
@@ -542,19 +544,19 @@ class AndroidConnectionAdapter(
         // `armTunnelWatch()` clears it, so a profile-less attempt can never label a
         // later, unrelated one.
         lastMissingConfig = false
-        val failed = CompletableDeferred<Boolean>()
-        armedAttemptFailed = failed
-        TunnelStateWatcher.onAttemptFailed = { failed.complete(true) }
     }
 
     override suspend fun awaitArmedTunnel(protocol: AutoModeProtocol, timeoutMs: Long): Boolean {
-        if (pendingArm != protocol) {
+        if (armedAttemptId == null || pendingArm != protocol) {
             // Not armed for this protocol (e.g. a test double or a caller that
             // skipped the arm): fall back to arming now.
             armTunnelWatch(protocol)
         }
+        val attemptId = armedAttemptId
         val deferred = armedTunnel
             ?: return awaitTunnel(protocol, timeoutMs)
+        val busyDeferred = armedNativeBusy
+        val failedDeferred = armedAttemptFailed
         return try {
             // select needs to be raced rather than awaited in sequence: the refusal can
             // arrive before, during or after the tunnel signal, and whichever happens
@@ -562,8 +564,8 @@ class AndroidConnectionAdapter(
             if (deferred.isCompleted) {
                 deferred.await()
             } else {
-                val busy = armedNativeBusy
-                val failed = armedAttemptFailed
+                val busy = busyDeferred
+                val failed = failedDeferred
                 if (busy == null || failed == null) {
                     withTimeoutOrNull(timeoutMs) { deferred.await() } ?: false
                 } else {
@@ -595,19 +597,20 @@ class AndroidConnectionAdapter(
             // AUTOCONNECT-AUDIT D-4: capture the failure verdict before the deferreds are
             // dropped, so awaitArmedOutcome() can report NATIVE_ERROR instead of
             // downgrading a real failure to a timeout.
-            lastArmedFailure = armedAttemptFailed?.isCompleted == true
+            lastArmedFailure = failedDeferred?.isCompleted == true
             // v1.0.37 (AUTOCONNECT-FIX-7, Fix-1): capture the refusal verdict before the
             // deferreds are dropped. `armedNativeBusy` completes ONLY on a real start
             // refusal, so a silent deferred means our own operation held the slot.
-            lastArmedBusyRefused = armedNativeBusy?.isCompleted == true
-            if (pendingArm == protocol) {
-                pendingArm = null
-                armedTunnel = null
-                armedNativeBusy = null
-                armedAttemptFailed = null
-                TunnelStateWatcher.onNativeBusy = null
-                TunnelStateWatcher.onAttemptFailed = null
-                TunnelStateWatcher.endAttempt()
+            lastArmedBusyRefused = busyDeferred?.isCompleted == true
+            synchronized(this@AndroidConnectionAdapter) {
+                if (attemptId != null && armedAttemptId == attemptId) {
+                    pendingArm = null
+                    armedAttemptId = null
+                    armedTunnel = null
+                    armedNativeBusy = null
+                    armedAttemptFailed = null
+                    TunnelStateWatcher.endAttempt(attemptId)
+                }
             }
         }
     }
@@ -832,6 +835,10 @@ class AndroidConnectionAdapter(
     @Volatile
     private var pendingArm: AutoModeProtocol? = null
 
+    /** Identity of the watcher attempt currently owned by this adapter. */
+    @Volatile
+    private var armedAttemptId: Long? = null
+
     /**
      * Stage 2F-F.28 Fix C: is a VPN **owned by this application** established
      * right now?
@@ -899,12 +906,12 @@ class AndroidConnectionAdapter(
     override suspend fun awaitTunnel(protocol: AutoModeProtocol, timeoutMs: Long): Boolean {
         val deferred = CompletableDeferred<Boolean>()
         activeTunnelWait = deferred
-        TunnelStateWatcher.beginAttempt(protocol) { deferred.complete(true) }
+        val attemptId = TunnelStateWatcher.beginAttempt(protocol) { deferred.complete(true) }
         try {
             return withTimeoutOrNull(timeoutMs) { deferred.await() } ?: false
         } finally {
             activeTunnelWait = null
-            TunnelStateWatcher.endAttempt()
+            TunnelStateWatcher.endAttempt(attemptId)
         }
     }
 
