@@ -1485,3 +1485,22 @@ The data-plane review found three application-owned plaintext retention points b
 Changes now wipe the outgoing aggregate immediately after the TLS send attempt returns, wipe both TUN read buffers in the retrieve worker's `finally` after descriptor shutdown/join, wipe each synchronously consumed incoming frame while preserving coalesced unread frames, and wipe the complete incoming aggregate on dispatcher completion. The frame-range helper validates its bounds and is isolated for regression testing.
 
 These changes do not wipe kernel TUN/socket buffers, SSLEngine internals, copies made by Android/JVM, or parser-owned protocol objects; those have separate ownership and cleanup paths. The changes are confined to application-owned heap buffers and do not alter packet contents or wire framing.
+
+## Forty-fifth-pass authentication-frame disposal wiring (2026-12-16)
+
+### Finding
+
+A review of the generic PPP frame disposal path found that CHAP, EAP, and PAP frames implemented protocol-specific `clearSensitiveData()` methods, but did not override the generic `Frame.clearPayloadData()` hook used by PPP consumers and mailbox drains. As a result, the existing worker `finally` blocks and post-join queue cleanup did not reach those authentication payload arrays.
+
+PAP Authenticate-Ack/NAK frame reuse also did not clear a previously parsed message before attempting to parse the next packet. A malformed or empty subsequent acknowledgement could therefore leave the prior message array attached to the reused frame object.
+
+### Changes
+
+- CHAP, EAP, and PAP base frame classes now delegate `clearPayloadData()` to their protocol-specific `clearSensitiveData()` implementation. The existing generic consumer and queue-drain cleanup paths now reach authentication payloads.
+- PAP Authenticate-Ack/NAK parsing clears the previous message before reading a new packet, including malformed and empty packets.
+- CHAP/EAP cleanup tests now invoke the generic disposal contract rather than calling the specialized helper directly.
+- PAP tests cover generic credential disposal, idempotence, and acknowledgement-message disposal/reuse.
+
+### Validation boundary
+
+The changes are isolated to the SSTP module and this audit branch. CI on the resulting branch head is required before considering the change validated. No physical Android test or real SSTP server interoperability test is claimed. No merge to `main` or production SoftEther engine change was made.
