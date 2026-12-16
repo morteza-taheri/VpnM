@@ -54,13 +54,10 @@ class TunnelLossIdentityTest {
     }
 
     @Test
-    fun `watcher lifecycle and lease mutation are serialized on one monitor`() {
+    fun `watcher lifecycle and callback locks follow a deadlock-safe order`() {
         val source = sourceOf("src/main/java/vn/unlimit/vpngate/automode/TunnelStateWatcher.kt")
 
         for (signature in listOf(
-            "fun attach(context: android.content.Context)",
-            "fun detach()",
-            "fun installTunnelLossHandler(handlerFactory: (Long) -> (() -> Unit)): Long",
             "fun clearTunnelLossHandler(lease: Long): Boolean",
             "fun beginAttempt(protocol: AutoModeProtocol, onUp: (AutoModeProtocol) -> Unit)",
             "fun endAttempt()",
@@ -83,6 +80,15 @@ class TunnelLossIdentityTest {
         assertTrue(
             "SSTP preference callbacks must share the attempt lifecycle monitor",
             source.contains("synchronized(this@TunnelStateWatcher)"),
+        )
+        assertTrue(
+            "listener registration must use a lifecycle monitor, not the watcher callback monitor",
+            source.contains("private val lifecycleLock = Any()") &&
+                source.contains("synchronized(lifecycleLock)"),
+        )
+        assertFalse(
+            "attach/detach must not hold the watcher callback monitor while calling VpnStatus",
+            Regex("@Synchronized\\s+fun (attach|detach)\\(").containsMatchIn(source),
         )
         assertEquals(
             "attempt callback publication must be serialized with callback delivery",
