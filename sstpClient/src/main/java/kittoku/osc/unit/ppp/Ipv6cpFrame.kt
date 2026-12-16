@@ -27,6 +27,8 @@ internal abstract class Ipv6cpConfigureFrame : Ipv6cpFrame() {
 
         options.write(buffer)
     }
+
+    override fun clearPayloadData() = options.clearPayloadData()
 }
 
 internal class Ipv6cpConfigureRequest : Ipv6cpConfigureFrame() {
