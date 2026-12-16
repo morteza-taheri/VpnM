@@ -73,7 +73,7 @@ void VLanAndroidSetTunFd(VLAN_ANDROID *v, int fd)
         self.assertIn("++interrupted > 16", patched)
         self.assertIn("interrupted = 0;", patched)
         self.assertIn("errno == EAGAIN || errno == EWOULDBLOCK", patched)
-        self.assertIn("v->TunFd = fd;\n\treturn true;", patched)
+        self.assertIn("__atomic_store_n(&v->TunFd, fd, __ATOMIC_RELEASE);", patched)
         self.assertIn("if (v == NULL || fd < 0 || v->TunFd >= 0)", patched)
 
     def test_packet_pump_uses_acquire_load_and_atomic_fd_snapshot(self):
