@@ -4476,6 +4476,24 @@ val sstp = AutoModeCandidate(
         )
     }
 
+    @Test
+    fun `stale tunnel loss lease cannot clear replacement handler`() {
+        val registry = TunnelLossHandlerRegistry()
+        var oldCalls = 0
+        var newCalls = 0
+        val oldLease = registry.install { oldCalls++ }
+        val newLease = registry.install { newCalls++ }
+
+        assertNotEquals(oldLease, newLease)
+        assertFalse(registry.clear(oldLease))
+        registry.currentHandler()?.invoke()
+        assertEquals(0, oldCalls)
+        assertEquals(1, newCalls)
+        assertTrue(registry.clear(newLease))
+        assertNull(registry.currentHandler())
+        assertFalse(registry.clear(newLease))
+    }
+
     /** Reads a production source file, relative to the module directory. */
     private fun sourceOf(relativePath: String): String {
         for (path in listOf(relativePath, "../$relativePath", "app/$relativePath")) {
