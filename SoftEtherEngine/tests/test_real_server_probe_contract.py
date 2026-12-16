@@ -1,0 +1,47 @@
+#!/usr/bin/env python3
+"""Regression checks for the isolated real-server probe's endpoint and TLS inputs."""
+from pathlib import Path
+import unittest
+
+ROOT = Path(__file__).resolve().parents[1]
+SCRIPT = ROOT / "tools" / "run_real_server_probe.ps1"
+TEST = (
+    ROOT
+    / "android"
+    / "official-runtime-library"
+    / "consumer"
+    / "src"
+    / "androidTest"
+    / "java"
+    / "vn"
+    / "unlimit"
+    / "softether"
+    / "engine"
+    / "consumer"
+    / "SoftEtherRealServerIntegrationTest.kt"
+)
+DOC = ROOT / "REAL_SERVER_PROBE.md"
+
+
+class RealServerProbeContractTest(unittest.TestCase):
+    def test_powershell_requires_der_ca_and_passes_it_to_instrumentation(self):
+        source = SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("[string]$CaCertificateDerPath", source)
+        self.assertIn("[IO.File]::ReadAllBytes", source)
+        self.assertIn('"ca_der_base64", $caDerBase64', source)
+
+    def test_probe_dns_callback_uses_explicit_numeric_endpoint(self):
+        source = TEST.read_text(encoding="utf-8")
+        self.assertIn('required("dns_ipv4")', source)
+        self.assertIn("arrayOf(resolvedAddress.copyOf())", source)
+        self.assertNotIn("underlay.getAllByName(requested)", source)
+        self.assertNotIn("underlay.getAllByName(hostname)", source)
+
+    def test_documentation_matches_required_ca_argument_and_dns_mapping(self):
+        source = DOC.read_text(encoding="utf-8")
+        self.assertIn("-CaCertificateDerPath", source)
+        self.assertIn("maps that name directly to", source)
+
+
+if __name__ == "__main__":
+    unittest.main()
