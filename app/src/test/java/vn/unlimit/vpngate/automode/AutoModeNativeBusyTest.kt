@@ -530,16 +530,16 @@ class AutoModeNativeBusyTest {
     @Test
     fun `native-busy only reaches a watcher that is watching a SoftEther attempt`() {
         val fired = AtomicInteger(0)
-        TunnelStateWatcher.beginAttempt(AutoModeProtocol.SOFTETHER_UDP) { }
+        val attemptId = TunnelStateWatcher.beginAttempt(AutoModeProtocol.SOFTETHER_UDP, onUp = { })
         TunnelStateWatcher.onNativeBusy = { fired.incrementAndGet() }
         try {
             TunnelStateWatcher.onSoftEtherNativeBusy(3, "attempt=1 phase=CONNECTING")
             assertEquals("a watched SoftEther attempt must be told", 1, fired.get())
         } finally {
-            TunnelStateWatcher.endAttempt()
+            TunnelStateWatcher.endAttempt(attemptId)
         }
 
-        TunnelStateWatcher.beginAttempt(AutoModeProtocol.OPENVPN_TCP) { }
+        val attemptId = TunnelStateWatcher.beginAttempt(AutoModeProtocol.OPENVPN_TCP, onUp = { })
         TunnelStateWatcher.onNativeBusy = { fired.incrementAndGet() }
         try {
             TunnelStateWatcher.onSoftEtherNativeBusy(3, "attempt=1")
@@ -549,16 +549,16 @@ class AutoModeNativeBusyTest {
                 fired.get(),
             )
         } finally {
-            TunnelStateWatcher.endAttempt()
+            TunnelStateWatcher.endAttempt(attemptId)
         }
     }
 
     @Test
     fun `the busy callback does not survive the end of its attempt`() {
         val fired = AtomicInteger(0)
-        TunnelStateWatcher.beginAttempt(AutoModeProtocol.SOFTETHER_TCP) { }
+        val attemptId = TunnelStateWatcher.beginAttempt(AutoModeProtocol.SOFTETHER_TCP, onUp = { })
         TunnelStateWatcher.onNativeBusy = { fired.incrementAndGet() }
-        TunnelStateWatcher.endAttempt()
+        TunnelStateWatcher.endAttempt(attemptId)
 
         TunnelStateWatcher.onSoftEtherNativeBusy(4, "late refusal after the attempt ended")
 
