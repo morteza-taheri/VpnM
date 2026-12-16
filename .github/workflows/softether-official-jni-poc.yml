@@ -89,6 +89,7 @@ jobs:
       - name: Test real-server probe TLS and injected DNS contract
         working-directory: vpnm
         run: python3 SoftEtherEngine/tests/test_real_server_probe_contract.py
+      # TLS selection, CA trust, explicit insecure opt-in, and fail-closed service guard.
       - name: Test consumer TLS policy UI and fail-closed contract
         working-directory: vpnm
         run: python3 SoftEtherEngine/tests/test_android_tls_policy_ui_contract.py
