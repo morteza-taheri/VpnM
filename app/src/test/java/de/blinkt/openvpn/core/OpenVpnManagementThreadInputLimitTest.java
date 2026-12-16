@@ -8,6 +8,16 @@ import static org.junit.Assert.assertTrue;
 public class OpenVpnManagementThreadInputLimitTest {
 
     @Test
+    public void stopsParsingBufferedCommandsAfterSessionShutdown() {
+        assertFalse(OpenVpnManagementThread.shouldContinueManagementInput(true));
+    }
+
+    @Test
+    public void continuesParsingWhileSessionIsActive() {
+        assertTrue(OpenVpnManagementThread.shouldContinueManagementInput(false));
+    }
+
+    @Test
     public void acceptsManagementLineAtConfiguredLimit() {
         assertTrue(OpenVpnManagementThread.isManagementLineLengthAllowed(
                 OpenVpnManagementThread.MAX_MANAGEMENT_LINE_LENGTH));

@@ -493,7 +493,10 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     }
 
     private String processInput(String pendingInput) {
-        while (true) {
+        // A command may synchronously retire this management session (for
+        // example PROTECTFD failure). Do not execute any later command that
+        // happened to share the same socket read buffer.
+        while (shouldContinueManagementInput(mShuttingDown)) {
             int newline = pendingInput.indexOf('\n');
             if (newline < 0) {
                 if (!isManagementPartialLineLengthAllowed(pendingInput)) {
@@ -523,6 +526,11 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                 VpnStatus.logException("Failed to process OpenVPN management command", malformedCommand);
             }
         }
+        return "";
+    }
+
+    static boolean shouldContinueManagementInput(boolean shuttingDown) {
+        return !shuttingDown;
     }
 
     static boolean isManagementLineLengthAllowed(int length) {
