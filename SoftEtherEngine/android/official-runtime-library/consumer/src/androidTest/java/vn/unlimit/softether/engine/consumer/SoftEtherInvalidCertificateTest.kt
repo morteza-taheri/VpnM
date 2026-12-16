@@ -11,11 +11,13 @@ import android.net.Network
 import android.net.NetworkCapabilities
 import android.os.IBinder
 import android.os.SystemClock
+import android.util.Base64
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.softether.android.SeNative
@@ -28,18 +30,33 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicInteger
 
 /**
- * Negative TLS acceptance test: with CheckServerCert=true and no trust anchor
- * installed, the official runtime must reject the server's certificate instead
- * of silently connecting. A successful connection here would mean certificate
- * verification is disabled or bypassed.
+ * Negative TLS acceptance tests: with CheckServerCert=true the official runtime
+ * must reject a server certificate that is not anchored, and must reject a
+ * hostname that does not match the certificate even when the chain is trusted.
+ * A successful connection in either case would mean verification is bypassed.
  *
  * Uses the same instrumentation arguments as SoftEtherRealServerIntegrationTest
- * except ca_der_base64 (no CA is installed on purpose).
+ * (host, dns_ipv4, port, hub, username, password_file); ca_der_base64 is
+ * optional and only consumed by the hostname-mismatch case.
  */
 @RunWith(AndroidJUnit4::class)
 class SoftEtherInvalidCertificateTest {
     @Test(timeout = 90_000)
     fun rejectsUntrustedServerCertificateWhenNoTrustAnchorIsInstalled() {
+        runCertificateRejectionProbe(installTrustAnchor = false)
+    }
+
+    @Test(timeout = 90_000)
+    fun rejectsHostnameMismatchWhenCertificateChainIsTrusted() {
+        val args = InstrumentationRegistry.getArguments()
+        assumeTrue(
+            "ca_der_base64 is required for the hostname-mismatch probe",
+            !args.getString("ca_der_base64").isNullOrBlank()
+        )
+        runCertificateRejectionProbe(installTrustAnchor = true)
+    }
+
+    private fun runCertificateRejectionProbe(installTrustAnchor: Boolean) {
         val args = InstrumentationRegistry.getArguments()
         fun required(name: String): String =
             args.getString(name)?.takeIf { it.isNotBlank() }
@@ -147,9 +164,16 @@ class SoftEtherInvalidCertificateTest {
             SeNative.nativeInitMayaqua()
             SeNative.nativeInitCedar()
             SeNative.nativeCreateCedar()
-            // Deliberately no nativeAddCaCert(): the server certificate is not
-            // anchored, so TLS verification must fail.
-            Log.i(TAG, "INVALID_CERT_PROBE_BEGIN no trust anchor installed endpoint=$hostname:$port")
+            if (installTrustAnchor) {
+                val caDer = try {
+                    Base64.decode(required("ca_der_base64"), Base64.DEFAULT)
+                } catch (error: IllegalArgumentException) {
+                    throw AssertionError("Instrumentation argument 'ca_der_base64' is not valid Base64", error)
+                }
+                assertTrue("Official runtime rejected the trusted CA certificate", SeNative.nativeAddCaCert(caDer) == 1)
+                Log.i(TAG, "HOSTNAME_PROBE_CA_INSTALLED bytes=${caDer.size}")
+            }
+            Log.i(TAG, "INVALID_CERT_PROBE_BEGIN install_trust_anchor=$installTrustAnchor endpoint=$hostname:$port")
 
             val cfg = SeNative.buildPasswordAccountCfg(
                 accountName = "VpnM TLS rejection probe",
@@ -184,7 +208,7 @@ class SoftEtherInvalidCertificateTest {
             }
 
             assertFalse(
-                "Runtime connected to a server whose certificate is not anchored: TLS verification is bypassed",
+                "Runtime connected although TLS verification should have rejected the certificate: status=$status text=$statusText",
                 status == 1
             )
             val lower = statusText.lowercase()
@@ -196,7 +220,7 @@ class SoftEtherInvalidCertificateTest {
                 "Connection failed but not for a certificate verification reason; status=$status text=$statusText",
                 rejectedForCertificate
             )
-            Log.i(TAG, "INVALID_CERT_REJECTED_PASS status=$status dnsCallbacks=${dnsCalls.get()}")
+            Log.i(TAG, "INVALID_CERT_REJECTED_PASS trust_anchor=$installTrustAnchor status=$status dnsCallbacks=${dnsCalls.get()}")
         } finally {
             var workersStopped = handle == 0L
             var cleanupFailure: Throwable? = null

@@ -163,9 +163,14 @@ class TlsVerificationContractTest(unittest.TestCase):
         self.assertTrue(negative.is_file())
         source = negative.read_text(encoding="utf-8")
         self.assertIn("checkServerCert = true", source)
-        self.assertIn("no trust anchor", source.lower())
-        self.assertNotIn("SeNative.nativeAddCaCert(", source)
-        self.assertIn("TLS verification is bypassed", source)
+        self.assertIn("rejectsUntrustedServerCertificateWhenNoTrustAnchorIsInstalled", source)
+        self.assertIn("rejectsHostnameMismatchWhenCertificateChainIsTrusted", source)
+        self.assertIn("runCertificateRejectionProbe(installTrustAnchor = false)", source)
+        self.assertIn("runCertificateRejectionProbe(installTrustAnchor = true)", source)
+        self.assertIn("TLS verification should have rejected", source)
+        self.assertIn("assumeTrue", source)
+        # The trust anchor is only installed for the hostname-mismatch case.
+        self.assertIn("if (installTrustAnchor)", source)
 
     def test_service_uses_certificate_verification(self):
         service = read("kotlin/OfficialSoftEtherTestVpnService.kt")
