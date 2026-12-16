@@ -1382,3 +1382,23 @@ The split between cancel() and joinAndCleanup() is intentional: sequentially joi
 - This pass adds explicit completion barriers but does not yet provide a dedicated deterministic fake-terminal/controller-ordering test. CI compilation and existing JVM suites are necessary but do not prove every blocking-I/O race.
 - No physical Android run or real SSTP server interoperability result is claimed.
 - No production SoftEther engine change or merge to main was made.
+## Fortieth-pass PPP frame disposal and queued-buffer cleanup (2026-12-16)
+
+### Findings and changes
+
+The stage-39 worker barrier stopped consumers before queue cleanup, but generic PPP mailboxes still retained parsed frame payload arrays when a client ended. A focused audit of Frame, LCP/IPCP/IPv6CP frame types, and option packs identified payload storage in LCP holder frames, Configure option packs, LCP authentication options, unknown options, IPCP address options, and IPv6CP identifiers.
+
+Changes on this branch:
+- Added an explicit Frame.clearPayloadData() disposal contract. LCP holder-bearing frames and LCP/IPCP/IPv6CP Configure frames recursively zero-fill and detach their owned payload arrays.
+- Option packs dispose both known and unknown options; byte-array-backed option implementations zero-fill and detach their arrays.
+- ConfigClient and PPPClient now clear each dequeued frame in finally, so normal handling, ignored frames, continue paths, and cancellation all dispose the consumed frame after processing.
+- Their joinAndCleanup() methods now drain remaining buffered frames after joining the worker, invoke the same disposal contract, and only then cancel the mailbox. ConfigClient also wipes its outstanding Configure option snapshot.
+- Added FramePayloadCleanupTest coverage for LCP holder data, known/unknown Configure option payloads, and LCP Echo payload data.
+
+### Safety and validation boundary
+
+Payload cleanup is performed only after the worker has stopped owning queued frames; consumed frames are wiped in the consumer's finally block. This is application-owned ByteArray cleanup and does not erase copies in TLS providers, JVM internals, socket/kernel buffers, or immutable strings.
+
+Android CI run 2604 initially failed before Gradle could resolve project tasks because the Foojay resolver plugin artifact could not be downloaded. Its failed job was re-run; that retry is running. CI for the later fortieth-pass source changes is queued behind it and has not yet validated this pass. No claim of successful compilation or test execution is made.
+
+No physical Android test or real SSTP server interoperability test is claimed. No production SoftEther engine change or merge to main was made.
