@@ -8,9 +8,15 @@ Production boundary: this policy does not authorize merging the native engine in
 - The real-server instrumentation probe builds its account CFG with `checkServerCert = true`.
 - The probe accepts a DER-encoded CA trust anchor through `ca_der_base64` and installs it with `SeNative.nativeAddCaCert()` before connecting.
 - Negative instrumentation tests cover rejection of an untrusted certificate chain and, when a trusted CA is supplied, hostname mismatch.
-- The isolated TUN test service currently hard-codes `checkServerCert = true`.
-- The native facade exposes `nativeAddCaCert(der)`; the correct initialization order must be respected because the trust anchor is added to the initialized Cedar runtime.
+- The isolated consumer TUN test app now exposes three TLS modes: standard validation (default), additional user-selected CA (chain and hostname validation remain enabled), and explicitly confirmed insecure mode. The test service rejects insecure mode unless the confirmation extra is present.
+- The native facade exposes `nativeAddCaCert(der)`. The consumer imports an X.509 CA certificate, verifies its CA basic constraints and validity period, normalizes it to DER, stores it app-privately, then the test service installs it inside the account-CFG provider after Cedar initialization and before `sessionOwner.start()` invokes native connect.
 - The existence of a CA-import API does not establish that leaf-certificate or SPKI fingerprint pinning is implemented. Do not describe fingerprint pinning as supported until native verification and regression tests prove it.
+
+## Consumer test-app implementation status
+
+- Implemented in the isolated consumer APK UI and test VpnService: standard validation is the default; custom CA import accepts X.509/DER or PEM input, validates CA constraints and current validity, stores normalized DER app-privately, and adds it to Cedar before session start; insecure mode requires a warning-dialog confirmation and a confirmation flag checked again by the service.
+- The foreground notification identifies the TLS mode, and insecure sessions use the explicit `RUNNING_TLS_VALIDATION_DISABLED_UNSAFE` status.
+- Static source-contract tests cover default secure mode, CA validation/installation order, explicit insecure confirmation, and visible warning/status. Android compile/CI must still pass before calling this implementation build-verified; physical behavior is not yet accepted.
 
 ## Required user-selectable policy
 
