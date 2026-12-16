@@ -38,6 +38,12 @@ endif()
 
 add_subdirectory("${SE_REPO_ROOT}" "${CMAKE_CURRENT_BINARY_DIR}/softether-core")
 
+# The VpnM Android diagnostics patches in Cedar call __android_log_print; the
+# upstream Cedar target only links Mayaqua, so link the NDK log library here.
+if(TARGET cedar)
+  target_link_libraries(cedar PRIVATE log)
+endif()
+
 set(SE_ANDROID_CPP "${SE_REPO_ROOT}/SoftEtherVPN-Android/app/src/main/cpp")
 foreach(required_file
     "${SE_ANDROID_CPP}/se_jni.c"
