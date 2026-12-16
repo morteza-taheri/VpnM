@@ -41,6 +41,8 @@ internal abstract class LCPConfigureFrame : LCPFrame() {
 
         options.write(buffer)
     }
+
+    override fun clearPayloadData() = options.clearPayloadData()
 }
 
 internal class LCPConfigureRequest : LCPConfigureFrame() {
@@ -82,6 +84,11 @@ internal abstract class LCPDataHoldingFrame : LCPFrame() {
         writeHeader(buffer)
 
         buffer.put(holder)
+    }
+
+    override fun clearPayloadData() {
+        holder.fill(0)
+        holder = ByteArray(0)
     }
 }
 
@@ -130,6 +137,11 @@ internal class LCPProtocolReject : LCPFrame() {
         buffer.putShort(rejectedProtocol)
         buffer.put(holder)
     }
+
+    override fun clearPayloadData() {
+        holder.fill(0)
+        holder = ByteArray(0)
+    }
 }
 
 
@@ -164,6 +176,11 @@ internal abstract class LCPMagicNumberFrame : LCPFrame() {
 
         buffer.putInt(magicNumber)
         buffer.put(holder)
+    }
+
+    override fun clearPayloadData() {
+        holder.fill(0)
+        holder = ByteArray(0)
     }
 }
 
