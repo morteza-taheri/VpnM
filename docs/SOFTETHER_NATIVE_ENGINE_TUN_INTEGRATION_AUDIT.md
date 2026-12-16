@@ -818,3 +818,17 @@ The API 24 JNI build, API 24/29 upstream sample probes, and main Android CI for 
 The API 29 APK has not yet been installed or run on a physical device. Its successful build and manifest checks do not prove real-server authentication, TUN traffic forwarding, DNS through the tunnel, or handover. The manual test service still uses a deliberately narrow IPv4-only profile with one IPv4 default route; it is not the production VpnM route/DNS/IPv6/split-tunnel policy. It also requires a server certificate trusted by the official Cedar configuration because the test account builder keeps certificate verification enabled.
 
 For physical acceptance, install only the isolated consumer APK, grant the Android VPN consent, connect to a permitted test SoftEther server, verify the service reaches its TUN-attached state, open the HTTPS probe in a separate browser and confirm the page loads, then stop the service and verify teardown completes. Record Logcat tag `VpnMSoftEtherTestVpn` for service lifecycle and tag `VpnMSoftEtherPOC` for the Activity. No production source-set wiring, engine switch, or merge to `main` has occurred.
+
+
+## 38. Expanded CI checkpoint for test harness — 2026-12-16
+
+The remaining workflows associated with consumer-source commit `6ae35e55d8b9146d4a4a506b07e88901325d0977` have now reported:
+
+- JNI build-inclusion run `49754570475`: **success** for both API 24 and API 29 ARM64 jobs. Both consumer APKs passed Kotlin/Android compilation, AAR/APK native packaging checks, and isolated VpnService manifest verification.
+- API 24 upstream compatibility probe run `49754570553`: **success**.
+- API 29 upstream comparison probe run `49754570506`: **success**.
+- Android CI run `49754570742`: still **in progress**. Socket-protector lifecycle tests, native DNS callback-gate tests, network-scoped DNS tests, patched Hev native build, and OpenSSL header build completed successfully. Unit tests and split-routing/SoftEther tests had completed successfully; instrumentation APK compilation was still running at the time of this update.
+
+The API 29 runtime artifact remains available at GitHub Actions artifact ID `16978261985` (18,527,845 bytes). The API 24 runtime artifact is also available at artifact ID `16977578903` (18,654,097 bytes). The API 29 package is the recommended first physical test on the Android 13 / API 33 target.
+
+These results are build and CI evidence only. No real-server login, physical TUN attachment, bidirectional HTTPS page load, or physical teardown has yet been performed. The explicit manual test boundary in section 37 remains unchanged.
