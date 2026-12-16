@@ -18,6 +18,10 @@ assert '"RUNNING_TLS_VALIDATION_DISABLED_UNSAFE"' in start
 assert '"RUNNING_TLS_VALIDATION_ENABLED"' in start
 assert ".addAddress(address, prefix)" in start
 assert '.addRoute("0.0.0.0", 0)' in start
+assert '.addRoute("::", 0)' in start
+assert "EXTRA_USE_IPV4" in start and "EXTRA_USE_IPV6" in start
+assert "useIpv4 = useIpv4" in start and "useIpv6 = useIpv6" in start
+assert "EXTRA_DNS_IPV6" in start and "isIpv6Literal(dnsIpv6)" in start
 assert "builder.establish()" in start
 
 # The service owns the PFD; the native owner may borrow its FD only while the
