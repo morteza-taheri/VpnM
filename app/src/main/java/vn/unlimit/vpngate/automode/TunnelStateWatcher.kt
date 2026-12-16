@@ -19,6 +19,35 @@ import vn.unlimit.softether.TeardownCompletion
  * Register/unregister with [attach]/[detach] from an app-scoped
  * context (not an Activity).
  */
+/**
+ * Lease-based ownership for the process-wide tunnel-loss callback.
+ *
+ * A stale controller may finish teardown after a replacement callback has
+ * been installed. Clearing is therefore conditional on the exact lease that
+ * was returned to the installer; a stale owner cannot erase a newer handler.
+ */
+internal class TunnelLossHandlerRegistry {
+    private val lock = Any()
+    private var nextLease = 0L
+    private var current: Pair<Long, (() -> Unit)>? = null
+
+    fun install(handler: () -> Unit): Long = synchronized(lock) {
+        nextLease += 1L
+        current = nextLease to handler
+        nextLease
+    }
+
+    fun clear(lease: Long): Boolean = synchronized(lock) {
+        if (lease == 0L || current?.first != lease) return@synchronized false
+        current = null
+        true
+    }
+
+    fun currentHandler(): (() -> Unit)? = synchronized(lock) { current?.second }
+
+    fun clearAll() = synchronized(lock) { current = null }
+}
+
 object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateListener,
     SoftEtherVpnService.TeardownListener, SoftEtherVpnService.NativeBusyListener {
 
@@ -52,8 +81,17 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
     @Volatile
     private var onTunnelUp: ((AutoModeProtocol) -> Unit)? = null
 
-    @Volatile
-    var onTunnelLost: (() -> Unit)? = null
+    private val lossHandlerRegistry = TunnelLossHandlerRegistry()
+
+    /** Read-only current handler for the OS tracker; owners must clear by lease. */
+    val onTunnelLost: (() -> Unit)?
+        get() = lossHandlerRegistry.currentHandler()
+
+    fun installTunnelLossHandler(handler: () -> Unit): Long =
+        lossHandlerRegistry.install(handler)
+
+    fun clearTunnelLossHandler(lease: Long): Boolean =
+        lossHandlerRegistry.clear(lease)
 
     private var prefs: SharedPreferences? = null
     private val sstpListener =
@@ -100,7 +138,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
         SoftEtherVpnService.removeNativeBusyListener(this)
         SoftEtherVpnService.removeTeardownListener(this)
         VpnStatus.removeStateListener(this)
-        onTunnelLost = null
+        lossHandlerRegistry.clearAll()
         // BLOCK v1.0.81: a detached watcher must not remember a connected stack
         // either, or a re-attach would filter the next session against a stale
         // one.
