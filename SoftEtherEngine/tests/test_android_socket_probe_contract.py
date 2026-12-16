@@ -8,6 +8,7 @@ manifest_path = ROOT / "SoftEtherEngine/android/official-runtime-library/consume
 test_path = ROOT / "SoftEtherEngine/android/official-runtime-library/consumer/src/androidTest/java/vn/unlimit/softether/engine/consumer/SoftEtherHeadlessRuntimeTest.kt"
 jni_path = ROOT / "SoftEtherEngine/android/vpnm_socket_protector_jni.c"
 workflow_path = ROOT / ".github/workflows/softether-official-jni-poc.yml"
+socket_patcher_path = ROOT / "SoftEtherEngine/patches/apply_android_socket_protector.py"
 
 android = "{http://schemas.android.com/apk/res/android}"
 manifest = ET.parse(manifest_path).getroot()
@@ -51,8 +52,17 @@ assert "nativeRunTcp6LoopbackProbe()" in kotlin_protector
 assert "nativeRunUdpLoopbackProbe(ipv6: Boolean)" in kotlin_protector
 assert "runNativeTcp6LoopbackProbe()" in test
 assert "runNativeUdpLoopbackProbe(false)" in test and "runNativeUdpLoopbackProbe(true)" in test
+patcher = socket_patcher_path.read_text(encoding="utf-8")
+# All four production socket-family hooks must fail closed before bind/connect.
+assert patcher.count("VpnMProtectOutboundSocket((int)s) != 0") >= 4
+assert patcher.count("closesocket(s);") >= 4
+assert "s = INVALID_SOCKET;" in patcher
+assert "return NULL;" in patcher
+assert "NewUDP4 hook" in patcher and "NewUDP6 hook" in patcher
+assert "IPv4 outbound TCP hook" in patcher and "IPv6 outbound TCP hook" in patcher
+
 workflow = workflow_path.read_text(encoding="utf-8")
 assert "Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpLoopbackProbe" in workflow
 assert "Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcp6LoopbackProbe" in workflow
 
-print("PASS: INTERNET permission, callback-before-init ordering, TCP4/TCP6 plus fail-closed ephemeral UDP4/UDP6 probe wiring, and JNI exports are guarded.")
+print("PASS: INTERNET permission, callback-before-init ordering, TCP4/TCP6 plus fail-closed ephemeral UDP4/UDP6 probe wiring, all four production hooks' fail-closed guards, and JNI exports are guarded.")
