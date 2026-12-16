@@ -96,6 +96,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
     fun clearTunnelLossHandler(lease: Long): Boolean =
         lossHandlerRegistry.clear(lease)
 
+    @Volatile
     private var prefs: SharedPreferences? = null
     private val sstpListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
