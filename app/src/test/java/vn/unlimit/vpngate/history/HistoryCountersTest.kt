@@ -119,6 +119,59 @@ class HistoryCountersTest {
     }
 
     @Test
+    fun `a success resets only the failure streak for its own network`() {
+        var summary = HistoryCounters.nextSummary(
+            null,
+            record(
+                HistoryEventType.SERVER_ABANDONED,
+                HistoryOutcome.FAILURE,
+                reason = HistoryFailureReason.SERVER_REJECTED,
+                network = NetworkType.WIFI,
+                at = 1_000L,
+            ),
+        )
+        summary = HistoryCounters.nextSummary(
+            summary,
+            record(
+                HistoryEventType.SERVER_ABANDONED,
+                HistoryOutcome.FAILURE,
+                reason = HistoryFailureReason.SERVER_REJECTED,
+                network = NetworkType.CELLULAR,
+                at = 2_000L,
+            ),
+        )
+        assertEquals(1, summary.wifiConsecutiveFailures)
+        assertEquals(1, summary.cellularConsecutiveFailures)
+
+        summary = HistoryCounters.nextSummary(
+            summary,
+            record(
+                HistoryEventType.CONNECTED,
+                HistoryOutcome.SUCCESS,
+                network = NetworkType.CELLULAR,
+                at = 3_000L,
+            ),
+        )
+        // The lifetime/global streak reflects the latest success, but the
+        // Wi-Fi streak remains evidence until Wi-Fi itself succeeds again.
+        assertEquals(0, summary.consecutiveFailures)
+        assertEquals(1, summary.wifiConsecutiveFailures)
+        assertEquals(0, summary.cellularConsecutiveFailures)
+
+        summary = HistoryCounters.nextSummary(
+            summary,
+            record(
+                HistoryEventType.CONNECTED,
+                HistoryOutcome.SUCCESS,
+                network = NetworkType.WIFI,
+                at = 4_000L,
+            ),
+        )
+        assertEquals(0, summary.wifiConsecutiveFailures)
+        assertEquals(0, summary.cellularConsecutiveFailures)
+    }
+
+    @Test
     fun `a success resets the consecutive failure streak`() {
         var summary = HistoryCounters.nextSummary(
             null,
