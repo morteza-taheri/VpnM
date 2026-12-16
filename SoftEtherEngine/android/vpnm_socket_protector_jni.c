@@ -274,6 +274,33 @@ Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpLo
 }
 
 /*
+ * Deterministic AF_INET6 stream-socket probe for the Android socket callback.
+ * The production IPv6 connector callsite is independently guarded by the
+ * patcher's exact-source anchor. This verifies the IPv6 TCP fd traverses the
+ * fail-closed native/JNI/Service callback path without contacting a remote host.
+ */
+JNIEXPORT jboolean JNICALL
+Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcp6LoopbackProbe(
+    JNIEnv *env, jobject thiz)
+{
+    SOCKET socket_fd;
+    int protect_result;
+
+    (void)env;
+    (void)thiz;
+
+    socket_fd = socket(AF_INET6, SOCK_STREAM, IPPROTO_TCP);
+    if (socket_fd == INVALID_SOCKET)
+    {
+        return JNI_FALSE;
+    }
+
+    protect_result = VpnMProtectOutboundSocket((int)socket_fd);
+    closesocket(socket_fd);
+    return protect_result == 0 ? JNI_TRUE : JNI_FALSE;
+}
+
+/*
  * Deterministic wiring probe for the patched ephemeral UDP constructors.
  * NewUDP4/NewUDP6 create a port-0 socket, which is the exact outbound UDP
  * path protected by apply_android_socket_protector.py. The Java Service
