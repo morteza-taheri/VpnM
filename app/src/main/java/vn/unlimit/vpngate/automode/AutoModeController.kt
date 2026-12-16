@@ -1845,84 +1845,84 @@ enum class AttemptOutcome {
         // its first epoch check, lose to Stop + a fresh user start, and publish
         // Disconnected over the new run before it reaches the cancellable delay.
         val recoveryDecision = synchronized(transitionLock) {
-        // A stale callback from an older attempt must never decide anything.
-        if (epoch != sessionEpoch.get()) {
-            adapter.log("[AUTO] Ignoring Auto-Reconnect callback from an older session")
-            return
-        }
-
-        // OQ-7: a connect/teardown that is still IN FLIGHT owns the tunnel; do not
-        // race it. A merely CONNECTED tracker does not block us — that is either
-        // our own tunnel (which we are here because we just lost) or one the OS is
-        // about to tear down.
-        if (isConnectingToAnotherServer(droppedServer)) {
-            adapter.log("[AUTO] Another server is connecting; skipping Auto-Reconnect")
-            setState(AutoModeState.Disconnected)
-            return
-        }
-
-        // OQ-6: the setting governs behaviour AFTER a drop.
-        if (!autoReconnectEnabled()) {
-            adapter.log("[AUTO] Auto-Reconnect is disabled; staying disconnected")
-            setState(AutoModeState.Disconnected)
-            return
-        }
-
-        // Recovery policy: bounded exponential backoff with jitter. The old
-        // rolling-window terminal (ERROR_RECONNECT_LIMIT) is deliberately
-        // replaced: a bad run of servers pauses and resumes, it no longer
-        // leaves Auto Mode permanently dead.
-        val plan = recoveryPolicy.recordFailure()
-
-        // The configured reconnect allowance is tracked independently per protocol.
-        //
-        // `plan` above is a SESSION-wide backoff ladder: it bounds how hard the
-        // whole run retries, but it cannot answer "this one host has flapped
-        // three times, stop dialling it". That question needs a server/protocol
-        // counter, which is this one. Once a protocol spends its allowance it
-        // is filtered from that server's protocol list; other enabled protocols
-        // remain eligible. The log names the exact numbers for auditability.
-        val droppedKey = droppedServer?.let { serverKey(it) }
-        val protocolKey = if (droppedKey != null && droppedProtocol != null) {
-            "$droppedKey|${droppedProtocol.id}"
-        } else null
-        val perProtocolLimit = maxAttemptsPerServer().coerceAtLeast(1)
-        val retryDecision = if (protocolKey == null) {
-            0 to false
-        } else {
-            synchronized(reconnectLock) {
-                val alreadyUsed = attemptsPerProtocol[protocolKey] ?: 0
-                // Count a retry only when its protocol is actually dialled below.
-                // A network outage or a competing manual connection during
-                // backoff must not consume the user's retry allowance.
-                (alreadyUsed + 1) to (alreadyUsed >= perProtocolLimit)
+            // A stale callback from an older attempt must never decide anything.
+            if (epoch != sessionEpoch.get()) {
+                adapter.log("[AUTO] Ignoring Auto-Reconnect callback from an older session")
+                return
             }
-        }
-        val attemptsOnDropped = retryDecision.first
-        val protocolBudgetSpent = retryDecision.second
 
-        adapter.log(
-            "[AUTO] Unexpected disconnect: ${droppedServer?.hostname ?: droppedServer?.ip ?: "unknown"}; " +
-                (if (plan.paused) "pausing before recovery" else "reconnecting") +
-                " (attempt ${plan.consecutiveFailures}/$RECONNECT_MAX_ATTEMPTS, delay ${plan.delayMs}ms" +
-                (if (protocolKey != null) ", ${droppedProtocol?.id} attempt $attemptsOnDropped/$perProtocolLimit" else "") +
-                ")",
-        )
-        if (protocolBudgetSpent) {
+            // OQ-7: a connect/teardown that is still IN FLIGHT owns the tunnel; do not
+            // race it. A merely CONNECTED tracker does not block us — that is either
+            // our own tunnel (which we are here because we just lost) or one the OS is
+            // about to tear down.
+            if (isConnectingToAnotherServer(droppedServer)) {
+                adapter.log("[AUTO] Another server is connecting; skipping Auto-Reconnect")
+                setState(AutoModeState.Disconnected)
+                return
+            }
+
+            // OQ-6: the setting governs behaviour AFTER a drop.
+            if (!autoReconnectEnabled()) {
+                adapter.log("[AUTO] Auto-Reconnect is disabled; staying disconnected")
+                setState(AutoModeState.Disconnected)
+                return
+            }
+
+            // Recovery policy: bounded exponential backoff with jitter. The old
+            // rolling-window terminal (ERROR_RECONNECT_LIMIT) is deliberately
+            // replaced: a bad run of servers pauses and resumes, it no longer
+            // leaves Auto Mode permanently dead.
+            val plan = recoveryPolicy.recordFailure()
+
+            // The configured reconnect allowance is tracked independently per protocol.
+            //
+            // `plan` above is a SESSION-wide backoff ladder: it bounds how hard the
+            // whole run retries, but it cannot answer "this one host has flapped
+            // three times, stop dialling it". That question needs a server/protocol
+            // counter, which is this one. Once a protocol spends its allowance it
+            // is filtered from that server's protocol list; other enabled protocols
+            // remain eligible. The log names the exact numbers for auditability.
+            val droppedKey = droppedServer?.let { serverKey(it) }
+            val protocolKey = if (droppedKey != null && droppedProtocol != null) {
+                "$droppedKey|${droppedProtocol.id}"
+            } else null
+            val perProtocolLimit = maxAttemptsPerServer().coerceAtLeast(1)
+            val retryDecision = if (protocolKey == null) {
+                0 to false
+            } else {
+                synchronized(reconnectLock) {
+                    val alreadyUsed = attemptsPerProtocol[protocolKey] ?: 0
+                    // Count a retry only when its protocol is actually dialled below.
+                    // A network outage or a competing manual connection during
+                    // backoff must not consume the user's retry allowance.
+                    (alreadyUsed + 1) to (alreadyUsed >= perProtocolLimit)
+                }
+            }
+            val attemptsOnDropped = retryDecision.first
+            val protocolBudgetSpent = retryDecision.second
+
             adapter.log(
-                "[AUTO] ${droppedServer?.hostname ?: droppedServer?.ip ?: "unknown"}/" +
-                    "${droppedProtocol?.id} reached $perProtocolLimit reconnect attempt(s); " +
-                    "this protocol has used its configured reconnect allowance; skipping it",
+                "[AUTO] Unexpected disconnect: ${droppedServer?.hostname ?: droppedServer?.ip ?: "unknown"}; " +
+                    (if (plan.paused) "pausing before recovery" else "reconnecting") +
+                    " (attempt ${plan.consecutiveFailures}/$RECONNECT_MAX_ATTEMPTS, delay ${plan.delayMs}ms" +
+                    (if (protocolKey != null) ", ${droppedProtocol?.id} attempt $attemptsOnDropped/$perProtocolLimit" else "") +
+                    ")",
             )
-        }
+            if (protocolBudgetSpent) {
+                adapter.log(
+                    "[AUTO] ${droppedServer?.hostname ?: droppedServer?.ip ?: "unknown"}/" +
+                        "${droppedProtocol?.id} reached $perProtocolLimit reconnect attempt(s); " +
+                        "this protocol has used its configured reconnect allowance; skipping it",
+                )
+            }
 
-        // A-5 (§3.5): the decision is final at this point — every check above
-        // has passed — so the state is published exactly once, together with the
-        // log that explains it. Publishing it before the checks made the UI show
-        // "disconnected" while the log still said a reconnect was being
-        // considered; publishing it after the decision log keeps the two in step
-        // and still guarantees one publication per drop.
-        setState(AutoModeState.Disconnected)
+            // A-5 (§3.5): the decision is final at this point — every check above
+            // has passed — so the state is published exactly once, together with the
+            // log that explains it. Publishing it before the checks made the UI show
+            // "disconnected" while the log still said a reconnect was being
+            // considered; publishing it after the decision log keeps the two in step
+            // and still guarantees one publication per drop.
+            setState(AutoModeState.Disconnected)
         plan to droppedKey
         }
         val plan = recoveryDecision.first
