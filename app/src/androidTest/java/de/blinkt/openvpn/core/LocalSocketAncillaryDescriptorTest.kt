@@ -153,13 +153,13 @@ class LocalSocketAncillaryDescriptorTest {
 
             // Queue two separate descriptor-bearing management writes before reading.
             client.setFileDescriptorsForSend(arrayOf(firstPipe[0].fileDescriptor))
-            client.outputStream.write("PROTECTFD\\n".toByteArray(Charsets.UTF_8))
+            client.outputStream.write("PROTECTFD\n".toByteArray(Charsets.UTF_8))
             client.outputStream.flush()
             client.setFileDescriptorsForSend(arrayOf(secondPipe[0].fileDescriptor))
-            client.outputStream.write("PROTECTFD\\n".toByteArray(Charsets.UTF_8))
+            client.outputStream.write("PROTECTFD\n".toByteArray(Charsets.UTF_8))
             client.outputStream.flush()
 
-            val expected = "PROTECTFD\\nPROTECTFD\\n"
+            val expected = "PROTECTFD\nPROTECTFD\n"
             val actual = StringBuilder()
             val buffer = ByteArray(2048)
             while (actual.length < expected.length) {
