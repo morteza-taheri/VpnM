@@ -26,6 +26,7 @@ import kotlinx.coroutines.Job
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.join
 import kotlinx.coroutines.withTimeoutOrNull
 import java.nio.ByteBuffer
 import java.security.MessageDigest
@@ -273,5 +274,12 @@ internal class SstpClient(val bridge: SharedBridge) {
         jobRequest?.cancel()
         jobControl?.cancel()
         mailbox.close()
+    }
+
+    /** Wait for both SSTP workers before releasing session state. */
+    internal suspend fun joinAndCleanup() {
+        jobRequest?.join()
+        jobControl?.join()
+        mailbox.cancel()
     }
 }
