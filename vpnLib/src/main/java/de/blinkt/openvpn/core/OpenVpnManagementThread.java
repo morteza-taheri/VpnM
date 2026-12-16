@@ -997,7 +997,10 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             }
             try {
                 pfd.close();
-            } catch (IOException closeError) {
+            } catch (Exception closeError) {
+                // A close failure of any ordinary exception type leaves the
+                // local TUN handle's retirement uncertain. Do not keep using a
+                // management stream after an ambiguous descriptor handoff.
                 VpnStatus.logException("Could not close sent TUN descriptor", closeError);
                 failClosed = true;
             }
