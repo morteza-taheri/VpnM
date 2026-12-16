@@ -79,6 +79,21 @@ class LCPOptionPackValidationTest {
     }
 
     @Test
+    fun clearsFirstKnownOptionWhenDuplicateAuthOptionFollows() {
+        val pack = LCPOptionPack(10)
+        val duplicateAuth = byteArrayOf(
+            3, 5, 0xC2.toByte(), 0x23, 0x81.toByte(),
+            3, 5, 0xC2.toByte(), 0x23, 0x82.toByte()
+        )
+
+        assertThrows(ParsingDataUnitException::class.java) {
+            pack.read(ByteBuffer.wrap(duplicateAuth))
+        }
+
+        assertTrue(pack.authOption!!.holder.isEmpty())
+    }
+
+    @Test
     fun preservesOriginalOrderOfRepeatedUnknownOptionsInReject() {
         val bytes = byteArrayOf(
             99, 2,

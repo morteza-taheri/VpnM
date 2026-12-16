@@ -110,6 +110,12 @@ internal abstract class OptionPack(private val givenLength: Int) : DataUnit() {
                 }
 
                 val optionStart = buffer.position()
+                val nextType = buffer.get(optionStart)
+                // Reject a duplicate known option before retrieveOption can
+                // replace the pack's reference to the first parsed instance.
+                if (currentOrder.containsKey(nextType) && knownOptions.any { it.type == nextType }) {
+                    throw ParsingDataUnitException()
+                }
                 val option = retrieveOption(buffer)
                 val consumed = buffer.position() - optionStart
 
