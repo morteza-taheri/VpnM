@@ -34,6 +34,7 @@ import vn.unlimit.routing.IpCidr
 import kittoku.osc.SharedBridge
 import kittoku.osc.control.Controller
 import kittoku.osc.control.LogWriter
+import kittoku.osc.control.isCurrentSstpNetworkEvent
 import kittoku.osc.control.shouldRecoverSstpAfterNetworkChange
 import kittoku.osc.preference.OscPrefKey
 import kittoku.osc.preference.accessor.getBooleanPrefValue
@@ -368,19 +369,34 @@ class SstpVpnService : VpnService() {
 
     private fun handleUnderlyingNetworkUnavailable(network: Network, reason: String) {
         if (bootstrapNetwork != network) return
+
+        // Network callbacks are delivered asynchronously. Capture the session
+        // that owned the selected network when this event arrived; otherwise a
+        // delayed onLost from an old session can tear down a newer controller
+        // that happens to use the same Android Network instance.
+        val callbackGeneration = sessionGeneration.get()
         scope.launch {
-            if (!shouldRecoverSstpAfterNetworkChange(
-                    matchesSelectedNetwork = bootstrapNetwork == network,
-                    wasConnected = wasConnectedInCurrentSession(),
-                    recoveryAlreadyPending = networkRecoveryPending.get(),
-                )
-            ) return@launch
-            if (!networkRecoveryPending.compareAndSet(false, true)) return@launch
-            val activeController = controller
-            if (activeController == null) {
-                networkRecoveryPending.set(false)
-                return@launch
-            }
+            val activeController = synchronized(this@SstpVpnService) {
+                if (!isCurrentSstpNetworkEvent(callbackGeneration, sessionGeneration.get())) {
+                    Log.d(
+                        "SstpVpnService",
+                        "Ignoring delayed network event from stale session $callbackGeneration",
+                    )
+                    return@synchronized null
+                }
+                if (!shouldRecoverSstpAfterNetworkChange(
+                        matchesSelectedNetwork = bootstrapNetwork == network,
+                        wasConnected = wasConnectedInCurrentSession(),
+                        recoveryAlreadyPending = networkRecoveryPending.get(),
+                    )
+                ) return@synchronized null
+                if (!networkRecoveryPending.compareAndSet(false, true)) return@synchronized null
+
+                controller.also {
+                    if (it == null) networkRecoveryPending.set(false)
+                }
+            } ?: return@launch
+
             Log.w("SstpVpnService", "Selected SSTP underlying network $reason; requesting controlled reconnect")
             activeController.kill(true, null)
         }
