@@ -26,6 +26,8 @@ internal abstract class ControlPacket : DataUnit() {
 
     protected var givenLength = 0
     protected var givenNumAttribute = 0
+
+    internal open fun clearPayloadData() = Unit
     private var originalLimit = 0
     private var packetEnd = 0
 
@@ -113,6 +115,8 @@ internal class SstpCallConnectAck : ControlPacket() {
 
         request.write(buffer)
     }
+
+    override fun clearPayloadData() = request.clearPayloadData()
 }
 
 internal class SstpCallConnectNak : ControlPacket() {
@@ -149,6 +153,13 @@ internal class SstpCallConnectNak : ControlPacket() {
         finishRead(buffer)
     }
 
+    override fun clearPayloadData() {
+        statusInfos.forEach { it.clearPayloadData() }
+        statusInfos.clear()
+        holder.fill(0)
+        holder = ByteArray(0)
+    }
+
     override fun write(buffer: ByteBuffer) {
         writeHeader(buffer)
 
@@ -180,6 +191,8 @@ internal class SstpCallConnected : ControlPacket() {
 
         binding.write(buffer)
     }
+
+    override fun clearPayloadData() = binding.clearPayloadData()
 }
 
 internal abstract class TerminatePacket : ControlPacket() {
@@ -202,6 +215,11 @@ internal abstract class TerminatePacket : ControlPacket() {
 
         if (givenLength != length) { throw ParsingDataUnitException() }
         finishRead(buffer)
+    }
+
+    override fun clearPayloadData() {
+        statusInfo?.clearPayloadData()
+        statusInfo = null
     }
 
     override fun write(buffer: ByteBuffer) {

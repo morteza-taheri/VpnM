@@ -105,7 +105,9 @@ internal class SstpClient(val bridge: SharedBridge) {
     internal fun launchJobControl() {
         jobControl = bridge.service.scope.launch(bridge.handler) {
             while (isActive) {
-                when (mailbox.receive()) {
+                val packet = mailbox.receive()
+                try {
+                    when (packet) {
                     is SstpEchoRequest -> {
                         SstpEchoResponse().also {
                             bridge.sslTerminal!!.send(it.toByteBuffer())
@@ -131,7 +133,9 @@ internal class SstpClient(val bridge: SharedBridge) {
                             ControlMessage(Where.SSTP_CONTROL, Result.ERR_UNEXPECTED_MESSAGE)
                         )
                     }
-
+                    }
+                } finally {
+                    packet.clearPayloadData()
                 }
             }
 
@@ -161,7 +165,8 @@ internal class SstpClient(val bridge: SharedBridge) {
                 break
             }
 
-            when (received) {
+            try {
+                when (received) {
                 is SstpCallConnectAck -> {
                     bridge.hashProtocol = when (received.request.bitmask.toInt()) {
                         in 2..3 -> CERT_HASH_PROTOCOL_SHA256
@@ -205,6 +210,8 @@ internal class SstpClient(val bridge: SharedBridge) {
                         ControlMessage(Where.SSTP_REQUEST, Result.ERR_UNEXPECTED_MESSAGE)
                     )
                 }
+            } finally {
+                received.clearPayloadData()
             }
         }
     }
@@ -279,6 +286,12 @@ internal class SstpClient(val bridge: SharedBridge) {
     internal suspend fun joinAndCleanup() {
         jobRequest?.join()
         jobControl?.join()
+
+        // Workers have stopped; any remaining packets are now exclusively owned here.
+        while (true) {
+            val packet = mailbox.tryReceive().getOrNull() ?: break
+            packet.clearPayloadData()
+        }
         mailbox.cancel()
     }
 }

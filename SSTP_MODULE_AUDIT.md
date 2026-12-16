@@ -1402,3 +1402,19 @@ Payload cleanup is performed only after the worker has stopped owning queued fra
 Android CI run 2604 initially failed before Gradle could resolve project tasks because the Foojay resolver plugin artifact could not be downloaded. Its failed job was re-run; that retry is running. CI for the later fortieth-pass source changes is queued behind it and has not yet validated this pass. No claim of successful compilation or test execution is made.
 
 No physical Android test or real SSTP server interoperability test is claimed. No production SoftEther engine change or merge to main was made.
+
+## Forty-first-pass SSTP control-packet payload disposal (2026-12-16)
+
+### Findings and changes
+
+A focused ownership review found that parsed SSTP control packets could retain application-owned payload arrays after consumption or cancellation. The affected attributes include Status-Info holder bytes, Call-Connect-Ack Nonce, and Call-Connected Crypto Binding Nonce, certificate hash, and compound MAC.
+
+- Added idempotent `clearPayloadData()` hooks to SSTP Attribute and ControlPacket models.
+- Status-Info holder data is zero-filled and detached. Crypto Binding and Crypto Binding Request arrays are zero-filled.
+- Call-Connect-Ack, Call-Connected, Call-Connect-NAK, and terminate packets recursively dispose their owned attributes and holder bytes.
+- SSTP control and request workers dispose every dequeued packet in `finally`. The request worker copies the Call-Connect-Ack Nonce into the session bridge before packet disposal, preserving the protocol handoff.
+- After both workers join, SstpClient drains and disposes any remaining buffered packets before cancelling the mailbox.
+
+### Scope and validation boundary
+
+This disposes only arrays owned by parsed packet/attribute objects. It does not erase copies held by TLS providers, JVM internals, socket/kernel buffers, or immutable strings. Malformed parse paths and failure to enqueue are still reviewed separately; this change does not claim those paths are covered. CI on the updated branch head is required. No physical Android test or real SSTP server interoperability test is claimed, and no merge to main or production SoftEther engine change was made.

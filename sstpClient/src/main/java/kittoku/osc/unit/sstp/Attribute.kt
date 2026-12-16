@@ -22,6 +22,8 @@ internal abstract class Attribute : DataUnit() {
     internal abstract val id: Byte
     protected var givenLength = 0
 
+    internal open fun clearPayloadData() = Unit
+
     protected fun readHeader(buffer: ByteBuffer) {
         if (buffer.remaining() < 4) {
             throw ParsingDataUnitException()
@@ -96,6 +98,11 @@ internal class StatusInfo : Attribute() {
         }
     }
 
+    override fun clearPayloadData() {
+        holder.fill(0)
+        holder = ByteArray(0)
+    }
+
     override fun write(buffer: ByteBuffer) {
         assertAlways(holder.size <= maximumHolderSize)
 
@@ -134,6 +141,12 @@ internal class CryptoBinding : Attribute() {
         buffer.get(compoundMac)
     }
 
+    override fun clearPayloadData() {
+        nonce.fill(0)
+        certHash.fill(0)
+        compoundMac.fill(0)
+    }
+
     override fun write(buffer: ByteBuffer) {
         writeHeader(buffer)
         buffer.padZeroByte(3)
@@ -163,6 +176,10 @@ internal class CryptoBindingRequest : Attribute() {
         }
         bitmask = buffer.get()
         buffer.get(nonce)
+    }
+
+    override fun clearPayloadData() {
+        nonce.fill(0)
     }
 
     override fun write(buffer: ByteBuffer) {
