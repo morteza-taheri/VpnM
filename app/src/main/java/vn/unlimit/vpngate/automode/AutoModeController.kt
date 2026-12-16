@@ -1504,6 +1504,7 @@ enum class AttemptOutcome {
                             HistoryFailureReason.LOST_SILENT,
                             expectedEpoch = watcherEpoch,
                             expectedTunnelGeneration = tunnelGeneration,
+                            expectedHandlerLease = lossHandlerLease,
                         )
                         break
                     }
