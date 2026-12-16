@@ -42,6 +42,36 @@ import java.io.ByteArrayInputStream
 import java.io.InputStreamReader
 
 
+/**
+ * Enqueue one Auto Mode teardown and release its admission gate on every terminal path.
+ *
+ * Handler.post() may reject work, and dispatch itself may throw (for example when Android
+ * refuses a service start). Neither case may leave the adapter permanently gated.
+ */
+internal fun postAutoModeTeardown(
+    post: (Runnable) -> Boolean,
+    dispatch: () -> Unit,
+    releaseGate: () -> Unit,
+) {
+    val released = java.util.concurrent.atomic.AtomicBoolean(false)
+    val releaseOnce = {
+        if (released.compareAndSet(false, true)) releaseGate()
+    }
+    val accepted = try {
+        post(Runnable {
+            try {
+                dispatch()
+            } finally {
+                releaseOnce()
+            }
+        })
+    } catch (failure: Throwable) {
+        releaseOnce()
+        throw failure
+    }
+    if (!accepted) releaseOnce()
+}
+
 /** The only service family an Auto Mode attempt is allowed to tear down. */
 internal enum class AutoModeDisconnectTarget { SOFTETHER, OPENVPN, SSTP }
 
@@ -240,15 +270,20 @@ class AndroidConnectionAdapter(
                 protocol, expectedOwnerToken, expectedSstpOwnerToken, expectedOpenVpnOwnerToken,
             )
             if (!teardownDispatched.compareAndSet(false, true)) return
-            android.os.Handler(android.os.Looper.getMainLooper()).post {
-                dispatchDisconnectIntents(
-                    protocol,
-                    expectedSoftEtherOwnerToken = expectedOwnerToken,
-                    expectedSstpOwnerToken = expectedSstpOwnerToken,
-                    expectedOpenVpnOwnerToken = expectedOpenVpnOwnerToken,
-                )
-                teardownDispatched.set(false)
-            }
+            postAutoModeTeardown(
+                post = { runnable ->
+                    android.os.Handler(android.os.Looper.getMainLooper()).post(runnable)
+                },
+                dispatch = {
+                    dispatchDisconnectIntents(
+                        protocol,
+                        expectedSoftEtherOwnerToken = expectedOwnerToken,
+                        expectedSstpOwnerToken = expectedSstpOwnerToken,
+                        expectedOpenVpnOwnerToken = expectedOpenVpnOwnerToken,
+                    )
+                },
+                releaseGate = { teardownDispatched.set(false) },
+            )
         }
 
         private fun dispatchDisconnectIntents(
