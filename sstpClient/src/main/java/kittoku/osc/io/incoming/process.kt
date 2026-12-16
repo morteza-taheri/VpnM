@@ -188,7 +188,7 @@ internal suspend fun IncomingManager.processLcpFrame(code: Byte, buffer: ByteBuf
             else -> throw NotImplementedError(code.toString())
         }
 
-        tryReadDataUnit(frame, buffer) { frame.frame.clearPayloadData() }?.also {
+        tryReadDataUnit(frame, buffer) { frame.clearPayloadData() }?.also {
             return false
         }
 
@@ -224,7 +224,7 @@ internal suspend fun IncomingManager.processPAPFrame(code: Byte, buffer: ByteBuf
         }
     }
 
-    tryReadDataUnit(frame, buffer) { frame.frame.clearSensitiveData() }?.also {
+    tryReadDataUnit(frame, buffer) { frame.clearSensitiveData() }?.also {
         return false
     }
 
@@ -249,7 +249,7 @@ internal suspend fun IncomingManager.processChapFrame(code: Byte, buffer: ByteBu
         }
     }
 
-    tryReadDataUnit(frame, buffer) { frame.frame.clearSensitiveData() }?.also {
+    tryReadDataUnit(frame, buffer) { frame.clearSensitiveData() }?.also {
         return false
     }
 
@@ -274,7 +274,7 @@ internal suspend fun IncomingManager.processEAPFrame(code: Byte, buffer: ByteBuf
         }
     }
 
-    tryReadDataUnit(frame, buffer) { frame.frame.clearSensitiveData() }?.also {
+    tryReadDataUnit(frame, buffer) { frame.clearSensitiveData() }?.also {
         return false
     }
 
@@ -299,7 +299,7 @@ internal suspend fun IncomingManager.processIpcpFrame(code: Byte, buffer: ByteBu
         }
     }
 
-    tryReadDataUnit(frame, buffer) { frame.frame.clearPayloadData() }?.also {
+    tryReadDataUnit(frame, buffer) { frame.clearPayloadData() }?.also {
         return false
     }
 
@@ -324,7 +324,7 @@ internal suspend fun IncomingManager.processIpv6cpFrame(code: Byte, buffer: Byte
         }
     }
 
-    tryReadDataUnit(frame, buffer) { frame.frame.clearPayloadData() }?.also {
+    tryReadDataUnit(frame, buffer) { frame.clearPayloadData() }?.also {
         return false
     }
 
