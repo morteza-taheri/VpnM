@@ -67,18 +67,15 @@ class OfficialSoftEtherNegotiatedAddressMapperTest {
     }
 
     @Test
-    fun acceptsRouterAdvertisementPrefixWithoutAutonomousIpv6Address() {
-        val result = OfficialSoftEtherNegotiatedAddressMapper.map(
-            ipv4Info = null,
-            ipv6Info = arrayOf("", "64", "fe80::1", "2001:db8:abcd::", "2001:4860:4860::8888"),
-            useIpv4 = false,
-            useIpv6 = true
-        )
-
-        // RFC 4861 allows a routed prefix without granting SLAAC address creation.
-        assertNull(result.ipv6Address)
-        assertEquals(64, result.ipv6PrefixLength)
-        assertEquals("2001:db8:abcd::", result.ipv6RoutedPrefix)
+    fun rejectsRouterAdvertisementPrefixWithoutAutonomousIpv6Address() {
+        assertFailsWith<IllegalArgumentException> {
+            OfficialSoftEtherNegotiatedAddressMapper.map(
+                ipv4Info = null,
+                ipv6Info = arrayOf("", "64", "fe80::1", "2001:db8:abcd::", "2001:4860:4860::8888"),
+                useIpv4 = false,
+                useIpv6 = true
+            )
+        }
     }
 
     @Test
