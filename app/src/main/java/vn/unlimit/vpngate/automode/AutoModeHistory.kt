@@ -69,7 +69,16 @@ enum class HistoryTier {
 internal fun historyTierOf(view: ServerHistoryView?, network: NetworkType): HistoryTier {
     if (view == null) return HistoryTier.INCONCLUSIVE
 
-    // Only claim a network match when the current network is actually known.
+    // A server-attributable failure streak on the current physical network
+    // supersedes any older success on that same network. HistoryCounters
+    // resets this per-network streak only after a later traffic-qualified
+    // success on that network, so this check is the reliable freshness signal.
+    if (view.consecutiveFailuresOn(network) > 0) {
+        return HistoryTier.SERVER_FAILURES
+    }
+
+    // UNKNOWN never earns current-network success credit: we cannot prove
+    // that the old success used the same physical network we are on now.
     if (network != NetworkType.UNKNOWN && view.successesOn(network) > 0) {
         return HistoryTier.CURRENT_NETWORK_SUCCESS
     }
