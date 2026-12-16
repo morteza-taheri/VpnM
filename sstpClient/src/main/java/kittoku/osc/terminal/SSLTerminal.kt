@@ -75,6 +75,14 @@ internal const val SETUP_DEADLINE_MS = 45_000L
 
 /** Fail closed instead of issuing a zero-length socket read or retrying an
  * unwrap forever when a TLS record cannot fit in the provider-sized buffer. */
+internal fun clearByteBufferContents(buffer: ByteBuffer) {
+    if (buffer.hasArray() && !buffer.isReadOnly) {
+        buffer.array().fill(0)
+    }
+    buffer.position(0)
+    buffer.limit(0)
+}
+
 internal fun requireTlsReadCapacity(buffer: ByteBuffer): Int {
     val available = buffer.capacityAfterLimit
     if (available <= 0) {
@@ -121,10 +129,17 @@ internal class PendingApplicationData {
         }
     }
 
+    /** Wipes any application bytes that were not consumed before teardown. */
+    fun clear() {
+        pending?.let(::clearByteBufferContents)
+        pending = null
+    }
+
     /** Appends pending bytes to [destination] using receive()'s output contract. */
     fun drainTo(destination: ByteBuffer): Int {
         val source = pending ?: return 0
         if (!source.hasRemaining()) {
+            clearByteBufferContents(source)
             pending = null
             return 0
         }
@@ -140,7 +155,10 @@ internal class PendingApplicationData {
         destination.limit(destination.position())
         destination.position(start)
 
-        if (!source.hasRemaining()) pending = null
+        if (!source.hasRemaining()) {
+            clearByteBufferContents(source)
+            pending = null
+        }
         return count
     }
 }
@@ -804,11 +822,18 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
                     )
                 }
 
-                socketOutputStream.write(
-                    outboundBuffer.array(),
-                    0,
-                    outboundBuffer.position()
-                )
+                try {
+                    socketOutputStream.write(
+                        outboundBuffer.array(),
+                        0,
+                        outboundBuffer.position()
+                    )
+                } finally {
+                    // The blocking write has returned (successfully or with an
+                    // error), so this TLS record is no longer owned by the socket
+                    // output call and can be erased before the next wrap.
+                    clearByteBufferContents(outboundBuffer)
+                }
 
                 if (!buffer.hasRemaining()) {
                     socketOutputStream.flush()
@@ -837,5 +862,16 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
     internal suspend fun closeAndJoin() {
         close()
         jobInitialize?.join()
+
+        // Controller reaches this point only after the incoming and outgoing
+        // workers have joined. No caller can still be inside unwrap()/wrap(),
+        // and setup can no longer publish or use these buffers.
+        pendingApplicationData.clear()
+        if (this::inboundBuffer.isInitialized) {
+            clearByteBufferContents(inboundBuffer)
+        }
+        if (this::outboundBuffer.isInitialized) {
+            clearByteBufferContents(outboundBuffer)
+        }
     }
 }

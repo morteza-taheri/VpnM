@@ -77,6 +77,18 @@ class PendingApplicationDataTest {
     }
 
     @Test
+    fun clearsUnconsumedPendingApplicationBytes() {
+        val pending = PendingApplicationData()
+        val original = byteArrayOf(7, 8, 9, 10)
+        pending.store(ByteBuffer.wrap(original))
+
+        pending.clear()
+
+        val destination = ByteBuffer.allocate(8).also { it.limit(0) }
+        assertEquals(0, pending.drainTo(destination))
+    }
+
+    @Test
     fun doesNotOverwriteUnconsumedPendingBytes() {
         val pending = PendingApplicationData()
         pending.store(ByteBuffer.wrap(byteArrayOf(1, 2, 3)))

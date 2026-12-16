@@ -1451,3 +1451,22 @@ A remaining session-lifetime gap was found: the server Nonce remained in `Shared
 ### Validation boundary
 
 The generation checks and mailbox identity checks are source-reviewed; this change does not alter their synchronization. The bridge cleanup runs only after the worker join barrier, so it does not race the SSTP handshake's Nonce copy. CI is required for the updated head. No real-server SSTP or physical Android validation is claimed.
+
+
+## Forty-third-pass TLS application and record-buffer lifetime (2026-12-16)
+
+### Findings and changes
+
+A source review of `SSLTerminal` confirmed that the socket write is synchronous, but the reusable encrypted `outboundBuffer` retained the last TLS record after `OutputStream.write()` returned. The HTTP/handshake replay queue also retained decrypted application bytes after they had been fully copied to the SSTP parser, and any unconsumed replay bytes survived until garbage collection.
+
+- Added a bounded heap-ByteBuffer disposal helper that zero-fills the complete backing array and resets the buffer state.
+- Encrypted outbound TLS records are now wiped in a `finally` immediately after each synchronous socket write returns or throws.
+- `PendingApplicationData` now wipes its owned backing array when fully drained and exposes an explicit cleanup path for pending bytes abandoned during teardown.
+- `SSLTerminal.closeAndJoin()` clears pending application data and the inbound encrypted-record and outbound TLS-record buffers only after setup has joined. The Controller calls this after incoming dispatch, outgoing I/O, and all protocol workers have stopped, so the cleanup does not race an active unwrap/wrap or socket write.
+- Added a regression test for explicit disposal of unconsumed pending application data.
+
+### Boundaries
+
+This covers application-owned heap buffers only. It cannot erase SSLEngine/provider internals, JVM copies, socket/kernel buffers, immutable proxy credential strings, or the caller-owned PPP receive buffer. No TLS engine destruction API is available through the current SSLEngine contract. This is source-level hardening plus CI; it is not a physical Android test or a live SSTP interoperability result.
+
+No change was made to `main` or the production SoftEther engine.
