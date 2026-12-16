@@ -7,6 +7,7 @@ import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.CountDownLatch
 import org.junit.After
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -278,6 +279,50 @@ class AutoModeReconnectTest {
         assertFalse(
             "a late callback must not enter the Auto-Reconnect funnel",
             adapter.logs.any { it.contains("Unexpected disconnect (test simulation)") },
+        )
+    }
+
+    // ------------------------------------------------------------------
+    // T3c — The armed loss callback and a user disconnect have one serialized
+    //       owner. Regardless of which wins the race, no reconnect may survive
+    //       after disconnectNow() returns.
+    // ------------------------------------------------------------------
+    @Test
+    fun armedLossRacingManualDisconnectCannotResurrectTunnel() = runBlocking {
+        val controller = controller(servers = listOf(candidate("alpha"), candidate("beta")))
+        controller.start()
+        controller.awaitConnected()
+        val epoch = controller.sessionEpochForTests()
+        val gate = CountDownLatch(1)
+
+        val lossCallback = Thread {
+            gate.await()
+            controller.onUnexpectedDisconnectForTests(epoch)
+        }
+        val manualDisconnect = Thread {
+            gate.await()
+            controller.disconnectNow()
+        }
+        lossCallback.start()
+        manualDisconnect.start()
+        gate.countDown()
+        lossCallback.join(2_000)
+        manualDisconnect.join(2_000)
+
+        assertFalse("loss callback thread must finish", lossCallback.isAlive)
+        assertFalse("manual disconnect thread must finish", manualDisconnect.isAlive)
+        assertTrue("manual disconnect must own the final state", controller.state.value is AutoModeState.Disconnected)
+
+        val dialsAfterDisconnect = adapter.connects.size
+        delay(500)
+        assertEquals(
+            "no reconnect dial may occur after the explicit disconnect completed",
+            dialsAfterDisconnect,
+            adapter.connects.size,
+        )
+        assertTrue(
+            "a single established tunnel can be claimed at most once",
+            adapter.logs.count { it.contains("Unexpected disconnect (test simulation)") } <= 1,
         )
     }
 
