@@ -29,6 +29,16 @@ class RealServerProbeContractTest(unittest.TestCase):
         self.assertIn("[string]$CaCertificateDerPath", source)
         self.assertIn("[IO.File]::ReadAllBytes", source)
         self.assertIn('"ca_der_base64", $caDerBase64', source)
+        self.assertEqual(source.count("$testArgs = @("), 1)
+        self.assertEqual(source.count("if ($ServerIPv4 -notmatch"), 1)
+        self.assertEqual(source.count("try {"), 1)
+        self.assertEqual(source.count("catch {"), 1)
+        self.assertEqual(source.count("finally {"), 1)
+        self.assertEqual(source.count("exit $scriptExitCode"), 1)
+        self.assertIn("$caDerBase64 = $null", source)
+        self.assertIn("$caDerBase64 = [Convert]::ToBase64String($caDerBytes)", source)
+        self.assertIn('"ca_der_base64", $caDerBase64', source)
+        self.assertNotIn("3\\d{1,3}\\n\\n    if (-not $Password)", source)
 
     def test_probe_dns_callback_uses_explicit_numeric_endpoint(self):
         source = TEST.read_text(encoding="utf-8")
