@@ -39,6 +39,9 @@ class OfficialSoftEtherSocketProtector {
     /** Exercises Mayaqua's patched IPv4 TCP connector against loopback only. */
     external fun nativeRunTcpLoopbackProbe(): Boolean
 
+    /** Exercises the Android JNI protection callback with an AF_INET6 TCP descriptor. */
+    external fun nativeRunTcp6LoopbackProbe(): Boolean
+
     /** Exercises the patched ephemeral UDP4 or UDP6 constructor (port zero). */
     external fun nativeRunUdpLoopbackProbe(ipv6: Boolean): Boolean
 
@@ -47,6 +50,8 @@ class OfficialSoftEtherSocketProtector {
     fun clearAfterNativeWorkersStopped(): Boolean = nativeClear()
 
     fun runNativeTcpLoopbackProbe(): Boolean = nativeRunTcpLoopbackProbe()
+
+    fun runNativeTcp6LoopbackProbe(): Boolean = nativeRunTcp6LoopbackProbe()
 
     fun runNativeUdpLoopbackProbe(ipv6: Boolean): Boolean = nativeRunUdpLoopbackProbe(ipv6)
 }
