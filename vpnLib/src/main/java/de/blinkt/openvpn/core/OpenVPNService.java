@@ -333,10 +333,21 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         // when onRevoke() is called and may replace mManagement before cleanup runs.
         mCommandHandler.post(() -> {
             OpenVPNManagement management = mManagement;
-            if (management != null) {
-                management.stopVPN(false);
+            try {
+                if (management != null) {
+                    management.stopVPN(false);
+                }
+            } catch (RuntimeException stopFailure) {
+                VpnStatus.logException("Could not stop OpenVPN management after VPN permission revocation", stopFailure);
+            } finally {
+                // Permission revocation is terminal for this service instance.
+                // Do not leave the child alive if management shutdown itself fails.
+                try {
+                    forceStopOpenVpnProcess();
+                } finally {
+                    endVpnService();
+                }
             }
-            endVpnService();
         });
     }
 
@@ -362,9 +373,18 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                     "Android could not protect the OpenVPN transport socket",
                     R.string.state_disconnected,
                     ConnectionStatus.LEVEL_NOTCONNECTED);
-            failedManagement.stopVPN(false);
-            forceStopOpenVpnProcess();
-            endVpnService();
+            try {
+                failedManagement.stopVPN(false);
+            } catch (RuntimeException stopFailure) {
+                VpnStatus.logException("Could not close management after PROTECTFD failure", stopFailure);
+            } finally {
+                // A failed management write must not bypass native-child teardown.
+                try {
+                    forceStopOpenVpnProcess();
+                } finally {
+                    endVpnService();
+                }
+            }
         });
     }
 
