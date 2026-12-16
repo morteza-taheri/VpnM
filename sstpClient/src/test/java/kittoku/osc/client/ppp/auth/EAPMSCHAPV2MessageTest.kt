@@ -22,6 +22,14 @@ class EAPMSCHAPV2MessageTest {
     }
 
     @Test
+    fun cleanupIsIdempotent() {
+        val parsed = requireNotNull(parseEAPMSCHAPV2Message(byteArrayOf(2, 7, 0, 5, 0x11)))
+        parsed.clear()
+        parsed.clear()
+        assertArrayEquals(byteArrayOf(0), parsed.payload)
+    }
+
+    @Test
     fun rejectsInnerPacketWithMismatchedDeclaredLength() {
         val typeData = byteArrayOf(2, 7, 0, 5, 0x11, 0x22)
         assertNull(parseEAPMSCHAPV2Message(typeData))
