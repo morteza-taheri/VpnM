@@ -507,8 +507,12 @@ object AutoModeEngine {
 
     /** True when [a] must displace [b] for the same IPv4. Total order; see [dedupeByIp]. */
     private fun preferred(a: AutoModeCandidate, b: AutoModeCandidate, openVpnEnabled: Boolean): Boolean {
-        if (openVpnEnabled && a.openVpnConfigAvailable != b.openVpnConfigAvailable) {
-            return a.openVpnConfigAvailable
+        val aHasUsableOpenVpn = a.openVpnConfigAvailable &&
+            (a.openVpnTcpPort > 0 || a.openVpnUdpPort > 0)
+        val bHasUsableOpenVpn = b.openVpnConfigAvailable &&
+            (b.openVpnTcpPort > 0 || b.openVpnUdpPort > 0)
+        if (openVpnEnabled && aHasUsableOpenVpn != bHasUsableOpenVpn) {
+            return aHasUsableOpenVpn
         }
         val ra = richness(a)
         val rb = richness(b)
@@ -517,14 +521,20 @@ object AutoModeEngine {
         return (a.hostname ?: "").compareTo(b.hostname ?: "") < 0
     }
 
-    /** How many transports this row can actually dial. */
+    /**
+     * Count only protocol variants Auto Mode can actually dial.
+     *
+     * SoftEther UDP needs its TCP control port, SSTP needs a resolved port,
+     * and OpenVPN needs both local profile bytes and that transport's port.
+     * L2TP/IPsec is excluded because Auto Mode does not automate it.
+     */
     private fun richness(c: AutoModeCandidate): Int {
         var n = 0
         if (c.seTcpPort > 0) n++
-        if (c.seUdpPort > 0 || c.seUdpSupported) n++
-        if (c.sstpSupported) n++
-        if (c.l2tpSupported) n++
-        if (c.openVpnConfigAvailable) n++
+        if ((c.seUdpSupported || c.seUdpPort > 0) && c.seTcpPort > 0) n++
+        if (c.sstpSupported && c.sstpConnectPort > 0) n++
+        if (c.openVpnConfigAvailable && c.openVpnTcpPort > 0) n++
+        if (c.openVpnConfigAvailable && c.openVpnUdpPort > 0) n++
         return n
     }
 

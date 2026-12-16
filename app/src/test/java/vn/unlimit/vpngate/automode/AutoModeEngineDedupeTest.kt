@@ -26,6 +26,7 @@ class AutoModeEngineDedupeTest {
         sstp: Boolean = false,
         l2tp: Boolean = false,
         hasConfig: Boolean = false,
+        ovpnUdp: Int = 0,
     ) = AutoModeCandidate(
         hostname = host,
         ip = ip,
@@ -38,7 +39,7 @@ class AutoModeEngineDedupeTest {
         seUdpPort = seUdp,
         seUdpSupported = seUdpSupported,
         openVpnTcpPort = if (hasConfig) 1194 else 0,
-        openVpnUdpPort = 0,
+        openVpnUdpPort = ovpnUdp,
         l2tpSupported = l2tp,
         sstpSupported = sstp,
         openVpnConfigAvailable = hasConfig,
@@ -161,6 +162,62 @@ class AutoModeEngineDedupeTest {
     }
 
     // ---------------------------------------------------------------- 8
+    // ---------------------------------------------------------------- 9
+
+    @Test
+    fun `a profile without a dialable OpenVPN port does not win duplicate selection`() {
+        val unusableProfile = candidate(
+            "profile-only.example",
+            "203.0.113.50",
+            hasConfig = true,
+        ).copy(openVpnTcpPort = 0, openVpnUdpPort = 0)
+        val dialableSoftEther = candidate(
+            "softether.example",
+            "203.0.113.50",
+            seTcp = 443,
+        )
+
+        assertSame(
+            "profile bytes without an OpenVPN endpoint must not outrank a dialable transport",
+            dialableSoftEther,
+            AutoModeEngine.dedupeByIp(
+                listOf(unusableProfile, dialableSoftEther),
+                openVpnEnabled = true,
+            ).single(),
+        )
+    }
+
+    // ---------------------------------------------------------------- 10
+
+    @Test
+    fun `duplicate richness counts only automatable dialable protocol variants`() {
+        val falseRichness = candidate(
+            "false-rich.example",
+            "203.0.113.51",
+            seUdp = 500,
+            seUdpSupported = true,
+            sstp = true,
+            l2tp = true,
+        ).copy(seTcpPort = 0)
+        val trulyDialable = candidate(
+            "dialable.example",
+            "203.0.113.51",
+            seTcp = 443,
+            hasConfig = true,
+            ovpnUdp = 1194,
+        )
+
+        assertSame(
+            "SE/UDP without its TCP control port, unknown-port SSTP and non-automated L2TP " +
+                "must not inflate richness",
+            trulyDialable,
+            AutoModeEngine.dedupeByIp(
+                listOf(falseRichness, trulyDialable),
+                openVpnEnabled = false,
+            ).single(),
+        )
+    }
+
 
     @Test
     fun `deduplication is deterministic regardless of input order`() {
