@@ -82,15 +82,18 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
     @Volatile
     private var onTunnelUp: ((AutoModeProtocol) -> Unit)? = null
 
+    // Lifecycle registration uses a separate monitor. VpnStatus calls listeners
+    // while holding its own class monitor; holding this object's monitor while
+    // registering/unregistering would create a lock-order inversion.
+    private val lifecycleLock = Any()
     private val lossHandlerRegistry = TunnelLossHandlerRegistry()
 
     /** Read-only current handler for the OS tracker; owners must clear by lease. */
     val onTunnelLost: (() -> Unit)?
         get() = lossHandlerRegistry.currentHandler()
 
-    @Synchronized
     fun installTunnelLossHandler(handlerFactory: (Long) -> (() -> Unit)): Long =
-        lossHandlerRegistry.install(handlerFactory)
+        synchronized(lifecycleLock) { lossHandlerRegistry.install(handlerFactory) }
 
     @Synchronized
     fun clearTunnelLossHandler(lease: Long): Boolean =
@@ -127,35 +130,34 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
         onTunnelLost?.invoke()
     }
 
-    @Synchronized
     fun attach(context: android.content.Context) {
-        if (prefs != null) return
-        prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
-        prefs?.registerOnSharedPreferenceChangeListener(sstpListener)
-        SoftEtherVpnService.addStateListener(this)
-        SoftEtherVpnService.addTeardownListener(this)
-        SoftEtherVpnService.addNativeBusyListener(this)
-        VpnStatus.addStateListener(this)
+        synchronized(lifecycleLock) {
+            if (prefs != null) return
+            prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
+            prefs?.registerOnSharedPreferenceChangeListener(sstpListener)
+            SoftEtherVpnService.addStateListener(this)
+            SoftEtherVpnService.addTeardownListener(this)
+            SoftEtherVpnService.addNativeBusyListener(this)
+            VpnStatus.addStateListener(this)
+        }
     }
 
-    @Synchronized
     fun detach() {
-        prefs?.unregisterOnSharedPreferenceChangeListener(sstpListener)
-        prefs = null
-        SoftEtherVpnService.removeStateListener(this)
-        SoftEtherVpnService.removeNativeBusyListener(this)
-        SoftEtherVpnService.removeTeardownListener(this)
-        VpnStatus.removeStateListener(this)
-        lossHandlerRegistry.clearAll()
-        // BLOCK v1.0.81: a detached watcher must not remember a connected stack
-        // either, or a re-attach would filter the next session against a stale
-        // one.
-        connectedStack = null
-        // Stage 2F-F.28AA: drop any armed waiter. A detach must not leave a completion
-        // able to resume a wait whose caller is gone. The high-water mark is cleared too:
-        // it is per-watcher state, and nothing may be compared against a stale baseline.
-        armedTeardown = null
-        lastTeardownAttemptId = 0
+        synchronized(lifecycleLock) {
+            prefs?.unregisterOnSharedPreferenceChangeListener(sstpListener)
+            prefs = null
+            SoftEtherVpnService.removeStateListener(this)
+            SoftEtherVpnService.removeNativeBusyListener(this)
+            SoftEtherVpnService.removeTeardownListener(this)
+            VpnStatus.removeStateListener(this)
+            lossHandlerRegistry.clearAll()
+            // A detached watcher must not retain the connected-stack identity.
+            synchronized(this@TunnelStateWatcher) {
+                connectedStack = null
+                armedTeardown = null
+                lastTeardownAttemptId = 0
+            }
+        }
     }
 
     /** Arm the watcher for one attempt of [protocol]. */
