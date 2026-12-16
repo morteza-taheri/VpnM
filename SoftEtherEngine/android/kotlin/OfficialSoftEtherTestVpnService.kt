@@ -15,6 +15,7 @@ import android.os.Build
 import android.os.ParcelFileDescriptor
 import android.util.Log
 import androidx.annotation.Keep
+import java.io.File
 import vn.unlimit.softether.NativeLifetimeRegistry
 import vn.unlimit.softether.NativeLifetimeRegistryOfficialProcessLease
 import vn.unlimit.softether.TunInstallResult
