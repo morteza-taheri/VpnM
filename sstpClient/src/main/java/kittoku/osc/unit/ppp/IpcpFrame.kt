@@ -27,6 +27,8 @@ internal abstract class IpcpConfigureFrame : IpcpFrame() {
 
         options.write(buffer)
     }
+
+    override fun clearPayloadData() = options.clearPayloadData()
 }
 
 internal class IpcpConfigureRequest : IpcpConfigureFrame() {
