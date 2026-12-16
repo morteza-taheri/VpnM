@@ -154,7 +154,7 @@ internal abstract class ConfigClient<T: Frame>(private val where: Where, protect
                     received = tried
                 }
 
-
+                try {
                 if (received.code == LCP_CODE_CONFIGURE_REQUEST) {
                     isServerReady = false
 
@@ -223,6 +223,9 @@ internal abstract class ConfigClient<T: Frame>(private val where: Where, protect
                     bridge.controlMailbox.send(ControlMessage(where, Result.PROCEEDED))
 
                     break
+                }
+                } finally {
+                    received.clearPayloadData()
                 }
             }
         }
