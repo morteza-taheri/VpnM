@@ -115,22 +115,13 @@ class SstpVpnService : VpnService() {
     private val networkRecoveryPending = java.util.concurrent.atomic.AtomicBoolean(false)
     private var networkCallbackRegistered = false
 
-    private val underlyingNetworkCallback = object : ConnectivityManager.NetworkCallback() {
-        override fun onLost(network: Network) {
-            handleUnderlyingNetworkUnavailable(network, "lost")
-        }
-
-        override fun onCapabilitiesChanged(
-            network: Network,
-            networkCapabilities: NetworkCapabilities,
-        ) {
-            if (!networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
-                !networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
-            ) {
-                handleUnderlyingNetworkUnavailable(network, "capabilities changed")
-            }
-        }
-    }
+    /**
+     * Each registration is permanently bound to the session generation that
+     * created it. Android may deliver already-queued callbacks after unregister;
+     * those callbacks must never be relabelled as belonging to a newer session.
+     */
+    @Volatile
+    private var underlyingNetworkCallback: ConnectivityManager.NetworkCallback? = null
 
     companion object {
         private const val STATS_INTERVAL_MS = 1000L
@@ -247,8 +238,7 @@ class SstpVpnService : VpnService() {
                 val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
                 setSound(soundUri, AudioAttributes.Builder()
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
-                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)
-                    .build())
+                    .setUsage(AudioAttributes.USAGE_NOTIFICATION)                    .build())
             }
             notificationManager.createNotificationChannel(channel)
         }
@@ -345,36 +335,60 @@ class SstpVpnService : VpnService() {
         registerUnderlyingNetworkCallback()
     }
 
-    private fun registerUnderlyingNetworkCallback() {
+    @Synchronized
+    private fun registerUnderlyingNetworkCallback(callbackGeneration: Int = sessionGeneration.get()) {
+        unregisterUnderlyingNetworkCallback()
         val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
         val request = NetworkRequest.Builder()
             .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
             .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
             .build()
+        val callback = object : ConnectivityManager.NetworkCallback() {
+            override fun onLost(network: Network) {
+                handleUnderlyingNetworkUnavailable(network, "lost", callbackGeneration)
+            }
+
+            override fun onCapabilitiesChanged(
+                network: Network,
+                networkCapabilities: NetworkCapabilities,
+            ) {
+                if (!networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET) ||
+                    !networkCapabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                ) {
+                    handleUnderlyingNetworkUnavailable(network, "capabilities changed", callbackGeneration)
+                }
+            }
+        }
         try {
-            connectivity.registerNetworkCallback(request, underlyingNetworkCallback)
+            connectivity.registerNetworkCallback(request, callback)
+            underlyingNetworkCallback = callback
             networkCallbackRegistered = true
         } catch (error: RuntimeException) {
+            underlyingNetworkCallback = null
+            networkCallbackRegistered = false
             Log.w("SstpVpnService", "Unable to register physical-network callback", error)
         }
     }
 
+    @Synchronized
     private fun unregisterUnderlyingNetworkCallback() {
-        if (!networkCallbackRegistered) return
-        val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        runCatching { connectivity.unregisterNetworkCallback(underlyingNetworkCallback) }
-            .onFailure { Log.w("SstpVpnService", "Unable to unregister physical-network callback", it) }
+        val callback = underlyingNetworkCallback
+        if (callback != null && networkCallbackRegistered) {
+            val connectivity = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+            runCatching { connectivity.unregisterNetworkCallback(callback) }
+                .onFailure { Log.w("SstpVpnService", "Unable to unregister physical-network callback", it) }
+        }
+        underlyingNetworkCallback = null
         networkCallbackRegistered = false
     }
 
-    private fun handleUnderlyingNetworkUnavailable(network: Network, reason: String) {
-        if (bootstrapNetwork != network) return
+    private fun handleUnderlyingNetworkUnavailable(
+        network: Network,
+        reason: String,
+        callbackGeneration: Int,
+    ) {
+        if (callbackGeneration != sessionGeneration.get() || bootstrapNetwork != network) return
 
-        // Network callbacks are delivered asynchronously. Capture the session
-        // that owned the selected network when this event arrived; otherwise a
-        // delayed onLost from an old session can tear down a newer controller
-        // that happens to use the same Android Network instance.
-        val callbackGeneration = sessionGeneration.get()
         scope.launch {
             val activeController = synchronized(this@SstpVpnService) {
                 if (!isCurrentSstpNetworkEvent(callbackGeneration, sessionGeneration.get())) {
@@ -420,6 +434,7 @@ class SstpVpnService : VpnService() {
                 // The synchronized generation transition also prevents a
                 // delayed retry from racing the new user-requested connection.
                 val generation = beginSessionGeneration()
+                registerUnderlyingNetworkCallback(generation)
                 runBlocking { jobReconnect?.cancelAndJoin() }
                 jobReconnect = null
                 cancelNotification(NOTIFICATION_RECONNECT_ID)
@@ -472,6 +487,10 @@ class SstpVpnService : VpnService() {
             }
 
             else -> {
+                // Invalidate queued network callbacks and bootstrap results before
+                // requesting asynchronous controller teardown.
+                beginSessionGeneration()
+                unregisterUnderlyingNetworkCallback()
                 // ensure that reconnection/bootstrap work has been canceled or done
                 bootstrapJob?.cancel()
                 bootstrapJob = null
@@ -497,8 +516,7 @@ class SstpVpnService : VpnService() {
      * `Controller.kill()` runs its cleanup asynchronously. A reconnect used to
      * call `controller?.kill(false, null)` and immediately build a new
      * controller, so the OLD cleanup could reach `bridge.service.close()`
-     * (`stopForeground` + `stopSelf`) AFTER the new session had started and tear
-     * it down. Every session now carries the generation it was created in, and
+     * (`stopForeground` + `stopSelf`) AFTER the new session had started and tear     * it down. Every session now carries the generation it was created in, and
      * only the current generation may stop the service.
      */
     private val sessionGeneration = java.util.concurrent.atomic.AtomicInteger(0)
@@ -588,6 +606,7 @@ class SstpVpnService : VpnService() {
         }
 
         val generation = beginSessionGeneration()
+        registerUnderlyingNetworkCallback(generation)
         bootstrapResolvedIp = ""
         bootstrapNetwork = null
         bootstrapProxyResolvedIp = ""
@@ -748,7 +767,6 @@ class SstpVpnService : VpnService() {
 
                 val startKey = startKeyField.get(null).toString()
                 val startValue = startValueField.get(null).toString().toInt()
-
                 intent.putExtra(startKey, startValue)
             } catch (_: NoSuchFieldException) {
                 // MainActivity is also a valid notification target but does not
@@ -997,8 +1015,7 @@ class SstpVpnService : VpnService() {
             inBytes = totalInBytes,
             outBytes = totalOutBytes,
             diffInBytes = (totalInBytes - lastPublishedInBytes).coerceAtLeast(0L),
-            diffOutBytes = (totalOutBytes - lastPublishedOutBytes).coerceAtLeast(0L),
-            intervalMs = interval,
+            diffOutBytes = (totalOutBytes - lastPublishedOutBytes).coerceAtLeast(0L),            intervalMs = interval,
             timestampMs = now
         )
 
