@@ -103,20 +103,30 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
     internal var sstpMailbox: Channel<ControlPacket>? = null
 
     private val sstpTimer = EchoTimer(SSTP_ECHO_INTERVAL) {
-        SstpEchoRequest().also {
-            bridge.sslTerminal!!.send(it.toByteBuffer())
+        val packet = SstpEchoRequest()
+        val encoded = packet.toByteBuffer()
+        try {
+            bridge.sslTerminal!!.send(encoded)
+        } finally {
+            packet.clearPayloadData()
+            if (encoded.hasArray() && !encoded.isReadOnly) encoded.array().fill(0)
         }
     }
 
     private val pppEchoTracker = PppEchoTracker()
 
     private val pppTimer = EchoTimer(PPP_ECHO_INTERVAL) {
-        LCPEchoRequest().also {
+        val frame = LCPEchoRequest().also {
             it.id = bridge.allocateNewFrameID()
             it.holder = "Abura Mashi Mashi".toByteArray(Charsets.US_ASCII)
+        }
+        val encoded = frame.toByteBuffer()
+        try {
             // Register before writing: a fast peer may reply as soon as send() completes.
-            pppEchoTracker.markSent(it.id)
-            bridge.sslTerminal!!.send(it.toByteBuffer())
+            pppEchoTracker.markSent(frame.id)
+            bridge.sslTerminal!!.send(encoded)
+        } finally {
+            clearOutgoingPppFrame(frame, encoded)
         }
     }
 
