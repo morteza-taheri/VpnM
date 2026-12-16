@@ -469,14 +469,14 @@ class AutoModeLifecycleF28Test {
     @Test
     fun `armed watcher completes on CONNECTED only for SoftEther protocols`() {
         val seen = mutableListOf<AutoModeProtocol>()
-        TunnelStateWatcher.beginAttempt(AutoModeProtocol.SOFTETHER_UDP) { seen += it }
+        val attemptId = TunnelStateWatcher.beginAttempt(AutoModeProtocol.SOFTETHER_UDP, onUp = { seen += it })
         try {
             TunnelStateWatcher.onSoftEtherStateChanged(
                 vn.unlimit.softether.SoftEtherVpnService.STATE_CONNECTED, "10.211.1.28",
             )
             assertEquals(listOf(AutoModeProtocol.SOFTETHER_UDP), seen)
         } finally {
-            TunnelStateWatcher.endAttempt()
+            TunnelStateWatcher.endAttempt(attemptId)
         }
     }
 
@@ -488,7 +488,7 @@ class AutoModeLifecycleF28Test {
         var secondFailed = 0
         val protocol = AutoModeProtocol.SOFTETHER_UDP
 
-        val firstId = TunnelStateWatcher.beginAttempt(protocol) { firstUp++ }
+        val firstId = TunnelStateWatcher.beginAttempt(protocol, onUp = { firstUp++ })
         val secondId = TunnelStateWatcher.beginAttempt(
             protocol,
             onUp = { secondUp++ },
@@ -510,8 +510,8 @@ class AutoModeLifecycleF28Test {
     @Test
     fun `endAttempt stops the watcher delivering CONNECTED`() {
         val seen = mutableListOf<AutoModeProtocol>()
-        TunnelStateWatcher.beginAttempt(AutoModeProtocol.SOFTETHER_UDP) { seen += it }
-        TunnelStateWatcher.endAttempt()
+        val attemptId = TunnelStateWatcher.beginAttempt(AutoModeProtocol.SOFTETHER_UDP, onUp = { seen += it })
+        TunnelStateWatcher.endAttempt(attemptId)
         TunnelStateWatcher.onSoftEtherStateChanged(
             vn.unlimit.softether.SoftEtherVpnService.STATE_CONNECTED, "10.211.1.28",
         )
@@ -528,12 +528,12 @@ class AutoModeLifecycleF28Test {
         }
         try {
             var replayed = false
-            TunnelStateWatcher.beginAttempt(AutoModeProtocol.SOFTETHER_UDP) { replayed = true }
+            val attemptId = TunnelStateWatcher.beginAttempt(AutoModeProtocol.SOFTETHER_UDP, onUp = { replayed = true })
             assertTrue(
                 "an already-CONNECTED tunnel must not be missed when arming before connect",
                 replayed,
             )
-            TunnelStateWatcher.endAttempt()
+            TunnelStateWatcher.endAttempt(attemptId)
         } finally {
             TunnelStateWatcher.stateProvider = previous
         }
@@ -547,9 +547,9 @@ class AutoModeLifecycleF28Test {
         }
         try {
             var replayed = false
-            TunnelStateWatcher.beginAttempt(AutoModeProtocol.SOFTETHER_UDP) { replayed = true }
+            val attemptId = TunnelStateWatcher.beginAttempt(AutoModeProtocol.SOFTETHER_UDP, onUp = { replayed = true })
             assertFalse("nothing to replay when disconnected", replayed)
-            TunnelStateWatcher.endAttempt()
+            TunnelStateWatcher.endAttempt(attemptId)
         } finally {
             TunnelStateWatcher.stateProvider = previous
         }
@@ -561,9 +561,9 @@ class AutoModeLifecycleF28Test {
         TunnelStateWatcher.stateProvider = { throw RuntimeException("no looper in unit test") }
         try {
             var replayed = false
-            TunnelStateWatcher.beginAttempt(AutoModeProtocol.SOFTETHER_UDP) { replayed = true }
+            val attemptId = TunnelStateWatcher.beginAttempt(AutoModeProtocol.SOFTETHER_UDP, onUp = { replayed = true })
             assertFalse("a provider failure degrades to no replay", replayed)
-            TunnelStateWatcher.endAttempt()
+            TunnelStateWatcher.endAttempt(attemptId)
         } finally {
             TunnelStateWatcher.stateProvider = previous
         }
