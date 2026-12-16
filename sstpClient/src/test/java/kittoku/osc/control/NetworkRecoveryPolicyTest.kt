@@ -25,6 +25,16 @@ class NetworkRecoveryPolicyTest {
     }
 
     @Test
+    fun ignoresDelayedNetworkEventFromPreviousSession() {
+        assertEquals(false, isCurrentSstpNetworkEvent(7, 8))
+    }
+
+    @Test
+    fun acceptsNetworkEventForCurrentSession() {
+        assertEquals(true, isCurrentSstpNetworkEvent(8, 8))
+    }
+
+    @Test
     fun autoReconnectSettingIsRespectedForConnectionFailures() {
         assertEquals(false, shouldRequestSstpReconnect(false, true))
         assertEquals(true, shouldRequestSstpReconnect(true, true))
