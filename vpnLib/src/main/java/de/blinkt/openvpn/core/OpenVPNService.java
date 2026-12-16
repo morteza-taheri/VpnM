@@ -1031,8 +1031,11 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                     VpnStatus.logException("Could not close partially started OpenVPN management session", stopFailure);
                 }
             }
-            forceStopOpenVpnProcess();
-            endVpnService();
+            try {
+                forceStopOpenVpnProcess();
+            } finally {
+                endVpnService();
+            }
             if (startupError != null)
                 throw startupError;
             return;
@@ -1047,12 +1050,24 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                 // Tear down this partially initialized session before clearing
                 // service references, otherwise a failed config write can leave
                 // an OpenVPN process waiting on stdin and a blocked accept/read.
-                ((OpenVPNThread) processThread).stopProcess();
-                OpenVPNManagement failedManagement = mManagement;
-                if (failedManagement != null) {
-                    failedManagement.stopVPN(false);
+                try {
+                    ((OpenVPNThread) processThread).stopProcess();
+                    try {
+                        newManagement.stopVPN(false);
+                    } catch (RuntimeException stopFailure) {
+                        VpnStatus.logException("Could not stop management after OpenVPN config generation failed", stopFailure);
+                    }
+                } catch (RuntimeException processStopFailure) {
+                    VpnStatus.logException("Could not stop OpenVPN process after config generation failed", processStopFailure);
+                } finally {
+                    // The child may have started before profile serialization failed.
+                    // Always join its runner and retire this service session.
+                    try {
+                        forceStopOpenVpnProcess();
+                    } finally {
+                        endVpnService();
+                    }
                 }
-                endVpnService();
                 return;
             }
         }
