@@ -1424,8 +1424,9 @@ enum class AttemptOutcome {
         // Reconnects intentionally retain sessionEpoch, so epoch alone cannot
         // distinguish a delayed callback from the tunnel that just got replaced.
         val watchedCandidate = connectedCandidate
-        var lossHandlerLease = 0L
-        lossHandlerLease = TunnelStateWatcher.installTunnelLossHandler {
+        val lossHandlerLease = TunnelStateWatcher.installTunnelLossHandler { lease ->
+            ownedTunnelLossHandlerLease.set(lease)
+            {
             if (_state.value is AutoModeState.Connected &&
                 sessionEpoch.get() == watcherEpoch &&
                 connectedTunnelGeneration.get() == tunnelGeneration
@@ -1439,11 +1440,11 @@ enum class AttemptOutcome {
                     HistoryFailureReason.LOST_EXTERNAL,
                     expectedEpoch = watcherEpoch,
                     expectedTunnelGeneration = tunnelGeneration,
-                    expectedHandlerLease = lossHandlerLease,
+                    expectedHandlerLease = lease,
                 )
             }
+            }
         }
-        ownedTunnelLossHandlerLease.set(lossHandlerLease)
         val probe = livenessProbeFactory?.let { factory ->
             factory(scope).also { it.start(protocol) }
         }
