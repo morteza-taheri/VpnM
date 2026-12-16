@@ -115,6 +115,17 @@ internal abstract class ConfigClient<T: Frame>(private val where: Where, protect
 
     protected abstract suspend fun tryAcceptClientNak(nak: T)
 
+    /** Serialize and synchronously send a generated PPP frame, then erase both copies. */
+    private suspend fun sendAndClear(frame: T) {
+        val encoded = frame.toByteBuffer()
+        try {
+            bridge.sslTerminal!!.send(encoded)
+        } finally {
+            frame.clearPayloadData()
+            if (encoded.hasArray() && !encoded.isReadOnly) encoded.array().fill(0)
+        }
+    }
+
     private suspend fun sendClientRequest(): Boolean {
         val remaining = consumePppRequestBudget(requestCount)
         if (remaining == null) {
@@ -124,13 +135,17 @@ internal abstract class ConfigClient<T: Frame>(private val where: Where, protect
         requestCount = remaining
         requestID = bridge.allocateNewFrameID()
 
-        createClientRequest().also {
-            it.id = requestID
-            val frame = it.toByteBuffer()
+        val request = createClientRequest().also { it.id = requestID }
+        val encoded = request.toByteBuffer()
+        try {
             // PPP Configure-Ack must repeat the Configure-Request options exactly.
             // Cache only the option bytes (the code and identifier necessarily differ).
-            outstandingRequestOptions = frame.array().copyOfRange(12, frame.limit())
-            bridge.sslTerminal!!.send(frame)
+            outstandingRequestOptions.fill(0)
+            outstandingRequestOptions = encoded.array().copyOfRange(12, encoded.limit())
+            bridge.sslTerminal!!.send(encoded)
+        } finally {
+            request.clearPayloadData()
+            if (encoded.hasArray() && !encoded.isReadOnly) encoded.array().fill(0)
         }
         return true
     }
@@ -160,20 +175,18 @@ internal abstract class ConfigClient<T: Frame>(private val where: Where, protect
 
                     val reject = tryCreateServerReject(received)
                     if (reject != null) {
-                        bridge.sslTerminal!!.send(reject.toByteBuffer())
+                        sendAndClear(reject)
                         continue
                     }
 
                     val nak = tryCreateServerNak(received)
                     if (nak != null) {
-                        bridge.sslTerminal!!.send(nak.toByteBuffer())
+                        sendAndClear(nak)
                         continue
                     }
 
-                    createServerAck(received).also {
-                        bridge.sslTerminal!!.send(it.toByteBuffer())
-                        isServerReady = true
-                    }
+                    sendAndClear(createServerAck(received))
+                    isServerReady = true
                 } else {
                     // Configure responses are meaningful only for the outstanding
                     // request. Duplicate ACKs and stale NAK/Reject frames must not
@@ -184,9 +197,15 @@ internal abstract class ConfigClient<T: Frame>(private val where: Where, protect
 
                     when(received.code) {
                         LCP_CODE_CONFIGURE_ACK -> {
-                            val ack = received.toByteBuffer()
-                            val ackOptions = ack.array().copyOfRange(12, ack.limit())
-                            if (!areConfigureAckOptionsIdentical(outstandingRequestOptions, ackOptions)) {
+                            val encoded = received.toByteBuffer()
+                            val ackOptions = encoded.array().copyOfRange(12, encoded.limit())
+                            val identical = try {
+                                areConfigureAckOptionsIdentical(outstandingRequestOptions, ackOptions)
+                            } finally {
+                                ackOptions.fill(0)
+                                if (encoded.hasArray() && !encoded.isReadOnly) encoded.array().fill(0)
+                            }
+                            if (!identical) {
                                 // A matching identifier alone is insufficient: an
                                 // altered ACK is not an acknowledgement of our request.
                                 continue
@@ -195,23 +214,29 @@ internal abstract class ConfigClient<T: Frame>(private val where: Where, protect
                         }
 
                         LCP_CODE_CONFIGURE_NAK -> {
-                            val nakOptions = received.toByteBuffer().let { frame ->
-                                frame.array().copyOfRange(12, frame.limit())
+                            val encoded = received.toByteBuffer()
+                            val nakOptions = encoded.array().copyOfRange(12, encoded.limit())
+                            val validSubset = try {
+                                areConfigureNakOptionsSubset(outstandingRequestOptions, nakOptions)
+                            } finally {
+                                nakOptions.fill(0)
+                                if (encoded.hasArray() && !encoded.isReadOnly) encoded.array().fill(0)
                             }
-                            if (!areConfigureNakOptionsSubset(outstandingRequestOptions, nakOptions)) {
-                                continue
-                            }
+                            if (!validSubset) continue
                             tryAcceptClientNak(received)
                             if (!sendClientRequest()) return@launch
                         }
 
                         LCP_CODE_CONFIGURE_REJECT -> {
-                            val rejectOptions = received.toByteBuffer().let { frame ->
-                                frame.array().copyOfRange(12, frame.limit())
+                            val encoded = received.toByteBuffer()
+                            val rejectOptions = encoded.array().copyOfRange(12, encoded.limit())
+                            val validSubset = try {
+                                areConfigureRejectOptionsSubset(outstandingRequestOptions, rejectOptions)
+                            } finally {
+                                rejectOptions.fill(0)
+                                if (encoded.hasArray() && !encoded.isReadOnly) encoded.array().fill(0)
                             }
-                            if (!areConfigureRejectOptionsSubset(outstandingRequestOptions, rejectOptions)) {
-                                continue
-                            }
+                            if (!validSubset) continue
                             tryAcceptClientReject(received)
                             if (!sendClientRequest()) return@launch
                         }
