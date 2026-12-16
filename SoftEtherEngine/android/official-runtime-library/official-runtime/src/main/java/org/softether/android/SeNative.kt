@@ -133,8 +133,11 @@ object SeNative {
         hubName: String,
         username: String,
         password: String,
-        checkServerCert: Boolean
+        checkServerCert: Boolean,
+        useIpv4: Boolean = true,
+        useIpv6: Boolean = false
     ): String {
+        require(useIpv4 || useIpv6) { "At least one IP family must be enabled" }
         val nativeApi = object : OfficialSoftEtherCfgNativeApi {
             override fun nativeCfgDefault(accountName: String): String =
                 this@SeNative.nativeCfgDefault(accountName)
@@ -163,8 +166,8 @@ object SeNative {
                 checkServerCert = checkServerCert,
                 useEncrypt = true,
                 useCompress = false,
-                useIpv4 = true,
-                useIpv6 = false
+                useIpv4 = useIpv4,
+                useIpv6 = useIpv6
             )
         )
     }
