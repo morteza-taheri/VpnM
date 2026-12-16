@@ -130,8 +130,7 @@ bool VLanAndroidSetTunFd(VLAN_ANDROID *v, int fd)
 	__atomic_store_n(&v->TunFd, fd, __ATOMIC_RELEASE);
 	return true;
 }"""
-    source = once(source, old, new, "VLanAndroidSetTunFd implementation")
-    return patch_packet_pump(source)
+    return once(source, old, new, "VLanAndroidSetTunFd implementation")
 
 
 
@@ -269,7 +268,9 @@ def main() -> int:
         if not path.is_file():
             raise RuntimeError(f"required official source not found: {path}")
     header.write_text(patch_header(header.read_text(encoding="utf-8")), encoding="utf-8", newline="")
-    vlan.write_text(patch_vlandroid(vlan.read_text(encoding="utf-8")), encoding="utf-8", newline="")
+    vlan_source = patch_vlandroid(vlan.read_text(encoding="utf-8"))
+    vlan_source = patch_packet_pump(vlan_source)
+    vlan.write_text(vlan_source, encoding="utf-8", newline="")
     jni.write_text(patch_jni(jni.read_text(encoding="utf-8")), encoding="utf-8", newline="")
     print("Applied checked, live-handle-serialized VpnM TUN descriptor attachment.")
     return 0
