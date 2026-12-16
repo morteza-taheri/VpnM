@@ -1504,3 +1504,22 @@ PAP Authenticate-Ack/NAK frame reuse also did not clear a previously parsed mess
 ### Validation boundary
 
 The changes are isolated to the SSTP module and this audit branch. CI on the resulting branch head is required before considering the change validated. No physical Android test or real SSTP server interoperability test is claimed. No merge to `main` or production SoftEther engine change was made.
+
+
+## Forty-sixth-pass EAP-MSCHAPv2 temporary-payload lifetime (2026-12-16)
+
+### Finding
+
+`parseEAPMSCHAPV2Message()` intentionally copies the inner MS-CHAPv2 payload out of the EAP Request. The caller previously retained that parser-owned copy after processing Challenge, Success, Failure, malformed inner fields, and early-return paths. The parsed Challenge/Response and Success field objects also own additional byte-array copies, and the generated client response serialization created another temporary array.
+
+### Changes
+
+- Added an explicit `clear()` method to `EAPMSCHAPV2Message` and call it from a `finally` covering every opcode and early-return path.
+- Wipe parsed server challenge value/name arrays after use.
+- Wipe the generated MS-CHAPv2 response value/name arrays after serialization and wipe the temporary serialized response array after it has been copied into the EAP response.
+- Wipe the parsed authenticator-success message after verification, regardless of verification outcome.
+- Added unit coverage proving that the parsed inner payload is an owned copy, that disposal zeroes only that copy, and that malformed declared lengths are rejected.
+
+### Validation boundary
+
+Code and unit-test commits: `9f9e0df5a0259bfb11a077d6f83fa09f129eb678` and `86125a55cfb1f6b8b740ffd17cbd62a4b4f0656b`. Android CI run `49866525224` was observed pending at the time of this report; do not count this pass as CI-validated until that exact run completes successfully. This is application-owned heap-buffer cleanup only; it cannot erase JVM/provider cryptographic internals or immutable strings. No physical-device or live VPN Gate interoperability test is claimed. Changes remain isolated to `audit/sstp-module-wiring`; no merge to `main` or production engine change was made.
