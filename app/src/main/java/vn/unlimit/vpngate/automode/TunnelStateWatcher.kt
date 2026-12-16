@@ -278,6 +278,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
      * is live would re-admit the stale signals the filter exists to reject — so the guard
      * makes a stray production call a no-op rather than a correctness hole.
      */
+    @Synchronized
     fun rewindTeardownSequenceForTests() {
         if (armedTeardown == null) lastTeardownAttemptId = 0
     }
@@ -301,6 +302,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
      * @return the arm token, which must be passed back to [disarmTeardown] so that this
      *   waiter alone can be disarmed.
      */
+    @Synchronized
     fun armTeardown(expectedAttemptId: Int, onResult: (TeardownCompletion) -> Unit): Long {
         val token = armSeq.incrementAndGet()
         // The refusal is deliberately silent on this path. `android.util.Log` is not mocked
@@ -318,6 +320,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
      * Token-scoped on purpose: a waiter that is unwinding must not disarm a newer waiter
      * that has since been armed.
      */
+    @Synchronized
     fun disarmTeardown(token: Long) {
         val current = armedTeardown
         if (current != null && current.token == token) {
@@ -342,6 +345,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
      * Single-shot, unchanged: the waiter is cleared *before* the callback runs, so a callback
      * that re-arms cannot be satisfied twice by the same signal.
      */
+    @Synchronized
     private fun deliver(result: TeardownCompletion) {
         val waiter = armedTeardown ?: return
 
@@ -392,6 +396,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
      * that a refusal changes what the watcher should do: it means "do not blame this
      * server, the slot is ours" rather than "this server did not come up".
      */
+    @Synchronized
     override fun onSoftEtherNativeBusy(sessionId: Int, owner: String) {
         // BLOCK v1.0.81 (review finding #3): read the volatile ONCE.
         //
