@@ -32,7 +32,7 @@ Use a reachable SoftEther VPN Server with:
 - a dedicated password-authenticated test user in that hub;
 - IPv4 enabled and a working DHCP service for the hub (for example, SecureNAT DHCP or an explicitly configured external DHCP service).
 
-The `-HostName` value is the hostname placed in the SoftEther account. The test's injected DNS callback maps that name to `-ServerIPv4`; an external DNS record is not required. The IPv4 address must be reachable from the Android device on the selected TCP listener port. Supply the matching CA DER as `ca_der_base64` to the instrumentation runner when using a private CA; the hostname in the certificate must match `-HostName`.
+The `-HostName` value is the hostname placed in the SoftEther account. The test's injected DNS callback maps that name directly to `-ServerIPv4`; an external DNS record is not required. The physical underlay must be validated and must be able to reach that numeric IPv4 address and port. The IPv4 address must be reachable from the Android device on the selected TCP listener port. Supply the matching CA DER as `ca_der_base64` to the instrumentation runner when using a private CA; the hostname in the certificate must match `-HostName`.
 
 ## Run on a physical Android device
 
@@ -50,10 +50,11 @@ Connect and authorize one ARM64 Android device. Run from the repository root:
   -ServerIPv4 192.0.2.10 `
   -Port 5555 `
   -Hub VPNMTEST `
-  -Username vpnm-probe
+  -Username vpnm-probe `
+  -CaCertificateDerPath .\certs\vpnm-test-ca.der
 ```
 
-The script prompts for the disposable account password without echoing it. It transfers the password over the ADB standard-input stream into the debuggable consumer app's private files directory, never as an `am instrument -e` argument, then deletes the hand-off file after the test (including failure cleanup). The test reads and deletes the file before native initialization. The script installs both APKs, runs only the real-server instrumentation test, and saves instrumentation output plus Logcat to `softether-real-server-api29-results.txt`.
+Provide the test server CA certificate in DER format with `-CaCertificateDerPath`; the script passes it to instrumentation as `ca_der_base64` so TLS certificate and hostname verification remain enabled. The script prompts for the disposable account password without echoing it. It transfers the password over the ADB standard-input stream into the debuggable consumer app's private files directory, never as an `am instrument -e` argument, then deletes the hand-off file after the test (including failure cleanup). The test reads and deletes the file before native initialization. The script installs both APKs, runs only the real-server instrumentation test, and saves instrumentation output plus Logcat to `softether-real-server-api29-results.txt`.
 
 Use `-Api 24` for the API 24 build. The device must meet the selected package's minimum API and use `arm64-v8a`.
 
