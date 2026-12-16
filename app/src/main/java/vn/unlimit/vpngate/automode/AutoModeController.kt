@@ -1840,6 +1840,11 @@ enum class AttemptOutcome {
         epoch: Int = sessionEpoch.get(),
         droppedProtocol: AutoModeProtocol? = null,
     ) {
+        // The synchronous decision and its Disconnected publication must be
+        // atomic with Stop/start. Otherwise an old recovery coroutine can pass
+        // its first epoch check, lose to Stop + a fresh user start, and publish
+        // Disconnected over the new run before it reaches the cancellable delay.
+        val recoveryDecision = synchronized(transitionLock) {
         // A stale callback from an older attempt must never decide anything.
         if (epoch != sessionEpoch.get()) {
             adapter.log("[AUTO] Ignoring Auto-Reconnect callback from an older session")
@@ -1918,6 +1923,10 @@ enum class AttemptOutcome {
         // considered; publishing it after the decision log keeps the two in step
         // and still guarantees one publication per drop.
         setState(AutoModeState.Disconnected)
+        plan to droppedKey
+        }
+        val plan = recoveryDecision.first
+        val droppedKey = recoveryDecision.second
 
         // Let the native slot unwind before redialling. This belongs to the
         // owned recoveryJob and is cancelled by stop()/disconnectNow().
