@@ -42,6 +42,9 @@ class AutoModeNetworkGuardTest {
         /** Fired with the running connect count, so a test can flip state mid-run. */
         var onConnect: ((Int) -> Unit)? = null
 
+        /** Optional exact verdict hook for deterministic post-wait race tests. */
+        var onArmedOutcome: (() -> AutoModeController.AttemptOutcome)? = null
+
         override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol) {
             connects += candidate.hostname to protocol
             logs += "connect:${candidate.hostname}"
@@ -69,6 +72,7 @@ class AutoModeNetworkGuardTest {
             if (returnNativeBusyOnFirstOutcome && connects.size == 1) {
                 return AutoModeController.AttemptOutcome.NATIVE_BUSY
             }
+            onArmedOutcome?.let { return it() }
             val online = awaitUntilOnline
             if (online != null) {
                 val deadline = System.nanoTime() + timeoutMs * 1_000_000
@@ -358,6 +362,37 @@ class AutoModeNetworkGuardTest {
             adapter.logs.any { it.contains("during protocol attempt") },
         )
     }
+    // A tunnel-up verdict and physical network loss can occur in the same
+    // scheduling window. The controller must re-check connectivity after the
+    // adapter returns and must not publish Connected from that stale verdict.
+    @Test
+    fun networkLossImmediatelyBeforeTunnelUpVerdictPreventsConnectedPublication() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val adapter = RecordingAdapter()
+        var online = true
+        adapter.onArmedOutcome = {
+            online = false
+            AutoModeController.AttemptOutcome.TUNNEL_UP
+        }
+        val candidate = server("s1")
+        val c = controller(
+            scope = scope,
+            adapter = adapter,
+            servers = listOf(candidate),
+            isNetworkAvailable = { online },
+            autoReconnectEnabled = { false },
+        )
+
+        c.start()
+        val terminal = c.awaitTerminal()
+
+        assertTrue("network loss must win over a simultaneous tunnel-up verdict: $terminal", terminal is AutoModeState.Error)
+        assertEquals(AutoModeController.ERROR_NO_NETWORK, (terminal as AutoModeState.Error).message)
+        assertEquals("only the in-flight server may be dialled", 1, adapter.connects.size)
+        assertEquals("a network race must not penalize the server", 0, c.wedgeCountFor(candidate))
+        scope.cancel()
+    }
+
     @Test
     fun staleConnectivityRetryCannotResurrectAUserStoppedSession() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
