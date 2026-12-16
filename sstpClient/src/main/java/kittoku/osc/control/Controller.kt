@@ -509,12 +509,18 @@ internal class Controller(
     }
 
     private suspend fun closeTerminals() {
-        // Attempt both releases independently; one descriptor failure must not
-        // prevent the other terminal from being closed.
-        runCatching { bridge.sslTerminal?.closeAndJoin() }
-            .onFailure { Log.w("SSTPController", "Failed to close TLS terminal", it) }
-        runCatching { bridge.ipTerminal?.close() }
-            .onFailure { Log.w("SSTPController", "Failed to close TUN terminal", it) }
+        try {
+            // Attempt both releases independently; one descriptor failure must not
+            // prevent the other terminal from being closed.
+            runCatching { bridge.sslTerminal?.closeAndJoin() }
+                .onFailure { Log.w("SSTPController", "Failed to close TLS terminal", it) }
+            runCatching { bridge.ipTerminal?.close() }
+                .onFailure { Log.w("SSTPController", "Failed to close TUN terminal", it) }
+        } finally {
+            // All protocol workers have joined before this point. Clear session
+            // authentication material even when a terminal close reports failure.
+            bridge.clearSessionSecrets()
+        }
     }
 
     private fun logThrowableFrames(throwable: Throwable, depth: Int = 0) {

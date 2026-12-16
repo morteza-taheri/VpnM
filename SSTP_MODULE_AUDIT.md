@@ -1433,3 +1433,21 @@ The outgoing Call-Connected path was also checked: its HLAK cleanup already exis
 ### Incoming parser failure and mailbox handoff
 
 The incoming SSTP control dispatcher now disposes a packet when parsing fails after partially populating an attribute, when no phase mailbox is registered, or when channel handoff throws before ownership transfers. Successfully enqueued packets remain owned by SstpClient and are disposed by its worker or post-join queue drain.
+
+
+## Forty-second-pass session secret lifetime and teardown (2026-12-16)
+
+### Findings and changes
+
+The reconnect-generation guards were rechecked in `SstpVpnService`: each Controller carries its creation generation; stale teardown cannot close a newer session, and reconnect scheduling checks the expected generation before scheduling and again after its delay. `IncomingManager` unregisters mailboxes by channel identity, preventing an old Controller from unregistering a newer registration.
+
+A remaining session-lifetime gap was found: the server Nonce remained in `SharedBridge.nonce` after it had been copied into the outgoing Call-Connected Crypto Binding, and the bridge retained its authentication fields until garbage collection.
+
+- Clear the bridge Nonce immediately after the single outgoing Crypto Binding attempt, including failure paths.
+- Add `SharedBridge.clearSessionSecrets()` to zero Nonce and any remaining HLAK, then clear the HLAK reference, hash protocol selector, and authentication protocol marker.
+- Invoke session-secret cleanup from `Controller.closeTerminals()` in `finally`, after all client workers have been joined and regardless of terminal close errors.
+- Clear the serialized terminal control packet buffer and packet-owned payload in `sendLastPacket()`.
+
+### Validation boundary
+
+The generation checks and mailbox identity checks are source-reviewed; this change does not alter their synchronization. The bridge cleanup runs only after the worker join barrier, so it does not race the SSTP handshake's Nonce copy. CI is required for the updated head. No real-server SSTP or physical Android validation is claimed.

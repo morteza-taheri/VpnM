@@ -269,6 +269,8 @@ internal class SstpClient(val bridge: SharedBridge) {
             encodedPacket?.let { if (it.hasArray()) it.array().fill(0) }
             cmacInputBuffer.array().fill(0)
             call.clearPayloadData()
+            // The server Nonce is consumed by this single Crypto Binding.
+            bridge.nonce.fill(0)
         }
     }
 
@@ -281,9 +283,15 @@ internal class SstpClient(val bridge: SharedBridge) {
             else -> throw NotImplementedError(type.toString())
         }
 
+        var encodedPacket: ByteBuffer? = null
         try { // maybe the socket is no longer available
-            bridge.sslTerminal!!.send(packet.toByteBuffer())
-        } catch (_: Throwable) { }
+            encodedPacket = packet.toByteBuffer()
+            bridge.sslTerminal!!.send(encodedPacket!!)
+        } catch (_: Throwable) {
+        } finally {
+            encodedPacket?.let { if (it.hasArray()) it.array().fill(0) }
+            packet.clearPayloadData()
+        }
     }
 
     internal fun cancel() {

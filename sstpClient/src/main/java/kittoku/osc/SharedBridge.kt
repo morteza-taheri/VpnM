@@ -119,6 +119,15 @@ internal class SharedBridge(internal val service: SstpVpnService) {
     internal val guid = UUID.randomUUID().toString()
     internal var hashProtocol: Byte = 0
 
+    /** Release per-session authentication material after all protocol workers stop. */
+    internal fun clearSessionSecrets() {
+        nonce.fill(0)
+        hlak?.fill(0)
+        hlak = null
+        hashProtocol = 0
+        currentAuth = ""
+    }
+
     private val mutex = Mutex()
     private var frameID = -1
 
