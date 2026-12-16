@@ -101,7 +101,7 @@ class MainActivity : Activity() {
         val password = passwordField.text.toString()
         val dns = dnsField.text.toString().trim()
         val mtu = mtuField.text.toString().trim().toIntOrNull() ?: 1400
-        if (host.isBlank() || port !in 1..65535 || hub.isBlank() ||
+        if (host.isBlank() || port == null || port !in 1..65535 || hub.isBlank() ||
             username.isBlank() || password.isEmpty() || mtu !in 576..9000
         ) {
             status.text = "Enter a valid server, port, hub, username and password. MTU must be 576..9000."
