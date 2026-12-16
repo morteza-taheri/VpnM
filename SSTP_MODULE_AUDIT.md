@@ -1553,3 +1553,31 @@ The change is confined to `audit/sstp-module-wiring`. It does not alter first-co
 - No push-triggered CI run was returned for the current head when checked. The new regression tests and service integration therefore remain **CI PENDING**.
 - No physical Android test or live SSTP interoperability result is claimed. In particular, a deterministic Android callback/session race test remains desirable; the pure policy tests verify the generation predicate, while CI compilation/unit tests will validate integration.
 - No merge to `main` or production SoftEther engine change was made.
+
+
+## Forty-eighth-pass TLS/TUN teardown and descriptor ownership review (2026-12-17)
+
+### Review scope
+
+Re-read the current branch implementations of `SstpVpnService.onDestroy()`, `Controller.kill()`, `OutgoingManager.cancelAndJoin()`, `SSLTerminal.close()/closeAndJoin()`, and `IPTerminal.initialize()/close()`. Traced normal disconnect, service destruction, partial TLS setup, partial TUN setup, and teardown while blocking data-plane I/O is active.
+
+### Source-level findings
+
+- `Controller.kill()` runs teardown in an independent IO scope and enters `NonCancellable`; the service can cancel its own connection scope after requesting cleanup without cancelling the descriptor-release sequence.
+- Teardown stops the network observer and orchestration first, stops inbound dispatch, cancels protocol workers, then closes TUN and TLS sockets before joining the blocking data-plane workers. This ordering is intentional: cancellation alone cannot interrupt Java socket/TUN stream calls.
+- `OutgoingManager.cancelAndJoin()` closes the TUN descriptor and TLS socket independently under `runCatching`, then joins both data-plane jobs. The Controller subsequently performs idempotent terminal cleanup and waits for TLS setup to finish before wiping TLS-owned heap buffers.
+- `SSLTerminal.registerSocket()` refuses to publish a socket after closure; a socket created in the close race is immediately closed. TLS setup has a bounded deadline, and `closeAndJoin()` waits for setup before clearing reusable TLS/replay buffers.
+- `IPTerminal.initialize()` stores the established `ParcelFileDescriptor` before creating either stream. If stream construction fails, it closes the descriptor. A null `Builder.establish()` result is converted into a controlled connection error. `IPTerminal.close()` detaches its descriptor first, making repeated close calls harmless.
+- Service destruction invalidates the session generation and unregisters the callback before requesting controller teardown. The teardown job is intentionally asynchronous and independent of the service scope; Android process termination can still pre-empt any in-process cleanup, which cannot be guaranteed away by this implementation.
+
+### Conclusion and limits
+
+No additional deterministic source-level descriptor leak, TLS socket publication race, or cleanup-order defect was established in this pass. No speculative code changes were made. The review does not prove that every Android device/kernel reliably interrupts a blocked TUN read or socket write when its descriptor is closed; that remains a physical-device validation item. It also does not establish successful TLS/SSTP/PPP interoperability with a live server.
+
+### CI status refresh
+
+- Android CI run `49883192058` (run 2826), for callback-generation commit `f0731af7231c5b6b394bbaef69f46bbd6158ce43`, completed successfully. Unit tests, SSTP/Split-routing/SoftEther tests, instrumentation-test compilation, Debug APK assembly, and signed ARM64 Release APK build/upload all succeeded.
+- Android CI run `49884823385` (run 2833), for branch head `80e5053157358fc4e6f30d06a8e6e69c98b30cfa`, completed successfully. The `build-pro` job and all applicable steps succeeded; optional AAB, per-ABI, and publish steps were skipped by workflow conditions.
+- The earlier formatting-cleanup run `49883237147` (run 2827) remains cancelled and is superseded by the successful head run above.
+
+No new code or unit tests were added in this pass. No physical Android test or live VPN Gate SSTP test is claimed. Changes remain isolated to `audit/sstp-module-wiring`; no merge to `main` and no production SoftEther engine change was made.
