@@ -556,11 +556,18 @@ class AndroidConnectionAdapter(
             // skipped the arm): fall back to arming now.
             armTunnelWatch(protocol)
         }
-        val attemptId = armedAttemptId
-        val deferred = armedTunnel
-            ?: return awaitTunnel(protocol, timeoutMs)
-        val busyDeferred = armedNativeBusy
-        val failedDeferred = armedAttemptFailed
+        val snapshot = synchronized(this) {
+            ArmedTunnelSnapshot(
+                attemptId = armedAttemptId,
+                tunnel = armedTunnel,
+                nativeBusy = armedNativeBusy,
+                attemptFailed = armedAttemptFailed,
+            )
+        }
+        val attemptId = snapshot.attemptId
+        val deferred = snapshot.tunnel ?: return awaitTunnel(protocol, timeoutMs)
+        val busyDeferred = snapshot.nativeBusy
+        val failedDeferred = snapshot.attemptFailed
         return try {
             // select needs to be raced rather than awaited in sequence: the refusal can
             // arrive before, during or after the tunnel signal, and whichever happens
@@ -857,6 +864,13 @@ class AndroidConnectionAdapter(
     /** Identity of the watcher attempt currently owned by this adapter. */
     @Volatile
     private var armedAttemptId: Long? = null
+
+    private data class ArmedTunnelSnapshot(
+        val attemptId: Long?,
+        val tunnel: CompletableDeferred<Boolean>?,
+        val nativeBusy: CompletableDeferred<Boolean>?,
+        val attemptFailed: CompletableDeferred<Boolean>?,
+    )
 
     /**
      * Stage 2F-F.28 Fix C: is a VPN **owned by this application** established
