@@ -33,6 +33,7 @@ class MainActivity : Activity() {
     private lateinit var trafficProbeUrlField: EditText
     private lateinit var trafficProbeButton: Button
     private var pendingVpnStart: android.content.Intent? = null
+    private var vpnStartRequested = false
 
     private fun recordStage(message: String) {
         // Persist before touching JNI. If native code aborts the process, the
@@ -49,6 +50,14 @@ class MainActivity : Activity() {
     }
 
     private fun startSmokeTest() {
+        val connectivity = getSystemService(CONNECTIVITY_SERVICE) as ConnectivityManager
+        val active = connectivity.activeNetwork
+        val isVpnActive = active?.let(connectivity::getNetworkCapabilities)
+            ?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+        if (vpnStartRequested || isVpnActive) {
+            status.text = "Stop the test VPN and reopen this app before running the offline JNI smoke test; both use process-global Cedar/Mayaqua."
+            return
+        }
         runButton.isEnabled = false
         runButton.text = "Test running…"
         recordStage("Starting offline JNI smoke test")
@@ -131,6 +140,8 @@ class MainActivity : Activity() {
             } else {
                 startService(intent)
             }
+            vpnStartRequested = true
+            if (::passwordField.isInitialized) passwordField.text.clear()
             status.text = "VPN test start requested. Watch Logcat tag $VPN_LOG_TAG for native connection, TUN attachment and packet-test status."
             Log.i(TAG, "User requested isolated test VpnService start")
         } catch (failure: Throwable) {
