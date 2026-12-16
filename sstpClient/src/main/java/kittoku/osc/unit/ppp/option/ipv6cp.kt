@@ -26,6 +26,10 @@ internal class Ipv6cpIdentifierOption : Option() {
 
         buffer.put(identifier)
     }
+
+    override fun clearPayloadData() {
+        identifier.fill(0)
+    }
 }
 
 internal class Ipv6cpOptionPack(givenLength: Int = 0) : OptionPack(givenLength) {
