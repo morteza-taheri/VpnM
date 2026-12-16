@@ -45,7 +45,7 @@ jobs:
       - name: Install Android SDK and NDK
         run: |
           set -euo pipefail
-          yes | sdkmanager --licenses >/dev/null
+          yes | sdkmanager --licenses >/dev/null 2>&1 || true
           sdkmanager --install "platform-tools" "platforms;android-37" "build-tools;37.0.0" "ndk;28.2.13676358" "emulator" "system-images;android-30;google_apis;x86_64"
           echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/28.2.13676358" >> "$GITHUB_ENV"
           test -f "$ANDROID_HOME/platforms/android-37/android.jar"
