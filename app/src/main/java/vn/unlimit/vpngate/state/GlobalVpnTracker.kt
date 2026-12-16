@@ -370,6 +370,9 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
     @Volatile
     private var systemVpnNetwork: Network? = null
 
+    /** Invalidates delayed loss checks when a newer VPN Network is observed. */
+    private val systemVpnNetworkGeneration = java.util.concurrent.atomic.AtomicLong(0L)
+
     private var appContext: Context? = null
 
     /**
@@ -703,12 +706,19 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
                     Log.d("GlobalVpnTracker", "System VPN network available: $network")
                     // R4b: retain the reference so a collector request can be
                     // bound to it. See [systemVpnNetwork].
+                    systemVpnNetworkGeneration.incrementAndGet()
                     systemVpnNetwork = network
                 }
 
                 override fun onLost(network: Network) {
                     Log.d("GlobalVpnTracker", "System VPN network lost: $network")
-                    if (systemVpnNetwork == network) systemVpnNetwork = null
+                    // Ignore stale loss events for a network that is no longer
+                    // the one currently tracked. In particular, a delayed onLost
+                    // from the previous VPN must not start a check against a
+                    // replacement tunnel.
+                    if (systemVpnNetwork != network) return
+                    val lossNetworkGeneration = systemVpnNetworkGeneration.get()
+                    systemVpnNetwork = null
                     // Bind this delayed OS event to the loss handler that owned
                     // the tunnel when the event arrived. Looking up the global
                     // callback after the delay could dispatch an old network-loss
@@ -728,6 +738,10 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
                     // being re-parented. A short grace period keeps that case
                     // safe while shrinking the stale-CONNECTED window 10x.
                     mainHandler.postDelayed({
+                        // A newer onAvailable means this loss belongs to an
+                        // obsolete network generation (e.g. Wi-Fi/mobile or VPN
+                        // replacement handover). Do not publish a disconnect.
+                        if (systemVpnNetworkGeneration.get() != lossNetworkGeneration) return@postDelayed
                         val hasVpnTransport = cm.allNetworks.any { net ->
                             runCatching {
                                 cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
