@@ -539,7 +539,7 @@ class AutoModeNativeBusyTest {
             TunnelStateWatcher.endAttempt(attemptId)
         }
 
-        val attemptId = TunnelStateWatcher.beginAttempt(AutoModeProtocol.OPENVPN_TCP, onUp = { })
+        val openVpnAttemptId = TunnelStateWatcher.beginAttempt(AutoModeProtocol.OPENVPN_TCP, onUp = { })
         TunnelStateWatcher.onNativeBusy = { fired.incrementAndGet() }
         try {
             TunnelStateWatcher.onSoftEtherNativeBusy(3, "attempt=1")
@@ -549,7 +549,7 @@ class AutoModeNativeBusyTest {
                 fired.get(),
             )
         } finally {
-            TunnelStateWatcher.endAttempt(attemptId)
+            TunnelStateWatcher.endAttempt(openVpnAttemptId)
         }
     }
 
