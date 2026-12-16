@@ -66,13 +66,15 @@ internal object OfficialSoftEtherNegotiatedAddressMapper {
             require(routedPrefix.isEmpty() || isIpv6Literal(routedPrefix)) {
                 "Negotiated IPv6 routed prefix is malformed"
             }
-            // RFC 4861 permits a router to advertise a routed prefix without
-            // authorizing autonomous address configuration. In that case the
-            // native sample keeps IPv6 link-local and still installs the prefix.
-            require(address.isNotEmpty() || routedPrefix.isNotEmpty()) {
-                "Negotiated IPv6 configuration has neither an address nor a routed prefix"
+            // The Android VpnService interface needs an explicit IPv6 address.
+            // A router/prefix-only RA can be useful to the native L3 state machine,
+            // but this service cannot safely mirror the native link-local identity
+            // because the JNI contract does not export that address. Reject it here
+            // instead of accepting a configuration that will fail later at Builder.
+            require(address.isNotEmpty()) {
+                "IPv6 router/prefix was learned but the hub did not grant an autonomous client address"
             }
-            Triple(address.ifEmpty { null }, prefix, routedPrefix.ifEmpty { null })
+            Triple(address, prefix, routedPrefix.ifEmpty { null })
         } else {
             null
         }
