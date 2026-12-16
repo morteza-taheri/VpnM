@@ -161,10 +161,23 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
     }
 
     /** Arm the watcher for one attempt of [protocol]. */
+    private var nextAttemptId = 0L
+    private var currentAttemptId = 0L
+
     @Synchronized
-    fun beginAttempt(protocol: AutoModeProtocol, onUp: (AutoModeProtocol) -> Unit) {
+    fun beginAttempt(
+        protocol: AutoModeProtocol,
+        onUp: (AutoModeProtocol) -> Unit,
+        onBusy: (() -> Unit)? = null,
+        onFailed: (() -> Unit)? = null,
+    ): Long {
+        nextAttemptId += 1L
+        val attemptId = nextAttemptId
+        currentAttemptId = attemptId
         watching = protocol
         onTunnelUp = onUp
+        onNativeBusy = onBusy
+        onAttemptFailed = onFailed
         // A new attempt means no session is connected yet; a terminal event
         // arriving from the previous one must not be attributed to it.
         connectedStack = null
@@ -182,6 +195,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
         if (shouldReplayConnectedOnArm(protocol, currentServiceState())) {
             onUp(protocol)
         }
+        return attemptId
     }
 
     /**
@@ -202,12 +216,23 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
             null
         }
 
+    /**
+     * End only the attempt that owns [expectedAttemptId]. A stale waiter must
+     * never clear callbacks installed by a newer attempt.
+     *
+     * The nullable default preserves source compatibility for legacy test
+     * callers; production adapter paths always pass the exact id.
+     */
     @Synchronized
-    fun endAttempt() {
+    fun endAttempt(expectedAttemptId: Long? = null): Boolean {
+        if (expectedAttemptId != null && currentAttemptId != expectedAttemptId) return false
+        if (currentAttemptId == 0L) return false
+        currentAttemptId = 0L
         watching = null
         onTunnelUp = null
         onNativeBusy = null
         onAttemptFailed = null
+        return true
     }
 
     // ---- Teardown completion (Stage 2F-F.28 Fix G) ----
