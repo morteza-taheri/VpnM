@@ -19,6 +19,9 @@ internal const val EAP_TYPE_MS_AUTH: Byte = 26 // MSCHAPV2
 internal abstract class EAPFrame : Frame() {
     override val protocol = PPP_PROTOCOL_EAP
     internal open fun clearSensitiveData() {}
+
+    /** Make generic PPP queue disposal erase EAP method payloads too. */
+    override fun clearPayloadData() = clearSensitiveData()
 }
 
 internal abstract class EAPDataFrame : EAPFrame() {
