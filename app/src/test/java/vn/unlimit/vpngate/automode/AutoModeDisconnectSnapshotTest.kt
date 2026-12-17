@@ -60,6 +60,32 @@ class AutoModeDisconnectSnapshotTest {
     }
 
     @Test
+    fun teardownHelpersNeverReadMutableOwnerTokensAsDefaultArguments() {
+        val sourceFile = java.io.File(
+            "src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt",
+        )
+        assertEquals(true, sourceFile.exists())
+        val source = sourceFile.readText()
+
+        val dispatchStart = source.indexOf("private fun dispatchDisconnectIntents(\n            protocol:")
+        val dispatchEnd = source.indexOf(") {", dispatchStart)
+        val reportStart = source.indexOf("private fun reportDisconnectingIfCurrentOwner(")
+        val reportEnd = source.indexOf(") {", reportStart)
+        assertEquals(true, dispatchStart >= 0 && dispatchEnd > dispatchStart)
+        assertEquals(true, reportStart >= 0 && reportEnd > reportStart)
+
+        val signatures = listOf(
+            source.substring(dispatchStart, dispatchEnd),
+            source.substring(reportStart, reportEnd),
+        )
+        for (signature in signatures) {
+            assertEquals(false, signature.contains("= softEtherSessionOwnerToken"))
+            assertEquals(false, signature.contains("= sstpSessionOwnerToken"))
+            assertEquals(false, signature.contains("= openVpnSessionOwnerToken"))
+        }
+    }
+
+    @Test
     fun adapterSerializesConnectLaunchAndDisconnectIdentitySnapshots() {
         val sourceFile = java.io.File(
             "src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt",
