@@ -25,6 +25,19 @@ class SSLBufferCapacityTest {
     }
 
     @Test
+    fun clearsPlaintextBytesAndResetsBufferBounds() {
+        val buffer = ByteBuffer.allocate(4)
+        buffer.put(byteArrayOf(0x11, 0x22, 0x33, 0x44))
+        buffer.flip()
+
+        clearByteBufferContents(buffer)
+
+        assertEquals(listOf<Byte>(0, 0, 0, 0), buffer.array().toList())
+        assertEquals(0, buffer.position())
+        assertEquals(0, buffer.limit())
+    }
+
+    @Test
     fun detectsExpiredAbsoluteSetupDeadline() {
         assertEquals(true, isSetupDeadlineExceeded(100L, 100L))
         assertEquals(true, isSetupDeadlineExceeded(100L, 101L))
