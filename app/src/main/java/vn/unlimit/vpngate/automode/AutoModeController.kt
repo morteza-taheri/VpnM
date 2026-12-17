@@ -4389,12 +4389,22 @@ enum class AttemptOutcome {
         // all, because stop() cancels the run.
         resumeFromServerKey = null
         if (runOrigin == ConnectionOrigin.AUTO_RECONNECT && autoReconnectEnabled()) {
-            scheduleFreshCycle("Every compatible server failed")
+            scheduleFreshCycle("Every compatible server failed", epoch)
         } else {
             setState(AutoModeState.Error(ERROR_NO_SERVER))
         }
         job = null // the run itself is over; a fresh cycle owns what comes next
     }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun scheduleFreshCycleForTests(expectedEpoch: Int) {
+        synchronized(transitionLock) { runOrigin = ConnectionOrigin.AUTO_RECONNECT }
+        scheduleFreshCycle("test fresh cycle", expectedEpoch)
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun recoveryJobForTests(): Job? =
+        synchronized(transitionLock) { recoveryJob }
 
     /**
      * BLOCK v1.0.86 — restart Auto Mode over a **new cycle** instead of ending.
@@ -4408,12 +4418,16 @@ enum class AttemptOutcome {
      * [disconnectNow] cancel it), and re-validated after the delay exactly like
      * [onUnexpectedDisconnect].
      */
-    private fun scheduleFreshCycle(reason: String) {
+    private fun scheduleFreshCycle(reason: String, expectedEpoch: Int) {
         // Match network-retry ownership: reject stale schedulers before they can
         // cancel a recovery Job belonging to a newer session.
         val cycleJob = synchronized(transitionLock) {
-            val epoch = sessionEpoch.get()
-            if (isRunning || runOrigin != ConnectionOrigin.AUTO_RECONNECT) {
+            val epoch = expectedEpoch
+            if (
+                sessionEpoch.get() != epoch ||
+                isRunning ||
+                runOrigin != ConnectionOrigin.AUTO_RECONNECT
+            ) {
                 adapter.log("[AUTO] Fresh-cycle scheduling rejected: session is no longer eligible")
                 return
             }
