@@ -184,3 +184,69 @@ The official guide says to copy the SSTP hostname exactly (not the IP), append a
 - Physical installation and live SSTP/TLS/PPP/data-plane testing: NOT TESTED.
 - Auto Mode, network handover, repeated connect/disconnect and soak tests: NOT TESTED.
 - No merge to `main` or production-engine replacement is authorized.
+
+
+---
+
+## 8. Superseding CI and device handoff — 2026-12-17 (run 2871)
+
+This section supersedes the prior CI artifact references. The server candidates remain historical snapshots and must be revalidated in the live VPN Gate directory immediately before testing.
+
+Latest verified workflow:
+- Run: [50054455681](https://github.com/morteza-taheri/VpnM/actions/runs/50054455681), run number 2871.
+- Result: **SUCCESS**, job `154308952818` (`build-pro`).
+- Branch: `audit/sstp-module-wiring`.
+- Exact tested head: `453f71892699446f9612ed142ceed62a755ac990`.
+- Head change: `test(sstp): assert pending application buffer is wiped`.
+- Unit tests: PASS.
+- Split-routing, SSTP and SoftEther unit tests: PASS.
+- App Android instrumentation compilation: PASS.
+- SoftEther Android instrumentation compilation and artifact collection: PASS.
+- Pro Debug, ARM64 Android 8+ Debug, Pro Release, signed ARM64 Android 8+ Release builds: PASS.
+- Artifact uploads and unit-test report upload: PASS.
+
+This run validates the added backing-buffer zeroization assertions in `PendingApplicationDataTest.kt`, including the post-drain wipe case. It does not establish live SSTP interoperability or physical-device data-plane behavior.
+
+### Latest artifacts
+
+GitHub-reported digests below are ZIP archive SHA-256 values, not extracted APK hashes.
+
+| Artifact | ID | ZIP SHA-256 |
+|---|---:|---|
+| `vpnm-pro-arm64-android8-debug-apk` | `17117364240` | `0c055c21de6449f4e28045c4d830f5a1346ca888fb95561e1ab064581db783be` |
+| `vpnm-pro-debug-apk` | `17118376318` | `7f409f7d73915cc0d1ddcaa3e665a05480ef36f542355f14cd2dd80b17a4ee49` |
+| `vpnm-pro-arm64-android8-release-apk` | `17118901065` | `1b91d18d0a385875327b64d7d493cf9849c94e8efc1fb627c876ac90d6ee39cc` |
+| `apk-pro` | `17117713485` | `73a2b35b324bd142f5b92280fa575f68a2fc116f1d5d57edc53e82a2a85472a7` |
+| `unit-test-reports` | `17119085952` | `42991985d95cb97b3f0647c37eb38a925b4efafc95bdb0cd2ccc58fedd175650` |
+| `softether-instrumentation-apks` | `17116884598` | `3366d4b0d949cd3e44f2aecfd88af4760db45180dd2b628a36dcad901d81cb42` |
+
+Recommended first physical-test artifact (ARM64 Android 8+ Debug):
+https://github.com/morteza-taheri/VpnM/actions/runs/50054455681/artifacts/17117364240
+
+Signed ARM64 Release artifact:
+https://github.com/morteza-taheri/VpnM/actions/runs/50054455681/artifacts/17118901065
+
+Unit-test reports:
+https://github.com/morteza-taheri/VpnM/actions/runs/50054455681/artifacts/17119085952
+
+### Physical test status and install instructions
+
+- Physical installation: NOT TESTED.
+- TLS certificate/hostname validation: NOT TESTED.
+- SSTP and PPP authentication: NOT TESTED.
+- IPCP, DNS, routes and bidirectional data plane: NOT TESTED.
+- Auto Mode, Quick Settings, network handover, 20-cycle lifecycle test and 30-minute soak: NOT TESTED.
+
+Use the ARM64 Debug artifact above, extract it, and calculate the APK's own hash locally:
+`certutil -hashfile VpnM-arm64-android8.apk SHA256`
+
+Then check the connected device and installed package:
+`adb devices`
+`adb shell dumpsys package vn.unlimit.vpngatepro`
+
+Attempt only an update install:
+`adb install -r VpnM-arm64-android8.apk`
+
+If signature mismatch or update incompatibility occurs, stop; do not uninstall the production app or clear its data. Report the exact error. Before live SSTP attempts, re-open the official VPN Gate directory and copy an explicitly listed SSTP hostname and port; do not derive either from OpenVPN metadata. Keep TLS identity validation enabled.
+
+No merge to `main`, production-engine replacement, or release qualification is authorized by this handoff.
