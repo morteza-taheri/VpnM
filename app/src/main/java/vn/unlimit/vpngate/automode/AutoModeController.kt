@@ -920,7 +920,14 @@ enum class AttemptOutcome {
                 false
             } else {
                 setState(state)
-                true
+                // onStateChange is a synchronous callback and may re-enter stop()
+                // on this same monitor. Re-check ownership after it returns so a
+                // callback-triggered Stop cannot make this stale publication look valid.
+                val stillOwned = isRunEpochCurrentLocked(expectedRunEpoch)
+                if (!stillOwned) {
+                    adapter.log("[AUTO] Run ownership changed during state callback")
+                }
+                stillOwned
             }
         }
 
