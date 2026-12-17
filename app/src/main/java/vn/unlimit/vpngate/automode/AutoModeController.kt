@@ -3110,9 +3110,10 @@ enum class AttemptOutcome {
         // Deferred network-retry decisions belong to this exact run. If a user
         // stops while an attempt/teardown is unwinding, the old run must not
         // capture the new epoch and schedule a fresh connection.
-        val runEpoch = sessionEpoch.get()
+        val (runEpoch, runOriginForThisRun) = synchronized(transitionLock) {
+            sessionEpoch.get() to runOrigin
+        }
         val thisRunJob = currentCoroutineContext()[Job]
-        val runOriginForThisRun = synchronized(transitionLock) { runOrigin }
         // v1.0.54 (§1.6.46) PART 1 / R-1: `skipInFlight` is NOT cleared here.
         // This coroutine is the replacement run a Connected-branch skip
         // published, and until its first `setState` the machine still reads
