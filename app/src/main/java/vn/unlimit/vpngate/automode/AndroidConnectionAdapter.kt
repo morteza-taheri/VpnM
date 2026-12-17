@@ -255,15 +255,9 @@ class AndroidConnectionAdapter(
                 "Auto Mode candidate has no valid VPNGateConnection payload " +
                     "(host=${candidate.hostname}, ip=${candidate.ip})",
             )
-        // Publish the attempt into the app-wide tunnel state *before* touching a
-        // service. Pressing Connect means CONNECTING, not CONNECTED: only the
-        // stack's own "tunnel is up" signal may promote this to CONNECTED, so
-        // the UI, the status screen and Auto Mode can never disagree.
-        GlobalVpnTracker.reportConnecting(
-            protocol = protocol.displayName,
-            serverHost = conn.hostName,
-            serverIp = conn.ip,
-        )
+        // Publish CONNECTING only after the selected service has accepted its
+        // start request. Publishing before the Main-dispatch boundary could leave
+        // a phantom CONNECTING state if this coroutine is cancelled before launch.
 
         // Auto Mode is deliberately cache-only for OpenVPN. Candidate
         // eligibility requires a locally available profile, and this connect
@@ -1220,6 +1214,7 @@ class AndroidConnectionAdapter(
             putExtra(SoftEtherVpnService.EXTRA_SESSION_OWNER_TOKEN, ownerToken)
         }
         startForegroundCompatible(intent, SoftEtherVpnService::class.java)
+        GlobalVpnTracker.reportConnecting("SoftEther", conn.hostName, conn.ip)
 
         dataUtil.setBooleanSetting(DataUtil.LAST_CONNECT_USE_UDP, !useTcp)
         dataUtil.setBooleanSetting(DataUtil.LAST_CONNECT_SOFTETHER_USE_UDP, !useTcp)
@@ -1285,6 +1280,7 @@ class AndroidConnectionAdapter(
             if (openVpnSessionOwnerToken.isNullOrBlank()) {
                 throw IllegalStateException("OpenVPN launch did not return a session owner token")
             }
+            GlobalVpnTracker.reportConnecting("OpenVPN", conn.hostName, conn.ip)
             dataUtil.setBooleanSetting(DataUtil.LAST_CONNECT_USE_UDP, useUdp)
             dataUtil.setStringSetting(DataUtil.LAST_CONNECT_METHOD, "openvpn")
             dataUtil.lastVPNConnection = conn
@@ -1324,6 +1320,7 @@ class AndroidConnectionAdapter(
             putExtra(SstpVpnService.EXTRA_SESSION_OWNER_TOKEN, ownerToken)
         }
         startForegroundCompatible(intent, SstpVpnService::class.java)
+        GlobalVpnTracker.reportConnecting("SSTP", conn.hostName, conn.ip)
         dataUtil.setStringSetting(DataUtil.LAST_CONNECT_METHOD, "sstp")
         dataUtil.lastVPNConnection = conn
     }
