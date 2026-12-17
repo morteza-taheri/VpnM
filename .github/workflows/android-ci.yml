@@ -265,9 +265,25 @@ jobs:
         run: ./gradlew :routingCore:test :SoftEtherClient:testDebugUnitTest
 
       - name: Compile app Android instrumentation tests
-        # Compile the real Room-backed SSID history query regression test.
-        # Execution still requires an Android device or emulator.
+        # Compile the app's Android tests, including the real OpenVPN service
+        # startId ordering test. Execution is performed in the emulator job below.
         run: ./gradlew :app:assembleProDebugAndroidTest
+
+      - name: Collect app instrumentation APK
+        run: |
+          set -euo pipefail
+          mkdir -p app-instrumentation-artifacts
+          test_apk="$(find app/build/outputs/apk/androidTest/pro/debug -maxdepth 1 -type f -name '*.apk' -print -quit)"
+          test -n "$test_apk"
+          cp "$test_apk" app-instrumentation-artifacts/VpnM-androidTest.apk
+          test -s app-instrumentation-artifacts/VpnM-androidTest.apk
+
+      - name: Upload app instrumentation APK
+        uses: actions/upload-artifact@v7
+        with:
+          name: app-instrumentation-apk
+          path: app-instrumentation-artifacts/VpnM-androidTest.apk
+          if-no-files-found: error
 
       - name: Compile SoftEther Android instrumentation tests
         # Build the Android test APK so test-only JNI code and Kotlin test
@@ -466,3 +482,40 @@ jobs:
         with:
           name: aab-pro
           path: app/build/outputs/bundle/proRelease/app-pro-release.aab
+
+  openvpn-service-instrumentation:
+    name: OpenVPN service instrumentation (API 35 emulator)
+    needs: build-pro
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download installable app APK
+        uses: actions/download-artifact@v7
+        with:
+          name: vpnm-pro-debug-apk
+          path: target-apk
+
+      - name: Download app instrumentation APK
+        uses: actions/download-artifact@v7
+        with:
+          name: app-instrumentation-apk
+          path: test-apk
+
+      - name: Run OpenVPN startId ordering test on Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          disable-animations: true
+          script: |
+            set -euo pipefail
+            adb install -r target-apk/app-pro-debug.apk
+            adb install -r test-apk/VpnM-androidTest.apk
+            adb shell pm list instrumentation
+            adb shell am instrument -w -r \
+              -e class de.blinkt.openvpn.core.OpenVPNServiceStartIdInstrumentationTest \
+              vn.unlimit.vpngatepro.test/androidx.test.runner.AndroidJUnitRunner \
+              | tee openvpn-service-instrumentation.log
+            grep -Eq 'OK \\([1-9][0-9]* test[s]?\\)' openvpn-service-instrumentation.log
+            ! grep -q 'FAILURES!!!' openvpn-service-instrumentation.log
