@@ -122,3 +122,65 @@ Use the full worksheet and evidence rules in `SSTP_REAL_DEVICE_TEST_PLAN.md`. Re
 - Auto Mode and lifecycle stress on device: NOT TESTED.
 
 No production-engine change, merge to `main`, or release qualification is authorized by this handoff.
+
+
+---
+
+## 7. Superseding CI and device handoff — 2026-12-17 (latest)
+
+This section supersedes the older artifact and server-candidate references above.
+
+Latest verified workflow:
+- Run: [50019704168](https://github.com/morteza-taheri/VpnM/actions/runs/50019704168), run number 2868.
+- Result: **SUCCESS**, job `154196614607` (`build-pro`).
+- Branch: `audit/sstp-module-wiring`.
+- Exact tested head: `9f6b2323a5be52c48d5815305b336e38a60a4220`.
+- Head commit: `test(sstp): verify TLS plaintext buffer wiping`.
+- The run completed Unit tests, Split-routing/SSTP/SoftEther unit tests, app and SoftEther instrumentation compilation, Pro Debug and ARM64 Android 8+ Debug builds, Pro Release and signed ARM64 Android 8+ Release builds, and artifact uploads.
+- This run includes the plaintext-buffer wipe implementation from `89a36a921f1bd739af76a72fa6ad6f2dc776bdda` and regression test commit `9f6b2323a5be52c48d5815305b336e38a60a4220`.
+
+Latest artifacts (all unexpired at handoff creation; GitHub ZIP digest, not extracted APK hash):
+
+| Artifact | ID | ZIP SHA-256 |
+|---|---:|---|
+| `vpnm-pro-arm64-android8-debug-apk` | `17100344471` | `c847e61c50cfa5a72030571d05a44b97b77e3d973d40f1515b23927b161c5c2c` |
+| `vpnm-pro-debug-apk` | `17101890063` | `5d0e32f4a240306d7650df0fc748cbd85ff53cb83a28e1b4f61b3e609fbd297e` |
+| `vpnm-pro-arm64-android8-release-apk` | `17101072329` | `f7579e4d9231d6b88aeacb5664e497f12ecbc2de64c808b6407a78432f07e123` |
+| `apk-pro` | `17102155116` | `23fe4190a37154ab07a7dbf17c3e345c457f226fd3c54d1bef468344e54bf29d` |
+| `unit-test-reports` | `17100469115` | `6143abc3ad874e510ae6904ed3105da132bd06fdf7ee8c9818d78ddc6e50e1c0` |
+| `softether-instrumentation-apks` | `17099919275` | `6e7bdf16ca841c60b64caeef360719ce6c804f6c84583b821175d73884f29733` |
+
+Recommended first device artifact:
+https://github.com/morteza-taheri/VpnM/actions/runs/50019704168/artifacts/17100344471
+
+Signed ARM64 Release artifact:
+https://github.com/morteza-taheri/VpnM/actions/runs/50019704168/artifacts/17101072329
+
+Unit-test reports:
+https://github.com/morteza-taheri/VpnM/actions/runs/50019704168/artifacts/17100469115
+
+The earlier run 2867 (`50019525278`) also completed successfully, but run 2868 is authoritative because it includes the regression-test commit at the exact head above.
+
+### Revalidated public SSTP candidates
+
+The live VPN Gate directory was rechecked on 2026-12-17. These entries explicitly displayed an MS-SSTP link and an SSTP Hostname; they supersede the candidate list in section 4. Revalidate immediately before use because volunteer relays change.
+
+- Primary — Japan: `public-vpn-105.opengw.net:443`; 92 sessions; 53 days uptime; 8 ms ping; 641.65 Mbps displayed line quality.
+- Fallback 1 — Japan: `public-vpn-158.opengw.net:443`; 109 sessions; 53 days uptime; 12 ms ping; 320.12 Mbps displayed line quality.
+- Fallback 2 — United States: `vpn420445663.opengw.net:1570`; 136 sessions; 3 days uptime; 3 ms ping; 62.71 Mbps displayed line quality.
+- Additional live candidates observed: Japan `public-vpn-226.opengw.net:443`; Korea `vpn114841840.opengw.net:1585`; Korea `vpn392677180.opengw.net:1444`.
+
+Sources:
+- Live directory: https://www.vpngate.net/en/
+- Official SSTP guide: https://www.vpngate.net/en/howto_sstp.aspx
+
+The official guide says to copy the SSTP hostname exactly (not the IP), append a non-default port, and currently lists public credentials `vpn` / `vpn`. Recheck the guide before the test and enter credentials only on the device. Do not disable TLS identity validation.
+
+### Current qualification state
+
+- CI run 2867: PASS.
+- CI run 2868 at head `9f6b2323a5be52c48d5815305b336e38a60a4220`: PASS.
+- Latest ARM64 Android 8+ Debug artifact: AVAILABLE.
+- Physical installation and live SSTP/TLS/PPP/data-plane testing: NOT TESTED.
+- Auto Mode, network handover, repeated connect/disconnect and soak tests: NOT TESTED.
+- No merge to `main` or production-engine replacement is authorized.
