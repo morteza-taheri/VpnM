@@ -110,7 +110,7 @@ internal fun buildProxyConnectRequest(
             "Host: $hostname:$port" + HTTP_DELIMITER +
             "SSTPVERSION: 1.0"
         ).toByteArray(Charsets.US_ASCII)
-    val authPrefix = if (encodedCredentials.isNullOrEmpty()) {
+    val authPrefix = if (encodedCredentials == null || encodedCredentials.isEmpty()) {
         ByteArray(0)
     } else {
         (HTTP_DELIMITER + "Proxy-Authorization: Basic ").toByteArray(Charsets.US_ASCII)
@@ -122,7 +122,7 @@ internal fun buildProxyConnectRequest(
         offset += baseHeaders.size
         authPrefix.copyInto(request, offset)
         offset += authPrefix.size
-        if (!encodedCredentials.isNullOrEmpty()) {
+        if (encodedCredentials != null && encodedCredentials.isNotEmpty()) {
             encodedCredentials.copyInto(request, offset)
             offset += encodedCredentials.size
         }
