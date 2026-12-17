@@ -5077,4 +5077,25 @@ val sstp = AutoModeCandidate(
         staleRun.cancel()
     }
 
+    @Test
+    fun staleRunCannotPublishStateAfterStopInvalidatesItsEpoch() {
+        val c = controller(servers = emptyList())
+        val staleEpoch = 0
+
+        c.stop()
+        assertEquals(AutoModeState.Disconnected, c.state.value)
+
+        val published = c.setStateForRunForTests(
+            staleEpoch,
+            AutoModeState.Error("late result from stale run"),
+        )
+
+        assertFalse("an ended run must not publish into the next session", published)
+        assertEquals(
+            "Stop's terminal state must survive a late stale-run completion",
+            AutoModeState.Disconnected,
+            c.state.value,
+        )
+    }
+
 }
