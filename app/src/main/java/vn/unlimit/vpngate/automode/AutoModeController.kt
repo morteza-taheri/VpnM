@@ -3346,7 +3346,9 @@ enum class AttemptOutcome {
                     } ?: false
                     val fastRemainingMs = (fastDeadlineMs - System.currentTimeMillis()).coerceAtLeast(0L)
                     fastOutcome = if (fastConnectCompleted && fastRemainingMs > 0L) {
-                        adapter.awaitArmedOutcome(fastProtocol, fastRemainingMs)
+                        adapter.awaitArmedOutcome(fastProtocol, fastRemainingMs).also {
+                            ensureRunEpochCurrentOrCancel(runEpoch)
+                        }
                     } else {
                         AttemptOutcome.TIMED_OUT
                     }
@@ -3397,6 +3399,7 @@ enum class AttemptOutcome {
                     )
                 }
                 withContext(NonCancellable) { adapter.disconnect() }
+                ensureRunEpochCurrentOrCancel(runEpoch)
                 sessionTriedKeys.add(serverKey(fastServer))
                 // A failed fast attempt is not a server verdict. Continue on the
                 // same server with its next enabled protocol; only the protocol
@@ -3655,6 +3658,7 @@ enum class AttemptOutcome {
                     )
                     null
                 }
+                ensureRunEpochCurrentOrCancel(runEpoch)
                 if (gate != null && gate.kept.isEmpty() && gate.allUnreachable) {
                     adapter.log(
                         "[AUTO] Skipping ${server.hostname ?: server.ip}: all usable endpoints " +
@@ -3855,7 +3859,9 @@ enum class AttemptOutcome {
                 }
                 val remainingAfterConnectMs = remainingProtocolBudgetMs()
                 val outcome = if (connectCompleted && remainingAfterConnectMs > 0L) {
-                    adapter.awaitArmedOutcome(protocol, remainingAfterConnectMs)
+                    adapter.awaitArmedOutcome(protocol, remainingAfterConnectMs).also {
+                        ensureRunEpochCurrentOrCancel(runEpoch)
+                    }
                 } else {
                     AttemptOutcome.TIMED_OUT
                 }
@@ -4079,6 +4085,7 @@ enum class AttemptOutcome {
                     // "stuck" verdict arrive sooner rather than later.
                     val slotWaitBudget = minOf(nativeSlotAwaitMs(), remainingProtocolBudgetMs())
                     val released = adapter.awaitNativeSlotRelease(slotWaitBudget)
+                    ensureRunEpochCurrentOrCancel(runEpoch)
                     if (!released) {
                         // v1.0.37 (AUTOCONNECT-FIX-7, Fix-2): a slot-wait timeout no longer
                         // terminals the run.
@@ -4204,7 +4211,9 @@ enum class AttemptOutcome {
                     // this protocol; it never receives a fresh timeout window.
                     val retryBudgetMs = remainingProtocolBudgetMs()
                     val retryOutcome = if (retryConnectCompleted && retryBudgetMs > 0L) {
-                        adapter.awaitArmedOutcome(protocol, retryBudgetMs)
+                        adapter.awaitArmedOutcome(protocol, retryBudgetMs).also {
+                            ensureRunEpochCurrentOrCancel(runEpoch)
+                        }
                     } else {
                         AttemptOutcome.TIMED_OUT
                     }
@@ -4360,7 +4369,9 @@ enum class AttemptOutcome {
                 val postWaitBudget = minOf(nativeSlotAwaitMs(), remainingProtocolBudgetMs())
                 val slotReleased =
                     outcome == AttemptOutcome.NATIVE_ERROR ||
-                            adapter.awaitNativeSlotRelease(postWaitBudget)
+                            adapter.awaitNativeSlotRelease(postWaitBudget).also {
+                                ensureRunEpochCurrentOrCancel(runEpoch)
+                            }
                 if (!slotReleased) {
                     // v1.0.37 (AUTOCONNECT-FIX-7, Fix-2): the post-attempt slot-wait
                     // timeout no longer terminals the run either. This was the last of the
