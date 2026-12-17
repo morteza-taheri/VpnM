@@ -3795,6 +3795,26 @@ val sstp = AutoModeCandidate(
     }
 
     /**
+     * The stale-run guard must be inside transitionLock and precede every
+     * success-publication side effect, including tunnel generation and watcher.
+     */
+    @Test
+    fun publishConnectedChecksRunEpochBeforePublishingTunnelOwnership() {
+        val source = sourceOf("src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt")
+        val body = source.substringAfter("private suspend fun publishConnected(")
+            .substringBefore("private fun knownGoodFastTarget(")
+        val lockAt = body.indexOf("synchronized(transitionLock)")
+        val epochGuardAt = body.indexOf("isRunEpochCurrentLocked(expectedRunEpoch)")
+        val generationAt = body.indexOf("connectedTunnelGeneration.incrementAndGet()")
+        val watcherAt = body.indexOf("startConnectedWatcher(protocol, tunnelGeneration)")
+
+        assertTrue("success publication must be serialized with Stop", lockAt >= 0)
+        assertTrue("run epoch must be checked under transitionLock", epochGuardAt > lockAt)
+        assertTrue("stale runs must be rejected before claiming a tunnel generation", generationAt > epochGuardAt)
+        assertTrue("watcher must be installed only after ownership is validated", watcherAt > generationAt)
+    }
+
+    /**
      * A success callback from a run that was stopped while connect() was
      * unwinding must fail the same epoch admission used by publishConnected.
      */
