@@ -3112,6 +3112,7 @@ enum class AttemptOutcome {
         // capture the new epoch and schedule a fresh connection.
         val runEpoch = sessionEpoch.get()
         val thisRunJob = currentCoroutineContext()[Job]
+        val runOriginForThisRun = synchronized(transitionLock) { runOrigin }
         // v1.0.54 (§1.6.46) PART 1 / R-1: `skipInFlight` is NOT cleared here.
         // This coroutine is the replacement run a Connected-branch skip
         // published, and until its first `setState` the machine still reads
@@ -3241,7 +3242,7 @@ enum class AttemptOutcome {
         // still refuse to race a manual connect that started during the delay.
         val reconnectTarget = pendingReconnectServer
         val wasReconnect = reconnectTarget != null ||
-            runOrigin == ConnectionOrigin.AUTO_RECONNECT
+            runOriginForThisRun == ConnectionOrigin.AUTO_RECONNECT
         pendingReconnectServer = null
         if (wasReconnect && isConnectingToAnotherServer(reconnectTarget)) {
             adapter.log("[AUTO] Another server is connecting; aborting Auto-Reconnect run")
@@ -3298,7 +3299,7 @@ enum class AttemptOutcome {
         // pipeline runs. The log names the path and the elapsed time.
         var fastFailedProtocol: Pair<String, AutoModeProtocol>? = null
         var fastSkippedKey: String? = null
-        if (runOrigin == ConnectionOrigin.AUTO_CONNECT && !wasOverride && !wasReconnect) {
+        if (runOriginForThisRun == ConnectionOrigin.AUTO_CONNECT && !wasOverride && !wasReconnect) {
             val fastTarget = knownGoodFastTarget(
                 throughputRanked, history, runNetworkType, priorities, System.currentTimeMillis(), exactWifiHistory,
             )
@@ -3322,7 +3323,7 @@ enum class AttemptOutcome {
                         ping = fastServer.ping,
                         attempt = 1,
                         total = all.size,
-                        origin = runOrigin,
+                        origin = runOriginForThisRun,
                     )
                 )
                 adapter.armTunnelWatch(fastProtocol)
@@ -3441,7 +3442,7 @@ enum class AttemptOutcome {
         // An unexpected drop seeds its server as the recovery target. Preserve
         // that target at the head after quality sorting so the remaining
         // protocols on that server are tested before a different server.
-        val qualitySorted = if (runOrigin == ConnectionOrigin.AUTO_RECONNECT && reconnectTarget != null) {
+        val qualitySorted = if (runOriginForThisRun == ConnectionOrigin.AUTO_RECONNECT && reconnectTarget != null) {
             val targetKey = serverKey(reconnectTarget)
             val targetIndex = qualitySortedByQuality.indexOfFirst { serverKey(it) == targetKey }
             if (targetIndex > 0) {
@@ -3461,7 +3462,7 @@ enum class AttemptOutcome {
         // reconnect allowance, begin a fresh Auto Mode cycle rather than
         // ending in ERROR_NO_SERVER. Within a cycle, exhausted protocols stay
         // skipped while the remaining protocols/servers are attempted.
-        if (runOrigin == ConnectionOrigin.AUTO_RECONNECT) {
+        if (runOriginForThisRun == ConnectionOrigin.AUTO_RECONNECT) {
             val retryLimit = maxAttemptsPerServer().coerceAtLeast(1)
             val anyProtocolRemaining = qualitySorted.any { candidate ->
                 usableProtocols(candidate, priorities).any { protocol ->
@@ -3500,7 +3501,7 @@ enum class AttemptOutcome {
         // BLOCK v1.0.81: a continuation run (Try Next / Auto-Reconnect) keeps the
         // session position; only a fresh start begins a new one.
         val continuesSession = skipInFlight ||
-            runOrigin == ConnectionOrigin.AUTO_RECONNECT
+            runOriginForThisRun == ConnectionOrigin.AUTO_RECONNECT
         if (!continuesSession) {
             sessionAttempts = 0
             sessionTotal = 0
@@ -3626,7 +3627,7 @@ enum class AttemptOutcome {
             // before the attempt, instead of being entered and then waited out.
             val supported = usableProtocols(server, priorities).filterNot { protocol ->
                 val alreadyTriedByFastPath = fastFailedProtocol == (serverKey(server) to protocol)
-                val reconnectAllowanceSpent = if (runOrigin != ConnectionOrigin.AUTO_RECONNECT) {
+                val reconnectAllowanceSpent = if (runOriginForThisRun != ConnectionOrigin.AUTO_RECONNECT) {
                     false
                 } else {
                     val protocolKey = "${serverKey(server)}|${protocol.id}"
@@ -3757,7 +3758,7 @@ enum class AttemptOutcome {
                         // BLOCK v1.0.81: the session position, not this run's.
                         attempt = sessionAttempts.coerceAtLeast(1),
                         total = maxOf(sessionTotal, servers.size),
-                        origin = runOrigin,
+                        origin = runOriginForThisRun,
                     )
                 )
 
@@ -3781,7 +3782,7 @@ enum class AttemptOutcome {
                 // Reconnect allowance is consumed at the actual protocol dial,
                 // not when the tunnel-loss callback fires. If the network is
                 // unavailable during backoff, no retry has happened yet.
-                if (runOrigin == ConnectionOrigin.AUTO_RECONNECT) {
+                if (runOriginForThisRun == ConnectionOrigin.AUTO_RECONNECT) {
                     val retryKey = "${serverKey(server)}|${protocol.id}"
                     val retryLimit = maxAttemptsPerServer().coerceAtLeast(1)
                     val dialNumber = synchronized(reconnectLock) {
@@ -4470,7 +4471,7 @@ enum class AttemptOutcome {
         // the operator can press again. A user Stop never reaches this line at
         // all, because stop() cancels the run.
         resumeFromServerKey = null
-        if (runOrigin == ConnectionOrigin.AUTO_RECONNECT && autoReconnectEnabled()) {
+        if (runOriginForThisRun == ConnectionOrigin.AUTO_RECONNECT && autoReconnectEnabled()) {
             scheduleFreshCycle("Every compatible server failed", runEpoch)
         } else {
             setStateForRunOrCancel(runEpoch, AutoModeState.Error(ERROR_NO_SERVER))
@@ -4480,7 +4481,11 @@ enum class AttemptOutcome {
 
     @androidx.annotation.VisibleForTesting
     internal fun scheduleFreshCycleForTests(expectedEpoch: Int) {
-        synchronized(transitionLock) { runOrigin = ConnectionOrigin.AUTO_RECONNECT }
+        synchronized(transitionLock) {
+                if (isRunEpochCurrentLocked(runEpoch)) {
+                    runOrigin = ConnectionOrigin.AUTO_RECONNECT
+                }
+            }
         scheduleFreshCycle("test fresh cycle", expectedEpoch)
     }
 
