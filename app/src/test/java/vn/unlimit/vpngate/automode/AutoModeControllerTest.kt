@@ -4475,6 +4475,37 @@ val sstp = AutoModeCandidate(
     }
 
     @Test
+    fun staleNetworkRetrySchedulerCannotReplaceTheCurrentSessionsJob() = runBlocking {
+        val c = controller(
+            servers = listOf(server("s1")),
+            isNetworkAvailable = { false },
+        )
+
+        c.start()
+        assertTrue(c.awaitTerminal() is AutoModeState.Error)
+        val staleEpoch = c.sessionEpochForTests()
+        val firstRetry = c.networkRetryJobForTests()
+        assertTrue("the first offline run must arm a retry", firstRetry?.isActive == true)
+
+        c.stop()
+        c.start()
+        assertTrue(c.awaitTerminal() is AutoModeState.Error)
+        val currentRetry = c.networkRetryJobForTests()
+        assertTrue("the new session must own an active retry", currentRetry?.isActive == true)
+        assertTrue("each session must own a distinct retry Job", currentRetry !== firstRetry)
+
+        // Replay the delayed tail of an old scheduler after the new session has
+        // already published its retry. It must be rejected before cancelling it.
+        c.scheduleNetworkRetryForTests(staleEpoch)
+
+        assertTrue(
+            "a stale scheduler must not cancel or replace the current retry",
+            c.networkRetryJobForTests() === currentRetry && currentRetry.isActive,
+        )
+        c.stop()
+    }
+
+    @Test
     fun aUserStopCancelsThePendingNetworkRetry() = runBlocking {
         var network = false
         val c = controller(servers = listOf(server("s1")), isNetworkAvailable = { network })
