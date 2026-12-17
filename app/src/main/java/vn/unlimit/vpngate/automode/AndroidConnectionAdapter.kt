@@ -171,6 +171,8 @@ class AndroidConnectionAdapter(
         private const val MIN_NATIVE_CONNECT_TIMEOUT_MS = 1_500L
     }
 
+    private val attemptIdentityLock = Any()
+
     @Volatile
     private var currentProtocol: AutoModeProtocol? = null
 
@@ -223,7 +225,6 @@ class AndroidConnectionAdapter(
     }
 
     override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol) {
-        currentProtocol = protocol
         NotificationPolicy.applyNotificationPreferences(dataUtil, context)
         val conn = candidate.payload as? VPNGateConnection
             ?: throw IllegalArgumentException(
@@ -260,15 +261,22 @@ class AndroidConnectionAdapter(
         }
 
         withContext(Dispatchers.Main) {
-            when (protocol) {
-                AutoModeProtocol.SOFTETHER_TCP -> connectSoftEther(conn, useTcp = true)
-                AutoModeProtocol.SOFTETHER_UDP -> connectSoftEther(conn, useTcp = false)
-                AutoModeProtocol.OPENVPN_TCP -> connectOpenVpn(conn, useUdp = false)
-                AutoModeProtocol.OPENVPN_UDP -> connectOpenVpn(conn, useUdp = true)
-                AutoModeProtocol.MS_SSTP -> connectSstp(conn, sstpAddress)
-                AutoModeProtocol.L2TP_IPSEC -> {
-                    // L2TP/IPsec needs the OS Settings UI; not automatable in background.
-                    Log.w(TAG, "L2TP connect is not automatable in background")
+            // Publish protocol and its engine owner as one identity transition. Disconnect
+            // callers may run on Dispatchers.Default while this Main-thread launch is in
+            // progress; the same lock makes their snapshot either precede or follow the
+            // complete service-start operation, never observe a new protocol with an old token.
+            synchronized(attemptIdentityLock) {
+                currentProtocol = protocol
+                when (protocol) {
+                    AutoModeProtocol.SOFTETHER_TCP -> connectSoftEther(conn, useTcp = true)
+                    AutoModeProtocol.SOFTETHER_UDP -> connectSoftEther(conn, useTcp = false)
+                    AutoModeProtocol.OPENVPN_TCP -> connectOpenVpn(conn, useUdp = false)
+                    AutoModeProtocol.OPENVPN_UDP -> connectOpenVpn(conn, useUdp = true)
+                    AutoModeProtocol.MS_SSTP -> connectSstp(conn, sstpAddress)
+                    AutoModeProtocol.L2TP_IPSEC -> {
+                        // L2TP/IPsec needs the OS Settings UI; not automatable in background.
+                        Log.w(TAG, "L2TP connect is not automatable in background")
+                    }
                 }
             }
         }
@@ -284,12 +292,14 @@ class AndroidConnectionAdapter(
         override fun requestDisconnect() {
             // Freeze the complete owner identity before enqueueing: the active attempt may
             // change while this Runnable waits in the Main Looper queue.
-            val snapshot = captureAutoModeDisconnectSnapshot(
-                protocol = currentProtocol,
-                softEtherOwnerToken = softEtherSessionOwnerToken,
-                sstpOwnerToken = sstpSessionOwnerToken,
-                openVpnOwnerToken = openVpnSessionOwnerToken,
-            ) ?: return
+            val snapshot = synchronized(attemptIdentityLock) {
+                captureAutoModeDisconnectSnapshot(
+                    protocol = currentProtocol,
+                    softEtherOwnerToken = softEtherSessionOwnerToken,
+                    sstpOwnerToken = sstpSessionOwnerToken,
+                    openVpnOwnerToken = openVpnSessionOwnerToken,
+                )
+            } ?: return
             reportDisconnectingIfCurrentOwner(
                 snapshot.protocol,
                 snapshot.softEtherOwnerToken,
@@ -431,10 +441,18 @@ class AndroidConnectionAdapter(
             // without ever entering awaitArmedTunnel(). Release only this adapter's
             // currently owned watcher attempt so it cannot leak into the next protocol.
             disarmArmedTunnelWatch()
-            val protocol = currentProtocol ?: return
-            val expectedOwnerToken = softEtherSessionOwnerToken
-            val expectedSstpOwnerToken = sstpSessionOwnerToken
-            val expectedOpenVpnOwnerToken = openVpnSessionOwnerToken
+            val snapshot = synchronized(attemptIdentityLock) {
+                captureAutoModeDisconnectSnapshot(
+                    protocol = currentProtocol,
+                    softEtherOwnerToken = softEtherSessionOwnerToken,
+                    sstpOwnerToken = sstpSessionOwnerToken,
+                    openVpnOwnerToken = openVpnSessionOwnerToken,
+                )
+            } ?: return
+            val protocol = snapshot.protocol
+            val expectedOwnerToken = snapshot.softEtherOwnerToken
+            val expectedSstpOwnerToken = snapshot.sstpOwnerToken
+            val expectedOpenVpnOwnerToken = snapshot.openVpnOwnerToken
             // Do not mutate tracker state for a stale attempt whose engine owner
             // has already changed. The service repeats the authoritative check.
             reportDisconnectingIfCurrentOwner(
@@ -455,7 +473,9 @@ class AndroidConnectionAdapter(
                     )
                 }
                 lastTeardownOutcome = null
-                if (currentProtocol == protocol) currentProtocol = null
+                synchronized(attemptIdentityLock) {
+                    if (currentProtocol == protocol) currentProtocol = null
+                }
                 return
             }
 
@@ -469,11 +489,13 @@ class AndroidConnectionAdapter(
                 SoftEtherVpnService.getPersistedSessionOwnerToken(context) != expectedOwnerToken
             ) {
                 log("[AUTO] SoftEther teardown skipped: this attempt no longer owns the service")
-                if (softEtherSessionOwnerToken == expectedOwnerToken) {
-                    softEtherSessionOwnerToken = null
+                synchronized(attemptIdentityLock) {
+                    if (softEtherSessionOwnerToken == expectedOwnerToken) {
+                        softEtherSessionOwnerToken = null
+                    }
+                    if (currentProtocol == protocol) currentProtocol = null
                 }
                 lastTeardownOutcome = null
-                if (currentProtocol == protocol) currentProtocol = null
                 return
             }
 
@@ -556,12 +578,14 @@ class AndroidConnectionAdapter(
             // completed" — and is treated as resolved below, i.e. it never changes the
             // pre-v1.0.35 retry behaviour.
             lastTeardownOutcome = result?.outcome
-            if (result?.nativeCleanupConfirmed == true &&
-                softEtherSessionOwnerToken == expectedOwnerToken
-            ) {
-                softEtherSessionOwnerToken = null
+            synchronized(attemptIdentityLock) {
+                if (result?.nativeCleanupConfirmed == true &&
+                    softEtherSessionOwnerToken == expectedOwnerToken
+                ) {
+                    softEtherSessionOwnerToken = null
+                }
+                if (currentProtocol == protocol) currentProtocol = null
             }
-            if (currentProtocol == protocol) currentProtocol = null
         }
 
     /**
@@ -1028,12 +1052,14 @@ class AndroidConnectionAdapter(
         activeTunnelWait?.complete(false)
         // Freeze protocol and all owner tokens before posting. Reading token fields inside
         // the Runnable could retarget this delayed skip to a later connection attempt.
-        val snapshot = captureAutoModeDisconnectSnapshot(
-            protocol = currentProtocol,
-            softEtherOwnerToken = softEtherSessionOwnerToken,
-            sstpOwnerToken = sstpSessionOwnerToken,
-            openVpnOwnerToken = openVpnSessionOwnerToken,
-        )
+        val snapshot = synchronized(attemptIdentityLock) {
+            captureAutoModeDisconnectSnapshot(
+                protocol = currentProtocol,
+                softEtherOwnerToken = softEtherSessionOwnerToken,
+                sstpOwnerToken = sstpSessionOwnerToken,
+                openVpnOwnerToken = openVpnSessionOwnerToken,
+            )
+        }
         if (snapshot != null) {
             android.os.Handler(android.os.Looper.getMainLooper()).post {
                 dispatchDisconnectIntents(snapshot)
