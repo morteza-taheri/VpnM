@@ -62,7 +62,6 @@ class TunnelLossIdentityTest {
         val source = sourceOf("src/main/java/vn/unlimit/vpngate/automode/TunnelStateWatcher.kt")
 
         for (signature in listOf(
-            "fun clearTunnelLossHandler(lease: Long): Boolean",
             "fun beginAttempt(",
             "fun endAttempt(expectedAttemptId: Long): Boolean",
             "override fun onSoftEtherStateChanged(state: String, assignedIp: String)",
@@ -81,6 +80,15 @@ class TunnelLossIdentityTest {
                 prefix.contains("@Synchronized"),
             )
         }
+        assertFalse(
+            "lease clearing must not acquire the watcher monitor: stop holds transitionLock while callbacks hold this monitor",
+            Regex("@Synchronized\\s+fun clearTunnelLossHandler\\(").containsMatchIn(source),
+        )
+        assertTrue(
+            "lease clearing must delegate to the registry's independently synchronized clear",
+            source.contains("""fun clearTunnelLossHandler(lease: Long): Boolean =
+        lossHandlerRegistry.clear(lease)"""),
+        )
         assertTrue(
             "SSTP preference callbacks must share the attempt lifecycle monitor",
             source.contains("synchronized(this@TunnelStateWatcher)"),
