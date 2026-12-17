@@ -99,6 +99,37 @@ internal fun isSetupDeadlineExceeded(deadlineNanos: Long, nowNanos: Long): Boole
 internal fun isEstablishedTlsSession(protocol: String, cipherSuite: String): Boolean =
     protocol != "NONE" && cipherSuite != "SSL_NULL_WITH_NULL_NULL"
 
+/** Build a proxy CONNECT header without converting Basic credentials to an immutable String. */
+internal fun buildProxyConnectRequest(
+    hostname: String,
+    port: Int,
+    encodedCredentials: ByteArray?
+): ByteArray {
+    val baseHeaders = (
+        "CONNECT $hostname:$port HTTP/1.1" + HTTP_DELIMITER +
+            "Host: $hostname:$port" + HTTP_DELIMITER +
+            "SSTPVERSION: 1.0"
+        ).toByteArray(Charsets.US_ASCII)
+    val authPrefix = if (encodedCredentials.isNullOrEmpty()) {
+        ByteArray(0)
+    } else {
+        (HTTP_DELIMITER + "Proxy-Authorization: Basic ").toByteArray(Charsets.US_ASCII)
+    }
+    val suffix = HTTP_SUFFIX.toByteArray(Charsets.US_ASCII)
+    return ByteArray(baseHeaders.size + authPrefix.size + (encodedCredentials?.size ?: 0) + suffix.size).also { request ->
+        var offset = 0
+        baseHeaders.copyInto(request, offset)
+        offset += baseHeaders.size
+        authPrefix.copyInto(request, offset)
+        offset += authPrefix.size
+        if (!encodedCredentials.isNullOrEmpty()) {
+            encodedCredentials.copyInto(request, offset)
+            offset += encodedCredentials.size
+        }
+        suffix.copyInto(request, offset)
+    }
+}
+
 internal fun setupReadTimeoutMillis(deadlineNanos: Long, nowNanos: Long): Int? {
     if (deadlineNanos <= 0L) return null
     val remainingNanos = deadlineNanos - nowNanos
@@ -544,23 +575,31 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
         val username = getStringPrefValue(OscPrefKey.PROXY_USERNAME, bridge.prefs)
         val password = getStringPrefValue(OscPrefKey.PROXY_PASSWORD, bridge.prefs)
 
-        val request = mutableListOf(
-            "CONNECT ${sslHostname}:${sslPort} HTTP/1.1",
-            "Host: ${sslHostname}:${sslPort}",
-            "SSTPVERSION: 1.0"
-        ).also {
-            if (username.isNotEmpty() || password.isNotEmpty()) {
-                val encoded = Base64.encode(
-                    "$username:$password".toByteArray(Charsets.US_ASCII),
-                    Base64.NO_WRAP
-                ).toString(Charsets.US_ASCII)
-
-                it.add("Proxy-Authorization: Basic $encoded")
+        val usernameBytes = username.toByteArray(Charsets.US_ASCII)
+        val passwordBytes = password.toByteArray(Charsets.US_ASCII)
+        val credentials = ByteArray(usernameBytes.size + 1 + passwordBytes.size).also {
+            usernameBytes.copyInto(it)
+            it[usernameBytes.size] = ':'.code.toByte()
+            passwordBytes.copyInto(it, usernameBytes.size + 1)
+        }
+        var encodedCredentials: ByteArray? = null
+        var request: ByteArray? = null
+        try {
+            if (usernameBytes.isNotEmpty() || passwordBytes.isNotEmpty()) {
+                encodedCredentials = Base64.encode(credentials, Base64.NO_WRAP)
             }
-        }.joinToString(separator = HTTP_DELIMITER, postfix = HTTP_SUFFIX).toByteArray(Charsets.US_ASCII)
-
-        socketOutputStream.write(request)
-        socketOutputStream.flush()
+            request = buildProxyConnectRequest(sslHostname, sslPort, encodedCredentials)
+            socketOutputStream.write(request)
+            socketOutputStream.flush()
+        } finally {
+            // Erase every mutable application-owned representation after the
+            // synchronous write, including the Basic header and its source bytes.
+            request?.fill(0)
+            encodedCredentials?.fill(0)
+            credentials.fill(0)
+            usernameBytes.fill(0)
+            passwordBytes.fill(0)
+        }
 
         var response = ""
         while (true) {
