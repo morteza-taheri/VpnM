@@ -319,9 +319,9 @@ class AndroidConnectionAdapter(
         private fun dispatchDisconnectIntents(
             protocol: AutoModeProtocol?,
             teardownAttemptId: Int = 0,
-            expectedSoftEtherOwnerToken: String? = softEtherSessionOwnerToken,
-            expectedSstpOwnerToken: String? = sstpSessionOwnerToken,
-            expectedOpenVpnOwnerToken: String? = openVpnSessionOwnerToken,
+            expectedSoftEtherOwnerToken: String? = null,
+            expectedSstpOwnerToken: String? = null,
+            expectedOpenVpnOwnerToken: String? = null,
         ) {
             val snapshot = captureAutoModeDisconnectSnapshot(
                 protocol,
