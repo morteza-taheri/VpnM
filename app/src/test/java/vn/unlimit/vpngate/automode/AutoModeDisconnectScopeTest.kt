@@ -127,4 +127,50 @@ class AutoModeDisconnectScopeTest {
             skip.contains("currentProtocol = null"),
         )
     }
+    @Test
+    fun connectingStateIsPublishedOnlyAfterServiceLaunchIsAccepted() {
+        val sourceFile = java.io.File(
+            "src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt",
+        )
+        assertEquals(true, sourceFile.exists())
+        val source = sourceFile.readText()
+
+        val connectStart = source.indexOf("override suspend fun connect(")
+        val requestStart = source.indexOf("override fun requestDisconnect()", connectStart)
+        assertEquals(true, connectStart >= 0 && requestStart > connectStart)
+        val connect = source.substring(connectStart, requestStart)
+        assertEquals(
+            "a cancelled Main-dispatch must not leave a phantom global CONNECTING state",
+            false,
+            connect.contains("GlobalVpnTracker.reportConnecting"),
+        )
+
+        fun assertPublishedAfter(functionName: String, nextFunction: String, launchCall: String, protocol: String) {
+            val start = source.indexOf("private fun $functionName(")
+            val end = source.indexOf("private fun $nextFunction(", start)
+            assertEquals("function $functionName must exist", true, start >= 0)
+            assertEquals("function $nextFunction must delimit $functionName", true, end > start)
+            val body = source.substring(start, end)
+            val launch = body.indexOf(launchCall)
+            val publish = body.indexOf("GlobalVpnTracker.reportConnecting(\\"$protocol\\"")
+            assertEquals("service launch must precede CONNECTING publication for $protocol", true, launch >= 0 && publish > launch)
+        }
+
+        assertPublishedAfter(
+            "connectSoftEther", "connectOpenVpn",
+            "startForegroundCompatible(intent, SoftEtherVpnService::class.java)", "SoftEther",
+        )
+        assertPublishedAfter(
+            "connectOpenVpn", "connectSstp",
+            "VPNLaunchHelper.startOpenVpnWithOwner(profile, context, null, true)", "OpenVPN",
+        )
+        val sstpStart = source.indexOf("private fun connectSstp(")
+        val sstpEnd = source.indexOf("private fun startService(", sstpStart)
+        assertEquals(true, sstpStart >= 0 && sstpEnd > sstpStart)
+        val sstp = source.substring(sstpStart, sstpEnd)
+        val sstpLaunch = sstp.indexOf("startForegroundCompatible(intent, SstpVpnService::class.java)")
+        val sstpPublish = sstp.indexOf("GlobalVpnTracker.reportConnecting(\\"SSTP\\"")
+        assertEquals(true, sstpLaunch >= 0 && sstpPublish > sstpLaunch)
+    }
+
 }
