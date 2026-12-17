@@ -3821,6 +3821,10 @@ val sstp = AutoModeCandidate(
     @Test
     fun lateTunnelSuccessFromStoppedRunIsRejected() = runBlocking {
         val c = controller(servers = listOf(server("s1")))
+        c.start()
+        withTimeout(2_000) {
+            while (adapter.connects.isEmpty()) delay(5)
+        }
         val runEpoch = c.sessionEpochForTests()
 
         assertTrue(c.runEpochCurrentForTests(runEpoch))
