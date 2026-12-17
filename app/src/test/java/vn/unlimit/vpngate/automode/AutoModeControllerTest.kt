@@ -3795,6 +3795,23 @@ val sstp = AutoModeCandidate(
     }
 
     /**
+     * A success callback from a run that was stopped while connect() was
+     * unwinding must fail the same epoch admission used by publishConnected.
+     */
+    @Test
+    fun lateTunnelSuccessFromStoppedRunIsRejected() = runBlocking {
+        val c = controller(servers = listOf(server("s1")))
+        val runEpoch = c.sessionEpochForTests()
+
+        assertTrue(c.runEpochCurrentForTests(runEpoch))
+        c.stop()
+        assertFalse(
+            "a late connect completion must not publish Connected after Stop",
+            c.runEpochCurrentForTests(runEpoch),
+        )
+    }
+
+    /**
      * Capture a real connected-session snapshot, stop Auto Mode, then replay
      * the stale admission check. Stop must invalidate the epoch/state so this
      * old Next request cannot revive the session.
