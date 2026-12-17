@@ -1136,8 +1136,25 @@ enum class AttemptOutcome {
             // continuation runs later on Dispatchers.Default and must not
             // re-read the cleared field (A3).
             val leavingKey = currentKey
+            // Snapshot the session and exact connected tunnel before waiting for
+            // transitionLock. Stop/disconnect or a replacement tunnel may win
+            // between the state read above and this critical section.
+            val observedSessionEpoch = sessionEpoch.get()
+            val observedTunnelGeneration = connectedTunnelGeneration.get()
             adapter.log("[AUTO] Connected server skipped by user; trying next ($currentKey)")
             synchronized(transitionLock) {
+                // The Connected snapshot is only permission to attempt this
+                // transition, not proof that it is still current. A stale Next
+                // press must not resurrect Auto Mode after Stop or target a
+                // replacement tunnel that connected in the meantime.
+                if (
+                    sessionEpoch.get() != observedSessionEpoch ||
+                    _state.value !== connectedState ||
+                    connectedTunnelGeneration.get() != observedTunnelGeneration
+                ) {
+                    adapter.log("[AUTO] Ignoring stale connected-skip request; session or tunnel changed")
+                    return
+                }
                 // v1.0.54 (§1.6.46) PART 1 / R-1: the state is still Connected
                 // here, so without this guard a second press would re-enter this
                 // branch and cancel the continuation published below. Coalescing
