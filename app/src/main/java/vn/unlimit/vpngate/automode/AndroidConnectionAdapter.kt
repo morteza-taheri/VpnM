@@ -92,6 +92,30 @@ internal fun captureAutoModeDisconnectSnapshot(
     AutoModeDisconnectSnapshot(it, softEtherOwnerToken, sstpOwnerToken, openVpnOwnerToken)
 }
 
+/**
+ * A delayed teardown may finish after a replacement attempt has started with the same
+ * protocol. Protocol equality alone is not ownership: compare the engine-specific token
+ * captured by the teardown before clearing adapter state.
+ */
+internal fun disconnectSnapshotStillOwnsCurrentAttempt(
+    snapshot: AutoModeDisconnectSnapshot,
+    currentProtocol: AutoModeProtocol?,
+    softEtherOwnerToken: String?,
+    sstpOwnerToken: String?,
+    openVpnOwnerToken: String?,
+): Boolean {
+    if (currentProtocol != snapshot.protocol) return false
+    return when (snapshot.protocol) {
+        AutoModeProtocol.SOFTETHER_TCP, AutoModeProtocol.SOFTETHER_UDP ->
+            softEtherOwnerToken == snapshot.softEtherOwnerToken
+        AutoModeProtocol.MS_SSTP ->
+            sstpOwnerToken == snapshot.sstpOwnerToken
+        AutoModeProtocol.OPENVPN_TCP, AutoModeProtocol.OPENVPN_UDP ->
+            openVpnOwnerToken == snapshot.openVpnOwnerToken
+        AutoModeProtocol.L2TP_IPSEC -> false
+    }
+}
+
 /** The only service family an Auto Mode attempt is allowed to tear down. */
 internal enum class AutoModeDisconnectTarget { SOFTETHER, OPENVPN, SSTP }
 
@@ -475,9 +499,15 @@ class AndroidConnectionAdapter(
                         expectedOpenVpnOwnerToken = expectedOpenVpnOwnerToken,
                     )
                 }
-                lastTeardownOutcome = null
                 synchronized(attemptIdentityLock) {
-                    if (currentProtocol == protocol) currentProtocol = null
+                    if (disconnectSnapshotStillOwnsCurrentAttempt(
+                            snapshot, currentProtocol, softEtherSessionOwnerToken,
+                            sstpSessionOwnerToken, openVpnSessionOwnerToken,
+                        )
+                    ) {
+                        lastTeardownOutcome = null
+                        currentProtocol = null
+                    }
                 }
                 return
             }
@@ -493,12 +523,16 @@ class AndroidConnectionAdapter(
             ) {
                 log("[AUTO] SoftEther teardown skipped: this attempt no longer owns the service")
                 synchronized(attemptIdentityLock) {
-                    if (softEtherSessionOwnerToken == expectedOwnerToken) {
+                    if (disconnectSnapshotStillOwnsCurrentAttempt(
+                            snapshot, currentProtocol, softEtherSessionOwnerToken,
+                            sstpSessionOwnerToken, openVpnSessionOwnerToken,
+                        )
+                    ) {
                         softEtherSessionOwnerToken = null
+                        currentProtocol = null
+                        lastTeardownOutcome = null
                     }
-                    if (currentProtocol == protocol) currentProtocol = null
                 }
-                lastTeardownOutcome = null
                 return
             }
 
@@ -580,14 +614,18 @@ class AndroidConnectionAdapter(
             // A timeout (`result == null`) stays `null` — "not confirmed, never
             // completed" — and is treated as resolved below, i.e. it never changes the
             // pre-v1.0.35 retry behaviour.
-            lastTeardownOutcome = result?.outcome
             synchronized(attemptIdentityLock) {
-                if (result?.nativeCleanupConfirmed == true &&
-                    softEtherSessionOwnerToken == expectedOwnerToken
+                if (disconnectSnapshotStillOwnsCurrentAttempt(
+                        snapshot, currentProtocol, softEtherSessionOwnerToken,
+                        sstpSessionOwnerToken, openVpnSessionOwnerToken,
+                    )
                 ) {
-                    softEtherSessionOwnerToken = null
+                    lastTeardownOutcome = result?.outcome
+                    if (result?.nativeCleanupConfirmed == true) {
+                        softEtherSessionOwnerToken = null
+                    }
+                    currentProtocol = null
                 }
-                if (currentProtocol == protocol) currentProtocol = null
             }
         }
 
