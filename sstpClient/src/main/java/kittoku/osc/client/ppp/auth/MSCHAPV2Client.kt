@@ -131,7 +131,14 @@ internal fun calculateMSCHAPV2NTResponse(passwordHash: ByteArray, challenge: Byt
             val desKey = addDESParity(sevenByteKey)
             try {
                 cipher.init(Cipher.ENCRYPT_MODE, SecretKeySpec(desKey, "DES"))
-                cipher.doFinal(challenge).copyInto(response, index * 8)
+                val encryptedBlock = cipher.doFinal(challenge)
+                try {
+                    encryptedBlock.copyInto(response, index * 8)
+                } finally {
+                    // The encrypted DES block is part of the derived NT response;
+                    // erase the temporary after copying it to the owned result.
+                    encryptedBlock.fill(0)
+                }
             } finally {
                 sevenByteKey.fill(0)
                 desKey.fill(0)
