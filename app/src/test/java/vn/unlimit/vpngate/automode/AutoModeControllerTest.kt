@@ -3795,6 +3795,31 @@ val sstp = AutoModeCandidate(
     }
 
     /**
+     * A Connected snapshot taken before transitionLock is not an ownership
+     * lease. Stop or a replacement tunnel can win before the skip enters the
+     * critical section; the stale request must be rejected there.
+     */
+    @Test
+    fun connectedSkipRevalidatesItsSessionAndTunnelSnapshotUnderLock() {
+        val source = sourceOf("src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt")
+        val connectedBranch = source.substringAfter("if (isConnected) {")
+            .substringBefore("if (isError) {")
+        val lockAt = connectedBranch.indexOf("synchronized(transitionLock)")
+        val epochAt = connectedBranch.indexOf("sessionEpoch.get() != observedSessionEpoch")
+        val stateAt = connectedBranch.indexOf("_state.value !== connectedState")
+        val generationAt = connectedBranch.indexOf(
+            "connectedTunnelGeneration.get() != observedTunnelGeneration",
+        )
+        val coalesceAt = connectedBranch.indexOf("if (skipInFlight)")
+
+        assertTrue("Connected skip must enter transitionLock", lockAt >= 0)
+        assertTrue("session epoch must be revalidated under the lock", epochAt > lockAt)
+        assertTrue("the exact Connected state snapshot must be revalidated", stateAt > epochAt)
+        assertTrue("the exact tunnel generation must be revalidated", generationAt > stateAt)
+        assertTrue("stale-snapshot rejection must precede skip coalescing", coalesceAt > generationAt)
+    }
+
+    /**
      * v1.0.54 (§1.6.46) PART 1 / R-1: a second press while the first skip is
      * still being prepared must be COALESCED, not re-entered.
      *
