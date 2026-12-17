@@ -95,7 +95,10 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
     fun installTunnelLossHandler(handlerFactory: (Long) -> (() -> Unit)): Long =
         synchronized(lifecycleLock) { lossHandlerRegistry.install(handlerFactory) }
 
-    @Synchronized
+    // Do not acquire this object's monitor here. Tunnel-loss callbacks run
+    // under that monitor and may enter AutoModeController.transitionLock;
+    // stop() takes transitionLock before clearing this lease. The registry
+    // already serializes lease access with its own private lock.
     fun clearTunnelLossHandler(lease: Long): Boolean =
         lossHandlerRegistry.clear(lease)
 
