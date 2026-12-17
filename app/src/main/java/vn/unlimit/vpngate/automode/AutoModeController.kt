@@ -4409,18 +4409,34 @@ enum class AttemptOutcome {
      * [onUnexpectedDisconnect].
      */
     private fun scheduleFreshCycle(reason: String) {
-        val epoch = sessionEpoch.get()
-        synchronized(transitionLock) {
+        // Match network-retry ownership: reject stale schedulers before they can
+        // cancel a recovery Job belonging to a newer session.
+        val cycleJob = synchronized(transitionLock) {
+            val epoch = sessionEpoch.get()
+            if (isRunning || runOrigin != ConnectionOrigin.AUTO_RECONNECT) {
+                adapter.log("[AUTO] Fresh-cycle scheduling rejected: session is no longer eligible")
+                return
+            }
             recoveryJob?.cancel()
-            recoveryJob = scope.launch {
-                val plan = recoveryPolicy.recordFailure()
+            scope.launch(start = CoroutineStart.LAZY) {
+                // The first state/policy mutation is also epoch-guarded under the
+                // transition lock. Stop may have won after publication but before
+                // this lazy coroutine was started.
+                val plan = synchronized(transitionLock) {
+                    if (sessionEpoch.get() != epoch || isRunning) {
+                        adapter.log("[AUTO] Fresh-cycle restart cancelled by session transition")
+                        return@launch
+                    }
+                    recoveryPolicy.recordFailure().also {
+                        setState(AutoModeState.Disconnected)
+                    }
+                }
                 adapter.log(
                     "[AUTO] $reason; starting a fresh cycle in ${plan.delayMs}ms " +
                         "(attempt ${plan.consecutiveFailures}/$RECONNECT_MAX_ATTEMPTS" +
                         (if (plan.paused) ", paused" else "") + ")",
                 )
-                setState(AutoModeState.Disconnected)
-                kotlinx.coroutines.delay(plan.delayMs)
+                delay(plan.delayMs)
 
                 if (epoch != sessionEpoch.get()) {
                     adapter.log("[AUTO] Fresh-cycle restart cancelled by user")
@@ -4454,8 +4470,11 @@ enum class AttemptOutcome {
                         else -> adapter.log("[AUTO] Fresh-cycle admission rejected: another run owns the transition")
                     }
                 }
-            }
+            }.also { recoveryJob = it }
         }
+        // Publish the handle before execution. If Stop wins now, it cancels this
+        // lazy Job and start() cannot resurrect the ended session.
+        cycleJob.start()
     }
 
     /**
