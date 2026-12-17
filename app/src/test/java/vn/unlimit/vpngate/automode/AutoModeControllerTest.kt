@@ -5060,4 +5060,21 @@ val sstp = AutoModeCandidate(
          * D1 promises was silently reverted. This pins the corrected behaviour.
          */
 
+    @Test
+    fun staleRunCompletionCannotClearNewerRunJob() {
+        val c = controller(servers = emptyList())
+        val currentRun = SupervisorJob()
+        val staleRun = SupervisorJob()
+        c.job = currentRun
+
+        c.clearRunJobIfOwnedForTests(staleRun)
+        assertTrue("stale completion must preserve the current run handle", c.job === currentRun)
+
+        c.clearRunJobIfOwnedForTests(currentRun)
+        assertNull("the owning run may clear its own handle", c.job)
+
+        currentRun.cancel()
+        staleRun.cancel()
+    }
+
 }
