@@ -72,6 +72,26 @@ internal fun postAutoModeTeardown(
     if (!accepted) releaseOnce()
 }
 
+/**
+ * Immutable identity for one queued Auto Mode disconnect. Owner tokens are captured together
+ * with the protocol so a later attempt cannot retarget an already-enqueued teardown.
+ */
+internal data class AutoModeDisconnectSnapshot(
+    val protocol: AutoModeProtocol,
+    val softEtherOwnerToken: String?,
+    val sstpOwnerToken: String?,
+    val openVpnOwnerToken: String?,
+)
+
+internal fun captureAutoModeDisconnectSnapshot(
+    protocol: AutoModeProtocol?,
+    softEtherOwnerToken: String?,
+    sstpOwnerToken: String?,
+    openVpnOwnerToken: String?,
+): AutoModeDisconnectSnapshot? = protocol?.let {
+    AutoModeDisconnectSnapshot(it, softEtherOwnerToken, sstpOwnerToken, openVpnOwnerToken)
+}
+
 /** The only service family an Auto Mode attempt is allowed to tear down. */
 internal enum class AutoModeDisconnectTarget { SOFTETHER, OPENVPN, SSTP }
 
@@ -262,26 +282,26 @@ class AndroidConnectionAdapter(
          * terminal UI state. Idempotent per request via [teardownDispatched].
          */
         override fun requestDisconnect() {
-            val protocol = currentProtocol ?: return
-            val expectedOwnerToken = softEtherSessionOwnerToken
-            val expectedSstpOwnerToken = sstpSessionOwnerToken
-            val expectedOpenVpnOwnerToken = openVpnSessionOwnerToken
+            // Freeze the complete owner identity before enqueueing: the active attempt may
+            // change while this Runnable waits in the Main Looper queue.
+            val snapshot = captureAutoModeDisconnectSnapshot(
+                protocol = currentProtocol,
+                softEtherOwnerToken = softEtherSessionOwnerToken,
+                sstpOwnerToken = sstpSessionOwnerToken,
+                openVpnOwnerToken = openVpnSessionOwnerToken,
+            ) ?: return
             reportDisconnectingIfCurrentOwner(
-                protocol, expectedOwnerToken, expectedSstpOwnerToken, expectedOpenVpnOwnerToken,
+                snapshot.protocol,
+                snapshot.softEtherOwnerToken,
+                snapshot.sstpOwnerToken,
+                snapshot.openVpnOwnerToken,
             )
             if (!teardownDispatched.compareAndSet(false, true)) return
             postAutoModeTeardown(
                 post = { runnable ->
                     android.os.Handler(android.os.Looper.getMainLooper()).post(runnable)
                 },
-                dispatch = {
-                    dispatchDisconnectIntents(
-                        protocol,
-                        expectedSoftEtherOwnerToken = expectedOwnerToken,
-                        expectedSstpOwnerToken = expectedSstpOwnerToken,
-                        expectedOpenVpnOwnerToken = expectedOpenVpnOwnerToken,
-                    )
-                },
+                dispatch = { dispatchDisconnectIntents(snapshot) },
                 releaseGate = { teardownDispatched.set(false) },
             )
         }
@@ -293,30 +313,44 @@ class AndroidConnectionAdapter(
             expectedSstpOwnerToken: String? = sstpSessionOwnerToken,
             expectedOpenVpnOwnerToken: String? = openVpnSessionOwnerToken,
         ) {
+            val snapshot = captureAutoModeDisconnectSnapshot(
+                protocol,
+                expectedSoftEtherOwnerToken,
+                expectedSstpOwnerToken,
+                expectedOpenVpnOwnerToken,
+            ) ?: return
+            dispatchDisconnectIntents(snapshot, teardownAttemptId)
+        }
+
+        /** Dispatch only the immutable attempt identity captured by its caller. */
+        private fun dispatchDisconnectIntents(
+            snapshot: AutoModeDisconnectSnapshot,
+            teardownAttemptId: Int = 0,
+        ) {
             // A teardown belongs to the engine that this attempt actually started.
             // Broadcasting to every engine lets stale Auto Mode cleanup kill a newer
             // manual connection that replaced the original attempt.
-            val targets = disconnectTargetsFor(protocol)
+            val targets = disconnectTargetsFor(snapshot.protocol)
             if (AutoModeDisconnectTarget.SOFTETHER in targets) {
                 startService(
                     SoftEtherVpnService.ACTION_DISCONNECT,
                     SoftEtherVpnService::class.java,
                     teardownAttemptId,
-                    expectedSoftEtherOwnerToken,
+                    snapshot.softEtherOwnerToken,
                 )
             }
             if (AutoModeDisconnectTarget.OPENVPN in targets) {
                 startService(
                     OpenVPNService.DISCONNECT_VPN,
                     OpenVPNService::class.java,
-                    expectedOpenVpnOwnerToken = expectedOpenVpnOwnerToken,
+                    expectedOpenVpnOwnerToken = snapshot.openVpnOwnerToken,
                 )
             }
             if (AutoModeDisconnectTarget.SSTP in targets) {
                 startService(
                     ACTION_VPN_DISCONNECT,
                     SstpVpnService::class.java,
-                    expectedSstpOwnerToken = expectedSstpOwnerToken,
+                    expectedSstpOwnerToken = snapshot.sstpOwnerToken,
                 )
             }
         }
