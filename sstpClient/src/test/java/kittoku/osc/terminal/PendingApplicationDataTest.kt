@@ -6,6 +6,12 @@ import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class PendingApplicationDataTest {
+    private fun ownedPendingBuffer(pending: PendingApplicationData): ByteBuffer {
+        val field = PendingApplicationData::class.java.getDeclaredField("pending")
+        field.isAccessible = true
+        return field.get(pending) as ByteBuffer
+    }
+
     @Test
     fun preservesBytesFollowingHttpHeaderInOriginalOrderAcrossReads() {
         val httpHeader = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n"
@@ -81,11 +87,27 @@ class PendingApplicationDataTest {
         val pending = PendingApplicationData()
         val original = byteArrayOf(7, 8, 9, 10)
         pending.store(ByteBuffer.wrap(original))
+        val ownedBuffer = ownedPendingBuffer(pending)
+        assertArrayEquals(original, ownedBuffer.array())
 
         pending.clear()
 
+        assertArrayEquals(ByteArray(original.size), ownedBuffer.array())
         val destination = ByteBuffer.allocate(8).also { it.limit(0) }
         assertEquals(0, pending.drainTo(destination))
+    }
+
+    @Test
+    fun wipesOwnedBufferAfterAllPendingBytesAreDrained() {
+        val pending = PendingApplicationData()
+        val original = byteArrayOf(11, 12, 13, 14)
+        pending.store(ByteBuffer.wrap(original))
+        val ownedBuffer = ownedPendingBuffer(pending)
+
+        val destination = ByteBuffer.allocate(original.size).also { it.limit(0) }
+        assertEquals(original.size, pending.drainTo(destination))
+
+        assertArrayEquals(ByteArray(original.size), ownedBuffer.array())
     }
 
     @Test
