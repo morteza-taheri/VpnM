@@ -3359,6 +3359,7 @@ enum class AttemptOutcome {
                 } catch (e: Exception) {
                     adapter.log("[AUTO] Fast path connect threw ${e.javaClass.simpleName}")
                     withContext(NonCancellable) { adapter.disconnect() }
+                    ensureRunEpochCurrentOrCancel(runEpoch)
                 }
                 // BLOCK v1.0.77 (fast-path hardening): a press during the fast
                 // attempt is a USER SKIP, exactly like a press during the normal
@@ -3817,7 +3818,9 @@ enum class AttemptOutcome {
                             startedAt = attemptStartedAt,
                         )
                     }
+                    ensureRunEpochCurrentOrCancel(runEpoch)
                     adapter.disconnect()
+                    ensureRunEpochCurrentOrCancel(runEpoch)
                     setStateForRunOrCancel(runEpoch, AutoModeState.Error(ERROR_VPN_PERMISSION))
                     clearRunJobIfOwned(thisRunJob)
                     return
@@ -3834,6 +3837,7 @@ enum class AttemptOutcome {
                     // cancelled context would abort it before the teardown ran,
                     // leaving the half-established attempt behind.
                     withContext(NonCancellable) { adapter.disconnect() }
+                    ensureRunEpochCurrentOrCancel(runEpoch)
                     // v1.0.31 (AUTOCONNECT-FIX, D-2 / OP-R4): a thrown exception
                     // is one (server, protocol) failing, so it advances to the
                     // NEXT PROTOCOL — the same transition as every other
@@ -4212,6 +4216,7 @@ enum class AttemptOutcome {
                     // The native-slot retry shares the remaining deadline of
                     // this protocol; it never receives a fresh timeout window.
                     val retryBudgetMs = remainingProtocolBudgetMs()
+                    ensureRunEpochCurrentOrCancel(runEpoch)
                     val retryOutcome = if (retryConnectCompleted && retryBudgetMs > 0L) {
                         adapter.awaitArmedOutcome(protocol, retryBudgetMs).also {
                             ensureRunEpochCurrentOrCancel(runEpoch)
