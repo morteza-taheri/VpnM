@@ -2809,6 +2809,43 @@ val sstp = AutoModeCandidate(
      * connection dispatched a second, competing `ACTION_CONNECT`.
      */
     @Test
+    fun stopSerializesWithButtonStartAdmission() = runBlocking {
+        val busyCheckEntered = java.util.concurrent.CountDownLatch(1)
+        val releaseBusyCheck = java.util.concurrent.CountDownLatch(1)
+        val stopReturned = java.util.concurrent.CountDownLatch(1)
+        val c = controller(
+            servers = listOf(server("s1")),
+            isTunnelBusy = {
+                busyCheckEntered.countDown()
+                check(releaseBusyCheck.await(2, java.util.concurrent.TimeUnit.SECONDS))
+                false
+            },
+        )
+
+        val buttonThread = Thread { c.onButtonPressed() }.apply { start() }
+        assertTrue("button must reach the tunnel admission check", busyCheckEntered.await(2, java.util.concurrent.TimeUnit.SECONDS))
+
+        val stopThread = Thread {
+            c.stop()
+            stopReturned.countDown()
+        }.apply { start() }
+
+        assertFalse(
+            "Stop must wait for the button's atomic admission transition",
+            stopReturned.await(100, java.util.concurrent.TimeUnit.MILLISECONDS),
+        )
+        releaseBusyCheck.countDown()
+        buttonThread.join(2_000)
+        stopThread.join(2_000)
+
+        assertFalse("button thread must finish", buttonThread.isAlive)
+        assertFalse("stop thread must finish", stopThread.isAlive)
+        assertTrue("Stop must complete after admission", stopReturned.count == 0L)
+        assertEquals(AutoModeState.Disconnected, c.state.value)
+        assertFalse("Stop must own the final state", c.isRunning)
+    }
+
+    @Test
     fun buttonRefusesToStartWhileAnotherTunnelIsActive() = runBlocking {
         val c = controller(
             servers = listOf(server("s1")),
