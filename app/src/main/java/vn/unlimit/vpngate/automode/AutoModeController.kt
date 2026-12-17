@@ -2856,7 +2856,18 @@ enum class AttemptOutcome {
         attemptToken: String?,
         attemptNetwork: NetworkType,
         attemptStartedAt: Long?,
+        expectedRunEpoch: Int,
     ) {
+        // Publication and Stop must have one ordering. The connect operation can
+        // complete concurrently with Stop; cancellation alone is not an ownership
+        // guarantee when a protocol stack returns from a non-cooperative callback.
+        // If Stop won, reject this late success. If publication wins, Stop waits
+        // for the lock and then tears down the just-published tunnel normally.
+        synchronized(transitionLock) {
+            if (sessionEpoch.get() != expectedRunEpoch) {
+                adapter.log("[AUTO] Ignoring late tunnel success from an ended run")
+                return
+            }
         // FIX-3: a verified tunnel proves this server does not wedge, so its record
         // is cleared. Without this, a server that wedged twice early in a session
         // could never be rehabilitated and the ledger would drift from "known bad"
@@ -2908,6 +2919,7 @@ enum class AttemptOutcome {
         // A verified handshake is provisional, not a behavioural success.
         // AutoModeEngine records CONNECTED only after the traffic monitor
         // qualifies sustained real bidirectional traffic for this tunnel.
+        }
     }
 
     /**
@@ -3285,6 +3297,7 @@ enum class AttemptOutcome {
                         attemptToken = fastToken,
                         attemptNetwork = runNetworkType,
                         attemptStartedAt = fastStartedAt,
+                        expectedRunEpoch = runEpoch,
                     )
                     return
                 }
@@ -4318,6 +4331,7 @@ enum class AttemptOutcome {
                     attemptToken = lastAttemptToken,
                     attemptNetwork = lastAttemptNetwork,
                     attemptStartedAt = lastAttemptStartedAt,
+                    expectedRunEpoch = runEpoch,
                 )
                 return
             }
