@@ -9,9 +9,9 @@ class ProxyConnectRequestTest {
         val request = buildProxyConnectRequest("proxy.example", 8080, null)
         try {
             assertEquals(
-                "CONNECT proxy.example:8080 HTTP/1.1\\r\\n" +
-                    "Host: proxy.example:8080\\r\\n" +
-                    "SSTPVERSION: 1.0\\r\\n\\r\\n",
+                "CONNECT proxy.example:8080 HTTP/1.1\r\n" +
+                    "Host: proxy.example:8080\r\n" +
+                    "SSTPVERSION: 1.0\r\n\r\n",
                 request.toString(Charsets.US_ASCII)
             )
         } finally {
@@ -26,10 +26,10 @@ class ProxyConnectRequestTest {
         try {
             encodedCredentials.fill(0)
             assertEquals(
-                "CONNECT proxy.example:443 HTTP/1.1\\r\\n" +
-                    "Host: proxy.example:443\\r\\n" +
-                    "SSTPVERSION: 1.0\\r\\n" +
-                    "Proxy-Authorization: Basic dXNlcjpwYXNz\\r\\n\\r\\n",
+                "CONNECT proxy.example:443 HTTP/1.1\r\n" +
+                    "Host: proxy.example:443\r\n" +
+                    "SSTPVERSION: 1.0\r\n" +
+                    "Proxy-Authorization: Basic dXNlcjpwYXNz\r\n\r\n",
                 request.toString(Charsets.US_ASCII)
             )
         } finally {
@@ -43,9 +43,9 @@ class ProxyConnectRequestTest {
         val request = buildProxyConnectRequest("proxy.example", 443, ByteArray(0))
         try {
             assertEquals(
-                "CONNECT proxy.example:443 HTTP/1.1\\r\\n" +
-                    "Host: proxy.example:443\\r\\n" +
-                    "SSTPVERSION: 1.0\\r\\n\\r\\n",
+                "CONNECT proxy.example:443 HTTP/1.1\r\n" +
+                    "Host: proxy.example:443\r\n" +
+                    "SSTPVERSION: 1.0\r\n\r\n",
                 request.toString(Charsets.US_ASCII)
             )
         } finally {
