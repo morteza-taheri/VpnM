@@ -2420,8 +2420,8 @@ enum class AttemptOutcome {
             runOrigin = ConnectionOrigin.AUTO_CONNECT
             start()
             return true
-            }
-}
+        }
+    }
 
     private fun onButtonPressedWithoutGuard() {
         synchronized(transitionLock) {
@@ -2490,8 +2490,8 @@ enum class AttemptOutcome {
                     disconnectNow()
                 }
             }
-            }
-}
+        }
+    }
 
     /**
      * R8 (OQ-1): clear the reconnect loop guard.
