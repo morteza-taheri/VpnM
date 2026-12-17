@@ -4389,7 +4389,7 @@ enum class AttemptOutcome {
         // all, because stop() cancels the run.
         resumeFromServerKey = null
         if (runOrigin == ConnectionOrigin.AUTO_RECONNECT && autoReconnectEnabled()) {
-            scheduleFreshCycle("Every compatible server failed", epoch)
+            scheduleFreshCycle("Every compatible server failed", runEpoch)
         } else {
             setState(AutoModeState.Error(ERROR_NO_SERVER))
         }
