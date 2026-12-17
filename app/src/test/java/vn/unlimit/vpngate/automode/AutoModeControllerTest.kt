@@ -4506,6 +4506,29 @@ val sstp = AutoModeCandidate(
     }
 
     @Test
+    fun staleFreshCycleSchedulerCannotReplaceTheCurrentRecoveryJob() = runBlocking {
+        val c = controller(servers = listOf(server("s1")), isNetworkAvailable = { false })
+
+        val staleEpoch = c.sessionEpochForTests()
+        c.stop()
+        val currentEpoch = c.sessionEpochForTests()
+
+        c.scheduleFreshCycleForTests(currentEpoch)
+        val currentRecovery = c.recoveryJobForTests()
+        assertTrue("the current session must publish a recovery Job", currentRecovery?.isActive == true)
+
+        // A delayed scheduler from the ended session must not cancel or replace
+        // the recovery Job already owned by the current session.
+        c.scheduleFreshCycleForTests(staleEpoch)
+
+        assertTrue(
+            "stale fresh-cycle scheduling must preserve current recovery ownership",
+            c.recoveryJobForTests() === currentRecovery && currentRecovery.isActive,
+        )
+        c.stop()
+    }
+
+    @Test
     fun aUserStopCancelsThePendingNetworkRetry() = runBlocking {
         var network = false
         val c = controller(servers = listOf(server("s1")), isNetworkAvailable = { network })
