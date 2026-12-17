@@ -905,6 +905,15 @@ enum class AttemptOutcome {
     val isRunning: Boolean
         get() = job?.isActive == true
 
+    /** Run ownership check; caller must hold transitionLock. */
+    private fun isRunEpochCurrentLocked(expectedRunEpoch: Int): Boolean =
+        sessionEpoch.get() == expectedRunEpoch
+
+    /** Deterministic test seam for a late success after Stop. */
+    @androidx.annotation.VisibleForTesting
+    internal fun runEpochCurrentForTests(expectedRunEpoch: Int): Boolean =
+        synchronized(transitionLock) { isRunEpochCurrentLocked(expectedRunEpoch) }
+
     /**
      * Validate the Connected snapshot captured by a user Skip before it waited
      * for transitionLock. Must be called while holding transitionLock.
@@ -2864,7 +2873,7 @@ enum class AttemptOutcome {
         // If Stop won, reject this late success. If publication wins, Stop waits
         // for the lock and then tears down the just-published tunnel normally.
         synchronized(transitionLock) {
-            if (sessionEpoch.get() != expectedRunEpoch) {
+            if (!isRunEpochCurrentLocked(expectedRunEpoch)) {
                 adapter.log("[AUTO] Ignoring late tunnel success from an ended run")
                 return
             }
