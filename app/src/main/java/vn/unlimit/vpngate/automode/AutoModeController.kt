@@ -909,6 +909,20 @@ enum class AttemptOutcome {
     private fun isRunEpochCurrentLocked(expectedRunEpoch: Int): Boolean =
         sessionEpoch.get() == expectedRunEpoch
 
+    /**
+     * Clear the run slot only when the completing coroutine still owns it.
+     * A cancelled run can unwind after Stop + a new Start; an unconditional
+     * `job = null` would erase the newer run's handle and break single-run admission.
+     */
+    private fun clearRunJobIfOwned(expectedJob: Job?) {
+        synchronized(transitionLock) {
+            if (expectedJob != null && job === expectedJob) job = null
+        }
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun clearRunJobIfOwnedForTests(expectedJob: Job?) = clearRunJobIfOwned(expectedJob)
+
     /** Deterministic test seam for a late success after Stop. */
     @androidx.annotation.VisibleForTesting
     internal fun runEpochCurrentForTests(expectedRunEpoch: Int): Boolean =
@@ -3054,6 +3068,7 @@ enum class AttemptOutcome {
         // stops while an attempt/teardown is unwinding, the old run must not
         // capture the new epoch and schedule a fresh connection.
         val runEpoch = sessionEpoch.get()
+        val thisRunJob = currentCoroutineContext()[Job]
         // v1.0.54 (§1.6.46) PART 1 / R-1: `skipInFlight` is NOT cleared here.
         // This coroutine is the replacement run a Connected-branch skip
         // published, and until its first `setState` the machine still reads
@@ -3069,7 +3084,7 @@ enum class AttemptOutcome {
         if (priorities.isEmpty()) {
             adapter.log("[AUTO] No protocol enabled by the user; refusing to start")
             setState(AutoModeState.Error(ERROR_NO_ENABLED_PROTOCOL))
-            job = null // terminal state: nothing is running
+            clearRunJobIfOwned(thisRunJob)
             return
         }
         // v1.0.42 (§1.6.35 / F2): stop before any attempt when the device has no
@@ -3080,7 +3095,7 @@ enum class AttemptOutcome {
         if (!isNetworkAvailable()) {
             adapter.log("[AUTO] No network available; stopping before any attempt")
             setState(AutoModeState.Error(ERROR_NO_NETWORK))
-            job = null
+            clearRunJobIfOwned(thisRunJob)
             scheduleNetworkRetry(runEpoch)
             return
         }
@@ -3513,7 +3528,7 @@ enum class AttemptOutcome {
             if (!isNetworkAvailable()) {
                 adapter.log("[AUTO] Network lost; stopping before the next attempt")
                 setState(AutoModeState.Error(ERROR_NO_NETWORK))
-                job = null
+                clearRunJobIfOwned(thisRunJob)
                 scheduleNetworkRetry(runEpoch)
                 return
             }
@@ -3746,7 +3761,7 @@ enum class AttemptOutcome {
                     }
                     adapter.disconnect()
                     setState(AutoModeState.Error(ERROR_VPN_PERMISSION))
-                    job = null
+                    clearRunJobIfOwned(thisRunJob)
                     return
                 } catch (e: CancellationException) {
                     // v1.0.52 (§1.6.44) TASK B.3(b): a cancelled connect is not a
@@ -4116,7 +4131,7 @@ enum class AttemptOutcome {
                         adapter.log("[AUTO] VPN permission missing; stopping Auto Mode")
                         adapter.disconnect()
                         setState(AutoModeState.Error(ERROR_VPN_PERMISSION))
-                        job = null
+                        clearRunJobIfOwned(thisRunJob)
                         return
                     } catch (e: CancellationException) {
                         // v1.0.52 (§1.6.44) TASK B.3(b): same rule as the first
@@ -4397,7 +4412,7 @@ enum class AttemptOutcome {
         } else {
             setState(AutoModeState.Error(ERROR_NO_SERVER))
         }
-        job = null // the run itself is over; a fresh cycle owns what comes next
+        clearRunJobIfOwned(thisRunJob)
     }
 
     @androidx.annotation.VisibleForTesting
