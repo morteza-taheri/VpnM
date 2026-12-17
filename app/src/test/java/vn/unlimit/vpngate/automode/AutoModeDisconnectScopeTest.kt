@@ -152,7 +152,7 @@ class AutoModeDisconnectScopeTest {
             assertEquals("function $nextFunction must delimit $functionName", true, end > start)
             val body = source.substring(start, end)
             val launch = body.indexOf(launchCall)
-            val publish = body.indexOf("GlobalVpnTracker.reportConnecting(\\"$protocol\\"")
+            val publish = body.indexOf("GlobalVpnTracker.reportConnecting(\"$protocol\"")
             assertEquals("service launch must precede CONNECTING publication for $protocol", true, launch >= 0 && publish > launch)
         }
 
@@ -169,7 +169,7 @@ class AutoModeDisconnectScopeTest {
         assertEquals(true, sstpStart >= 0 && sstpEnd > sstpStart)
         val sstp = source.substring(sstpStart, sstpEnd)
         val sstpLaunch = sstp.indexOf("startForegroundCompatible(intent, SstpVpnService::class.java)")
-        val sstpPublish = sstp.indexOf("GlobalVpnTracker.reportConnecting(\\"SSTP\\"")
+        val sstpPublish = sstp.indexOf("GlobalVpnTracker.reportConnecting(\"SSTP\"")
         assertEquals(true, sstpLaunch >= 0 && sstpPublish > sstpLaunch)
     }
 
