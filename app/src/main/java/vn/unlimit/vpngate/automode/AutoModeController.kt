@@ -4425,7 +4425,6 @@ enum class AttemptOutcome {
             val epoch = expectedEpoch
             if (
                 sessionEpoch.get() != epoch ||
-                isRunning ||
                 runOrigin != ConnectionOrigin.AUTO_RECONNECT
             ) {
                 adapter.log("[AUTO] Fresh-cycle scheduling rejected: session is no longer eligible")
@@ -4437,7 +4436,7 @@ enum class AttemptOutcome {
                 // transition lock. Stop may have won after publication but before
                 // this lazy coroutine was started.
                 val plan = synchronized(transitionLock) {
-                    if (sessionEpoch.get() != epoch || isRunning) {
+                    if (sessionEpoch.get() != epoch) {
                         adapter.log("[AUTO] Fresh-cycle restart cancelled by session transition")
                         return@launch
                     }
