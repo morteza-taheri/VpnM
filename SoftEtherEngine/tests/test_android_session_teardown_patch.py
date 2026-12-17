@@ -18,6 +18,18 @@ class SessionTeardownPatchTest(unittest.TestCase):
         fixture = """JNIEXPORT void JNICALL
 Java_org_softether_android_SeNative_nativeDisconnect(JNIEnv *env, jobject thiz, jlong handle)
 {
+\tVLAN_ANDROID *v = (VLAN_ANDROID *)handle;
+
+\tpthread_mutex_lock(&g_lock);
+
+\tif (v == NULL || v != g_v)
+\t{
+\t\tpthread_mutex_unlock(&g_lock);
+
+\t\treturn;
+\t}
+\tg_v = NULL;
+
 \t// Wake a pending DHCP wait in the pump thread before touching the session
 \tVLanAndroidAbortDhcp(v);
 
@@ -37,6 +49,8 @@ Java_org_softether_android_SeNative_nativeDisconnect(JNIEnv *env, jobject thiz, 
 \t}
 
 \tVLanAndroidFree(v);
+
+\tpthread_mutex_unlock(&g_lock);
 }"""
         patched = MODULE.patch_disconnect(fixture)
         stop = patched.index("StopSession(session)")
