@@ -4537,7 +4537,7 @@ val sstp = AutoModeCandidate(
 
         assertTrue(
             "a stale scheduler must not cancel or replace the current retry",
-            c.networkRetryJobForTests() === currentRetry && currentRetry.isActive,
+            c.networkRetryJobForTests() === currentRetry && currentRetry?.isActive == true,
         )
         c.stop()
     }
@@ -4564,7 +4564,7 @@ val sstp = AutoModeCandidate(
 
         assertTrue(
             "stale fresh-cycle scheduling must preserve current recovery ownership",
-            c.recoveryJobForTests() === currentRecovery && currentRecovery.isActive,
+            c.recoveryJobForTests() === currentRecovery && currentRecovery?.isActive == true,
         )
         c.stop()
     }
