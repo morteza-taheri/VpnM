@@ -5098,4 +5098,28 @@ val sstp = AutoModeCandidate(
         )
     }
 
+
+    @Test
+    fun reentrantStopFromStateCallbackInvalidatesThePublication() {
+        val c = controller(servers = emptyList())
+        val expectedEpoch = 0
+        c.onStateChange = { state ->
+            if (state is AutoModeState.Error) {
+                c.stop()
+            }
+        }
+
+        val published = c.setStateForRunForTests(
+            expectedEpoch,
+            AutoModeState.Error("callback stops the run"),
+        )
+
+        assertFalse("callback-triggered Stop must invalidate the publishing run", published)
+        assertEquals(
+            "the callback's Stop state must remain authoritative",
+            AutoModeState.Disconnected,
+            c.state.value,
+        )
+    }
+
 }
