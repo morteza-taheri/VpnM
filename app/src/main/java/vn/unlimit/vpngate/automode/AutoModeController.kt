@@ -906,6 +906,34 @@ enum class AttemptOutcome {
         get() = job?.isActive == true
 
     /**
+     * Validate the Connected snapshot captured by a user Skip before it waited
+     * for transitionLock. Must be called while holding transitionLock.
+     */
+    private fun isConnectedSkipSnapshotCurrentLocked(
+        connectedState: AutoModeState.Connected?,
+        observedSessionEpoch: Int,
+        observedTunnelGeneration: Long,
+    ): Boolean =
+        sessionEpoch.get() == observedSessionEpoch &&
+            connectedState != null &&
+            _state.value === connectedState &&
+            connectedTunnelGeneration.get() == observedTunnelGeneration
+
+    /** Deterministic test seam for a Skip snapshot invalidated by Stop/reconnect. */
+    @androidx.annotation.VisibleForTesting
+    internal fun connectedSkipSnapshotCurrentForTests(
+        connectedState: AutoModeState.Connected?,
+        observedSessionEpoch: Int,
+        observedTunnelGeneration: Long,
+    ): Boolean = synchronized(transitionLock) {
+        isConnectedSkipSnapshotCurrentLocked(
+            connectedState,
+            observedSessionEpoch,
+            observedTunnelGeneration,
+        )
+    }
+
+    /**
      * v1.0.52: [start]'s body, requiring [transitionLock] to be held.
      *
      * Extracted so the skip path can publish its continuation as the current
@@ -1147,10 +1175,11 @@ enum class AttemptOutcome {
                 // transition, not proof that it is still current. A stale Next
                 // press must not resurrect Auto Mode after Stop or target a
                 // replacement tunnel that connected in the meantime.
-                if (
-                    sessionEpoch.get() != observedSessionEpoch ||
-                    _state.value !== connectedState ||
-                    connectedTunnelGeneration.get() != observedTunnelGeneration
+                if (!isConnectedSkipSnapshotCurrentLocked(
+                        connectedState,
+                        observedSessionEpoch,
+                        observedTunnelGeneration,
+                    )
                 ) {
                     adapter.log("[AUTO] Ignoring stale connected-skip request; session or tunnel changed")
                     return
