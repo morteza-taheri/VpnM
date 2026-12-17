@@ -68,7 +68,7 @@ class AutoModeDisconnectScopeTest {
         assertEquals(
             "no caller may invoke the old unscoped zero-argument broadcast",
             false,
-            Regex("dispatchDisconnectIntents\\\\(\\\\s*\\\\)").containsMatchIn(source),
+            Regex("dispatchDisconnectIntents\\(\\s*\\)").containsMatchIn(source),
         )
     }
 
