@@ -516,59 +516,65 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
         }
         val emptyBuffer = ByteBuffer.allocate(0)
 
-        engine.beginHandshake()
+        try {
+            engine.beginHandshake()
 
-        while (true) {
-            yield()
+            while (true) {
+                yield()
 
-            // Compare enum names rather than referencing NEED_UNWRAP_AGAIN
-            // directly: that status was added after older Android releases,
-            // while this library still supports API 24.
-            when (engine.handshakeStatus.name) {
-                "NEED_WRAP" -> {
-                    val result = send(emptyBuffer)
-                    if (result.handshakeStatus == SSLEngineResult.HandshakeStatus.FINISHED) {
-                        break
+                // Compare enum names rather than referencing NEED_UNWRAP_AGAIN
+                // directly: that status was added after older Android releases,
+                // while this library still supports API 24.
+                when (engine.handshakeStatus.name) {
+                    "NEED_WRAP" -> {
+                        val result = send(emptyBuffer)
+                        if (result.handshakeStatus == SSLEngineResult.HandshakeStatus.FINISHED) {
+                            break
+                        }
                     }
-                }
 
-                "NEED_UNWRAP", "NEED_UNWRAP_AGAIN" -> {
-                    // NEED_UNWRAP_AGAIN asks the engine to consume already
-                    // buffered TLS bytes before another network read. receive()
-                    // first attempts unwrap and reads only on BUFFER_UNDERFLOW.
-                    val result = receive(tempBuffer) ?: continue
-                    if (result.handshakeStatus == SSLEngineResult.HandshakeStatus.FINISHED) {
-                        break
+                    "NEED_UNWRAP", "NEED_UNWRAP_AGAIN" -> {
+                        // NEED_UNWRAP_AGAIN asks the engine to consume already
+                        // buffered TLS bytes before another network read. receive()
+                        // first attempts unwrap and reads only on BUFFER_UNDERFLOW.
+                        val result = receive(tempBuffer) ?: continue
+                        if (result.handshakeStatus == SSLEngineResult.HandshakeStatus.FINISHED) {
+                            break
+                        }
                     }
-                }
 
-                // SSLEngine delegates certificate-path validation and other
-                // provider work through NEED_TASK. Ignoring this state makes
-                // otherwise valid TLS handshakes fail on providers/API levels
-                // that require delegated work (notably Android Conscrypt).
-                "NEED_TASK" -> {
-                    var task = engine.delegatedTask
-                    if (task == null) {
-                        throw javax.net.ssl.SSLException("TLS engine requested a delegated task but supplied none")
+                    // SSLEngine delegates certificate-path validation and other
+                    // provider work through NEED_TASK. Ignoring this state makes
+                    // otherwise valid TLS handshakes fail on providers/API levels
+                    // that require delegated work (notably Android Conscrypt).
+                    "NEED_TASK" -> {
+                        var task = engine.delegatedTask
+                        if (task == null) {
+                            throw javax.net.ssl.SSLException("TLS engine requested a delegated task but supplied none")
+                        }
+                        while (task != null) {
+                            task.run()
+                            task = engine.delegatedTask
+                        }
                     }
-                    while (task != null) {
-                        task.run()
-                        task = engine.delegatedTask
-                    }
-                }
 
-                else -> {
-                    throw javax.net.ssl.SSLException(
-                        "Unsupported TLS handshake state: " + engine.handshakeStatus.name
-                    )
+                    else -> {
+                        throw javax.net.ssl.SSLException(
+                            "Unsupported TLS handshake state: " + engine.handshakeStatus.name
+                        )
+                    }
                 }
             }
-        }
 
-        // The HTTP/SSTP layer must see any application bytes that arrived in
-        // the same TLS record as the handshake completion, before another
-        // network unwrap is attempted.
-        pendingApplicationData.store(tempBuffer)
+            // The HTTP/SSTP layer must see any application bytes that arrived in
+            // the same TLS record as the handshake completion, before another
+            // network unwrap is attempted. store() takes its own copy.
+            pendingApplicationData.store(tempBuffer)
+        } finally {
+            // The pending queue owns an independent copy; erase this temporary
+            // plaintext buffer on both success and every exceptional exit.
+            clearByteBufferContents(tempBuffer)
+        }
     }
 
     private suspend fun establishProxy(): Boolean {
@@ -643,6 +649,7 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
     private suspend fun establishHttp(): Boolean {
         setupPhase = "SSTP_HTTP_REQUEST"
         val buffer = ByteBuffer.allocate(getApplicationBufferSize())
+        try {
 
         val request = arrayOf(
             "SSTP_DUPLEX_POST /sra_{BA195980-CD49-458b-9E23-C84EE0ADCD75}/ HTTP/1.1",
@@ -697,6 +704,11 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
 
         socket!!.soTimeout = 1_000
         return true
+        } finally {
+            // HTTP parsing may leave decrypted SSTP payload bytes in this
+            // local buffer. pendingApplicationData owns a copy after store().
+            clearByteBufferContents(buffer)
+        }
     }
 
     private fun generateParsingCertLog(filename: String?, exception: CertificateException): String {
