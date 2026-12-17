@@ -60,6 +60,60 @@ class AutoModeDisconnectSnapshotTest {
     }
 
     @Test
+    fun staleSoftEtherTeardownCannotClearReplacementWithSameProtocol() {
+        val old = AutoModeDisconnectSnapshot(
+            AutoModeProtocol.SOFTETHER_TCP, "softether-old", null, null,
+        )
+        assertEquals(
+            false,
+            disconnectSnapshotStillOwnsCurrentAttempt(
+                old, AutoModeProtocol.SOFTETHER_TCP, "softether-new", null, null,
+            ),
+        )
+        assertEquals(
+            true,
+            disconnectSnapshotStillOwnsCurrentAttempt(
+                old, AutoModeProtocol.SOFTETHER_TCP, "softether-old", null, null,
+            ),
+        )
+    }
+
+    @Test
+    fun staleOpenVpnAndSstpTeardownsCannotClearSameProtocolReplacements() {
+        val oldOpenVpn = AutoModeDisconnectSnapshot(
+            AutoModeProtocol.OPENVPN_TCP, null, null, "openvpn-old",
+        )
+        assertEquals(
+            false,
+            disconnectSnapshotStillOwnsCurrentAttempt(
+                oldOpenVpn, AutoModeProtocol.OPENVPN_TCP, null, null, "openvpn-new",
+            ),
+        )
+        val oldSstp = AutoModeDisconnectSnapshot(
+            AutoModeProtocol.MS_SSTP, null, "sstp-old", null,
+        )
+        assertEquals(
+            false,
+            disconnectSnapshotStillOwnsCurrentAttempt(
+                oldSstp, AutoModeProtocol.MS_SSTP, null, "sstp-new", null,
+            ),
+        )
+    }
+
+    @Test
+    fun staleTeardownCannotClearDifferentProtocolAttempt() {
+        val old = AutoModeDisconnectSnapshot(
+            AutoModeProtocol.OPENVPN_UDP, null, null, "openvpn-old",
+        )
+        assertEquals(
+            false,
+            disconnectSnapshotStillOwnsCurrentAttempt(
+                old, AutoModeProtocol.MS_SSTP, null, "sstp-new", null,
+            ),
+        )
+    }
+
+    @Test
     fun teardownHelpersNeverReadMutableOwnerTokensAsDefaultArguments() {
         val sourceFile = java.io.File(
             "src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt",
