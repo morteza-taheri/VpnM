@@ -173,4 +173,39 @@ class AutoModeDisconnectScopeTest {
         assertEquals(true, sstpLaunch >= 0 && sstpPublish > sstpLaunch)
     }
 
+    @Test
+    fun externalSkipContinuationChecksCancellationAndJobOwnershipBeforePublishing() {
+        val sourceFile = java.io.File(
+            "src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt",
+        )
+        assertEquals(true, sourceFile.exists())
+        val source = sourceFile.readText()
+        val start = source.indexOf("private fun skipFromExternal(ip: String?, host: String?)")
+        val end = source.indexOf("\n    /**", start)
+        assertEquals("external skip implementation must exist", true, start >= 0 && end > start)
+        val body = source.substring(start, end)
+
+        assertEquals(
+            "the coroutine must be cancellable immediately after teardown returns",
+            true,
+            body.contains("currentCoroutineContext().ensureActive()"),
+        )
+        assertEquals(
+            "the continuation must be installed before it can execute",
+            true,
+            body.contains("scope.launch(start = CoroutineStart.LAZY)"),
+        )
+        assertEquals(
+            "candidate resolution must verify both skip flag and exact Job ownership",
+            true,
+            body.contains("skipInFlight && job === continuationJob"),
+        )
+        assertEquals(
+            "the no-candidate terminal state must be published under the same ownership lock",
+            true,
+            body.contains("setState(AutoModeState.Error(ERROR_NO_MORE_UNTRIED))") &&
+                body.contains("job = null"),
+        )
+    }
+
 }
