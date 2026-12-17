@@ -392,18 +392,21 @@ class AndroidConnectionAdapter(
         override fun requestRecoveryTeardown() {
             // This recovery hook exists specifically for an unresolved SoftEther native
             // operation. Never fan it out to the other VPN engines.
-            val expectedOwnerToken = softEtherSessionOwnerToken
+            val snapshot = synchronized(attemptIdentityLock) {
+                captureAutoModeDisconnectSnapshot(
+                    protocol = AutoModeProtocol.SOFTETHER_TCP,
+                    softEtherOwnerToken = softEtherSessionOwnerToken,
+                    sstpOwnerToken = null,
+                    openVpnOwnerToken = null,
+                )
+            } ?: return
             reportDisconnectingIfCurrentOwner(
                 AutoModeProtocol.SOFTETHER_TCP,
-                expectedSoftEtherOwnerToken = expectedOwnerToken,
+                expectedSoftEtherOwnerToken = snapshot.softEtherOwnerToken,
             )
             val teardownAttemptId = SoftEtherVpnService.nextTeardownAttemptId()
             android.os.Handler(android.os.Looper.getMainLooper()).post {
-                dispatchDisconnectIntents(
-                    AutoModeProtocol.SOFTETHER_TCP,
-                    teardownAttemptId,
-                    expectedOwnerToken,
-                )
+                dispatchDisconnectIntents(snapshot, teardownAttemptId)
             }
         }
 
