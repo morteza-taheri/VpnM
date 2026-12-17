@@ -2403,6 +2403,7 @@ enum class AttemptOutcome {
      * @return true when a run was actually started.
      */
     fun startOrRefuseIfNoServers(): Boolean {
+        synchronized(transitionLock) {
         if (_state.value !is AutoModeState.Disconnected && _state.value !is AutoModeState.Error) {
             // Already connecting or connected: the button means stop/disconnect.
             onButtonPressedWithoutGuard()
@@ -2419,9 +2420,11 @@ enum class AttemptOutcome {
         runOrigin = ConnectionOrigin.AUTO_CONNECT
         start()
         return true
-    }
+            }
+}
 
     private fun onButtonPressedWithoutGuard() {
+        synchronized(transitionLock) {
         when (_state.value) {
             is AutoModeState.Disconnected, is AutoModeState.Error -> {
                 // v1.0.31 (D-4): a tunnel that this run does not own — a manual
@@ -2487,7 +2490,8 @@ enum class AttemptOutcome {
                 disconnectNow()
             }
         }
-    }
+            }
+}
 
     /**
      * R8 (OQ-1): clear the reconnect loop guard.
