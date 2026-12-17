@@ -3795,28 +3795,38 @@ val sstp = AutoModeCandidate(
     }
 
     /**
-     * A Connected snapshot taken before transitionLock is not an ownership
-     * lease. Stop or a replacement tunnel can win before the skip enters the
-     * critical section; the stale request must be rejected there.
+     * Capture a real connected-session snapshot, stop Auto Mode, then replay
+     * the stale admission check. Stop must invalidate the epoch/state so this
+     * old Next request cannot revive the session.
      */
     @Test
-    fun connectedSkipRevalidatesItsSessionAndTunnelSnapshotUnderLock() {
-        val source = sourceOf("src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt")
-        val connectedBranch = source.substringAfter("if (isConnected) {")
-            .substringBefore("if (isError) {")
-        val lockAt = connectedBranch.indexOf("synchronized(transitionLock)")
-        val epochAt = connectedBranch.indexOf("sessionEpoch.get() != observedSessionEpoch")
-        val stateAt = connectedBranch.indexOf("_state.value !== connectedState")
-        val generationAt = connectedBranch.indexOf(
-            "connectedTunnelGeneration.get() != observedTunnelGeneration",
-        )
-        val coalesceAt = connectedBranch.indexOf("if (skipInFlight)")
+    fun connectedSkipSnapshotIsRejectedAfterStop() = runBlocking {
+        val c = controller(servers = listOf(server("s1"), server("s2")))
+        c.start()
+        val connected = c.awaitTerminal() as AutoModeState.Connected
+        val capturedEpoch = c.sessionEpochForTests()
+        val capturedGeneration = c.tunnelGenerationForTests()
 
-        assertTrue("Connected skip must enter transitionLock", lockAt >= 0)
-        assertTrue("session epoch must be revalidated under the lock", epochAt > lockAt)
-        assertTrue("the exact Connected state snapshot must be revalidated", stateAt > epochAt)
-        assertTrue("the exact tunnel generation must be revalidated", generationAt > stateAt)
-        assertTrue("stale-snapshot rejection must precede skip coalescing", coalesceAt > generationAt)
+        assertTrue(
+            "snapshot should be current before Stop",
+            c.connectedSkipSnapshotCurrentForTests(
+                connected,
+                capturedEpoch,
+                capturedGeneration,
+            ),
+        )
+
+        c.stop()
+
+        assertFalse(
+            "a Connected snapshot captured before Stop must not be admitted afterwards",
+            c.connectedSkipSnapshotCurrentForTests(
+                connected,
+                capturedEpoch,
+                capturedGeneration,
+            ),
+        )
+        assertTrue("Stop must advance the session epoch", c.sessionEpochForTests() > capturedEpoch)
     }
 
     /**
