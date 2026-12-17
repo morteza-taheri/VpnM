@@ -15,7 +15,8 @@ SPEC.loader.exec_module(MODULE)
 
 class SessionTeardownPatchTest(unittest.TestCase):
     def test_disconnect_joins_vlans_before_releasing_session_and_account(self):
-        fixture = """void disconnect(void)
+        fixture = """JNIEXPORT void JNICALL
+Java_org_softether_android_SeNative_nativeDisconnect(JNIEnv *env, jobject thiz, jlong handle)
 {
 \t// Wake a pending DHCP wait in the pump thread before touching the session
 \tVLanAndroidAbortDhcp(v);
