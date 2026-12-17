@@ -54,9 +54,9 @@ class AutoModeDisconnectScopeTest {
         assertEquals("adapter source must be readable from the app module test CWD", true, sourceFile.exists())
         val source = sourceFile.readText()
         val dispatchStart = source.indexOf(
-            "private fun dispatchDisconnectIntents(\\n            snapshot: AutoModeDisconnectSnapshot",
+            "private fun dispatchDisconnectIntents(\n            snapshot: AutoModeDisconnectSnapshot",
         )
-        val dispatchEnd = source.indexOf("\\n        /**", dispatchStart)
+        val dispatchEnd = source.indexOf("\n        /**", dispatchStart)
         assertEquals("immutable scoped dispatch implementation must exist", true, dispatchStart >= 0)
         assertEquals("dispatch body must end at its following KDoc", true, dispatchEnd > dispatchStart)
         val dispatch = source.substring(dispatchStart, dispatchEnd)
@@ -68,7 +68,7 @@ class AutoModeDisconnectScopeTest {
         assertEquals(
             "no caller may invoke the old unscoped zero-argument broadcast",
             false,
-            Regex("dispatchDisconnectIntents\\\\(\\\\s*\\\\)").containsMatchIn(source),
+            Regex("dispatchDisconnectIntents\\(\\s*\\)").containsMatchIn(source),
         )
     }
 
