@@ -99,8 +99,8 @@ class AutoModeDisconnectScopeTest {
         val end = source.indexOf("private var activeTunnelWait", start)
         assertEquals(true, start >= 0 && end > start)
         val skip = source.substring(start, end)
-        assertEquals(true, skip.contains("val protocol = currentProtocol"))
-        assertEquals(true, skip.contains("dispatchDisconnectIntents(protocol)"))
+        assertEquals(true, skip.contains("val snapshot = captureAutoModeDisconnectSnapshot("))
+        assertEquals(true, skip.contains("dispatchDisconnectIntents(snapshot)"))
         assertEquals(
             "skip must not clear ownership before controller.disconnect() awaits teardown",
             false,
