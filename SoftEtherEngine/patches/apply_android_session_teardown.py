@@ -112,7 +112,12 @@ def patch_disconnect(source: str) -> str:
     )
 
     start = source.index("JNIEXPORT jboolean JNICALL\nJava_org_softether_android_SeNative_nativeDisconnect")
-    end = source.index("\n}\n", start) + 3
+    end_marker = source.find("\n}", start)
+    if end_marker < 0:
+        raise RuntimeError("nativeDisconnect JNI function terminator not found")
+    end = end_marker + 2
+    if source[end:end + 1] == "\n":
+        end += 1
     function = source[start:end]
     function = replace_exactly_once(
         function,
