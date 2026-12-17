@@ -2404,92 +2404,92 @@ enum class AttemptOutcome {
      */
     fun startOrRefuseIfNoServers(): Boolean {
         synchronized(transitionLock) {
-        if (_state.value !is AutoModeState.Disconnected && _state.value !is AutoModeState.Error) {
-            // Already connecting or connected: the button means stop/disconnect.
-            onButtonPressedWithoutGuard()
-            return false
-        }
-        // Someone else is mid-connection (a manual connect, a service restart).
-        // Refuse rather than race it; the tunnel state is not ours to change.
-        if (isTunnelBusy()) {
-            adapter.log("[AUTO] start refused: a connection is already in progress")
-            return false
-        }
-        overrideServers = null
-        resetReconnectBudget()
-        runOrigin = ConnectionOrigin.AUTO_CONNECT
-        start()
-        return true
+            if (_state.value !is AutoModeState.Disconnected && _state.value !is AutoModeState.Error) {
+                // Already connecting or connected: the button means stop/disconnect.
+                onButtonPressedWithoutGuard()
+                return false
+            }
+            // Someone else is mid-connection (a manual connect, a service restart).
+            // Refuse rather than race it; the tunnel state is not ours to change.
+            if (isTunnelBusy()) {
+                adapter.log("[AUTO] start refused: a connection is already in progress")
+                return false
+            }
+            overrideServers = null
+            resetReconnectBudget()
+            runOrigin = ConnectionOrigin.AUTO_CONNECT
+            start()
+            return true
             }
 }
 
     private fun onButtonPressedWithoutGuard() {
         synchronized(transitionLock) {
-        when (_state.value) {
-            is AutoModeState.Disconnected, is AutoModeState.Error -> {
-                // v1.0.31 (D-4): a tunnel that this run does not own — a manual
-                // connection, or a manual connect that is still coming up — must
-                // not be raced. Before v1.0.31 this guard existed only in
-                // [startOrRefuseIfNoServers], which has no production caller, so
-                // the button dialled a second, competing tunnel while the first
-                // was live. Refusing is the fail-closed choice: the user can
-                // disconnect and press again. Spec §6.7 R2 / §6.8.
-                //
-                // v1.0.32 (AUTOCONNECT-FIX-2, BUG-A): this branch was already
-                // correct; the predicate it received was not. Production wired
-                // [isTunnelBusy] to `GlobalVpnTracker.isBusy`, which is
-                // CONNECTING||DISCONNECTING and therefore blind to CONNECTED —
-                // i.e. blind to a manual tunnel that had finished connecting,
-                // the exact hazard this guard exists for. Device evidence
-                // (DEVICE_VERIFY_AUTOCONNECT_FIX_REPORT.md §5) showed the run
-                // starting anyway and tearing the manual tunnel down. The
-                // engine now supplies `GlobalVpnTracker.isActiveOrBusy`.
-                // Note this guard covers ONLY the Disconnected/Error branch:
-                // the Connected branch below (OP-R6) is deliberately not gated.
-                if (isTunnelBusy()) {
-                    adapter.log("[AUTO] start refused: a tunnel is already active")
-                    return
+            when (_state.value) {
+                is AutoModeState.Disconnected, is AutoModeState.Error -> {
+                    // v1.0.31 (D-4): a tunnel that this run does not own — a manual
+                    // connection, or a manual connect that is still coming up — must
+                    // not be raced. Before v1.0.31 this guard existed only in
+                    // [startOrRefuseIfNoServers], which has no production caller, so
+                    // the button dialled a second, competing tunnel while the first
+                    // was live. Refusing is the fail-closed choice: the user can
+                    // disconnect and press again. Spec §6.7 R2 / §6.8.
+                    //
+                    // v1.0.32 (AUTOCONNECT-FIX-2, BUG-A): this branch was already
+                    // correct; the predicate it received was not. Production wired
+                    // [isTunnelBusy] to `GlobalVpnTracker.isBusy`, which is
+                    // CONNECTING||DISCONNECTING and therefore blind to CONNECTED —
+                    // i.e. blind to a manual tunnel that had finished connecting,
+                    // the exact hazard this guard exists for. Device evidence
+                    // (DEVICE_VERIFY_AUTOCONNECT_FIX_REPORT.md §5) showed the run
+                    // starting anyway and tearing the manual tunnel down. The
+                    // engine now supplies `GlobalVpnTracker.isActiveOrBusy`.
+                    // Note this guard covers ONLY the Disconnected/Error branch:
+                    // the Connected branch below (OP-R6) is deliberately not gated.
+                    if (isTunnelBusy()) {
+                        adapter.log("[AUTO] start refused: a tunnel is already active")
+                        return
+                    }
+                    overrideServers = null
+                    // A fresh start always begins at the top of the list.
+                    resumeFromServerKey = null
+                    resetReconnectBudget()
+                    runOrigin = ConnectionOrigin.AUTO_CONNECT
+                    start()
                 }
-                overrideServers = null
-                // A fresh start always begins at the top of the list.
-                resumeFromServerKey = null
-                resetReconnectBudget()
-                runOrigin = ConnectionOrigin.AUTO_CONNECT
-                start()
-            }
-            is AutoModeState.Connecting -> stop()
-            is AutoModeState.Connected -> {
-                // BLOCK v1.0.75 FIX (operator report 2026-10-27): the GREEN hero
-                // button means "disconnect", permanently — it must never start a
-                // new run. Before this fix the Connected branch moved on to the
-                // next candidate, so the user pressed the button, the tunnel
-                // dropped and immediately came back up — which is not a
-                // disconnect at all.
-                //
-                // "Move on" now lives ONLY on the dedicated "Try next server"
-                // button ([skipToNextServer]) — a different user intent that
-                // keeps the D-1/D-2 semantics.
-                //
-                // [stop] tears the tunnel down, ends ownership (R8: a deliberate
-                // user disconnect is never Auto-Reconnected) and publishes
-                // Disconnected. A press landing while a Next-Server skip is being
-                // prepared also stops — it cancels the pending continuation,
-                // which is exactly what "disconnect" means there (R-1).
-                if (skipInFlight) {
-                    adapter.log("[AUTO] Skip in flight; button press treated as stop")
+                is AutoModeState.Connecting -> stop()
+                is AutoModeState.Connected -> {
+                    // BLOCK v1.0.75 FIX (operator report 2026-10-27): the GREEN hero
+                    // button means "disconnect", permanently — it must never start a
+                    // new run. Before this fix the Connected branch moved on to the
+                    // next candidate, so the user pressed the button, the tunnel
+                    // dropped and immediately came back up — which is not a
+                    // disconnect at all.
+                    //
+                    // "Move on" now lives ONLY on the dedicated "Try next server"
+                    // button ([skipToNextServer]) — a different user intent that
+                    // keeps the D-1/D-2 semantics.
+                    //
+                    // [stop] tears the tunnel down, ends ownership (R8: a deliberate
+                    // user disconnect is never Auto-Reconnected) and publishes
+                    // Disconnected. A press landing while a Next-Server skip is being
+                    // prepared also stops — it cancels the pending continuation,
+                    // which is exactly what "disconnect" means there (R-1).
+                    if (skipInFlight) {
+                        adapter.log("[AUTO] Skip in flight; button press treated as stop")
+                    }
+                    adapter.log("[AUTO] Disconnect requested from the connected state")
+                    // [disconnectNow], NOT [stop]: a successful run has already
+                    // finished, so `isRunning` is false and [stop] returns after
+                    // publishing Disconnected WITHOUT tearing the tunnel down —
+                    // device evidence 2026-10-27: the state read Disconnected while
+                    // tun0 stayed up. [disconnectNow] always issues the teardown,
+                    // ends ownership (R8: no Auto-Reconnect for a deliberate
+                    // disconnect), clears the session tried-set and publishes
+                    // Disconnected.
+                    disconnectNow()
                 }
-                adapter.log("[AUTO] Disconnect requested from the connected state")
-                // [disconnectNow], NOT [stop]: a successful run has already
-                // finished, so `isRunning` is false and [stop] returns after
-                // publishing Disconnected WITHOUT tearing the tunnel down —
-                // device evidence 2026-10-27: the state read Disconnected while
-                // tun0 stayed up. [disconnectNow] always issues the teardown,
-                // ends ownership (R8: no Auto-Reconnect for a deliberate
-                // disconnect), clears the session tried-set and publishes
-                // Disconnected.
-                disconnectNow()
             }
-        }
             }
 }
 
