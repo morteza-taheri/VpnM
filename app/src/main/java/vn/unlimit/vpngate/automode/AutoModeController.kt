@@ -942,6 +942,16 @@ enum class AttemptOutcome {
         }
     }
 
+    /** Reject a late return from a suspend provider before it mutates session-owned state. */
+    private fun ensureRunEpochCurrentOrCancel(expectedRunEpoch: Int) {
+        val current = synchronized(transitionLock) {
+            isRunEpochCurrentLocked(expectedRunEpoch)
+        }
+        if (!current) {
+            throw CancellationException("Auto Mode run no longer owns the session")
+        }
+    }
+
     /**
      * Clear the run slot only when the completing coroutine still owns it.
      * A cancelled run can unwind after Stop + a new Start; an unconditional
@@ -3145,11 +3155,15 @@ enum class AttemptOutcome {
         }
         adapter.log("[AUTO] Connection budget = ${attemptTimeoutMs() / 1000} seconds per protocol")
 
-        val requested = overrideServers ?: serverProvider()
+        val runOverrideServers = overrideServers
+        val requested = runOverrideServers ?: serverProvider()
+        // A provider may be non-cooperative and return after Stop + Start.
+        // Do not consume the override slot or continue with a stale catalogue.
+        ensureRunEpochCurrentOrCancel(runEpoch)
         // BLOCK v1.0.75 (C3): a Next/continuation run (overrideServers set) must
         // NOT take the fast path — the user asked for a specific place in the
         // list, not for the best-known-good server again.
-        val wasOverride = overrideServers != null
+        val wasOverride = runOverrideServers != null
         overrideServers = null
 
         // v1.0.87 — unstable-server quarantine.
@@ -3178,7 +3192,9 @@ enum class AttemptOutcome {
         } else {
             val skipped = requested.size - requestedUsable.size
             val fallback = if (wasOverride) {
-                serverProvider().filterNot { isCandidateQuarantined(it, priorities) }
+                val fallbackServers = serverProvider()
+                ensureRunEpochCurrentOrCancel(runEpoch)
+                fallbackServers.filterNot { isCandidateQuarantined(it, priorities) }
             } else {
                 requestedUsable
             }
@@ -3262,9 +3278,12 @@ enum class AttemptOutcome {
         )
         val runNetworkType = runNetworkSnapshot.networkType
         val history = loadHistory()
+        ensureRunEpochCurrentOrCancel(runEpoch)
         val runWifiSsid = runNetworkSnapshot.wifiSsid
         val exactWifiHistory = if (runNetworkType == NetworkType.WIFI) loadWifiSsidHistory(runWifiSsid) else emptyMap()
+        ensureRunEpochCurrentOrCancel(runEpoch)
         val throughputHistory = loadThroughputHistory(runNetworkType)
+        ensureRunEpochCurrentOrCancel(runEpoch)
         val throughputRanked = all.withMeasuredThroughput(
             priorities = priorities,
             history = history,
