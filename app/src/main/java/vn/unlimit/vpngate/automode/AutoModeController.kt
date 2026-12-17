@@ -10,6 +10,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -1326,19 +1327,33 @@ enum class AttemptOutcome {
             clearOwnedTunnelLossHandler()
             stopLivenessProbe()
             job?.cancel()
-            job = scope.launch {
+            // LAZY ensures the child is installed as the current owner before it
+            // can run (including with an unconfined / immediate test dispatcher).
+            val continuation = scope.launch(start = CoroutineStart.LAZY) {
+                val continuationJob = currentCoroutineContext()[Job]
                 adapter.disconnect()
-                // BLOCK v1.0.75 (D-2): the manual tunnel the user just left is
-                // the FIRST entry of the session's tried set. Next picks the
-                // FIRST candidate of the run ordering that is untried and
-                // supports an enabled protocol — best-first, not
-                // position-after-manual — and never wraps silently. When the
-                // stack did not report the server's host/ip the identity is
-                // unknown; seeding it is then a no-op against real candidates
-                // and the pick starts at the top, which is the honest fallback.
-                if (currentKey != serverKey(null, null)) {
-                    sessionTriedKeys.clear()
-                    sessionTriedKeys.add(currentKey)
+                // A disconnect implementation may complete after cancellation has
+                // raced with its final dispatch. Never let that stale continuation
+                // seed session state or overwrite a newer run.
+                currentCoroutineContext().ensureActive()
+                val ownsSkip = synchronized(transitionLock) {
+                    skipInFlight && job === continuationJob && continuationJob?.isActive == true
+                }
+                if (!ownsSkip) {
+                    adapter.log("[AUTO] External skip superseded before candidate resolution")
+                    return@launch
+                }
+                // The manual tunnel the user just left is the FIRST entry of the
+                // session's tried set. Seed it only while this continuation owns
+                // the skip; stop() clears this set under the same lock.
+                synchronized(transitionLock) {
+                    if (!skipInFlight || job !== continuationJob || continuationJob?.isActive != true) {
+                        return@launch
+                    }
+                    if (currentKey != serverKey(null, null)) {
+                        sessionTriedKeys.clear()
+                        sessionTriedKeys.add(currentKey)
+                    }
                 }
                 val priorities = protocolPriorityProvider()
                 val history = loadHistory()
@@ -1349,17 +1364,23 @@ enum class AttemptOutcome {
                     .withMeasuredThroughput(priorities, history, throughputHistory)
                     .withActiveRtt(priorities)
                     .sortedForAutoConnect(history, networkType, wifiSsidHistory = exactWifiHistory)
+                currentCoroutineContext().ensureActive()
                 var untried = all.filter {
                     serverKey(it) !in sessionTriedKeys &&
                         usableProtocols(it, priorities).isNotEmpty()
                 }
-                // BLOCK v1.0.85: same new-cycle rule for the external-tunnel
-                // branch so Next is never a dead end there either.
+                // If every candidate was tried, begin a new cycle but continue to
+                // exclude the manual tunnel the user explicitly skipped.
                 if (untried.isEmpty()) {
-                    sessionTriedKeys.clear()
-                    if (currentKey != serverKey(null, null)) sessionTriedKeys.add(currentKey)
-                    sessionAttempts = 0
-                    sessionTotal = all.size
+                    synchronized(transitionLock) {
+                        if (!skipInFlight || job !== continuationJob || continuationJob?.isActive != true) {
+                            return@launch
+                        }
+                        sessionTriedKeys.clear()
+                        if (currentKey != serverKey(null, null)) sessionTriedKeys.add(currentKey)
+                        sessionAttempts = 0
+                        sessionTotal = all.size
+                    }
                     untried = all.filter {
                         serverKey(it) !in sessionTriedKeys &&
                             usableProtocols(it, priorities).isNotEmpty()
@@ -1370,26 +1391,38 @@ enum class AttemptOutcome {
                     .dropWhile { it !== untried.firstOrNull() }
                     .filter { serverKey(it) !in sessionTriedKeys }
                 if (untried.isEmpty() || remaining.isEmpty()) {
-                    adapter.log("[AUTO] No more untried servers in this session")
-                    setState(AutoModeState.Error(ERROR_NO_MORE_UNTRIED))
-                    synchronized(transitionLock) { job = null }
+                    val published = synchronized(transitionLock) {
+                        if (!skipInFlight || job !== continuationJob || continuationJob?.isActive != true) {
+                            false
+                        } else {
+                            adapter.log("[AUTO] No more untried servers in this session")
+                            setState(AutoModeState.Error(ERROR_NO_MORE_UNTRIED))
+                            job = null
+                            true
+                        }
+                    }
+                    if (!published) {
+                        adapter.log("[AUTO] Empty skip result superseded; preserving newer state")
+                    }
                 } else {
                     synchronized(transitionLock) {
-                        if (!skipInFlight) {
+                        if (!skipInFlight || job !== continuationJob || continuationJob?.isActive != true) {
                             adapter.log("[AUTO] Skip superseded by stop; not relaunching")
-                            job = null
                         } else {
                             overrideServers = remaining
-                            // BLOCK v1.0.75 (D-3): pressing Next on a MANUAL tunnel
-                            // hands control to a user-driven Auto Mode run.
+                            // Next on a manual tunnel hands control to Auto Connect.
                             runOrigin = ConnectionOrigin.AUTO_CONNECT
                             // Keep skipInFlight true until runAutoMode publishes a
                             // non-Connected state (setState owns the clear).
-                            job = scope.launch { runAutoMode() }
+                            val nextRun = scope.launch(start = CoroutineStart.LAZY) { runAutoMode() }
+                            job = nextRun
+                            nextRun.start()
                         }
                     }
                 }
             }
+            job = continuation
+            continuation.start()
         }
     }
 
