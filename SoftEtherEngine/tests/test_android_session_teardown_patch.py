@@ -47,6 +47,50 @@ class SessionTeardownPatchTest(unittest.TestCase):
         self.assertLess(release, account_free)
         self.assertIn("SESSION *session = v->Session", patched)
 
+    def test_disconnect_jni_boolean_matches_kotlin_and_reports_join_completion(self):
+        fixture = """JNIEXPORT void JNICALL
+Java_org_softether_android_SeNative_nativeDisconnect(JNIEnv *env, jobject thiz, jlong handle)
+{
+\tVLAN_ANDROID *v = (VLAN_ANDROID *)handle;
+
+\tpthread_mutex_lock(&g_lock);
+
+\tif (v == NULL || v != g_v)
+\t{
+\t\tpthread_mutex_unlock(&g_lock);
+
+\t\treturn;
+\t}
+\tg_v = NULL;
+
+\t// Wake a pending DHCP wait in the pump thread before touching the session
+\tVLanAndroidAbortDhcp(v);
+
+\tif (v->Session != NULL)
+\t{
+\t\tStopSession(v->Session);
+\t\tReleaseSession(v->Session);
+\t\tv->Session = NULL;
+\t}
+
+\t// Safe after ReleaseSession joined the session thread (the session reads
+\t// its Account copy members until termination)
+\tif (v->Account != NULL)
+\t{
+\t\tCiFreeAccount((ACCOUNT *)v->Account);
+\t\tv->Account = NULL;
+\t}
+
+\tVLanAndroidFree(v);
+
+\tpthread_mutex_unlock(&g_lock);
+}"""
+        patched = MODULE.patch_disconnect(fixture)
+        self.assertIn("JNIEXPORT jboolean JNICALL", patched)
+        self.assertNotIn("JNIEXPORT void JNICALL", patched)
+        self.assertEqual(patched.count("return JNI_TRUE;"), 2)
+        self.assertIn("nativeDisconnect(JNIEnv *env, jobject thiz, jlong handle)", patched)
+
     def test_partial_start_failure_joins_vlans_before_releasing_session(self):
         fixture = """void connect(void)
 {
