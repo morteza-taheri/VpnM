@@ -1026,10 +1026,17 @@ class AndroidConnectionAdapter(
     fun skipCurrent() {
         armedTunnel?.complete(false)
         activeTunnelWait?.complete(false)
-        val protocol = currentProtocol
-        if (protocol != null) {
+        // Freeze protocol and all owner tokens before posting. Reading token fields inside
+        // the Runnable could retarget this delayed skip to a later connection attempt.
+        val snapshot = captureAutoModeDisconnectSnapshot(
+            protocol = currentProtocol,
+            softEtherOwnerToken = softEtherSessionOwnerToken,
+            sstpOwnerToken = sstpSessionOwnerToken,
+            openVpnOwnerToken = openVpnSessionOwnerToken,
+        )
+        if (snapshot != null) {
             android.os.Handler(android.os.Looper.getMainLooper()).post {
-                dispatchDisconnectIntents(protocol)
+                dispatchDisconnectIntents(snapshot)
             }
         }
         // Keep the owner until disconnect() has awaited the correlated SoftEther
