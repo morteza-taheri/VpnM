@@ -414,9 +414,9 @@ class AndroidConnectionAdapter(
 
         private fun reportDisconnectingIfCurrentOwner(
             protocol: AutoModeProtocol,
-            expectedSoftEtherOwnerToken: String? = softEtherSessionOwnerToken,
-            expectedSstpOwnerToken: String? = sstpSessionOwnerToken,
-            expectedOpenVpnOwnerToken: String? = openVpnSessionOwnerToken,
+            expectedSoftEtherOwnerToken: String? = null,
+            expectedSstpOwnerToken: String? = null,
+            expectedOpenVpnOwnerToken: String? = null,
         ) {
             val targets = disconnectTargetsFor(protocol)
             if (targets.any {
