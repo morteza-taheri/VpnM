@@ -54,9 +54,9 @@ class AutoModeDisconnectScopeTest {
         assertEquals("adapter source must be readable from the app module test CWD", true, sourceFile.exists())
         val source = sourceFile.readText()
         val dispatchStart = source.indexOf(
-            "private fun dispatchDisconnectIntents(\\n            snapshot: AutoModeDisconnectSnapshot",
+            "private fun dispatchDisconnectIntents(\n            snapshot: AutoModeDisconnectSnapshot",
         )
-        val dispatchEnd = source.indexOf("\\n        /**", dispatchStart)
+        val dispatchEnd = source.indexOf("\n        /**", dispatchStart)
         assertEquals("immutable scoped dispatch implementation must exist", true, dispatchStart >= 0)
         assertEquals("dispatch body must end at its following KDoc", true, dispatchEnd > dispatchStart)
         val dispatch = source.substring(dispatchStart, dispatchEnd)
@@ -97,7 +97,7 @@ class AutoModeDisconnectScopeTest {
         val source = sourceFile.readText()
         // Anchor to the declaration, not a KDoc reference such as [skipCurrent()].
         val start = source.indexOf("    fun skipCurrent() {")
-        val end = source.indexOf("\\n    @Volatile\\n    private var activeTunnelWait", start)
+        val end = source.indexOf("\n    @Volatile\n    private var activeTunnelWait", start)
         assertEquals(true, start >= 0 && end > start)
         val skip = source.substring(start, end)
         assertEquals(true, skip.contains("val snapshot = synchronized(attemptIdentityLock)"))
