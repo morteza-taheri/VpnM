@@ -89,6 +89,24 @@ class AutoModeDisconnectScopeTest {
     }
 
     @Test
+    fun explicitDisconnectStartsAdapterTeardownUndispatchedBeforeReturning() {
+        val sourceFile = java.io.File(
+            "src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt",
+        )
+        assertEquals(true, sourceFile.exists())
+        val source = sourceFile.readText()
+        val start = source.indexOf("fun disconnectNow()")
+        val end = source.indexOf("\n    /**", start)
+        assertEquals(true, start >= 0 && end > start)
+        val disconnect = source.substring(start, end)
+        assertEquals(
+            "the old attempt identity must be captured before a new run can be scheduled",
+            true,
+            disconnect.contains("scope.launch(start = CoroutineStart.UNDISPATCHED) { adapter.disconnect() }"),
+        )
+    }
+
+    @Test
     fun skipKeepsAttemptOwnerUntilSuspendingTeardownCanConfirmRelease() {
         val sourceFile = java.io.File(
             "src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt",
