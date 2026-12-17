@@ -928,6 +928,13 @@ enum class AttemptOutcome {
     internal fun setStateForRunForTests(expectedRunEpoch: Int, state: AutoModeState): Boolean =
         setStateForRun(expectedRunEpoch, state)
 
+    /** Abort the stale run immediately instead of letting it continue after a rejected publication. */
+    private fun setStateForRunOrCancel(expectedRunEpoch: Int, state: AutoModeState) {
+        if (!setStateForRun(expectedRunEpoch, state)) {
+            throw CancellationException("Auto Mode run no longer owns the session")
+        }
+    }
+
     /**
      * Clear the run slot only when the completing coroutine still owns it.
      * A cancelled run can unwind after Stop + a new Start; an unconditional
@@ -3102,7 +3109,7 @@ enum class AttemptOutcome {
         adapter.log("[AUTO] Started")
         if (priorities.isEmpty()) {
             adapter.log("[AUTO] No protocol enabled by the user; refusing to start")
-            setStateForRun(runEpoch, AutoModeState.Error(ERROR_NO_ENABLED_PROTOCOL))
+            setStateForRunOrCancel(runEpoch, AutoModeState.Error(ERROR_NO_ENABLED_PROTOCOL))
             clearRunJobIfOwned(thisRunJob)
             return
         }
@@ -3113,7 +3120,7 @@ enum class AttemptOutcome {
         // it was handed. §6.8.4 terminal #8.
         if (!isNetworkAvailable()) {
             adapter.log("[AUTO] No network available; stopping before any attempt")
-            setStateForRun(runEpoch, AutoModeState.Error(ERROR_NO_NETWORK))
+            setStateForRunOrCancel(runEpoch, AutoModeState.Error(ERROR_NO_NETWORK))
             clearRunJobIfOwned(thisRunJob)
             scheduleNetworkRetry(runEpoch)
             return
@@ -3215,7 +3222,7 @@ enum class AttemptOutcome {
         pendingReconnectServer = null
         if (wasReconnect && isConnectingToAnotherServer(reconnectTarget)) {
             adapter.log("[AUTO] Another server is connecting; aborting Auto-Reconnect run")
-            setStateForRun(runEpoch, AutoModeState.Disconnected)
+            setStateForRunOrCancel(runEpoch, AutoModeState.Disconnected)
             return
         }
         // VpnM Phase 1.5: refuse an empty list up-front. Without this the run
@@ -3223,7 +3230,7 @@ enum class AttemptOutcome {
         // to retry a connection that can never start.
         if (all.isEmpty()) {
             adapter.log("[AUTO] Server list is empty; refusing to start")
-            setStateForRun(runEpoch, AutoModeState.Error(emptyServerListMessage()))
+            setStateForRunOrCancel(runEpoch, AutoModeState.Error(emptyServerListMessage()))
             return
         }
         // Server ordering is independent of protocol ordering (quality DESC).
@@ -3280,7 +3287,7 @@ enum class AttemptOutcome {
                     networkType = { safeNetworkType() },
                     wifiSsid = wifiSsidProvider,
                 )
-                setStateForRun(runEpoch, 
+                setStateForRunOrCancel(runEpoch, 
                     AutoModeState.Connecting(
                         hostname = fastServer.hostname,
                         ip = fastServer.ip,
@@ -3452,7 +3459,7 @@ enum class AttemptOutcome {
 
         if (servers.isEmpty()) {
             adapter.log("[AUTO] No compatible server found")
-            setStateForRun(runEpoch, AutoModeState.Error(ERROR_NO_SERVER))
+            setStateForRunOrCancel(runEpoch, AutoModeState.Error(ERROR_NO_SERVER))
             return
         }
 
@@ -3546,7 +3553,7 @@ enum class AttemptOutcome {
             // WedgeTracker strike for a failure the server did not cause.
             if (!isNetworkAvailable()) {
                 adapter.log("[AUTO] Network lost; stopping before the next attempt")
-                setStateForRun(runEpoch, AutoModeState.Error(ERROR_NO_NETWORK))
+                setStateForRunOrCancel(runEpoch, AutoModeState.Error(ERROR_NO_NETWORK))
                 clearRunJobIfOwned(thisRunJob)
                 scheduleNetworkRetry(runEpoch)
                 return
@@ -3710,7 +3717,7 @@ enum class AttemptOutcome {
                 lastAttemptNetwork = attemptNetwork
                 lastAttemptWifiSsid = attemptWifiSsid
 
-                setStateForRun(runEpoch, 
+                setStateForRunOrCancel(runEpoch, 
                     AutoModeState.Connecting(
                         hostname = server.hostname,
                         ip = server.ip,
@@ -3779,7 +3786,7 @@ enum class AttemptOutcome {
                         )
                     }
                     adapter.disconnect()
-                    setStateForRun(runEpoch, AutoModeState.Error(ERROR_VPN_PERMISSION))
+                    setStateForRunOrCancel(runEpoch, AutoModeState.Error(ERROR_VPN_PERMISSION))
                     clearRunJobIfOwned(thisRunJob)
                     return
                 } catch (e: CancellationException) {
@@ -4149,7 +4156,7 @@ enum class AttemptOutcome {
                     } catch (e: VpnPermissionMissingException) {
                         adapter.log("[AUTO] VPN permission missing; stopping Auto Mode")
                         adapter.disconnect()
-                        setStateForRun(runEpoch, AutoModeState.Error(ERROR_VPN_PERMISSION))
+                        setStateForRunOrCancel(runEpoch, AutoModeState.Error(ERROR_VPN_PERMISSION))
                         clearRunJobIfOwned(thisRunJob)
                         return
                     } catch (e: CancellationException) {
@@ -4429,7 +4436,7 @@ enum class AttemptOutcome {
         if (runOrigin == ConnectionOrigin.AUTO_RECONNECT && autoReconnectEnabled()) {
             scheduleFreshCycle("Every compatible server failed", runEpoch)
         } else {
-            setStateForRun(runEpoch, AutoModeState.Error(ERROR_NO_SERVER))
+            setStateForRunOrCancel(runEpoch, AutoModeState.Error(ERROR_NO_SERVER))
         }
         clearRunJobIfOwned(thisRunJob)
     }
