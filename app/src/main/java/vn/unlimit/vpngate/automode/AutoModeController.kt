@@ -11,6 +11,7 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
@@ -1322,19 +1323,13 @@ enum class AttemptOutcome {
                 return
             }
             skipInFlight = true
-            // No connectedWatcher was armed (we never owned this tunnel) and no
-            // connectedCandidate exists; just make sure no stale OS callback fires.
             clearOwnedTunnelLossHandler()
             stopLivenessProbe()
             job?.cancel()
-            // LAZY ensures the child is installed as the current owner before it
-            // can run (including with an unconfined / immediate test dispatcher).
+            // Install the continuation before it can run, even with an immediate dispatcher.
             val continuation = scope.launch(start = CoroutineStart.LAZY) {
                 val continuationJob = currentCoroutineContext()[Job]
                 adapter.disconnect()
-                // A disconnect implementation may complete after cancellation has
-                // raced with its final dispatch. Never let that stale continuation
-                // seed session state or overwrite a newer run.
                 currentCoroutineContext().ensureActive()
                 val ownsSkip = synchronized(transitionLock) {
                     skipInFlight && job === continuationJob && continuationJob?.isActive == true
@@ -1343,9 +1338,6 @@ enum class AttemptOutcome {
                     adapter.log("[AUTO] External skip superseded before candidate resolution")
                     return@launch
                 }
-                // The manual tunnel the user just left is the FIRST entry of the
-                // session's tried set. Seed it only while this continuation owns
-                // the skip; stop() clears this set under the same lock.
                 synchronized(transitionLock) {
                     if (!skipInFlight || job !== continuationJob || continuationJob?.isActive != true) {
                         return@launch
@@ -1365,14 +1357,17 @@ enum class AttemptOutcome {
                     .withActiveRtt(priorities)
                     .sortedForAutoConnect(history, networkType, wifiSsidHistory = exactWifiHistory)
                 currentCoroutineContext().ensureActive()
-                var untried = all.filter {
-                    serverKey(it) !in sessionTriedKeys &&
-                        usableProtocols(it, priorities).isNotEmpty()
+                var triedKeys = synchronized(transitionLock) {
+                    if (!skipInFlight || job !== continuationJob || continuationJob?.isActive != true) {
+                        return@launch
+                    }
+                    sessionTriedKeys.toSet()
                 }
-                // If every candidate was tried, begin a new cycle but continue to
-                // exclude the manual tunnel the user explicitly skipped.
+                var untried = all.filter {
+                    serverKey(it) !in triedKeys && usableProtocols(it, priorities).isNotEmpty()
+                }
                 if (untried.isEmpty()) {
-                    synchronized(transitionLock) {
+                    triedKeys = synchronized(transitionLock) {
                         if (!skipInFlight || job !== continuationJob || continuationJob?.isActive != true) {
                             return@launch
                         }
@@ -1380,16 +1375,16 @@ enum class AttemptOutcome {
                         if (currentKey != serverKey(null, null)) sessionTriedKeys.add(currentKey)
                         sessionAttempts = 0
                         sessionTotal = all.size
+                        sessionTriedKeys.toSet()
                     }
                     untried = all.filter {
-                        serverKey(it) !in sessionTriedKeys &&
-                            usableProtocols(it, priorities).isNotEmpty()
+                        serverKey(it) !in triedKeys && usableProtocols(it, priorities).isNotEmpty()
                     }
                     adapter.log("[AUTO] All servers tried this session; starting a new cycle")
                 }
                 val remaining = all
                     .dropWhile { it !== untried.firstOrNull() }
-                    .filter { serverKey(it) !in sessionTriedKeys }
+                    .filter { serverKey(it) !in triedKeys }
                 if (untried.isEmpty() || remaining.isEmpty()) {
                     val published = synchronized(transitionLock) {
                         if (!skipInFlight || job !== continuationJob || continuationJob?.isActive != true) {
@@ -1401,19 +1396,14 @@ enum class AttemptOutcome {
                             true
                         }
                     }
-                    if (!published) {
-                        adapter.log("[AUTO] Empty skip result superseded; preserving newer state")
-                    }
+                    if (!published) adapter.log("[AUTO] Empty skip result superseded; preserving newer state")
                 } else {
                     synchronized(transitionLock) {
                         if (!skipInFlight || job !== continuationJob || continuationJob?.isActive != true) {
                             adapter.log("[AUTO] Skip superseded by stop; not relaunching")
                         } else {
                             overrideServers = remaining
-                            // Next on a manual tunnel hands control to Auto Connect.
                             runOrigin = ConnectionOrigin.AUTO_CONNECT
-                            // Keep skipInFlight true until runAutoMode publishes a
-                            // non-Connected state (setState owns the clear).
                             val nextRun = scope.launch(start = CoroutineStart.LAZY) { runAutoMode() }
                             job = nextRun
                             nextRun.start()
