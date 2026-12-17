@@ -44,6 +44,17 @@ public class OpenVPNServiceProcessThreadTest {
     }
 
     @Test
+    public void openVpn3CompletionMustComeFromTheActiveProcessRunnerThread() {
+        Thread activeRunner = new Thread();
+        Thread retiredRunner = new Thread();
+
+        assertTrue(OpenVPNService.isProcessRunnerCurrent(activeRunner, activeRunner));
+        assertFalse(OpenVPNService.isProcessRunnerCurrent(activeRunner, retiredRunner));
+        assertFalse(OpenVPNService.isProcessRunnerCurrent(activeRunner, null));
+        assertFalse(OpenVPNService.isProcessRunnerCurrent(null, activeRunner));
+    }
+
+    @Test
     public void nullAndTerminatedThreadsAreNotAlive() {
         assertFalse(OpenVPNService.isProcessThreadAlive(null));
         assertFalse(OpenVPNService.isProcessThreadAlive(new Thread()));

@@ -426,10 +426,23 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         return candidateManagement != null && activeManagement == candidateManagement;
     }
 
-    // Compatibility callback for management implementations that do not expose
-    // their runner identity (currently the optional OpenVPN 3 path).
+    // Compatibility callback for the optional OpenVPN 3 path. The callback
+    // must be invoked by the service-owned process runner thread. Capture that
+    // Thread before posting so a late completion cannot tear down a replacement.
+    // The optional OpenVPN 3 implementation is not present in this source tree
+    // and doUseOpenVPN3() currently returns false; keep this path fail-closed
+    // if that implementation is ever restored.
     public void openvpnStopped() {
-        mCommandHandler.post(this::endVpnService);
+        final Thread stoppedRunnerThread = Thread.currentThread();
+        mCommandHandler.post(() -> {
+            synchronized (mProcessLock) {
+                if (!isProcessRunnerCurrent(mProcessThread, stoppedRunnerThread)) {
+                    VpnStatus.logDebug("Ignoring completion from a stale or unowned OpenVPN 3 process thread");
+                    return;
+                }
+            }
+            endVpnService();
+        });
     }
 
     // OpenVPN 2 completion must be associated with the exact runner that ended.
@@ -1186,6 +1199,10 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
 
     static boolean isManagementRunnerAvailable(boolean useOpenVPN3, OpenVPNManagement management) {
         return !useOpenVPN3 || management != null;
+    }
+
+    static boolean isProcessRunnerCurrent(Thread activeProcessThread, Thread callbackThread) {
+        return callbackThread != null && activeProcessThread == callbackThread;
     }
 
     static boolean isProcessThreadAlive(Thread processThread) {
