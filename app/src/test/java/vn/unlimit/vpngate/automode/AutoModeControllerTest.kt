@@ -4507,7 +4507,11 @@ val sstp = AutoModeCandidate(
 
     @Test
     fun staleFreshCycleSchedulerCannotReplaceTheCurrentRecoveryJob() = runBlocking {
-        val c = controller(servers = listOf(server("s1")), isNetworkAvailable = { false })
+        val c = controller(
+            servers = listOf(server("s1")),
+            isNetworkAvailable = { false },
+            reconnectInitialDelayMs = 5_000,
+        )
 
         val staleEpoch = c.sessionEpochForTests()
         c.stop()
