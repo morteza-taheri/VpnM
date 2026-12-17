@@ -234,7 +234,7 @@ class AutoModeEndToEndTest {
         assertTrue("AutoModeController.kt must be readable from the app module test CWD", controllerSource.exists())
         val source = controllerSource.readText()
         val fastPath = source.indexOf("// BLOCK v1.0.75 (C3/D-5)")
-        val connectingState = source.indexOf("setState(", fastPath)
+        val connectingState = source.indexOf("setStateForRunOrCancel(", fastPath)
         val watcherArm = source.indexOf("adapter.armTunnelWatch(fastProtocol)", connectingState)
         val networkGuard = source.indexOf("stopForNetworkLoss(\"before fast-path dial\", runEpoch)", watcherArm)
         val timeoutRead = source.indexOf("val fastTimeoutMs = attemptTimeoutMs()", networkGuard)
