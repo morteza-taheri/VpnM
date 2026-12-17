@@ -2877,57 +2877,57 @@ enum class AttemptOutcome {
                 adapter.log("[AUTO] Ignoring late tunnel success from an ended run")
                 return
             }
-        // FIX-3: a verified tunnel proves this server does not wedge, so its record
-        // is cleared. Without this, a server that wedged twice early in a session
-        // could never be rehabilitated and the ledger would drift from "known bad"
-        // to "once bad".
-        if (wedgeKey != null) wedgeTracker.clear(wedgeKey)
-        adapter.log("[AUTO] Tunnel established")
-        adapter.log("[AUTO] Connected successfully")
-        // A verified tunnel restores confidence without touching history.
-        recoveryPolicy.recordSuccess()
-        // Keep reconnect counters after a successful dial: a later unexpected
-        // drop of this same protocol must consume its configured allowance.
-        // A fresh user start/stop resets the counters.
-        // ...and re-arms the once-per-tunnel loss guard for the new tunnel.
-        lossReported.set(false)
-        val tunnelGeneration = connectedTunnelGeneration.incrementAndGet()
-        onSuccess(server, protocol)
-        rememberRemaining(servers, server)
-        // A verified tunnel ends the previous failed-server demotion window.
-        // R8: remember the exact candidate so an unexpected disconnect can
-        // name it and re-seed it for a later reconnect decision.
-        connectedCandidate = server
-        // BLOCK v1.0.69 PART 1A: stamp the post-connect window start.
-        connectedAt = System.currentTimeMillis()
-        // BLOCK v1.0.77 (REQ-ORIGIN-001): persist the origin WITH the server it
-        // belongs to, before the state is published. A reader that finds the app
-        // restarted with this tunnel still up can then still say "started by
-        // Auto Connect" instead of degrading to MANUAL — but only after matching
-        // the stored key against the live tunnel, so a stale record is inert.
-        persistOrigin(runOrigin, serverKey(server))
-        connectedNetworkSnapshot = TrafficNetworkSnapshot.capture(
-            networkType = { safeNetworkType() },
-            wifiSsid = wifiSsidProvider,
-        )
-        setState(
-            AutoModeState.Connected(
-                hostname = server.hostname,
-                ip = server.ip,
-                protocol = protocol,
-                speed = server.speed,
-                ping = server.ping,
-                origin = runOrigin,
+            // FIX-3: a verified tunnel proves this server does not wedge, so its record
+            // is cleared. Without this, a server that wedged twice early in a session
+            // could never be rehabilitated and the ledger would drift from "known bad"
+            // to "once bad".
+            if (wedgeKey != null) wedgeTracker.clear(wedgeKey)
+            adapter.log("[AUTO] Tunnel established")
+            adapter.log("[AUTO] Connected successfully")
+            // A verified tunnel restores confidence without touching history.
+            recoveryPolicy.recordSuccess()
+            // Keep reconnect counters after a successful dial: a later unexpected
+            // drop of this same protocol must consume its configured allowance.
+            // A fresh user start/stop resets the counters.
+            // ...and re-arms the once-per-tunnel loss guard for the new tunnel.
+            lossReported.set(false)
+            val tunnelGeneration = connectedTunnelGeneration.incrementAndGet()
+            onSuccess(server, protocol)
+            rememberRemaining(servers, server)
+            // A verified tunnel ends the previous failed-server demotion window.
+            // R8: remember the exact candidate so an unexpected disconnect can
+            // name it and re-seed it for a later reconnect decision.
+            connectedCandidate = server
+            // BLOCK v1.0.69 PART 1A: stamp the post-connect window start.
+            connectedAt = System.currentTimeMillis()
+            // BLOCK v1.0.77 (REQ-ORIGIN-001): persist the origin WITH the server it
+            // belongs to, before the state is published. A reader that finds the app
+            // restarted with this tunnel still up can then still say "started by
+            // Auto Connect" instead of degrading to MANUAL — but only after matching
+            // the stored key against the live tunnel, so a stale record is inert.
+            persistOrigin(runOrigin, serverKey(server))
+            connectedNetworkSnapshot = TrafficNetworkSnapshot.capture(
+                networkType = { safeNetworkType() },
+                wifiSsid = wifiSsidProvider,
             )
-        )
-        // Set BEFORE the watcher is armed: an OS-level loss can be
-        // delivered the instant onTunnelLost is installed, and the loss
-        // record needs this protocol.
-        connectedProtocolForHistory = protocol
-        startConnectedWatcher(protocol, tunnelGeneration)
-        // A verified handshake is provisional, not a behavioural success.
-        // AutoModeEngine records CONNECTED only after the traffic monitor
-        // qualifies sustained real bidirectional traffic for this tunnel.
+            setState(
+                AutoModeState.Connected(
+                    hostname = server.hostname,
+                    ip = server.ip,
+                    protocol = protocol,
+                    speed = server.speed,
+                    ping = server.ping,
+                    origin = runOrigin,
+                )
+            )
+            // Set BEFORE the watcher is armed: an OS-level loss can be
+            // delivered the instant onTunnelLost is installed, and the loss
+            // record needs this protocol.
+            connectedProtocolForHistory = protocol
+            startConnectedWatcher(protocol, tunnelGeneration)
+            // A verified handshake is provisional, not a behavioural success.
+            // AutoModeEngine records CONNECTED only after the traffic monitor
+            // qualifies sustained real bidirectional traffic for this tunnel.
         }
     }
 
