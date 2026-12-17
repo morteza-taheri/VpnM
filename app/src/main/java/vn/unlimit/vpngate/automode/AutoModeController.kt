@@ -1,6 +1,7 @@
 package vn.unlimit.vpngate.automode
 
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.NonCancellable
@@ -2472,10 +2473,10 @@ enum class AttemptOutcome {
                 // is genuinely issued before the terminal state is published, then
                 // await confirmation on a background coroutine.
                 adapter.requestDisconnect()
-                scope.launch { adapter.disconnect() }
+                scope.launch(start = CoroutineStart.UNDISPATCHED) { adapter.disconnect() }
             } else {
                 adapter.requestDisconnect()
-                scope.launch { adapter.disconnect() }
+                scope.launch(start = CoroutineStart.UNDISPATCHED) { adapter.disconnect() }
             }
             setState(AutoModeState.Disconnected)
         }
