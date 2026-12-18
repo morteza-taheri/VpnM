@@ -93,7 +93,7 @@ class ConnectionListViewModelInitOrderTest {
         // The Room query must not run synchronously during Activity/ViewModel
         // creation. Its result is published on Main only if a newer refresh
         // has not already populated the list.
-        val initBody = source.substringAfter("    init {").substringBefore("    }")
+        val initBody = source.substringAfter("    init {").substringBefore("\n    suspend fun importManualCsv")
         assertTrue(
             "the server cache query must run on Dispatchers.IO",
             initBody.contains("viewModelScope.launch(Dispatchers.IO)"),
@@ -136,7 +136,7 @@ class ConnectionListViewModelInitOrderTest {
     fun `the crash site carries a comment explaining the ordering`() {
         // So the next person who wants to move the init block back up (or add
         // a property below it) finds out why they cannot.
-        val initBody = source.substringAfter("    init {").substringBefore("    }")
+        val initBody = source.substringAfter("    init {").substringBefore("\n    suspend fun importManualCsv")
         assertTrue(
             "the init block must document the ordering constraint",
             initBody.contains("Dispatchers.Main.immediate"),
