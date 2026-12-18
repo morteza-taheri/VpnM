@@ -198,6 +198,18 @@ internal class IPTerminal(private val bridge: SharedBridge) {
                 bridge.builder.addDisallowedApplication(it.packageName)
             }
         }
+
+        // Auto Mode's liveness probe runs from this app's UID and must traverse
+        // the SSTP TUN. In allow-list mode Android excludes every app not named
+        // by addAllowedApplication(), including the VPN app itself. OpenVPN
+        // explicitly adds self when no app is allowed; SSTP must preserve the
+        // same invariant even when the user selected other apps.
+        if (isAllowedList) {
+            val selfPackage = bridge.service.packageName
+            if (bridge.selectedApps.none { it.packageName == selfPackage }) {
+                bridge.builder.addAllowedApplication(selfPackage)
+            }
+        }
     }
 
     private fun addExcludedAppRules() {
