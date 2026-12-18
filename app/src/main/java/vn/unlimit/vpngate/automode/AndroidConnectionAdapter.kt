@@ -285,6 +285,12 @@ class AndroidConnectionAdapter(
         val preparedOpenVpnLaunch = if (
             protocol == AutoModeProtocol.OPENVPN_TCP || protocol == AutoModeProtocol.OPENVPN_UDP
         ) {
+            // Preserve the original failure precedence: missing VPN permission
+            // must be reported before spending CPU on profile parsing.
+            if (VpnService.prepare(context) != null) {
+                Log.w(TAG, "VPN permission not granted; cannot connect in background")
+                throw AutoModeController.VpnPermissionMissingException()
+            }
             val useUdp = protocol == AutoModeProtocol.OPENVPN_UDP
             withContext(Dispatchers.Default) { prepareOpenVpnLaunch(conn, useUdp) }
         } else {
