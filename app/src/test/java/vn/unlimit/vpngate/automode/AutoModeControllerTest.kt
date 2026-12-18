@@ -3914,6 +3914,53 @@ val sstp = AutoModeCandidate(
     }
 
     @Test
+    fun reentrantStopFromSuccessCallbackCannotRepublishConnectedState() = runBlocking {
+        lateinit var c: AutoModeController
+        c = controller(
+            servers = listOf(server("success-callback-stop")),
+            onSuccess = { _, _ -> c.stop() },
+        )
+
+        c.start()
+        withTimeout(2_000) {
+            while (c.isRunning) delay(5)
+        }
+
+        assertEquals(
+            "success callback Stop must remain terminal",
+            AutoModeState.Disconnected,
+            c.state.value,
+        )
+        assertNull(
+            "late publication must not restore connected network metadata",
+            c.connectedSessionNetworkSnapshot(),
+        )
+    }
+
+    @Test
+    fun reentrantStopFromConnectedStateCallbackCannotArmStaleWatcherState() = runBlocking {
+        val c = controller(servers = listOf(server("state-callback-stop")))
+        c.onStateChange = { state ->
+            if (state is AutoModeState.Connected) c.stop()
+        }
+
+        c.start()
+        withTimeout(2_000) {
+            while (c.isRunning) delay(5)
+        }
+
+        assertEquals(
+            "state callback Stop must not be overwritten by the publishing run",
+            AutoModeState.Disconnected,
+            c.state.value,
+        )
+        assertNull(
+            "stale Connected publication must not restore network metadata",
+            c.connectedSessionNetworkSnapshot(),
+        )
+    }
+
+    @Test
     fun connectedSkipCannotResumeAfterStopAndOverwriteANewerSession() = runBlocking {
         val providerCalls = java.util.concurrent.atomic.AtomicInteger()
         val lateContinuation = java.util.concurrent.atomic.AtomicReference<
