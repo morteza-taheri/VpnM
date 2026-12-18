@@ -1838,6 +1838,15 @@ enum class AttemptOutcome {
                 adapter.log("[AUTO] Session ended before network retry could be armed")
                 return
             }
+            // A state callback may synchronously start a replacement run
+            // after the previous run releases its slot but before its caller
+            // reaches this scheduler. Do not publish a retry alongside that run.
+            // This check belongs under transitionLock with the job-slot mutation:
+            // a separate isRunning check would reopen the same start/retry race.
+            if (isRunning) {
+                adapter.log("[AUTO] A run is already active; not arming a network retry")
+                return
+            }
             if (!autoReconnectEnabled()) {
                 adapter.log("[AUTO] No network; Auto-Reconnect is off, not waiting for it")
                 return
