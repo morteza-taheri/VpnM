@@ -95,7 +95,6 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
@@ -684,7 +683,7 @@ fun AutoModeScreen(
             // Isolated from the parent screen: high-volume log updates must
             // not recompose the connection controls and the whole scroll view.
             if (developerMode) {
-                DeveloperLogPanel()
+                DeveloperLogPanel(state)
             }
         }
     }
@@ -1061,14 +1060,10 @@ private fun MetricChip(
 }
 
 @Composable
-private fun DeveloperLogPanel() {
+private fun DeveloperLogPanel(state: AutoModeState) {
     val context = LocalContext.current
     val emptyLogText = stringResource(R.string.auto_mode_log_empty)
-    val latestState by rememberUpdatedState(
-        // This composable is only mounted when developer mode is enabled.
-        // The parent passes the current mode state via the overload below.
-        AutoModeState.Disconnected,
-    )
+    val latestState by rememberUpdatedState(state)
     var logText by remember { mutableStateOf(emptyLogText) }
     var logLines by remember { mutableStateOf<List<String>>(emptyList()) }
 
