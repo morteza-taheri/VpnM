@@ -4669,6 +4669,30 @@ val sstp = AutoModeCandidate(
     }
 
     @Test
+    fun networkRetryIsNotArmedWhileAReplacementRunIsActive() = runBlocking {
+        val providerEntered = kotlinx.coroutines.CompletableDeferred<Unit>()
+        val c = controller(
+            servers = emptyList(),
+            serverProviderOverride = {
+                providerEntered.complete(Unit)
+                kotlinx.coroutines.awaitCancellation()
+            },
+        )
+
+        c.start()
+        withTimeout(2_000) { providerEntered.await() }
+        assertTrue("the replacement run must still own the run slot", c.isRunning)
+
+        c.scheduleNetworkRetryForTests(c.sessionEpochForTests())
+
+        assertNull(
+            "a retry must not be published beside an already active replacement run",
+            c.networkRetryJobForTests(),
+        )
+        c.stop()
+    }
+
+    @Test
     fun staleNetworkRetrySchedulerCannotReplaceTheCurrentSessionsJob() = runBlocking {
         val c = controller(
             servers = listOf(server("s1")),
