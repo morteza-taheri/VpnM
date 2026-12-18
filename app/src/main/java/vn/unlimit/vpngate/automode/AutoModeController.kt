@@ -3389,8 +3389,9 @@ enum class AttemptOutcome {
                     stopForNetworkLoss("during fast-path connection", runEpoch)
                     return
                 }
-                val fastSkipped = skipRequested.get()
-                if (fastSkipped) skipRequested.set(false)
+                val fastSkipped = withCurrentRun(runEpoch) {
+                    skipRequested.get().also { if (it) skipRequested.set(false) }
+                }
                 if (!fastSkipped && fastOutcome == AttemptOutcome.TUNNEL_UP) {
                     adapter.log("[AUTO] Fast path succeeded in ${System.currentTimeMillis() - fastStart} ms")
                     withCurrentRun(runEpoch) { sessionTriedKeys.add(serverKey(fastServer)) }
@@ -4069,8 +4070,10 @@ enum class AttemptOutcome {
                                     "${server.hostname ?: server.ip}; recording a wedge " +
                                     "(the endpoint never accepted a native attempt)",
                         )
-                        recordWedge(server, key)
-                        wedgedThisServer = true
+                        withCurrentRun(runEpoch) {
+                            recordWedge(server, key)
+                            wedgedThisServer = true
+                        }
                     }
                     //
                     // The release of the process-wide slot is directly observable, so wait
