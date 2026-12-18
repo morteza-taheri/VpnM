@@ -102,34 +102,48 @@ class ExcludeAppsManager(private val context: Context) {
     }
 
     fun configureSplitTunneling(vpnProfile: VpnProfile?) {
+        // Legacy/manual callers retain their existing synchronous contract.
+        // Auto Mode uses the overload below with a snapshot loaded on Dispatchers.IO.
+        val excludedApps = try {
+            App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList()
+        } catch (e: Exception) {
+            android.util.Log.e("ExcludeAppsManager", "Error reading excluded apps", e)
+            null
+        }
+        configureSplitTunneling(vpnProfile, excludedApps)
+    }
+
+    /**
+     * Apply a previously loaded exclusion snapshot without performing database
+     * I/O. A null snapshot means the read failed and preserves the fail-closed
+     * fallback used by the legacy implementation.
+     */
+    fun configureSplitTunneling(
+        vpnProfile: VpnProfile?,
+        excludedApps: List<ExcludedApp>?,
+    ) {
         try {
-            // Get all excluded apps from database (presence indicates exclusion)
-            val excludedApps = App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList()
+            val rows = excludedApps
+                ?: throw IllegalStateException("Excluded-app snapshot is unavailable")
 
-            android.util.Log.d("ExcludeAppsManager", "Found ${excludedApps.size} excluded apps in database")
+            android.util.Log.d("ExcludeAppsManager", "Found ${rows.size} excluded apps in database")
 
-            // Initialize the allowed apps set if not already done
             if (vpnProfile?.mAllowedAppsVpn == null) {
                 vpnProfile?.mAllowedAppsVpn = java.util.HashSet()
             }
-
-            // Clear existing apps
             vpnProfile?.mAllowedAppsVpn?.clear()
 
-            // Add excluded apps as disallowed (they bypass VPN)
-            for (excludedApp in excludedApps) {
+            for (excludedApp in rows) {
                 vpnProfile?.mAllowedAppsVpn?.add(excludedApp.packageName)
                 android.util.Log.d("ExcludeAppsManager", "Excluding app: ${excludedApp.packageName}")
             }
 
-            // Set as disallowed - meaning these apps are excluded from VPN
             vpnProfile?.mAllowedAppsVpnAreDisallowed = true
             vpnProfile?.mAllowAppVpnBypass = true
 
-            android.util.Log.d("ExcludeAppsManager", "Configured split tunneling for ${excludedApps.size} excluded apps")
+            android.util.Log.d("ExcludeAppsManager", "Configured split tunneling for ${rows.size} excluded apps")
         } catch (e: Exception) {
             android.util.Log.e("ExcludeAppsManager", "Error configuring split tunneling", e)
-            // Ensure default behavior on error
             vpnProfile?.mAllowedAppsVpnAreDisallowed = true
             vpnProfile?.mAllowAppVpnBypass = false
         }
