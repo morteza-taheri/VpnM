@@ -31,6 +31,7 @@ import vn.unlimit.softether.model.Route
 import vn.unlimit.vpngate.App
 import vn.unlimit.vpngate.BuildConfig
 import vn.unlimit.vpngate.models.VPNGateConnection
+import vn.unlimit.vpngate.models.ExcludedApp
 import vn.unlimit.vpngate.network.SstpHostResolver
 import vn.unlimit.vpngate.state.GlobalVpnTracker
 import vn.unlimit.vpngate.utils.AppConfig
@@ -292,7 +293,19 @@ class AndroidConnectionAdapter(
                 throw AutoModeController.VpnPermissionMissingException()
             }
             val useUdp = protocol == AutoModeProtocol.OPENVPN_UDP
-            withContext(Dispatchers.Default) { prepareOpenVpnLaunch(conn, useUdp) }
+            // Excluded-apps is a Room query. Never call it from the Main-thread
+            // service-launch section below.
+            val excludedApps = withContext(Dispatchers.IO) {
+                try {
+                    App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList()
+                } catch (e: Exception) {
+                    Log.e(TAG, "Could not load excluded-app snapshot for OpenVPN", e)
+                    null
+                }
+            }
+            withContext(Dispatchers.Default) {
+                prepareOpenVpnLaunch(conn, useUdp, excludedApps)
+            }
         } else {
             null
         }
@@ -1249,6 +1262,7 @@ class AndroidConnectionAdapter(
     private fun prepareOpenVpnLaunch(
         conn: VPNGateConnection,
         useUdp: Boolean,
+        excludedApps: List<ExcludedApp>?,
     ): (() -> Unit)? {
         // Auto Mode is cache-only for OpenVPN: profile acquisition belongs to
         // the explicit/manual connection flow. Never download a profile here.
@@ -1279,7 +1293,7 @@ class AndroidConnectionAdapter(
                 }
                 profile.mCompatMode = App.VPN_PROFILE_COMPAT_MODE_24X
                 SplitRoutingSettings.applyOpenVpn(dataUtil, context)
-                vn.unlimit.vpngate.utils.ExcludeAppsManager(context).configureSplitTunneling(profile)
+                vn.unlimit.vpngate.utils.ExcludeAppsManager(context).configureSplitTunneling(profile, excludedApps)
                 profile.mOverrideDNS = true
                 profile.mDNS1 = resolvePrimaryDns()
                 profile.mDNS2 = resolveSecondaryDns()
