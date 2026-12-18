@@ -1657,11 +1657,15 @@ enum class AttemptOutcome {
         }
         livenessProbe = probe
         val watchdog = if (probe != null) TunnelLivenessWatchdog() else null
+        // Liveness deadlines must use a monotonic clock. Wall time can jump
+        // when Android synchronizes the clock or the user changes it, which
+        // must never shorten or extend a tunnel-silence decision.
+        val watcherStartedAtMs = System.nanoTime() / 1_000_000L
         // The tunnel was just verified, so proof is fresh by definition.
-        watchdog?.onProvenAlive(System.currentTimeMillis())
+        watchdog?.onProvenAlive(watcherStartedAtMs)
         connectedWatcher = scope.launch {
             val graceMs = rampupGraceMsProvider()
-            val graceUntil = connectedAt + graceMs
+            val graceUntil = watcherStartedAtMs + graceMs
             if (graceMs > 0) {
                 adapter.log("[AUTO] Liveness grace ${graceMs / 1000}s while the multi-connection ramp-up settles")
             }
@@ -1691,7 +1695,7 @@ enum class AttemptOutcome {
                 // tunnel's one-shot proof during a reconnect race.
                 val activeProbe = probe
                 if (wd != null && activeProbe != null) {
-                    val now = System.currentTimeMillis()
+                    val now = System.nanoTime() / 1_000_000L
                     if (isScreenOffOrDeviceIdle()) {
                         // Do not spend the liveness silence budget while Android
                         // defers background network activity in deep Doze. Refresh
