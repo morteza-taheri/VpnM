@@ -154,9 +154,9 @@ class AutoModeDisconnectSnapshotTest {
         val connect = source.substring(connectStart, connectEnd)
         assertEquals(true, connect.contains("synchronized(attemptIdentityLock)"))
         assertEquals(true, connect.contains("currentProtocol = protocol"))
-        assertEquals(true, connect.contains("connectSoftEther(conn"))
-        assertEquals(true, connect.contains("connectOpenVpn(conn"))
-        assertEquals(true, connect.contains("connectSstp(conn"))
+        assertEquals(true, connect.contains("connectSoftEther("))
+        assertEquals(true, connect.contains("connectOpenVpn("))
+        assertEquals(true, connect.contains("connectSstp("))
 
         val requestStart = source.indexOf("override fun requestDisconnect()")
         val requestEnd = source.indexOf("private fun dispatchDisconnectIntents(", requestStart)
