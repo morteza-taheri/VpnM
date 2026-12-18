@@ -2742,6 +2742,22 @@ val sstp = AutoModeCandidate(
     }
 
     @Test
+    fun sstpAllowListIncludesTheAppUidForTunnelLiveness() {
+        val source = sourceOf("sstpClient/src/main/java/kittoku/osc/terminal/IPTerminal.kt")
+        val appRulesBody = source.substringAfter("private fun addAppBasedRules()")
+            .substringBefore("private suspend fun addCustomRoutes(")
+
+        assertTrue(
+            "SSTP allow-list mode must include the app's own UID so Auto Mode probes the TUN",
+            appRulesBody.contains("bridge.builder.addAllowedApplication(selfPackage)"),
+        )
+        assertTrue(
+            "self must only be appended when it is not already selected",
+            appRulesBody.contains("bridge.selectedApps.none { it.packageName == selfPackage }"),
+        )
+    }
+
+    @Test
     fun a4_theFunnelDisarmsInOneCanonicalOrder() {
         val source = sourceOf("src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt")
         val body = source.substringAfter("private fun reportArmedTunnelLoss(")
