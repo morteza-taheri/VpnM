@@ -4340,8 +4340,10 @@ enum class AttemptOutcome {
                     // server — the attempt reached it and nothing came up inside the
                     // budget. A refusal and a fast native failure say nothing about it.
                     if (!wedgedThisServer) {
-                        recordWedge(server, key)
-                        wedgedThisServer = true
+                        withCurrentRun(runEpoch) {
+                            recordWedge(server, key)
+                            wedgedThisServer = true
+                        }
                     }
                     // F.29 §8.3: the wedge ledger and the durable history disagree on
                     // purpose. The ledger is a session-scoped guard against re-dialling
