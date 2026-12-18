@@ -152,6 +152,12 @@ class AndroidConnectionAdapter(
     private val dataUtil: DataUtil,
 ) : AutoModeController.ConnectionAdapter {
 
+    private data class PreparedSoftEtherOptions(
+        val excludedAppPackages: List<String>,
+        val splitRoutingEnabled: Boolean,
+        val bypassRoutes: List<Route>,
+    )
+
     companion object {
         private const val TAG = "AutoMode"
 
@@ -279,10 +285,26 @@ class AndroidConnectionAdapter(
             null
         }
 
-        // ConfigParser can spend noticeable CPU time on large profiles. Parse
-        // the cached .ovpn payload before entering the Main dispatcher; only
-        // ProfileManager/service launch and UI-facing state transitions remain
-        // on Main below.
+        // Room reads and split-routing snapshot parsing can stall the Main
+        // thread under database contention or on a large CIDR cache. Prepare
+        // every protocol's inputs before entering the service-launch section.
+        val preparedSoftEtherOptions = if (
+            protocol == AutoModeProtocol.SOFTETHER_TCP || protocol == AutoModeProtocol.SOFTETHER_UDP
+        ) {
+            withContext(Dispatchers.IO) {
+                val excludedPackages =
+                    App.instance?.excludedAppDao?.getAllExcludedApps()?.map { it.packageName }
+                        ?: emptyList()
+                PreparedSoftEtherOptions(
+                    excludedAppPackages = excludedPackages,
+                    splitRoutingEnabled = SplitRoutingSettings.enabled(dataUtil),
+                    bypassRoutes = SplitRoutingSettings.softEtherBypassRoutes(dataUtil, context),
+                )
+            }
+        } else {
+            null
+        }
+
         val preparedOpenVpnLaunch = if (
             protocol == AutoModeProtocol.OPENVPN_TCP || protocol == AutoModeProtocol.OPENVPN_UDP
         ) {
@@ -293,19 +315,24 @@ class AndroidConnectionAdapter(
                 throw AutoModeController.VpnPermissionMissingException()
             }
             val useUdp = protocol == AutoModeProtocol.OPENVPN_UDP
-            // Excluded-apps is a Room query. Never call it from the Main-thread
-            // service-launch section below.
-            val excludedApps = withContext(Dispatchers.IO) {
-                try {
+            val (excludedApps, bypassCidrs) = withContext(Dispatchers.IO) {
+                val apps = try {
                     App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList()
                 } catch (e: Exception) {
                     Log.e(TAG, "Could not load excluded-app snapshot for OpenVPN", e)
                     null
                 }
+                apps to SplitRoutingSettings.bypassCidrs(dataUtil, context)
             }
             withContext(Dispatchers.Default) {
-                prepareOpenVpnLaunch(conn, useUdp, excludedApps)
+                prepareOpenVpnLaunch(conn, useUdp, excludedApps, bypassCidrs)
             }
+        } else {
+            null
+        }
+
+        val preparedSstpBypassCidrs = if (protocol == AutoModeProtocol.MS_SSTP) {
+            withContext(Dispatchers.IO) { SplitRoutingSettings.bypassCidrs(dataUtil, context) }
         } else {
             null
         }
@@ -318,11 +345,17 @@ class AndroidConnectionAdapter(
             synchronized(attemptIdentityLock) {
                 currentProtocol = protocol
                 when (protocol) {
-                    AutoModeProtocol.SOFTETHER_TCP -> connectSoftEther(conn, useTcp = true)
-                    AutoModeProtocol.SOFTETHER_UDP -> connectSoftEther(conn, useTcp = false)
+                    AutoModeProtocol.SOFTETHER_TCP -> connectSoftEther(
+                        conn, useTcp = true, preparedOptions = checkNotNull(preparedSoftEtherOptions),
+                    )
+                    AutoModeProtocol.SOFTETHER_UDP -> connectSoftEther(
+                        conn, useTcp = false, preparedOptions = checkNotNull(preparedSoftEtherOptions),
+                    )
                     AutoModeProtocol.OPENVPN_TCP -> connectOpenVpn(conn, useUdp = false, preparedLaunch = preparedOpenVpnLaunch)
                     AutoModeProtocol.OPENVPN_UDP -> connectOpenVpn(conn, useUdp = true, preparedLaunch = preparedOpenVpnLaunch)
-                    AutoModeProtocol.MS_SSTP -> connectSstp(conn, sstpAddress)
+                    AutoModeProtocol.MS_SSTP -> connectSstp(
+                        conn, sstpAddress, bypassCidrs = checkNotNull(preparedSstpBypassCidrs),
+                    )
                     AutoModeProtocol.L2TP_IPSEC -> {
                         // L2TP/IPsec needs the OS Settings UI; not automatable in background.
                         Log.w(TAG, "L2TP connect is not automatable in background")
@@ -1147,7 +1180,11 @@ class AndroidConnectionAdapter(
 
     // ---- Protocol connectors (mirror the existing manual flows) ----
 
-    private fun connectSoftEther(conn: VPNGateConnection, useTcp: Boolean) {
+    private fun connectSoftEther(
+        conn: VPNGateConnection,
+        useTcp: Boolean,
+        preparedOptions: PreparedSoftEtherOptions,
+    ) {
         val vpnIntent = VpnService.prepare(context)
         if (vpnIntent != null) {
             Log.w(TAG, "VPN permission not granted; cannot connect in background")
@@ -1231,10 +1268,9 @@ class AndroidConnectionAdapter(
             clientVersion = BuildConfig.VERSION_NAME,
             clientBuild = BuildConfig.VERSION_CODE,
             maxConnections = dataUtil.getSoftEtherMaxConnections(),
-            excludedApps = (App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList())
-                .map { it.packageName },
-            splitRoutingEnabled = SplitRoutingSettings.enabled(dataUtil),
-            bypassRoutes = SplitRoutingSettings.softEtherBypassRoutes(dataUtil, context),
+            excludedApps = preparedOptions.excludedAppPackages,
+            splitRoutingEnabled = preparedOptions.splitRoutingEnabled,
+            bypassRoutes = preparedOptions.bypassRoutes,
         )
         SoftEtherVpnService.notificationTargetActivity =
             vn.unlimit.vpngate.activities.MainActivity::class.java
@@ -1263,6 +1299,7 @@ class AndroidConnectionAdapter(
         conn: VPNGateConnection,
         useUdp: Boolean,
         excludedApps: List<ExcludedApp>?,
+        bypassCidrs: List<String>,
     ): (() -> Unit)? {
         // Auto Mode is cache-only for OpenVPN: profile acquisition belongs to
         // the explicit/manual connection flow. Never download a profile here.
@@ -1292,7 +1329,7 @@ class AndroidConnectionAdapter(
                     Log.i(TAG, "Enabled VPN Gate user/password auth for ${conn.hostName}")
                 }
                 profile.mCompatMode = App.VPN_PROFILE_COMPAT_MODE_24X
-                SplitRoutingSettings.applyOpenVpn(dataUtil, context)
+                OpenVPNService.setSplitRoutingBypassCidrs(bypassCidrs)
                 vn.unlimit.vpngate.utils.ExcludeAppsManager(context).configureSplitTunneling(profile, excludedApps)
                 profile.mOverrideDNS = true
                 profile.mDNS1 = resolvePrimaryDns()
@@ -1341,7 +1378,11 @@ class AndroidConnectionAdapter(
         preparedLaunch.invoke()
     }
 
-    private fun connectSstp(conn: VPNGateConnection, resolvedAddress: String? = null) {
+    private fun connectSstp(
+        conn: VPNGateConnection,
+        resolvedAddress: String? = null,
+        bypassCidrs: List<String>,
+    ) {
         if (VpnService.prepare(context) != null) {
             Log.w(TAG, "VPN permission not granted; cannot connect in background")
             throw AutoModeController.VpnPermissionMissingException()
@@ -1358,7 +1399,7 @@ class AndroidConnectionAdapter(
             .putString(OscPrefKey.HOME_HOSTNAME_IP.toString(), resolvedAddress.orEmpty())
             .putStringSet(OscPrefKey.ROUTE_EXCLUDED_APPS.toString(), emptySet())
             .apply()
-        SplitRoutingSettings.applySstp(dataUtil, context)
+        SstpVpnService.setSplitRoutingBypassCidrs(bypassCidrs)
         SstpVpnService.notificationTargetActivity =
             vn.unlimit.vpngate.activities.MainActivity::class.java
         NotificationPolicy.applyNotificationPreferences(dataUtil, context)
