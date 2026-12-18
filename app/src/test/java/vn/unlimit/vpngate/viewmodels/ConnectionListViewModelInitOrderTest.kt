@@ -105,6 +105,7 @@ class ConnectionListViewModelInitOrderTest {
         assertTrue(
             "the cached snapshot must be published on Main",
             initBody.contains("withContext(Dispatchers.Main.immediate)") &&
+                initBody.contains("cachedServers != null") &&
                 initBody.contains("vpnGateConnectionList.value = cachedServers"),
         )
         assertTrue(
