@@ -1651,7 +1651,12 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             }
         }
 
-        if (!mProfile.mAllowedAppsVpnAreDisallowed && !atLeastOneAllowedApp) {
+        if (!mProfile.mAllowedAppsVpnAreDisallowed && !mProfile.mAllowedAppsVpn.contains(getPackageName())) {
+            // Auto Mode's liveness probe (and app-owned tunnel diagnostics) use
+            // ordinary sockets from this UID. In allow-list mode, selecting any
+            // other app would otherwise silently route those sockets outside the
+            // VPN, making the probe report physical-network health instead of
+            // tunnel health. Always retain this app in its own allow-listed TUN.
             VpnStatus.logDebug(R.string.no_allowed_app, getPackageName());
             try {
                 builder.addAllowedApplication(getPackageName());
