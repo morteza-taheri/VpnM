@@ -1866,8 +1866,11 @@ enum class AttemptOutcome {
                     "[AUTO] No network; waiting up to ${NETWORK_RETRY_WINDOW_MS / 60_000} min " +
                         "for connectivity before retrying",
                 )
-                val deadline = System.currentTimeMillis() + NETWORK_RETRY_WINDOW_MS
-                while (System.currentTimeMillis() < deadline) {
+                // This is an elapsed-time budget, not a calendar timestamp.
+                // Wall-clock sync or a manual clock change must not shorten or
+                // extend the bounded offline-retry window.
+                val deadlineNanos = System.nanoTime() + NETWORK_RETRY_WINDOW_MS * 1_000_000L
+                while (System.nanoTime() < deadlineNanos) {
                     delay(NETWORK_RETRY_POLL_MS)
                     if (!currentCoroutineContext().isActive) return@launch
                     if (sessionEpoch.get() != epoch) {
