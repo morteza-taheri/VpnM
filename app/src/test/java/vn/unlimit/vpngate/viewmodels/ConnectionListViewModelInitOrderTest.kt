@@ -89,12 +89,27 @@ class ConnectionListViewModelInitOrderTest {
     }
 
     @Test
-    fun `the init block still loads the imported servers`() {
-        // The move must not have dropped the work the init block exists to do.
+    fun `init loads the server cache off main and still loads imported servers`() {
+        // The Room query must not run synchronously during Activity/ViewModel
+        // creation. Its result is published on Main only if a newer refresh
+        // has not already populated the list.
         val initBody = source.substringAfter("    init {").substringBefore("    }")
         assertTrue(
-            "init must still seed the connection cache",
-            initBody.contains("vpnGateConnectionList.value = dataUtil.connectionsCache"),
+            "the server cache query must run on Dispatchers.IO",
+            initBody.contains("viewModelScope.launch(Dispatchers.IO)"),
+        )
+        assertTrue(
+            "the cache query must remain part of initialization",
+            initBody.contains("val cachedServers = dataUtil.connectionsCache"),
+        )
+        assertTrue(
+            "the cached snapshot must be published on Main",
+            initBody.contains("withContext(Dispatchers.Main.immediate)") &&
+                initBody.contains("vpnGateConnectionList.value = cachedServers"),
+        )
+        assertTrue(
+            "an older initial read must not overwrite a newer refresh",
+            initBody.contains("if (vpnGateConnectionList.value == null)"),
         )
         assertTrue(
             "init must still seed the last-updated timestamp",
