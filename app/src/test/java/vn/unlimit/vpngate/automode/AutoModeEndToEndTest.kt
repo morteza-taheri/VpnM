@@ -352,7 +352,9 @@ class AutoModeEndToEndTest {
         )
         assertTrue(
             "OpenVPN profile construction/launch errors must propagate to the controller",
-            source.contains("OpenVPN profile build failed") &&
+            (source.contains("OpenVPN profile preparation failed") ||
+                source.contains("OpenVPN profile parsing failed") ||
+                source.contains("OpenVPN service launch failed")) &&
                 source.contains("throw e"),
         )
     }
