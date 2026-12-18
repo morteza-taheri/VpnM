@@ -48,7 +48,7 @@ class AutoModeHistorySelectionPolicyTest {
             adapter.contains("configureSplitTunneling(profile, excludedApps)"),
         )
         val softEtherConnector = adapter.substringAfter("private fun connectSoftEther(")
-            .substringBefore("private fun connectOpenVpn(")
+            .substringBefore("private suspend fun prepareOpenVpnLaunch(")
         assertFalse(
             "SoftEther launch must not query Room on Main",
             softEtherConnector.contains("excludedAppDao") || softEtherConnector.contains("getAllExcludedApps()"),
