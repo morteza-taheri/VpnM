@@ -349,11 +349,12 @@ class AutoModeControllerTest {
         isConnectingToAnotherServer: (AutoModeCandidate?) -> Boolean = { false },
         /** Optional suspending history source for deterministic continuation-race tests. */
         historyProviderOverride: (suspend () -> Map<String, ServerHistoryView>)? = null,
+        serverProviderOverride: (suspend () -> List<AutoModeCandidate>)? = null,
     ) = AutoModeController(
         scope = scope,
         adapter = adapter,
         protocolPriorityProvider = { priorities ?: listOf(protocol) },
-        serverProvider = { servers },
+        serverProvider = serverProviderOverride ?: { servers },
         onSuccess = onSuccess,
         attemptTimeoutMsProvider = { timeout },
         reachabilityFilter = reachabilityFilter,
@@ -3914,18 +3915,23 @@ val sstp = AutoModeCandidate(
 
     @Test
     fun connectedSkipCannotResumeAfterStopAndOverwriteANewerSession() = runBlocking {
-        val historyGate = CompletableDeferred<Unit>()
-        val historyCalls = java.util.concurrent.atomic.AtomicInteger()
+        val providerCalls = java.util.concurrent.atomic.AtomicInteger()
+        val lateContinuation = java.util.concurrent.atomic.AtomicReference<
+            kotlin.coroutines.Continuation<List<AutoModeCandidate>>?
+        >(null)
+        val servers = listOf(server("s1"), server("s2"), server("s3"))
         val c = controller(
-            servers = listOf(server("s1"), server("s2"), server("s3")),
-            historyProviderOverride = {
-                if (historyCalls.incrementAndGet() == 2) {
-                    // Model a provider that ignores cancellation and returns late.
-                    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
-                        historyGate.await()
+            servers = servers,
+            serverProviderOverride = {
+                if (providerCalls.incrementAndGet() == 2) {
+                    // A deliberately non-cancellable suspend point: Stop cancels
+                    // the coroutine, but this continuation can still return later.
+                    kotlin.coroutines.suspendCoroutine { continuation ->
+                        lateContinuation.set(continuation)
                     }
+                } else {
+                    servers
                 }
-                emptyMap()
             },
         )
 
@@ -3935,7 +3941,7 @@ val sstp = AutoModeCandidate(
 
         c.skipToNextServer()
         withTimeout(2_000) {
-            while (historyCalls.get() < 2) delay(5)
+            while (lateContinuation.get() == null) delay(5)
         }
 
         // Stop and establish a newer session while the old skip is still parked.
@@ -3945,7 +3951,7 @@ val sstp = AutoModeCandidate(
         val newer = c.awaitTerminal() as AutoModeState.Connected
         val dialsBeforeLateReturn = adapter.connects.size
 
-        historyGate.complete(Unit)
+        lateContinuation.getAndSet(null)!!.resumeWith(Result.success(servers))
         repeat(30) { delay(10) }
 
         assertEquals(
