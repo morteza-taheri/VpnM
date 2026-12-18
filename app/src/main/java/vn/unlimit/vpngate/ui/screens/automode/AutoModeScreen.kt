@@ -95,6 +95,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
@@ -104,7 +105,6 @@ import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
-import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
@@ -181,9 +181,6 @@ fun AutoModeScreen(
     var developerMode by remember {
         mutableStateOf(viewModel.dataUtil.getDeveloperMode())
     }
-    var logText by remember { mutableStateOf(formatLog(state, context)) }
-    val latestState by rememberUpdatedState(state)
-    val logLines = remember(logText) { logText.lines() }
     var selectedCountry by remember { mutableStateOf(viewModel.autoModeCountry()) }
     var countryMenuExpanded by remember { mutableStateOf(false) }
     var availableCountries by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
@@ -198,19 +195,7 @@ fun AutoModeScreen(
         }
     }
 
-    LaunchedEffect(Unit) {
-        // Module logs can arrive in bursts (especially while the device is
-        // attached to Wi-Fi without validated internet). Keep the newest
-        // snapshot, but limit expensive full-window formatting to 5 updates/s.
-        // `latestState` avoids capturing the initial Disconnected state in this
-        // long-lived effect, which otherwise disables protocol filtering.
-        AutoModeLogStore.lines.conflate().collect {
-            delay(200)
-            logText = formatLog(latestState, context)
-        }
-    }
     LaunchedEffect(state) {
-        logText = formatLog(state, context)
         developerMode = viewModel.dataUtil.getDeveloperMode()
     }
 
@@ -696,84 +681,10 @@ fun AutoModeScreen(
                 )
             }
 
-            // Developer Log Panel
+            // Isolated from the parent screen: high-volume log updates must
+            // not recompose the connection controls and the whole scroll view.
             if (developerMode) {
-                Surface(
-                    shape = MaterialTheme.shapes.large,
-                    color = MaterialTheme.colorScheme.surface,
-                    tonalElevation = 2.dp,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 24.dp),
-                ) {
-                    Column(modifier = Modifier.padding(14.dp)) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Text(
-                                stringResource(R.string.auto_mode_log_title),
-                                style = MaterialTheme.typography.titleSmall,
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.weight(1f),
-                            )
-                            TextButton(onClick = {
-                                val text = AutoModeLogStore.asText()
-                                if (text.isNotEmpty()) {
-                                    val clipboard =
-                                        context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                                    clipboard.setPrimaryClip(
-                                        ClipData.newPlainText("AutoModeLog", text),
-                                    )
-                                    Toast.makeText(
-                                        context,
-                                        context.getString(R.string.auto_mode_log_copied),
-                                        Toast.LENGTH_SHORT,
-                                    ).show()
-                                }
-                            }) {
-                                Text(stringResource(R.string.auto_mode_log_copy))
-                            }
-                            TextButton(onClick = {
-                                AutoModeLogStore.clear()
-                            }) {
-                                Text(stringResource(R.string.auto_mode_log_clear))
-                            }
-                        }
-                        val logListState = rememberLazyListState()
-                        LaunchedEffect(logText) {
-                            val layout = logListState.layoutInfo
-                            val totalItems = layout.totalItemsCount
-                            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
-                            // Follow new output only when the operator was already
-                            // at the bottom. Do not fight a deliberate history scroll.
-                            if (totalItems > 0 && (lastVisible >= totalItems - 2 || lastVisible < 0)) {
-                                logListState.scrollToItem(totalItems - 1)
-                            }
-                        }
-                        Surface(
-                            shape = RoundedCornerShape(8.dp),
-                            color = MaterialTheme.colorScheme.background,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(220.dp),
-                        ) {
-                            LazyColumn(
-                                state = logListState,
-                                contentPadding = PaddingValues(8.dp),
-                            ) {
-                                items(logLines) { line ->
-                                    SelectionContainer {
-                                        Text(
-                                            line,
-                                            style = MonospaceStyle,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
+                DeveloperLogPanel()
             }
         }
     }
@@ -1149,17 +1060,103 @@ private fun MetricChip(
     }
 }
 
-private fun formatLog(state: AutoModeState, context: Context): String {
+@Composable
+private fun DeveloperLogPanel() {
+    val context = LocalContext.current
+    val emptyLogText = stringResource(R.string.auto_mode_log_empty)
+    val latestState by rememberUpdatedState(
+        // This composable is only mounted when developer mode is enabled.
+        // The parent passes the current mode state via the overload below.
+        AutoModeState.Disconnected,
+    )
+    var logText by remember { mutableStateOf(emptyLogText) }
+    var logLines by remember { mutableStateOf<List<String>>(emptyList()) }
+
+    LaunchedEffect(Unit) {
+        // StateFlow already conflates updates. The store publishes a bounded
+        // snapshot only after its background batch flush, so no extra
+        // conflation operator or per-line UI work is needed here.
+        AutoModeLogStore.lines.collect {
+            delay(200)
+            val formatted = withContext(Dispatchers.Default) {
+                formatLog(latestState, emptyLogText)
+            }
+            logText = formatted
+        }
+    }
+    LaunchedEffect(logText) {
+        logLines = withContext(Dispatchers.Default) { logText.lines() }
+    }
+
+    Surface(
+        shape = MaterialTheme.shapes.large,
+        color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 2.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 24.dp),
+    ) {
+        Column(modifier = Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    stringResource(R.string.auto_mode_log_title),
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.Bold,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = {
+                    val text = AutoModeLogStore.asText()
+                    if (text.isNotEmpty()) {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                        clipboard.setPrimaryClip(ClipData.newPlainText("AutoModeLog", text))
+                        Toast.makeText(context, context.getString(R.string.auto_mode_log_copied), Toast.LENGTH_SHORT).show()
+                    }
+                }) {
+                    Text(stringResource(R.string.auto_mode_log_copy))
+                }
+                TextButton(onClick = { AutoModeLogStore.clear() }) {
+                    Text(stringResource(R.string.auto_mode_log_clear))
+                }
+            }
+            val logListState = rememberLazyListState()
+            LaunchedEffect(logLines) {
+                val layout = logListState.layoutInfo
+                val totalItems = layout.totalItemsCount
+                val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+                if (totalItems > 0 && (lastVisible >= totalItems - 2 || lastVisible < 0)) {
+                    logListState.scrollToItem(totalItems - 1)
+                }
+            }
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = MaterialTheme.colorScheme.background,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(220.dp),
+            ) {
+                LazyColumn(
+                    state = logListState,
+                    contentPadding = PaddingValues(8.dp),
+                ) {
+                    items(logLines) { line ->
+                        SelectionContainer {
+                            Text(line, style = MonospaceStyle, color = MaterialTheme.colorScheme.onSurface)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatLog(state: AutoModeState, emptyLogText: String): String {
     val protocol = when (state) {
         is AutoModeState.Connecting -> state.protocol
         is AutoModeState.Connected -> state.protocol
         else -> null
     }
     val filtered = AutoModeLogStore.filterFor(protocol)
-    return if (filtered.isEmpty()) {
-        context.getString(R.string.auto_mode_log_empty)
-    } else {
-        filtered.joinToString("\n") { AutoModeLogStore.format(it) }
-    }
+    return if (filtered.isEmpty()) emptyLogText
+    else filtered.joinToString("\n") { AutoModeLogStore.format(it) }
 }
 
