@@ -1315,39 +1315,40 @@ class AndroidConnectionAdapter(
             throw e
         }
 
-        return {
-            try {
-                if (profile.mServerIdentityWarning) {
-                    Log.w(TAG, "SEC-F5: OpenVPN profile has no server identity verification")
-                }
-                profile.mName = conn.getName(useUdp)
-                // v1.0.88: same repair as the manual path in DetailActivity — a
-                // VPN Gate profile is certificate-only until `auth-user-pass` is
-                // enabled, and a certificate-only profile is rejected with
-                // AUTH_FAILED before tun0 exists.
-                if (OpenVpnAuthDefaults.applyIfMissing(profile)) {
-                    Log.i(TAG, "Enabled VPN Gate user/password auth for ${conn.hostName}")
-                }
-                profile.mCompatMode = App.VPN_PROFILE_COMPAT_MODE_24X
-                OpenVPNService.setSplitRoutingBypassCidrs(bypassCidrs)
-                vn.unlimit.vpngate.utils.ExcludeAppsManager(context).configureSplitTunneling(profile, excludedApps)
-                profile.mOverrideDNS = true
-                profile.mDNS1 = resolvePrimaryDns()
-                profile.mDNS2 = resolveSecondaryDns()
-                // ProfileManager.setTemporaryProfile serializes and writes the
-                // encrypted .ovpn profile to app-private storage. It is disk I/O,
-                // not a service/UI operation, so keep it off the Main looper.
-                withContext(Dispatchers.IO) {
-                    ProfileManager.setTemporaryProfile(context, profile)
-                }
-            } catch (e: Exception) {
-                // A local profile preparation/storage failure is not a remote-server
-                // timeout. Fail before entering the Main-thread service launch.
-                Log.e(TAG, "OpenVPN profile preparation failed", e)
-                throw e
+        try {
+            if (profile.mServerIdentityWarning) {
+                Log.w(TAG, "SEC-F5: OpenVPN profile has no server identity verification")
             }
+            profile.mName = conn.getName(useUdp)
+            // v1.0.88: same repair as the manual path in DetailActivity — a
+            // VPN Gate profile is certificate-only until `auth-user-pass` is
+            // enabled, and a certificate-only profile is rejected with
+            // AUTH_FAILED before tun0 exists.
+            if (OpenVpnAuthDefaults.applyIfMissing(profile)) {
+                Log.i(TAG, "Enabled VPN Gate user/password auth for ${conn.hostName}")
+            }
+            profile.mCompatMode = App.VPN_PROFILE_COMPAT_MODE_24X
+            OpenVPNService.setSplitRoutingBypassCidrs(bypassCidrs)
+            vn.unlimit.vpngate.utils.ExcludeAppsManager(context).configureSplitTunneling(profile, excludedApps)
+            profile.mOverrideDNS = true
+            profile.mDNS1 = resolvePrimaryDns()
+            profile.mDNS2 = resolveSecondaryDns()
+
+            // ProfileManager.setTemporaryProfile serializes and writes the
+            // encrypted .ovpn profile to app-private storage. It is disk I/O,
+            // not a service/UI operation, so keep it off the Main looper.
+            withContext(Dispatchers.IO) {
+                ProfileManager.setTemporaryProfile(context, profile)
+            }
+        } catch (e: Exception) {
+            // A local profile preparation/storage failure is not a remote-server
+            // timeout. Fail before entering the Main-thread service launch.
+            Log.e(TAG, "OpenVPN profile preparation failed", e)
+            throw e
         }
 
+        // The only work left for Main is starting the Android VPN service and
+        // publishing connection state after the start request is accepted.
         return {
             try {
                 openVpnSessionOwnerToken = null
