@@ -44,6 +44,7 @@ class AutoModeNetworkGuardTest {
 
         /** Optional exact verdict hook for deterministic post-wait race tests. */
         var onArmedOutcome: (() -> AutoModeController.AttemptOutcome)? = null
+        var armedOutcomeCalls = 0
 
         override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol) {
             connects += candidate.hostname to protocol
@@ -73,6 +74,7 @@ class AutoModeNetworkGuardTest {
             protocol: AutoModeProtocol,
             timeoutMs: Long,
         ): AutoModeController.AttemptOutcome {
+            armedOutcomeCalls++
             if (returnNativeBusyOnFirstOutcome && connects.size == 1) {
                 return AutoModeController.AttemptOutcome.NATIVE_BUSY
             }
@@ -251,7 +253,7 @@ class AutoModeNetworkGuardTest {
             "late completion from the stopped run must not clear the replacement run handle",
             c.job === currentRunJob,
         )
-        assertEquals("the replacement run is the only run allowed to await a tunnel", 1, adapter.connects.size - 1)
+        assertEquals("the stale connect must not advance to tunnel waiting", 1, adapter.armedOutcomeCalls)
         scope.cancel()
     }
 
