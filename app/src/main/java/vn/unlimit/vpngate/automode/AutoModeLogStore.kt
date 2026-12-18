@@ -48,7 +48,7 @@ object AutoModeLogStore {
 
     fun add(source: Source, text: String) {
         if (paused || text.isBlank()) return
-        val line = Line(System.currentTimeMillis(), source, text.replace('\\n', ' ').trim())
+        val line = Line(System.currentTimeMillis(), source, text.replace('\n', ' ').trim())
         synchronized(pendingLock) {
             if (paused) return
             pending.addLast(line)
