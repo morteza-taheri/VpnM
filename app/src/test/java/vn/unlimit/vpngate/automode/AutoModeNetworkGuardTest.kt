@@ -214,18 +214,18 @@ class AutoModeNetworkGuardTest {
                 "test did not release the network-loss teardown gate"
             }
         }
-        var online = true
-        adapter.awaitUntilOnline = { online }
+        val online = java.util.concurrent.atomic.AtomicBoolean(true)
+        adapter.awaitUntilOnline = { online.get() }
         val c = controller(
             scope = scope,
             adapter = adapter,
             servers = listOf(server("s1")),
-            isNetworkAvailable = { online },
+            isNetworkAvailable = { online.get() },
         )
 
         c.start()
         delay(100)
-        online = false
+        online.set(false)
 
         assertTrue(
             "the run must enter its non-cancellable teardown before Stop is issued",
