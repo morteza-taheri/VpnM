@@ -52,8 +52,12 @@ class AutoModeNetworkGuardTest {
             if (protocol == throwOnProtocol) throw IllegalStateException("synthetic local launch failure")
         }
 
+        /** Optional teardown gate for Stop-vs-network-loss race tests. */
+        var onDisconnect: (() -> Unit)? = null
+
         override suspend fun disconnect() {
             logs += "disconnect"
+            onDisconnect?.invoke()
         }
 
         override suspend fun awaitTunnel(protocol: AutoModeProtocol, timeoutMs: Long): Boolean {
@@ -195,6 +199,57 @@ class AutoModeNetworkGuardTest {
         assertTrue("expected the server to connect after local setup delay, got $terminal", terminal is AutoModeState.Connected)
         assertEquals("the endpoint must actually be dialled", 1, adapter.connects.size)
         assertEquals("pre-dial UI delay must not create a server wedge", 0, c.wedgeCountFor(candidate))
+        scope.cancel()
+    }
+
+    @Test
+    fun userStopDuringNetworkLossTeardownRemainsTerminalAndDoesNotArmRetry() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val adapter = RecordingAdapter()
+        val disconnectEntered = CountDownLatch(1)
+        val releaseDisconnect = CountDownLatch(1)
+        adapter.onDisconnect = {
+            disconnectEntered.countDown()
+            check(releaseDisconnect.await(3, TimeUnit.SECONDS)) {
+                "test did not release the network-loss teardown gate"
+            }
+        }
+        var online = true
+        adapter.awaitUntilOnline = { online }
+        val c = controller(
+            scope = scope,
+            adapter = adapter,
+            servers = listOf(server("s1")),
+            isNetworkAvailable = { online },
+        )
+
+        c.start()
+        delay(100)
+        online = false
+
+        assertTrue(
+            "the run must enter its non-cancellable teardown before Stop is issued",
+            disconnectEntered.await(3, TimeUnit.SECONDS),
+        )
+        c.stop()
+        releaseDisconnect.countDown()
+
+        withTimeoutOrNull(3_000) {
+            while (c.isRunning) delay(10)
+        }
+
+        assertEquals(
+            "the user's Stop state must survive the late network-loss teardown",
+            AutoModeState.Disconnected,
+            c.state.value,
+        )
+        assertFalse("the stopped run must not be resurrected", c.isRunning)
+        assertEquals(
+            "a stale network-loss handler must not arm a retry after Stop",
+            null,
+            c.networkRetryJobForTests(),
+        )
+        assertEquals("only the in-flight attempt may have been dialled", 1, adapter.connects.size)
         scope.cancel()
     }
 
