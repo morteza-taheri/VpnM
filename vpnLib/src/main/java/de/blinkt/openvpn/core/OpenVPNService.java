@@ -1654,7 +1654,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             // other app would otherwise silently route those sockets outside the
             // VPN, making the probe report physical-network health instead of
             // tunnel health. Always retain this app in its own allow-listed TUN.
-            VpnStatus.logDebug(R.string.no_allowed_app, getPackageName());
+            VpnStatus.logDebug("Adding app itself to VPN allow-list: " + getPackageName());
             try {
                 builder.addAllowedApplication(getPackageName());
             } catch (PackageManager.NameNotFoundException e) {
