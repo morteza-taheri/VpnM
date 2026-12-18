@@ -110,7 +110,7 @@ class ConnectionListViewModelInitOrderTest {
         )
         assertTrue(
             "an older initial read must not overwrite a newer refresh",
-            initBody.contains("if (vpnGateConnectionList.value == null)"),
+            initBody.contains("cachedServers != null && vpnGateConnectionList.value == null"),
         )
         assertTrue(
             "init must still seed the last-updated timestamp",
