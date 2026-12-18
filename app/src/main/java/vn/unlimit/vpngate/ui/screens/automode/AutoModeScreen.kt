@@ -1074,6 +1074,12 @@ private fun DeveloperLogPanel(state: AutoModeState) {
     var logText by remember { mutableStateOf(emptyLogText) }
     var logLines by remember { mutableStateOf<List<String>>(emptyList()) }
 
+    LaunchedEffect(state) {
+        logText = withContext(Dispatchers.Default) {
+            formatLog(state, emptyLogText)
+        }
+    }
+
     LaunchedEffect(Unit) {
         // StateFlow already conflates updates. The store publishes a bounded
         // snapshot only after its background batch flush, so no extra
