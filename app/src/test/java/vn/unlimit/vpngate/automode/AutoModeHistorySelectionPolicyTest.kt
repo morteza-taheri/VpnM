@@ -24,7 +24,8 @@ class AutoModeHistorySelectionPolicyTest {
         val adapter = adapterFile.readText(Charsets.UTF_8)
         assertTrue(
             "OpenVPN profile preparation must use Dispatchers.Default",
-            adapter.contains("withContext(Dispatchers.Default) { prepareOpenVpnLaunch(conn, useUdp) }"),
+            adapter.contains("withContext(Dispatchers.Default)") &&
+                adapter.contains("prepareOpenVpnLaunch(conn, useUdp, excludedApps, bypassCidrs)"),
         )
         val launchBody = adapter.substringAfter("private fun prepareOpenVpnLaunch(")
             .substringBefore("private fun connectOpenVpn(")
@@ -34,7 +35,7 @@ class AutoModeHistorySelectionPolicyTest {
         assertFalse("the Main-thread connector must not parse profiles", mainConnector.contains("ConfigParser()"))
         assertTrue(
             "the excluded-app Room snapshot must be loaded on Dispatchers.IO",
-            adapter.contains("val excludedApps = withContext(Dispatchers.IO)") &&
+            adapter.contains("val (excludedApps, bypassCidrs) = withContext(Dispatchers.IO)") &&
                 adapter.contains("excludedAppDao?.getAllExcludedApps()"),
         )
         assertTrue(
