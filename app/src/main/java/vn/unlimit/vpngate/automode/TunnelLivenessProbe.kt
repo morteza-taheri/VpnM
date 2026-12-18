@@ -1,6 +1,8 @@
 package vn.unlimit.vpngate.automode
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -9,10 +11,36 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
-import kotlinx.coroutines.withContext
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.atomic.AtomicBoolean
+
+/**
+ * Perform a bounded TCP connect while making cancellation close the underlying
+ * socket. Socket.connect() is blocking and does not itself suspend; merely
+ * cancelling its coroutine can otherwise leave the worker occupied until the
+ * connect timeout. Closing the socket on cancellation unblocks that operation.
+ */
+private suspend fun connectProbeSocket(host: String, port: Int, timeoutMs: Int) {
+    val socket = Socket()
+    try {
+        coroutineScope {
+            val connectJob = async(Dispatchers.IO) {
+                socket.tcpNoDelay = true
+                socket.connect(InetSocketAddress(host, port), timeoutMs)
+            }
+            try {
+                connectJob.await()
+            } catch (cancelled: CancellationException) {
+                runCatching { socket.close() }
+                connectJob.cancel()
+                throw cancelled
+            }
+        }
+    } finally {
+        runCatching { socket.close() }
+    }
+}
 
 /**
  * VpnM Phase 5 — genuine proof of life for a connected tunnel.
@@ -74,6 +102,8 @@ class TunnelLivenessProbe(
     private val probePort: Int = DEFAULT_PROBE_PORT,
     private val probeTimeoutMs: Int = DEFAULT_PROBE_TIMEOUT_MS,
     private val intervalMs: Long = DEFAULT_INTERVAL_MS,
+    /** Injectable suspendable connector keeps cancellation/target iteration deterministic in tests. */
+    private val connect: suspend (String, Int, Int) -> Unit = ::connectProbeSocket,
 ) {
     /**
      * BLOCK v1.0.81 (review finding #2): every endpoint a probe may use.
@@ -211,30 +241,21 @@ class TunnelLivenessProbe(
      * is down and must not throw.
      */
     private suspend fun probeOnce(): Boolean = probeLock.withLock {
-        withContext(Dispatchers.IO) {
-            for ((host, port) in targets) {
-                if (host.isBlank() || port <= 0 || port > 65535) continue
-                try {
-                    Socket().use { socket ->
-                        socket.tcpNoDelay = true
-                        socket.soTimeout = probeTimeoutMs
-                        // connect() is the round trip; close() releases immediately.
-                        socket.connect(InetSocketAddress(host, port), probeTimeoutMs)
-                        return@withContext true
-                    }
-                } catch (cancelled: CancellationException) {
-                    // Cancellation is a lifecycle signal, not a failed endpoint.
-                    // Propagate it immediately so stop()/scope cancellation can
-                    // terminate this probe instead of walking the remaining targets.
-                    throw cancelled
-                } catch (_: java.io.IOException) {
-                    // Try the next target: one filtered endpoint is not a
-                    // verdict about the tunnel. Socket connect failures are I/O
-                    // failures; do not swallow programming errors or fatal JVM errors.
-                }
+        for ((host, port) in targets) {
+            if (host.isBlank() || port <= 0 || port > 65535) continue
+            try {
+                connect(host, port, probeTimeoutMs)
+                return@withLock true
+            } catch (cancelled: CancellationException) {
+                // Cancellation is a lifecycle signal, not a failed endpoint.
+                // Propagate it immediately; never walk the remaining targets.
+                throw cancelled
+            } catch (_: java.io.IOException) {
+                // A filtered endpoint is not a verdict about the tunnel.
+                // Programming errors and fatal JVM errors are deliberately not swallowed.
             }
-            false
         }
+        false
     }
 
     companion object {
