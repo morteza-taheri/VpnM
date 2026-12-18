@@ -6,6 +6,8 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.NonCancellable
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
@@ -207,6 +209,62 @@ class TunnelLivenessProbeTest {
             delay(50L)
             assertEquals(listOf(firstTarget), attempts.toList())
         } finally {
+            p.stop()
+            s.cancel()
+        }
+    }
+
+    @Test
+    fun staleCancelledLoopCannotClearTheReplacementLoopsRunningFlag() = runBlocking {
+        val firstEntered = CompletableDeferred<Unit>()
+        val firstFinally = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        val secondEntered = CompletableDeferred<Unit>()
+        val attempts = java.util.concurrent.atomic.AtomicInteger()
+        val s = scope()
+        val p = TunnelLivenessProbe(
+            scope = s,
+            probeHost = "127.0.0.1",
+            probePort = 443,
+            connect = { _, _, _ ->
+                when (attempts.incrementAndGet()) {
+                    1 -> {
+                        firstEntered.complete(Unit)
+                        try {
+                            awaitCancellation()
+                        } finally {
+                            withContext(NonCancellable) {
+                                firstFinally.complete(Unit)
+                                releaseFirst.await()
+                            }
+                        }
+                    }
+                    else -> {
+                        secondEntered.complete(Unit)
+                        awaitCancellation()
+                    }
+                }
+            },
+        )
+
+        p.start(AutoModeProtocol.OPENVPN_TCP)
+        try {
+            withTimeout(2_000L) { firstEntered.await() }
+            p.stop()
+            // Hold the old loop inside its cancellation cleanup while a new
+            // generation is installed. This makes the stale-finally race deterministic.
+            withTimeout(2_000L) { firstFinally.await() }
+            p.start(AutoModeProtocol.OPENVPN_TCP)
+            releaseFirst.complete(Unit)
+            withTimeout(2_000L) { secondEntered.await() }
+
+            // If the old finally cleared running after the new start, this call
+            // would incorrectly launch a third loop.
+            p.start(AutoModeProtocol.OPENVPN_TCP)
+            delay(100L)
+            assertEquals("the replacement loop must remain the only active loop", 2, attempts.get())
+        } finally {
+            releaseFirst.complete(Unit)
             p.stop()
             s.cancel()
         }
