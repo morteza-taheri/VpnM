@@ -2685,7 +2685,10 @@ val sstp = AutoModeCandidate(
         )
 
         val watcherBody = source.substringAfter("private fun startConnectedWatcher(")
-            .substringBefore("private fun reportArmedTunnelLoss(")
+            // Keep this assertion scoped to the watcher itself. The following
+            // network-retry helper legitimately uses wall time for its bounded
+            // retry window; that is not a liveness deadline.
+            .substringBefore("\n    /**\n     * BLOCK v1.0.80")
         assertTrue(
             "the watcher must not repeat the disarm sequence inline",
             !watcherBody.contains("TunnelStateWatcher.onTunnelLost = null"),
