@@ -1685,7 +1685,11 @@ enum class AttemptOutcome {
                 // Active liveness: only consulted after the passive checks pass,
                 // so a genuine OS-level loss is still reported first.
                 val wd = watchdog
-                val activeProbe = livenessProbe
+                // This watcher must only consume proof from the probe created for
+                // its own tunnel. Reading the mutable controller field here lets a
+                // cancelled-but-not-yet-finished old watcher consume the replacement
+                // tunnel's one-shot proof during a reconnect race.
+                val activeProbe = probe
                 if (wd != null && activeProbe != null) {
                     val now = System.currentTimeMillis()
                     if (isScreenOffOrDeviceIdle()) {
