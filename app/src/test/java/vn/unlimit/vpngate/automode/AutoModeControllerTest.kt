@@ -61,6 +61,7 @@ class AutoModeControllerTest {
          * untouched.
          */
         var trace: MutableList<String>? = null
+        var onLog: ((String) -> Unit)? = null
         private var activeWait: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
 
         /**
@@ -282,6 +283,7 @@ class AutoModeControllerTest {
 
         override fun log(message: String) {
             logs += message
+            onLog?.invoke(message)
             // A-5: when a shared trace is attached, log lines and state
             // publications land in ONE ordered list, so their relative order
             // can be asserted. Everything inside onUnexpectedDisconnect runs
@@ -3956,6 +3958,32 @@ val sstp = AutoModeCandidate(
             dialsBeforeLateReturn,
             adapter.connects.size,
         )
+    }
+
+    @Test
+    fun errorStateSkipCannotRestartAfterStopWinsAdmissionRace() = runBlocking {
+        val c = controller(servers = emptyList())
+        c.start()
+        assertTrue(c.awaitTerminal() is AutoModeState.Error)
+
+        // Stop exactly after skipToNextServer captured Error, but before it
+        // attempts to publish the override and start a replacement run.
+        adapter.onLog = { message ->
+            if (message == "[AUTO] Error state: advancing to next server") {
+                adapter.onLog = null
+                c.stop()
+            }
+        }
+        c.skipToNextServer()
+        repeat(30) { delay(10) }
+
+        assertEquals(
+            "a stale Error snapshot must not resurrect Auto Mode after Stop",
+            AutoModeState.Disconnected,
+            c.state.value,
+        )
+        assertFalse("the stale skip must not launch a new run", c.isRunning)
+        assertTrue("the empty catalogue must not cause a second run", adapter.connects.isEmpty())
     }
 
     /**
