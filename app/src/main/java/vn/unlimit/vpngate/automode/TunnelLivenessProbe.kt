@@ -133,7 +133,7 @@ class TunnelLivenessProbe(
         }
 
     /**
-     * Wall-clock time of the last successful round trip, or
+     * Monotonic timestamp of the last successful round trip, or
      * [TunnelLivenessWatchdog.NO_PROOF] before the first one succeeds.
      */
     @Volatile
@@ -197,7 +197,7 @@ class TunnelLivenessProbe(
                 while (isActive && myGeneration == generation) {
                     val alive = probeOnce()
                     if (alive) {
-                        lastProofAtMs = System.currentTimeMillis()
+                        lastProofAtMs = System.nanoTime()
                     }
                     // BLOCK v1.0.81 (review finding #1): a failed probe retries
                     // quickly instead of waiting a whole interval.
