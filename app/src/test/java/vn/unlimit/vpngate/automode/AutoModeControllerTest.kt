@@ -345,6 +345,8 @@ class AutoModeControllerTest {
         isNetworkAvailable: () -> Boolean = { true },
         /** BLOCK v1.0.80: OQ-7 — is a DIFFERENT server being connected right now? */
         isConnectingToAnotherServer: (AutoModeCandidate?) -> Boolean = { false },
+        /** Optional suspending history source for deterministic continuation-race tests. */
+        historyProviderOverride: (suspend () -> Map<String, ServerHistoryView>)? = null,
     ) = AutoModeController(
         scope = scope,
         adapter = adapter,
@@ -357,7 +359,7 @@ class AutoModeControllerTest {
         autoReconnectEnabled = autoReconnectEnabled,
         isTunnelBusy = isTunnelBusy,
         reconnectInitialDelayMs = reconnectInitialDelayMs,
-        historyProvider = { history },
+        historyProvider = historyProviderOverride ?: { history },
         networkTypeProvider = { networkType },
         persistOrigin = persistOrigin,
         isNetworkAvailable = isNetworkAvailable,
@@ -3906,6 +3908,54 @@ val sstp = AutoModeCandidate(
             ),
         )
         assertTrue("Stop must advance the session epoch", c.sessionEpochForTests() > capturedEpoch)
+    }
+
+    @Test
+    fun connectedSkipCannotResumeAfterStopAndOverwriteANewerSession() = runBlocking {
+        val historyGate = CompletableDeferred<Unit>()
+        val historyCalls = java.util.concurrent.atomic.AtomicInteger()
+        val c = controller(
+            servers = listOf(server("s1"), server("s2"), server("s3")),
+            historyProviderOverride = {
+                if (historyCalls.incrementAndGet() == 2) {
+                    // Model a provider that ignores cancellation and returns late.
+                    kotlinx.coroutines.withContext(kotlinx.coroutines.NonCancellable) {
+                        historyGate.await()
+                    }
+                }
+                emptyMap()
+            },
+        )
+
+        c.start()
+        val first = c.awaitTerminal() as AutoModeState.Connected
+        assertEquals("s1", first.hostname)
+
+        c.skipToNextServer()
+        withTimeout(2_000) {
+            while (historyCalls.get() < 2) delay(5)
+        }
+
+        // Stop and establish a newer session while the old skip is still parked.
+        c.stop()
+        assertEquals(AutoModeState.Disconnected, c.state.value)
+        c.start()
+        val newer = c.awaitTerminal() as AutoModeState.Connected
+        val dialsBeforeLateReturn = adapter.connects.size
+
+        historyGate.complete(Unit)
+        repeat(30) { delay(10) }
+
+        assertEquals(
+            "a late skip continuation must not overwrite the newer Connected state",
+            newer,
+            c.state.value,
+        )
+        assertEquals(
+            "a stale continuation must not launch another server walk",
+            dialsBeforeLateReturn,
+            adapter.connects.size,
+        )
     }
 
     /**
