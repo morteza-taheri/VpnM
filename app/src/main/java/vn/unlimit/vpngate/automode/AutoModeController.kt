@@ -1570,8 +1570,10 @@ enum class AttemptOutcome {
                             false
                         } else {
                             adapter.log("[AUTO] No more untried servers in this session")
-                            setState(AutoModeState.Error(ERROR_NO_MORE_UNTRIED))
+                            // Release the old continuation before the synchronous
+                            // state callback can re-enter and start a newer run.
                             job = null
+                            setState(AutoModeState.Error(ERROR_NO_MORE_UNTRIED))
                             true
                         }
                     }
@@ -1748,8 +1750,10 @@ enum class AttemptOutcome {
                 // Publish the terminal state and release the run slot under the
                 // same lock as stop(). Otherwise a stop could land just after
                 // the epoch check and have its Disconnected state overwritten.
-                setState(AutoModeState.Error(ERROR_NO_NETWORK))
+                // Release the completed run before invoking the synchronous
+                // callback; a callback may legitimately admit a replacement run.
                 job = null
+                setState(AutoModeState.Error(ERROR_NO_NETWORK))
                 true
             }
         }
