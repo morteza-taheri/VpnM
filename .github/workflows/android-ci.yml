@@ -514,14 +514,18 @@ jobs:
           profile: pixel_6
           disable-animations: true
           script: |
-            set -euo pipefail
+            # android-emulator-runner invokes this script with /usr/bin/sh,
+            # not Bash. Avoid Bash-only PIPESTATUS; capture adb status directly
+            # and collect diagnostics before reporting a test failure.
+            set -eu
             adb install -r target-apk/app-pro-debug.apk
             adb install -r test-apk/VpnM-androidTest.apk
             adb shell pm list instrumentation
             set +e
-            adb shell am instrument -w -r -e class de.blinkt.openvpn.core.OpenVPNServiceStartIdInstrumentationTest vn.unlimit.vpngatepro.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee openvpn-service-instrumentation.log
-            instrument_status=${PIPESTATUS[0]}
+            adb shell am instrument -w -r -e class de.blinkt.openvpn.core.OpenVPNServiceStartIdInstrumentationTest vn.unlimit.vpngatepro.test/androidx.test.runner.AndroidJUnitRunner > openvpn-service-instrumentation.log 2>&1
+            instrument_status=$?
             set -e
+            cat openvpn-service-instrumentation.log
             adb logcat -b all -d -v threadtime > openvpn-instrumentation-logcat.txt
             adb shell dumpsys activity exit-info vn.unlimit.vpngatepro > openvpn-app-exit-info.txt || true
             adb shell dumpsys dropbox --print data_app_crash > openvpn-data-app-crash.txt || true
