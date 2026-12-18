@@ -203,6 +203,59 @@ class AutoModeNetworkGuardTest {
     }
 
     @Test
+    fun lateNonCooperativeConnectFromStoppedRunCannotOverwriteNewConnectedRun() = runBlocking {
+        val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+        val adapter = RecordingAdapter()
+        val firstConnectEntered = CountDownLatch(1)
+        val releaseFirstConnect = CountDownLatch(1)
+        adapter.onConnect = { count ->
+            if (count == 1) {
+                firstConnectEntered.countDown()
+                check(releaseFirstConnect.await(5, TimeUnit.SECONDS)) {
+                    "test did not release the stale connect call"
+                }
+            }
+        }
+        val candidate = server("s1")
+        val c = AutoModeController(
+            scope = scope,
+            adapter = adapter,
+            protocolPriorityProvider = { listOf(AutoModeProtocol.SOFTETHER_UDP) },
+            serverProvider = { listOf(candidate) },
+            attemptTimeoutMsProvider = { 10_000L },
+            isNetworkAvailable = { true },
+        )
+
+        c.start()
+        assertTrue(
+            "the first run must enter connect before Stop",
+            firstConnectEntered.await(3, TimeUnit.SECONDS),
+        )
+        val staleRunJob = c.job ?: error("first run job was not published")
+
+        c.stop()
+        c.start()
+        val currentRunJob = c.job ?: error("replacement run job was not published")
+        assertFalse("Stop + Start must publish a distinct run job", staleRunJob === currentRunJob)
+
+        val terminal = c.awaitTerminal(timeoutMs = 5_000)
+        assertTrue("replacement run should connect, got $terminal", terminal is AutoModeState.Connected)
+        releaseFirstConnect.countDown()
+        staleRunJob.join()
+
+        assertTrue(
+            "late completion from the stopped run must not replace the newer Connected state",
+            c.state.value is AutoModeState.Connected,
+        )
+        assertTrue(
+            "late completion from the stopped run must not clear the replacement run handle",
+            c.job === currentRunJob,
+        )
+        assertEquals("the replacement run is the only run allowed to await a tunnel", 1, adapter.connects.size - 1)
+        scope.cancel()
+    }
+
+    @Test
     fun userStopDuringNetworkLossTeardownRemainsTerminalAndDoesNotArmRetry() = runBlocking {
         val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
         val adapter = RecordingAdapter()
