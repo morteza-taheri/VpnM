@@ -343,11 +343,20 @@ class ConnectionListViewModel(application: Application) : BaseViewModel(applicat
      */
 
     init {
-        // SERVER-ACTIONS: load deletion tombstones before the first list read,
-        // so a deleted server is absent from the very first frame.
-        vn.unlimit.vpngate.repository.DeletedServers.initialise(application)
-        vpnGateConnectionList.value = dataUtil.connectionsCache
+        // Room's DAO is configured with allowMainThreadQueries for legacy VPN
+        // profile paths, but that does not make a full server-table read safe
+        // during Activity/ViewModel creation. A busy SQLite writer or a large
+        // retained server list could hold the main thread before the first frame.
         lastUpdatedTime.value = dataUtil.connectionCacheUpdatedAt
+        viewModelScope.launch(Dispatchers.IO) {
+            // Preserve the ordering invariant: tombstones are loaded before
+            // the first server-table read.
+            vn.unlimit.vpngate.repository.DeletedServers.initialise(application)
+            val cachedServers = dataUtil.connectionsCache
+            withContext(Dispatchers.Main.immediate) {
+                vpnGateConnectionList.value = cachedServers
+            }
+        }
         // v1.0.57 (§1.6.55): every property this class uses is declared ABOVE
         // this block, and this launch is the last thing init does.
         //
