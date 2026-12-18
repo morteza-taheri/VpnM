@@ -526,5 +526,6 @@ jobs:
             openvpn-service-instrumentation.log
             openvpn-instrumentation-logcat.txt
             openvpn-app-exit-info.txt
+            openvpn-last-anr.txt
             openvpn-data-app-crash.txt
           if-no-files-found: warn
