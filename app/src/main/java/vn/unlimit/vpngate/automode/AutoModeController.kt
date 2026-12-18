@@ -4194,7 +4194,9 @@ enum class AttemptOutcome {
                         } ?: false
                     } catch (e: VpnPermissionMissingException) {
                         adapter.log("[AUTO] VPN permission missing; stopping Auto Mode")
+                        ensureRunEpochCurrentOrCancel(runEpoch)
                         adapter.disconnect()
+                        ensureRunEpochCurrentOrCancel(runEpoch)
                         setStateForRunOrCancel(runEpoch, AutoModeState.Error(ERROR_VPN_PERMISSION))
                         clearRunJobIfOwned(thisRunJob)
                         return
@@ -4207,6 +4209,7 @@ enum class AttemptOutcome {
                         // v1.0.52 TASK B.3(b): teardown under NonCancellable, or a
                         // cancelled context would skip it.
                         withContext(NonCancellable) { adapter.disconnect() }
+                        ensureRunEpochCurrentOrCancel(runEpoch)
                         // v1.0.31 (D-2): same transition as the first dial above
                         // — the exception belongs to this (server, protocol)
                         // pair, so the next protocol on this server still gets
