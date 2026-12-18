@@ -985,6 +985,9 @@ enum class AttemptOutcome {
     internal fun runEpochCurrentForTests(expectedRunEpoch: Int): Boolean =
         synchronized(transitionLock) { isRunEpochCurrentLocked(expectedRunEpoch) }
 
+    @androidx.annotation.VisibleForTesting
+    internal fun skipRequestedForTests(): Boolean = skipRequested.get()
+
     /**
      * Validate the Connected snapshot captured by a user Skip before it waited
      * for transitionLock. Must be called while holding transitionLock.
