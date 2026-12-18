@@ -1606,8 +1606,6 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             VpnStatus.logDebug("VPN Profile uses at least one server entry with Orbot. Setting up VPN so that OrBot is not redirected over VPN.");
 
 
-        boolean atLeastOneAllowedApp = false;
-
         if (mProfile.mAllowedAppsVpnAreDisallowed && profileUsesOrBot) {
             try {
                 builder.addDisallowedApplication(ORBOT_PACKAGE_NAME);
@@ -1642,7 +1640,6 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                 } else {
                     if (!(profileUsesOrBot && pkg.equals(ORBOT_PACKAGE_NAME))) {
                         builder.addAllowedApplication(pkg);
-                        atLeastOneAllowedApp = true;
                     }
                 }
             } catch (PackageManager.NameNotFoundException e) {
