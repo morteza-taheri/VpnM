@@ -1,6 +1,7 @@
 package vn.unlimit.vpngate.automode
 
 import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
@@ -221,9 +222,15 @@ class TunnelLivenessProbe(
                         socket.connect(InetSocketAddress(host, port), probeTimeoutMs)
                         return@withContext true
                     }
-                } catch (_: Throwable) {
+                } catch (cancelled: CancellationException) {
+                    // Cancellation is a lifecycle signal, not a failed endpoint.
+                    // Propagate it immediately so stop()/scope cancellation can
+                    // terminate this probe instead of walking the remaining targets.
+                    throw cancelled
+                } catch (_: java.io.IOException) {
                     // Try the next target: one filtered endpoint is not a
-                    // verdict about the tunnel.
+                    // verdict about the tunnel. Socket connect failures are I/O
+                    // failures; do not swallow programming errors or fatal JVM errors.
                 }
             }
             false
