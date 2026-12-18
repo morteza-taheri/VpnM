@@ -24,6 +24,7 @@ class AutoModeLogStoreTest {
         AutoModeLogStore.add(AutoModeLogStore.Source.OPENVPN, "connect to 1.2.3.4")
         AutoModeLogStore.add(AutoModeLogStore.Source.SSTP, "ROOT_STATE = true")
         AutoModeLogStore.add(AutoModeLogStore.Source.SYSTEM, "irrelevant")
+        AutoModeLogStore.flushPendingForTests()
 
         val filtered = AutoModeLogStore.filterFor(AutoModeProtocol.SOFTETHER_UDP)
         assertEquals(
@@ -37,6 +38,7 @@ class AutoModeLogStoreTest {
         AutoModeLogStore.add(AutoModeLogStore.Source.AUTO, "[AUTO] Trying #1")
         AutoModeLogStore.add(AutoModeLogStore.Source.SOFTETHER, "CONNECTED")
         AutoModeLogStore.add(AutoModeLogStore.Source.OPENVPN, "CONNECTED, GREAT SUCCESS")
+        AutoModeLogStore.flushPendingForTests()
 
         val filtered = AutoModeLogStore.filterFor(AutoModeProtocol.OPENVPN_TCP)
         assertEquals(
@@ -49,12 +51,14 @@ class AutoModeLogStoreTest {
     fun filterNullShowsEverything() {
         AutoModeLogStore.add(AutoModeLogStore.Source.AUTO, "a")
         AutoModeLogStore.add(AutoModeLogStore.Source.SSTP, "b")
+        AutoModeLogStore.flushPendingForTests()
         assertEquals(2, AutoModeLogStore.filterFor(null).size)
     }
 
     @Test
     fun clearEmptiesTheBuffer() {
         AutoModeLogStore.add(AutoModeLogStore.Source.AUTO, "line")
+        AutoModeLogStore.flushPendingForTests()
         AutoModeLogStore.clear()
         assertTrue(AutoModeLogStore.lines.value.isEmpty())
         assertEquals("", AutoModeLogStore.asText())
@@ -63,6 +67,7 @@ class AutoModeLogStoreTest {
     @Test
     fun bufferIsBounded() {
         repeat(2500) { AutoModeLogStore.add(AutoModeLogStore.Source.AUTO, "line $it") }
+        AutoModeLogStore.flushPendingForTests()
         assertEquals(2000, AutoModeLogStore.lines.value.size)
     }
 
@@ -83,6 +88,7 @@ class AutoModeLogStoreTest {
         }
         threads.forEach { it.start() }
         threads.forEach { it.join() }
+        AutoModeLogStore.flushPendingForTests()
 
         val lines = AutoModeLogStore.lines.value
         assertEquals(2000, lines.size)
