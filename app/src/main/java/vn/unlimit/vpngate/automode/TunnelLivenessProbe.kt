@@ -186,6 +186,7 @@ class TunnelLivenessProbe(
      * Start probing for [protocol]. Idempotent: a call while already running
      * is ignored, so a reconnect cannot start two overlapping loops.
      */
+    @Synchronized
     fun start(protocol: AutoModeProtocol) {
         if (!running.compareAndSet(false, true)) return
         val myGeneration = ++generation
@@ -225,6 +226,7 @@ class TunnelLivenessProbe(
     }
 
     /** Stop probing and forget all proof. */
+    @Synchronized
     fun stop() {
         generation++
         job?.cancel()
