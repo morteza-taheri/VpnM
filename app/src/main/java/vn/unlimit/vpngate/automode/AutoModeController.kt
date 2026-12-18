@@ -3346,6 +3346,7 @@ enum class AttemptOutcome {
                         adapter.connect(fastServer, fastProtocol)
                         true
                     } ?: false
+                    ensureRunEpochCurrentOrCancel(runEpoch)
                     val fastRemainingMs = (fastDeadlineMs - System.currentTimeMillis()).coerceAtLeast(0L)
                     fastOutcome = if (fastConnectCompleted && fastRemainingMs > 0L) {
                         adapter.awaitArmedOutcome(fastProtocol, fastRemainingMs).also {
@@ -3420,6 +3421,7 @@ enum class AttemptOutcome {
                         token = fastToken,
                         startedAt = fastStartedAt,
                     )
+                    ensureRunEpochCurrentOrCancel(runEpoch)
                 } else {
                     recordHistory(
                         server = fastServer,
@@ -3432,6 +3434,7 @@ enum class AttemptOutcome {
                         token = fastToken,
                         startedAt = fastStartedAt,
                     )
+                    ensureRunEpochCurrentOrCancel(runEpoch)
                 }
                 if (fastSkipped) fastSkippedKey = wedgeKey(fastServer)
                 else fastFailedProtocol = serverKey(fastServer) to fastProtocol
@@ -3863,6 +3866,7 @@ enum class AttemptOutcome {
                     )
                     continue
                 }
+                ensureRunEpochCurrentOrCancel(runEpoch)
                 val remainingAfterConnectMs = remainingProtocolBudgetMs()
                 val outcome = if (connectCompleted && remainingAfterConnectMs > 0L) {
                     adapter.awaitArmedOutcome(protocol, remainingAfterConnectMs).also {
@@ -3882,6 +3886,7 @@ enum class AttemptOutcome {
                     adapter.log("[AUTO] Protocol skipped by user; trying the next protocol of this server")
                     skipRequested.set(false)
                     adapter.disconnect()
+                    ensureRunEpochCurrentOrCancel(runEpoch)
                     connectedProtocol = null
                     // F.29 §8.4: the user cancelled. Nothing about the server was
                     // learned, so this is NEUTRAL and the server is not abandoned.
@@ -3897,6 +3902,7 @@ enum class AttemptOutcome {
                         token = attemptToken,
                         startedAt = attemptStartedAt,
                     )
+                    ensureRunEpochCurrentOrCancel(runEpoch)
                     // BLOCK v1.0.75 (D-1): ONE press skips the CURRENT PROTOCOL
                     // attempt (cancelled through the adapter, stale-callback safe
                     // via the attempt token) and continues with the next enabled
@@ -3941,6 +3947,7 @@ enum class AttemptOutcome {
                         token = attemptToken,
                         startedAt = attemptStartedAt,
                     )
+                    ensureRunEpochCurrentOrCancel(runEpoch)
                     continue
                 }
 
@@ -3978,6 +3985,7 @@ enum class AttemptOutcome {
                         token = attemptToken,
                         startedAt = attemptStartedAt,
                     )
+                    ensureRunEpochCurrentOrCancel(runEpoch)
                     // v1.0.36 (AUTOCONNECT-FIX-6, Fix-1): before treating NATIVE_BUSY as a
                     // failure, check whether our OWN tunnel is actually up.
                     //
@@ -4138,6 +4146,7 @@ enum class AttemptOutcome {
                         // dialled; nothing of ours is connecting in this branch, so this is
                         // a request to the previous operation, not a teardown of a tunnel.
                         adapter.disconnect()
+                        ensureRunEpochCurrentOrCancel(runEpoch)
                         // `break` leaves the protocol loop; the outer server loop advances.
                         // If every server ends this way the run reaches the ordinary
                         // "All compatible servers failed" → ERROR_NO_SERVER terminal.
@@ -4314,6 +4323,7 @@ enum class AttemptOutcome {
                         token = attemptToken,
                         startedAt = attemptStartedAt,
                     )
+                    ensureRunEpochCurrentOrCancel(runEpoch)
                 }
 
                 // AUTOCONNECT-AUDIT D-4 + D-6: the stack delivered a terminal failure
@@ -4347,10 +4357,12 @@ enum class AttemptOutcome {
                         token = attemptToken,
                         startedAt = attemptStartedAt,
                     )
+                    ensureRunEpochCurrentOrCancel(runEpoch)
                 }
 
                 adapter.log("[AUTO] Protocol failed: ${protocol.id}")
                 adapter.disconnect() // cleanup before the next protocol attempt
+                ensureRunEpochCurrentOrCancel(runEpoch)
 
                 // AUTOCONNECT-AUDIT D-3: a failed attempt may have left the previous
                 // native operation running, and nothing above waits for it to end. The
@@ -4423,6 +4435,7 @@ enum class AttemptOutcome {
                     // `giveUpWithUnresolvedNativeOperation()` is now unreferenced (kept
                     // for the contract note in its KDoc, not called).
                     adapter.disconnect()
+                    ensureRunEpochCurrentOrCancel(runEpoch)
                     break
                 }
             }
@@ -4461,6 +4474,7 @@ enum class AttemptOutcome {
                     token = null,
                     startedAt = null,
                 )
+                ensureRunEpochCurrentOrCancel(runEpoch)
             }
         }
 
