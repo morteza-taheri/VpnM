@@ -278,6 +278,19 @@ class AndroidConnectionAdapter(
             null
         }
 
+        // ConfigParser can spend noticeable CPU time on large profiles. Parse
+        // the cached .ovpn payload before entering the Main dispatcher; only
+        // ProfileManager/service launch and UI-facing state transitions remain
+        // on Main below.
+        val preparedOpenVpnLaunch = if (
+            protocol == AutoModeProtocol.OPENVPN_TCP || protocol == AutoModeProtocol.OPENVPN_UDP
+        ) {
+            val useUdp = protocol == AutoModeProtocol.OPENVPN_UDP
+            withContext(Dispatchers.Default) { prepareOpenVpnLaunch(conn, useUdp) }
+        } else {
+            null
+        }
+
         withContext(Dispatchers.Main) {
             // Publish protocol and its engine owner as one identity transition. Disconnect
             // callers may run on Dispatchers.Default while this Main-thread launch is in
@@ -288,8 +301,8 @@ class AndroidConnectionAdapter(
                 when (protocol) {
                     AutoModeProtocol.SOFTETHER_TCP -> connectSoftEther(conn, useTcp = true)
                     AutoModeProtocol.SOFTETHER_UDP -> connectSoftEther(conn, useTcp = false)
-                    AutoModeProtocol.OPENVPN_TCP -> connectOpenVpn(conn, useUdp = false)
-                    AutoModeProtocol.OPENVPN_UDP -> connectOpenVpn(conn, useUdp = true)
+                    AutoModeProtocol.OPENVPN_TCP -> connectOpenVpn(conn, useUdp = false, preparedLaunch = preparedOpenVpnLaunch)
+                    AutoModeProtocol.OPENVPN_UDP -> connectOpenVpn(conn, useUdp = true, preparedLaunch = preparedOpenVpnLaunch)
                     AutoModeProtocol.MS_SSTP -> connectSstp(conn, sstpAddress)
                     AutoModeProtocol.L2TP_IPSEC -> {
                         // L2TP/IPsec needs the OS Settings UI; not automatable in background.
@@ -1222,75 +1235,90 @@ class AndroidConnectionAdapter(
         dataUtil.lastVPNConnection = conn
     }
 
-    private fun connectOpenVpn(conn: VPNGateConnection, useUdp: Boolean) {
+    /**
+     * Parses the cached OpenVPN profile off Main. The returned action is invoked
+     * only after the caller has switched to Main, keeping service/UI mutations
+     * on their existing dispatcher while removing profile parsing from the UI.
+     */
+    private fun prepareOpenVpnLaunch(
+        conn: VPNGateConnection,
+        useUdp: Boolean,
+    ): (() -> Unit)? {
+        // Auto Mode is cache-only for OpenVPN: profile acquisition belongs to
+        // the explicit/manual connection flow. Never download a profile here.
+        val data = conn.getOpenVpnConfigDataString(useUdp)
+        if (data.isNullOrEmpty()) return null
+
+        val profile = try {
+            val cp = ConfigParser()
+            cp.parseConfig(InputStreamReader(ByteArrayInputStream(data.toByteArray())))
+            cp.convertProfile()
+        } catch (e: Exception) {
+            Log.e(TAG, "OpenVPN profile parsing failed", e)
+            throw e
+        }
+
+        return {
+            try {
+                if (profile.mServerIdentityWarning) {
+                    Log.w(TAG, "SEC-F5: OpenVPN profile has no server identity verification")
+                }
+                profile.mName = conn.getName(useUdp)
+                // v1.0.88: same repair as the manual path in DetailActivity — a
+                // VPN Gate profile is certificate-only until `auth-user-pass` is
+                // enabled, and a certificate-only profile is rejected with
+                // AUTH_FAILED before tun0 exists.
+                if (OpenVpnAuthDefaults.applyIfMissing(profile)) {
+                    Log.i(TAG, "Enabled VPN Gate user/password auth for ${conn.hostName}")
+                }
+                profile.mCompatMode = App.VPN_PROFILE_COMPAT_MODE_24X
+                SplitRoutingSettings.applyOpenVpn(dataUtil, context)
+                vn.unlimit.vpngate.utils.ExcludeAppsManager(context).configureSplitTunneling(profile)
+                profile.mOverrideDNS = true
+                profile.mDNS1 = resolvePrimaryDns()
+                profile.mDNS2 = resolveSecondaryDns()
+                ProfileManager.setTemporaryProfile(context, profile)
+                openVpnSessionOwnerToken = null
+                openVpnSessionOwnerToken =
+                    VPNLaunchHelper.startOpenVpnWithOwner(profile, context, null, true)
+                if (openVpnSessionOwnerToken.isNullOrBlank()) {
+                    throw IllegalStateException("OpenVPN launch did not return a session owner token")
+                }
+                GlobalVpnTracker.reportConnecting("OpenVPN", conn.hostName, conn.ip)
+                dataUtil.setBooleanSetting(DataUtil.LAST_CONNECT_USE_UDP, useUdp)
+                dataUtil.setStringSetting(DataUtil.LAST_CONNECT_METHOD, "openvpn")
+                dataUtil.lastVPNConnection = conn
+            } catch (e: Exception) {
+                // This is a local profile/launch failure, not a remote-server timeout.
+                // Propagate it so AutoModeController records a neutral local failure,
+                // tears down safely, and advances without waiting out the tunnel deadline.
+                Log.e(TAG, "OpenVPN profile build failed", e)
+                throw e
+            }
+        }
+    }
+
+    private fun connectOpenVpn(
+        conn: VPNGateConnection,
+        useUdp: Boolean,
+        preparedLaunch: (() -> Unit)?,
+    ) {
         if (VpnService.prepare(context) != null) {
             Log.w(TAG, "VPN permission not granted; cannot connect in background")
             throw AutoModeController.VpnPermissionMissingException()
         }
-        // Auto Mode is cache-only for OpenVPN: profile acquisition belongs to
-        // the explicit/manual connection flow. Never download a profile here.
-        val data = conn.getOpenVpnConfigDataString(useUdp)
-        if (data.isNullOrEmpty()) {
-            // v1.0.53 (§1.6.45) TASK B.6: this used to `return` silently, which made the
-            // attempt indistinguishable from a connect that had been issued: nothing
-            // failed, nothing was dialled, and the controller waited out the full
-            // per-attempt budget before calling it TIMED_OUT. That billed a data defect
-            // to the server and recorded a wedge against it.
-            //
-            // The flag is read by awaitArmedOutcome BEFORE it waits, so the attempt ends
-            // here, as an ordinary attempt failure with its own outcome. No exception is
-            // thrown: a throw would take the controller's generic catch and run a
-            // teardown for a tunnel this attempt never started.
-            //
-            // Production should not reach this line at all — TASK A gates OpenVPN
-            // usability on `openVpnConfigAvailable` — so reaching it is worth a warning.
+        if (preparedLaunch == null) {
+            // Preserve the distinct MISSING_CONFIG outcome: no tunnel was started,
+            // so the controller must not spend the attempt timeout or tear one down.
             lastMissingConfig = true
             Log.w(
                 TAG,
                 "No OpenVPN config payload for ${conn.hostName} " +
-                        "(useUdp=$useUdp); reporting MISSING_CONFIG instead of waiting",
+                    "(useUdp=$useUdp); reporting MISSING_CONFIG instead of waiting",
             )
             return
         }
-        try {
-            val cp = ConfigParser()
-            cp.parseConfig(InputStreamReader(ByteArrayInputStream(data.toByteArray())))
-            val profile = cp.convertProfile()
-            if (profile.mServerIdentityWarning) {
-                Log.w(TAG, "SEC-F5: OpenVPN profile has no server identity verification")
-            }
-            profile.mName = conn.getName(useUdp)
-            // v1.0.88: same repair as the manual path in DetailActivity — a
-            // VPN Gate profile is certificate-only until `auth-user-pass` is
-            // enabled, and a certificate-only profile is rejected with
-            // AUTH_FAILED before tun0 exists.
-            if (OpenVpnAuthDefaults.applyIfMissing(profile)) {
-                Log.i(TAG, "Enabled VPN Gate user/password auth for ${conn.hostName}")
-            }
-            profile.mCompatMode = App.VPN_PROFILE_COMPAT_MODE_24X
-            SplitRoutingSettings.applyOpenVpn(dataUtil, context)
-            vn.unlimit.vpngate.utils.ExcludeAppsManager(context).configureSplitTunneling(profile)
-            profile.mOverrideDNS = true
-            profile.mDNS1 = resolvePrimaryDns()
-            profile.mDNS2 = resolveSecondaryDns()
-            ProfileManager.setTemporaryProfile(context, profile)
-            openVpnSessionOwnerToken = null
-            openVpnSessionOwnerToken =
-                VPNLaunchHelper.startOpenVpnWithOwner(profile, context, null, true)
-            if (openVpnSessionOwnerToken.isNullOrBlank()) {
-                throw IllegalStateException("OpenVPN launch did not return a session owner token")
-            }
-            GlobalVpnTracker.reportConnecting("OpenVPN", conn.hostName, conn.ip)
-            dataUtil.setBooleanSetting(DataUtil.LAST_CONNECT_USE_UDP, useUdp)
-            dataUtil.setStringSetting(DataUtil.LAST_CONNECT_METHOD, "openvpn")
-            dataUtil.lastVPNConnection = conn
-        } catch (e: Exception) {
-            // This is a local profile/launch failure, not a remote-server timeout.
-            // Propagate it so AutoModeController records a neutral local failure,
-            // tears down safely, and advances without waiting out the tunnel deadline.
-            Log.e(TAG, "OpenVPN profile build failed", e)
-            throw e
-        }
+        preparedLaunch.invoke()
     }
 
     private fun connectSstp(conn: VPNGateConnection, resolvedAddress: String? = null) {
