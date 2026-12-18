@@ -2728,6 +2728,14 @@ val sstp = AutoModeCandidate(
             "a stale watcher must not consume proof from the mutable replacement probe",
             watcherBody.contains("val activeProbe = livenessProbe"),
         )
+        assertTrue(
+            "liveness deadlines must use a monotonic clock",
+            watcherBody.contains("System.nanoTime()"),
+        )
+        assertFalse(
+            "wall-clock adjustments must not affect liveness deadlines",
+            watcherBody.contains("System.currentTimeMillis()"),
+        )
     }
 
     @Test
