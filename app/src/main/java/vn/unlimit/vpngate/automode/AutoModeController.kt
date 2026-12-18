@@ -3864,6 +3864,7 @@ enum class AttemptOutcome {
                         token = attemptToken,
                         startedAt = attemptStartedAt,
                     )
+                    ensureRunEpochCurrentOrCancel(runEpoch)
                     continue
                 }
                 ensureRunEpochCurrentOrCancel(runEpoch)
