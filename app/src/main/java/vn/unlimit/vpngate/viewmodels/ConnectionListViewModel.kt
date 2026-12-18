@@ -354,7 +354,11 @@ class ConnectionListViewModel(application: Application) : BaseViewModel(applicat
             vn.unlimit.vpngate.repository.DeletedServers.initialise(application)
             val cachedServers = dataUtil.connectionsCache
             withContext(Dispatchers.Main.immediate) {
-                vpnGateConnectionList.value = cachedServers
+                // A user-triggered refresh may finish while this initial read
+                // is in flight. Never overwrite its newer published snapshot.
+                if (vpnGateConnectionList.value == null) {
+                    vpnGateConnectionList.value = cachedServers
+                }
             }
         }
         // v1.0.57 (§1.6.55): every property this class uses is declared ABOVE
