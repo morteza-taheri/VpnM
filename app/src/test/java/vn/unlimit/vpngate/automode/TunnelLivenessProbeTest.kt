@@ -5,7 +5,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.awaitCancellation
+import kotlinx.coroutines.CompletableDeferred
+import kotlinx.coroutines.withTimeout
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -168,6 +172,43 @@ class TunnelLivenessProbeTest {
                 p.stop()
                 s.cancel()
             }
+        }
+    }
+
+
+    @Test
+    fun cancellationDuringEndpointProbeDoesNotTryNextTarget() = runBlocking {
+        val entered = CompletableDeferred<String>()
+        val cancelled = CompletableDeferred<Unit>()
+        val attempts = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val s = scope()
+        val p = TunnelLivenessProbe(
+            scope = s,
+            // The default host/port selects the production multi-target list.
+            connect = { host, _, _ ->
+                attempts += host
+                entered.complete(host)
+                try {
+                    awaitCancellation()
+                } finally {
+                    cancelled.complete(Unit)
+                }
+            },
+        )
+        p.start(AutoModeProtocol.OPENVPN_TCP)
+        try {
+            val firstTarget = withTimeout(2_000L) { entered.await() }
+            assertEquals(TunnelLivenessProbe.DEFAULT_TARGETS.first().first, firstTarget)
+
+            // stop() must cancel the in-flight attempt. Cancellation is not an
+            // endpoint failure, so the remaining fallback targets must not run.
+            p.stop()
+            withTimeout(2_000L) { cancelled.await() }
+            delay(50L)
+            assertEquals(listOf(firstTarget), attempts.toList())
+        } finally {
+            p.stop()
+            s.cancel()
         }
     }
 
