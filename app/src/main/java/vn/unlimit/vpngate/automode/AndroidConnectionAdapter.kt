@@ -1295,7 +1295,7 @@ class AndroidConnectionAdapter(
      * only after the caller has switched to Main, keeping service/UI mutations
      * on their existing dispatcher while removing profile parsing from the UI.
      */
-    private fun prepareOpenVpnLaunch(
+    private suspend fun prepareOpenVpnLaunch(
         conn: VPNGateConnection,
         useUdp: Boolean,
         excludedApps: List<ExcludedApp>?,
@@ -1334,7 +1334,22 @@ class AndroidConnectionAdapter(
                 profile.mOverrideDNS = true
                 profile.mDNS1 = resolvePrimaryDns()
                 profile.mDNS2 = resolveSecondaryDns()
-                ProfileManager.setTemporaryProfile(context, profile)
+                // ProfileManager.setTemporaryProfile serializes and writes the
+                // encrypted .ovpn profile to app-private storage. It is disk I/O,
+                // not a service/UI operation, so keep it off the Main looper.
+                withContext(Dispatchers.IO) {
+                    ProfileManager.setTemporaryProfile(context, profile)
+                }
+            } catch (e: Exception) {
+                // A local profile preparation/storage failure is not a remote-server
+                // timeout. Fail before entering the Main-thread service launch.
+                Log.e(TAG, "OpenVPN profile preparation failed", e)
+                throw e
+            }
+        }
+
+        return {
+            try {
                 openVpnSessionOwnerToken = null
                 openVpnSessionOwnerToken =
                     VPNLaunchHelper.startOpenVpnWithOwner(profile, context, null, true)
@@ -1346,10 +1361,8 @@ class AndroidConnectionAdapter(
                 dataUtil.setStringSetting(DataUtil.LAST_CONNECT_METHOD, "openvpn")
                 dataUtil.lastVPNConnection = conn
             } catch (e: Exception) {
-                // This is a local profile/launch failure, not a remote-server timeout.
-                // Propagate it so AutoModeController records a neutral local failure,
-                // tears down safely, and advances without waiting out the tunnel deadline.
-                Log.e(TAG, "OpenVPN profile build failed", e)
+                // This is a local launch failure, not a remote-server timeout.
+                Log.e(TAG, "OpenVPN service launch failed", e)
                 throw e
             }
         }
