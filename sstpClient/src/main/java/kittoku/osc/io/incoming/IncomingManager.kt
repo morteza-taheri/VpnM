@@ -78,19 +78,19 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
     internal var pppMailbox: Channel<Frame>? = null
     internal var sstpMailbox: Channel<ControlPacket>? = null
 
-    private val sstpTimer = EchoTimer(SSTP_ECHO_INTERVAL) {
+    private val sstpTimer = EchoTimer(SSTP_ECHO_INTERVAL, echoFunction = {
         SstpEchoRequest().also {
             bridge.sslTerminal!!.send(it.toByteBuffer())
         }
-    }
+    })
 
-    private val pppTimer = EchoTimer(PPP_ECHO_INTERVAL) {
+    private val pppTimer = EchoTimer(PPP_ECHO_INTERVAL, echoFunction = {
         LCPEchoRequest().also {
             it.id = bridge.allocateNewFrameID()
             it.holder = "Abura Mashi Mashi".toByteArray(Charsets.US_ASCII)
             bridge.sslTerminal!!.send(it.toByteBuffer())
         }
-    }
+    })
 
     internal fun <T> registerMailbox(client: T) {
         when (client) {
