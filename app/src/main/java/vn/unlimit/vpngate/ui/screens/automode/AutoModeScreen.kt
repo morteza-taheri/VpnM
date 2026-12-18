@@ -767,27 +767,9 @@ private fun AutoConnectHeroButton(
     isPreparing: Boolean = false,
     onClick: () -> Unit,
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "heroAnimations")
-
-    val pulseScale by infiniteTransition.animateFloat(
-        initialValue = 1.0f,
-        targetValue = if (state is AutoModeState.Connecting) 1.10f else 1.03f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
-            repeatMode = RepeatMode.Reverse,
-        ),
-        label = "pulseScale",
-    )
-
-    val rotateAngle by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 1800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart,
-        ),
-        label = "rotateAngle",
-    )
+    val shouldPulse = isPreparing ||
+        state is AutoModeState.Connecting ||
+        state is AutoModeState.Connected
 
     // State-specific properties
     val (primaryColor, glowColor, icon, stateTitleRes, stateSubtitleRes) = when (state) {
@@ -843,14 +825,35 @@ private fun AutoConnectHeroButton(
             contentAlignment = Alignment.Center,
             modifier = Modifier.size(220.dp),
         ) {
-            // Outer ambient pulse wave ring
-            Box(
-                modifier = Modifier
-                    .size(200.dp)
-                    .scale(if (state is AutoModeState.Connecting || state is AutoModeState.Connected) pulseScale else 1.0f)
-                    .clip(CircleShape)
-                    .background(animatedGlowColor),
-            )
+            // Only animate while connecting/connected (or during the
+            // short preflight). The old always-running transition continued
+            // scheduling frames even on an idle Disconnected screen.
+            if (shouldPulse) {
+                val pulseTransition = rememberInfiniteTransition(label = "heroPulse")
+                val pulseScale by pulseTransition.animateFloat(
+                    initialValue = 1.0f,
+                    targetValue = if (state is AutoModeState.Connecting || isPreparing) 1.10f else 1.03f,
+                    animationSpec = infiniteRepeatable(
+                        animation = tween(durationMillis = 1100, easing = FastOutSlowInEasing),
+                        repeatMode = RepeatMode.Reverse,
+                    ),
+                    label = "pulseScale",
+                )
+                Box(
+                    modifier = Modifier
+                        .size(200.dp)
+                        .scale(pulseScale)
+                        .clip(CircleShape)
+                        .background(animatedGlowColor),
+                )
+            } else {
+                Box(
+                    modifier = Modifier
+                        .size(200.dp)
+                        .clip(CircleShape)
+                        .background(animatedGlowColor),
+                )
+            }
 
             // Inner middle ring
             Box(
