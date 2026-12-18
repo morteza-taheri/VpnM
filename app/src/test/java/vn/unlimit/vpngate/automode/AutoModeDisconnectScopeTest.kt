@@ -162,7 +162,7 @@ class AutoModeDisconnectScopeTest {
         )
         // OpenVPN's CPU-heavy profile parsing is prepared off Main; the
         // returned launch action is invoked by connectOpenVpn on Main.
-        val openVpnPrepareStart = source.indexOf("private fun prepareOpenVpnLaunch(")
+        val openVpnPrepareStart = source.indexOf("private suspend fun prepareOpenVpnLaunch(")
         val openVpnPrepareEnd = source.indexOf("private fun connectOpenVpn(", openVpnPrepareStart)
         assertEquals(true, openVpnPrepareStart >= 0 && openVpnPrepareEnd > openVpnPrepareStart)
         val openVpnPrepare = source.substring(openVpnPrepareStart, openVpnPrepareEnd)
