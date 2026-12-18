@@ -1199,6 +1199,7 @@ enum class AttemptOutcome {
 
     fun skipToNextServer() {
         val current = _state.value
+        val observedEntryEpoch = sessionEpoch.get()
         val connecting = current is AutoModeState.Connecting && isRunning
         val isConnected = current is AutoModeState.Connected
         val isError = current is AutoModeState.Error
@@ -1224,7 +1225,22 @@ enum class AttemptOutcome {
 
         if (connecting) {
             adapter.log("[AUTO] Skipping current server; trying next")
-            skipRequested.set(true)
+            val accepted = synchronized(transitionLock) {
+                if (
+                    sessionEpoch.get() != observedEntryEpoch ||
+                    _state.value !== current ||
+                    !isRunning
+                ) {
+                    false
+                } else {
+                    skipRequested.set(true)
+                    true
+                }
+            }
+            if (!accepted) {
+                adapter.log("[AUTO] Ignoring stale connecting-skip request; session or state changed")
+                return
+            }
             adapterSkipSignal?.invoke()
             return
         }
