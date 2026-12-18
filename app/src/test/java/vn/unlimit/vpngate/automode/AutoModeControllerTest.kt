@@ -2721,7 +2721,9 @@ val sstp = AutoModeCandidate(
     fun livenessWatcherUsesOnlyTheProbeOwnedByItsTunnel() {
         val source = sourceOf("src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt")
         val watcherBody = source.substringAfter("private fun startConnectedWatcher(")
-            .substringBefore("private fun reportArmedTunnelLoss(")
+            // Exclude subsequent controller helpers: scheduleNetworkRetry uses
+            // wall time for its own bounded retry window, not for liveness.
+            .substringBefore("\n    /**\n     * BLOCK v1.0.80")
 
         assertTrue(
             "a watcher must capture the probe created for its own tunnel",
