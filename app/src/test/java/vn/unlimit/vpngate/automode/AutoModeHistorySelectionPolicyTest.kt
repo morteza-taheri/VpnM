@@ -32,6 +32,15 @@ class AutoModeHistorySelectionPolicyTest {
         val mainConnector = adapter.substringAfter("private fun connectOpenVpn(")
             .substringBefore("private fun connectSstp(")
         assertFalse("the Main-thread connector must not parse profiles", mainConnector.contains("ConfigParser()"))
+        assertTrue(
+            "the excluded-app Room snapshot must be loaded on Dispatchers.IO",
+            adapter.contains("val excludedApps = withContext(Dispatchers.IO)") &&
+                adapter.contains("excludedAppDao?.getAllExcludedApps()"),
+        )
+        assertTrue(
+            "OpenVPN launch must use the preloaded snapshot overload",
+            adapter.contains("configureSplitTunneling(profile, excludedApps)"),
+        )
     }
 
     @Test
