@@ -484,7 +484,7 @@ jobs:
           path: app/build/outputs/bundle/proRelease/app-pro-release.aab
 
   openvpn-service-instrumentation:
-    name: OpenVPN service instrumentation (API 35 emulator)
+    name: OpenVPN service instrumentation (API 35 Google ATD)
     needs: build-pro
     runs-on: ubuntu-latest
     steps:
@@ -509,9 +509,14 @@ jobs:
         with:
           emulator-boot-timeout: 900
           api-level: 35
-          target: google_apis
+          # Google ATD is the test-optimized system image: it avoids the
+          # Play-services / launcher startup churn seen on the full image.
+          target: google_atd
           arch: x86_64
           profile: pixel_6
+          cores: 4
+          ram-size: 4096M
+          heap-size: 1024M
           disable-animations: true
           script: |
             # The action executes script lines in separate /usr/bin/sh calls.
