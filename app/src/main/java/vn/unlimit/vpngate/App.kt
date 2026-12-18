@@ -214,15 +214,8 @@ class App : Application() {
         instance = this
         dataUtil = DataUtil(this)
 
-        // Opening the Room database and checking/inserting the default excluded
-        // app used to run synchronously on the main thread during Application
-        // startup. If SQLite was busy (e.g. a server refresh was committing),
-        // returning to VpnM from Recents could stall before the first frame and
-        // trigger Android's "app isn't responding" dialog. This is maintenance
-        // work, so perform it on the existing process IO scope.
-        appScope.launch {
-            initializeDefaultExcludedApps()
-        }
+        // Default excluded-app database maintenance is grouped with its
+        // one-time seeding below, and both run on the process IO scope.
 
         // Permission revocation is not broadcast to apps. Re-check whenever
         // any VpnM screen returns to the foreground so the opt-in never remains
@@ -287,6 +280,10 @@ class App : Application() {
         // wiring.
         appScope.launch {
             runCatching {
+                // Preserve the historical ordering while keeping Room work off
+                // the main thread: remove self/add Android Auto before the
+                // broader one-time default-app seed runs.
+                initializeDefaultExcludedApps()
                 ExcludedAppsSeeder.runIfNeeded(this@App)
             }.onFailure { logW("Default excluded apps seed failed", it) }
         }
