@@ -18,6 +18,23 @@ class AutoModeHistorySelectionPolicyTest {
     }
 
     @Test
+    fun `OpenVPN profile parsing is prepared before switching to Main`() {
+        val adapterFile = File("src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt")
+        assertTrue("AndroidConnectionAdapter source not found", adapterFile.isFile)
+        val adapter = adapterFile.readText(Charsets.UTF_8)
+        assertTrue(
+            "OpenVPN profile preparation must use Dispatchers.Default",
+            adapter.contains("withContext(Dispatchers.Default) { prepareOpenVpnLaunch(conn, useUdp) }"),
+        )
+        val launchBody = adapter.substringAfter("private fun prepareOpenVpnLaunch(")
+            .substringBefore("private fun connectOpenVpn(")
+        assertTrue("profile parser must remain in the preparation function", launchBody.contains("ConfigParser()"))
+        val mainConnector = adapter.substringAfter("private fun connectOpenVpn(")
+            .substringBefore("private fun connectSstp(")
+        assertFalse("the Main-thread connector must not parse profiles", mainConnector.contains("ConfigParser()"))
+    }
+
+    @Test
     fun `production Auto Mode does not wire active reachability probes`() {
         assertFalse(
             "Auto Mode must not install a reachability pre-filter",
