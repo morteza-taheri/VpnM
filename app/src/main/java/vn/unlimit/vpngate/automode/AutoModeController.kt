@@ -1289,101 +1289,129 @@ enum class AttemptOutcome {
                 // slot sat empty until the coroutine below called start(), which
                 // left a window in which a second press could launch its own run —
                 // two loops dialling the same list.
-                job = scope.launch {
+                val continuation = scope.launch(start = CoroutineStart.LAZY) {
+                    val continuationJob = currentCoroutineContext()[Job]
+
+                    fun ownsSkipLocked(): Boolean =
+                        skipInFlight &&
+                            job === continuationJob &&
+                            sessionEpoch.get() == observedSessionEpoch
+
+                    suspend fun ensureSkipOwnership() {
+                        currentCoroutineContext().ensureActive()
+                        val owned = synchronized(transitionLock) { ownsSkipLocked() }
+                        if (!owned) {
+                            throw CancellationException("Connected-skip continuation no longer owns the session")
+                        }
+                    }
+
                     adapter.disconnect()
-                    // BLOCK v1.0.75 (D-2): Next-while-Connected picks the FIRST
-                    // candidate, in the same ordering the run uses (quality with
-                    // the history-aware tie-break), that this session has not
-                    // tried and that supports an enabled protocol. The
-                    // reachability gate still applies lazily inside the
-                    // relaunched walk. When every candidate has been tried, the
-                    // state says so — never a silent wrap.
+                    ensureSkipOwnership()
+
+                    // Resolve every suspendable input before touching session state.
                     val priorities = protocolPriorityProvider()
                     val history = loadHistory()
+                    ensureSkipOwnership()
                     val networkType = safeNetworkType()
-                    val exactWifiHistory = if (networkType == NetworkType.WIFI) loadWifiSsidHistory(wifiSsidProvider()) else emptyMap()
+                    val exactWifiHistory = if (networkType == NetworkType.WIFI) {
+                        loadWifiSsidHistory(wifiSsidProvider()).also { ensureSkipOwnership() }
+                    } else {
+                        emptyMap()
+                    }
                     val throughputHistory = loadThroughputHistory(networkType)
-                    val all = (overrideServers ?: serverProvider())
+                    ensureSkipOwnership()
+
+                    val overrideSnapshot = synchronized(transitionLock) {
+                        if (!ownsSkipLocked()) {
+                            throw CancellationException("Connected-skip continuation was superseded")
+                        }
+                        overrideServers
+                    }
+                    val sourceServers = overrideSnapshot ?: serverProvider().also {
+                        ensureSkipOwnership()
+                    }
+                    ensureSkipOwnership()
+                    val all = sourceServers
                         .withMeasuredThroughput(priorities, history, throughputHistory)
                         .withActiveRtt(priorities)
                         .sortedForAutoConnect(history, networkType, wifiSsidHistory = exactWifiHistory)
+
+                    var triedKeys = synchronized(transitionLock) {
+                        if (!ownsSkipLocked()) {
+                            throw CancellationException("Connected-skip continuation was superseded")
+                        }
+                        sessionTriedKeys.toSet()
+                    }
                     var untried = all.filter {
-                        serverKey(it) !in sessionTriedKeys &&
+                        serverKey(it) !in triedKeys &&
                             usableProtocols(it, priorities).isNotEmpty()
                     }
-                    // BLOCK v1.0.85: the previous behaviour ended in
-                    // ERROR_NO_MORE_UNTRIED once every server had been dialled in
-                    // this session — the operator saw "Try next server" throw an
-                    // error after normal use. A session boundary is not a dead
-                    // end: start a new cycle, keeping only the server we are
-                    // leaving so Next really moves somewhere else.
+
+                    // BLOCK v1.0.85: a session boundary starts a new cycle while
+                    // retaining the server being left, so Next still moves elsewhere.
                     if (untried.isEmpty()) {
-                        // The server being left is the one whose attempt just
-                        // ended, which is `leavingKey` — not `connectedCandidate`,
-                        // which is already null by the time a failure is counted.
-                        val leavingNullable = leavingKey
-                        sessionTriedKeys.clear()
-                        if (leavingNullable != null) sessionTriedKeys.add(leavingNullable)
-                        sessionAttempts = 0
-                        sessionTotal = all.size
+                        triedKeys = synchronized(transitionLock) {
+                            if (!ownsSkipLocked()) {
+                                throw CancellationException("Connected-skip continuation was superseded")
+                            }
+                            sessionTriedKeys.clear()
+                            if (leavingKey != null) sessionTriedKeys.add(leavingKey)
+                            sessionAttempts = 0
+                            sessionTotal = all.size
+                            sessionTriedKeys.toSet()
+                        }
                         untried = all.filter {
-                            serverKey(it) !in sessionTriedKeys &&
+                            serverKey(it) !in triedKeys &&
                                 usableProtocols(it, priorities).isNotEmpty()
                         }
                         adapter.log("[AUTO] All servers tried this session; starting a new cycle")
                     }
-                    // The walk starts at the first untried candidate and runs
-                    // over the untried tail of the ordering; reachability and
-                    // the exploration pick apply inside the walk itself.
-                    val remaining = all
-                        .dropWhile { it !== untried.firstOrNull() }
-                        .filter { serverKey(it) !in sessionTriedKeys }
+
+                    // Select the not-yet-tried tail from the same immutable snapshot.
+                    val firstUntried = untried.firstOrNull()
+                    val remaining = if (firstUntried == null) {
+                        emptyList()
+                    } else {
+                        all.dropWhile { it !== firstUntried }
+                            .filter { serverKey(it) !in triedKeys }
+                    }
+
                     if (untried.isEmpty() || remaining.isEmpty()) {
-                        adapter.log("[AUTO] No more untried servers in this session")
-                        // The Error state clears `skipInFlight` in setState.
-                        setState(AutoModeState.Error(ERROR_NO_MORE_UNTRIED))
-                        synchronized(transitionLock) { job = null }
+                        val published = synchronized(transitionLock) {
+                            if (!ownsSkipLocked()) {
+                                false
+                            } else {
+                                // Clear the old handle BEFORE invoking the callback:
+                                // a reentrant callback may legitimately start a new run.
+                                job = null
+                                setState(AutoModeState.Error(ERROR_NO_MORE_UNTRIED))
+                                true
+                            }
+                        }
+                        if (!published) {
+                            adapter.log("[AUTO] Empty skip result superseded; preserving newer state")
+                        } else {
+                            adapter.log("[AUTO] No more untried servers in this session")
+                        }
                     } else {
                         synchronized(transitionLock) {
-                            // v1.0.55 (V1054_VERIFY_REPORT G-6): re-check that the
-                            // skip is still wanted before publishing the
-                            // replacement run.
-                            //
-                            // `adapter.disconnect()` above is a suspension point,
-                            // and `synchronized` is not, so a `stop()` that landed
-                            // while the teardown was finishing would have already
-                            // run to completion by the time this block is entered —
-                            // and this block would then overwrite `job = null`
-                            // (set by that stop) with a fresh run, resurrecting
-                            // Auto Connect after the user turned it off. The
-                            // window is narrow but it is exactly the kind of
-                            // window PART 1 exists to close, so it is closed here
-                            // too: `stop()` and `disconnectNow()` clear the flag
-                            // inside this same monitor, which makes the flag a
-                            // reliable "is this skip still live?" answer at this
-                            // point.
-                            if (!skipInFlight) {
+                            if (!ownsSkipLocked()) {
                                 adapter.log("[AUTO] Skip superseded by stop; not relaunching")
-                                job = null
                             } else {
-                            overrideServers = remaining
-                            // BLOCK v1.0.75 (D-3): a Next-Server continuation is a
-                            // user-driven run — it keeps AUTO_CONNECT (D-1/D-2).
-                            runOrigin = ConnectionOrigin.AUTO_CONNECT
-                            // v1.0.54 (§1.6.46) PART 1 / R-1: `skipInFlight` is
-                                // deliberately NOT cleared here. It stays true until
-                                // `runAutoMode()` publishes a non-Connected state,
-                                // because until then the state still reads Connected
-                                // and a press must keep coalescing into this skip.
-                                // Clearing it here was the R-1 window itself.
-                                // Replace the continuation with the actual run while
-                                // still holding the lock: `job` goes from one live job
-                                // straight to another, never through null.
-                                job = scope.launch { runAutoMode() }
+                                overrideServers = remaining
+                                // A Next-Server continuation is a user-driven run.
+                                runOrigin = ConnectionOrigin.AUTO_CONNECT
+                                val nextRun = scope.launch(start = CoroutineStart.LAZY) {
+                                    runAutoMode()
+                                }
+                                job = nextRun
+                                nextRun.start()
                             }
                         }
                     }
                 }
+                job = continuation
+                continuation.start()
             }
             return
         }
