@@ -436,8 +436,9 @@ class AutoModeNetworkGuardTest {
                 source.contains("Network-loss handling superseded by user stop"),
         )
         assertTrue(
-            "run-level no-network paths must pass their captured epoch into retry scheduling",
-            source.contains("val runEpoch = sessionEpoch.get()") &&
+            "run-level no-network paths must capture the run epoch atomically with run origin and pass it into retry scheduling",
+            source.contains("val (runEpoch, runOriginForThisRun) = synchronized(transitionLock)") &&
+                source.contains("sessionEpoch.get() to runOrigin") &&
                 source.contains("scheduleNetworkRetry(runEpoch)"),
         )
         assertTrue(
