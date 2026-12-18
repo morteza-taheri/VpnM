@@ -3961,6 +3961,32 @@ val sstp = AutoModeCandidate(
     }
 
     @Test
+    fun connectingSkipCannotSetSkipFlagAfterStopInvalidatesItsSnapshot() = runBlocking {
+        val c = controller(servers = listOf(server("s1"), server("s2")))
+        adapter.slow += "s1"
+        c.start()
+        withTimeout(2_000) {
+            while (!adapter.hasActiveWait) delay(5)
+        }
+
+        // Stop synchronously from the log callback, after the Connecting
+        // snapshot was read but before the skip flag would be admitted.
+        adapter.onLog = { message ->
+            if (message == "[AUTO] Skipping current server; trying next") {
+                adapter.onLog = null
+                c.stop()
+            }
+        }
+        c.skipToNextServer()
+
+        assertEquals(AutoModeState.Disconnected, c.state.value)
+        assertFalse(
+            "a stale Connecting snapshot must not leave a skip request for the next session",
+            c.skipRequestedForTests(),
+        )
+    }
+
+    @Test
     fun errorStateSkipCannotRestartAfterStopWinsAdmissionRace() = runBlocking {
         val c = controller(servers = emptyList())
         c.start()
