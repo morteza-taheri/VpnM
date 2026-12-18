@@ -3027,6 +3027,12 @@ enum class AttemptOutcome {
             lossReported.set(false)
             val tunnelGeneration = connectedTunnelGeneration.incrementAndGet()
             onSuccess(server, protocol)
+            // The success hook is external synchronous code and may re-enter
+            // stop()/start(). Revalidate before mutating any session-owned fields.
+            if (!isRunEpochCurrentLocked(expectedRunEpoch)) {
+                adapter.log("[AUTO] Tunnel success callback ended the owning run")
+                return
+            }
             rememberRemaining(servers, server)
             // A verified tunnel ends the previous failed-server demotion window.
             // R8: remember the exact candidate so an unexpected disconnect can
@@ -3054,6 +3060,17 @@ enum class AttemptOutcome {
                     origin = runOrigin,
                 )
             )
+            // setState invokes the synchronous onStateChange callback while this
+            // monitor is re-entrant. That callback may call stop(), advance the
+            // epoch, and tear down the tunnel before control returns here.
+            // Never arm a watcher or restore Connected metadata for that ended run.
+            if (
+                !isRunEpochCurrentLocked(expectedRunEpoch) ||
+                _state.value !is AutoModeState.Connected
+            ) {
+                adapter.log("[AUTO] Connected publication was superseded by its state callback")
+                return
+            }
             // Set BEFORE the watcher is armed: an OS-level loss can be
             // delivered the instant onTunnelLost is installed, and the loss
             // record needs this protocol.
