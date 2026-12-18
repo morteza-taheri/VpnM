@@ -2744,6 +2744,23 @@ val sstp = AutoModeCandidate(
     }
 
     @Test
+    fun networkRetryWindowUsesMonotonicElapsedTime() {
+        val source = sourceOf("src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt")
+        val retryBody = source.substringAfter("private fun scheduleNetworkRetry(")
+            .substringBefore("@androidx.annotation.VisibleForTesting")
+
+        assertTrue(
+            "the bounded offline-retry deadline must be based on monotonic time",
+            retryBody.contains("val deadlineNanos = System.nanoTime()") &&
+                retryBody.contains("while (System.nanoTime() < deadlineNanos)"),
+        )
+        assertFalse(
+            "wall-clock adjustments must not change the offline-retry window",
+            retryBody.contains("System.currentTimeMillis()"),
+        )
+    }
+
+    @Test
     fun sstpAllowListIncludesTheAppUidForTunnelLiveness() {
         val source = sourceOf("sstpClient/src/main/java/kittoku/osc/terminal/IPTerminal.kt")
         val appRulesBody = source.substringAfter("private fun addAppBasedRules()")
