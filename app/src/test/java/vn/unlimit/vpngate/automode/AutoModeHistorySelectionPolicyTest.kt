@@ -41,6 +41,22 @@ class AutoModeHistorySelectionPolicyTest {
             "OpenVPN launch must use the preloaded snapshot overload",
             adapter.contains("configureSplitTunneling(profile, excludedApps)"),
         )
+        val softEtherConnector = adapter.substringAfter("private fun connectSoftEther(")
+            .substringBefore("private fun connectOpenVpn(")
+        assertFalse(
+            "SoftEther launch must not query Room on Main",
+            softEtherConnector.contains("excludedAppDao") || softEtherConnector.contains("getAllExcludedApps()"),
+        )
+        assertFalse(
+            "SoftEther launch must not parse split-routing cache on Main",
+            softEtherConnector.contains("softEtherBypassRoutes("),
+        )
+        val sstpConnector = adapter.substringAfter("private fun connectSstp(")
+            .substringBefore("private fun startService(")
+        assertFalse(
+            "SSTP launch must not load split-routing cache on Main",
+            sstpConnector.contains("applySstp(") || sstpConnector.contains("bypassCidrs("),
+        )
     }
 
     @Test
