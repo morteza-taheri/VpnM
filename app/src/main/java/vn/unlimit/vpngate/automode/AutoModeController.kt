@@ -953,6 +953,20 @@ enum class AttemptOutcome {
     }
 
     /**
+     * Perform a short mutation of session-owned state atomically with Stop/Start.
+     * A standalone epoch check is insufficient: Stop could win between that
+     * check and the subsequent write, allowing an ended run to corrupt the next
+     * session's cursor, override list, or tried-server set.
+     */
+    private fun <T> withCurrentRun(expectedRunEpoch: Int, action: () -> T): T =
+        synchronized(transitionLock) {
+            if (!isRunEpochCurrentLocked(expectedRunEpoch)) {
+                throw CancellationException("Auto Mode run no longer owns the session")
+            }
+            action()
+        }
+
+    /**
      * Clear the run slot only when the completing coroutine still owns it.
      * A cancelled run can unwind after Stop + a new Start; an unconditional
      * `job = null` would erase the newer run's handle and break single-run admission.
@@ -3157,7 +3171,7 @@ enum class AttemptOutcome {
         }
         adapter.log("[AUTO] Connection budget = ${attemptTimeoutMs() / 1000} seconds per protocol")
 
-        val runOverrideServers = overrideServers
+        val runOverrideServers = withCurrentRun(runEpoch) { overrideServers }
         val requested = runOverrideServers ?: serverProvider()
         // A provider may be non-cooperative and return after Stop + Start.
         // Do not consume the override slot or continue with a stale catalogue.
@@ -3166,7 +3180,7 @@ enum class AttemptOutcome {
         // NOT take the fast path — the user asked for a specific place in the
         // list, not for the best-known-good server again.
         val wasOverride = runOverrideServers != null
-        overrideServers = null
+        withCurrentRun(runEpoch) { overrideServers = null }
 
         // v1.0.87 — unstable-server quarantine.
         //
@@ -3241,10 +3255,11 @@ enum class AttemptOutcome {
         // says so: a rotate-away run deliberately clears the seed, and a
         // catalogue retry after exhaustion has no seed at all, yet both must
         // still refuse to race a manual connect that started during the delay.
-        val reconnectTarget = pendingReconnectServer
+        val reconnectTarget = withCurrentRun(runEpoch) {
+            pendingReconnectServer.also { pendingReconnectServer = null }
+        }
         val wasReconnect = reconnectTarget != null ||
             runOriginForThisRun == ConnectionOrigin.AUTO_RECONNECT
-        pendingReconnectServer = null
         if (wasReconnect && isConnectingToAnotherServer(reconnectTarget)) {
             adapter.log("[AUTO] Another server is connecting; aborting Auto-Reconnect run")
             setStateForRunOrCancel(runEpoch, AutoModeState.Disconnected)
@@ -3378,7 +3393,7 @@ enum class AttemptOutcome {
                 if (fastSkipped) skipRequested.set(false)
                 if (!fastSkipped && fastOutcome == AttemptOutcome.TUNNEL_UP) {
                     adapter.log("[AUTO] Fast path succeeded in ${System.currentTimeMillis() - fastStart} ms")
-                    sessionTriedKeys.add(serverKey(fastServer))
+                    withCurrentRun(runEpoch) { sessionTriedKeys.add(serverKey(fastServer)) }
                     publishConnected(
                         server = fastServer,
                         protocol = fastProtocol,
@@ -3404,7 +3419,7 @@ enum class AttemptOutcome {
                 }
                 withContext(NonCancellable) { adapter.disconnect() }
                 ensureRunEpochCurrentOrCancel(runEpoch)
-                sessionTriedKeys.add(serverKey(fastServer))
+                withCurrentRun(runEpoch) { sessionTriedKeys.add(serverKey(fastServer)) }
                 // A failed fast attempt is not a server verdict. Continue on the
                 // same server with its next enabled protocol; only the protocol
                 // already tested by the fast path is excluded from this run.
@@ -3507,11 +3522,13 @@ enum class AttemptOutcome {
         // session position; only a fresh start begins a new one.
         val continuesSession = skipInFlight ||
             runOriginForThisRun == ConnectionOrigin.AUTO_RECONNECT
-        if (!continuesSession) {
-            sessionAttempts = 0
-            sessionTotal = 0
+        withCurrentRun(runEpoch) {
+            if (!continuesSession) {
+                sessionAttempts = 0
+                sessionTotal = 0
+            }
+            if (servers.size > sessionTotal) sessionTotal = servers.size
         }
-        if (servers.size > sessionTotal) sessionTotal = servers.size
         // F.29: the run's identity for history tokens. One run visits each
         // (server, protocol) pair at most once, so this plus the pair is a
         // collision-free token.
@@ -3527,7 +3544,9 @@ enum class AttemptOutcome {
         // The key is looked up in the list THIS run resolved, so a re-sort cannot
         // shift the start position. If the server has left the dataset, the run
         // starts from the top and says so — it never restarts silently.
-        val resumeKey = resumeFromServerKey
+        val resumeKey = withCurrentRun(runEpoch) {
+            resumeFromServerKey.also { resumeFromServerKey = null }
+        }
         val matchedAt = resumeKey?.let { key ->
             servers.indexOfFirst { serverKey(it) == key }
         } ?: -1
@@ -3543,8 +3562,6 @@ enum class AttemptOutcome {
             }
             0
         }
-        resumeFromServerKey = null
-
         // BLOCK v1.0.69 PART 2 (Option A) — exactly one exploration candidate,
         // placed SECOND (startAt+1) so it runs only if the first pick fails. The
         // candidate is a previously-failed/uncertain server (tier >= INCONCLUSIVE,
@@ -3600,7 +3617,7 @@ enum class AttemptOutcome {
             // BLOCK v1.0.75 (D-2): everything the walk visits counts as tried
             // for the session — attempted, rejected, wedge-excluded or
             // connected — so Try Next never re-offers it.
-            sessionTriedKeys.add(serverKey(server))
+            withCurrentRun(runEpoch) { sessionTriedKeys.add(serverKey(server)) }
 
             // FIX-3: a server that has already wedged this process twice is skipped for the
             // rest of the session. Checked here — after de-duplication and before any dial —
@@ -3620,8 +3637,10 @@ enum class AttemptOutcome {
             // v1.0.31: the loop index IS that position, so it is used directly
             // instead of a linear `indexOf` search (which also mis-reported the
             // first of two equal candidates).
-            currentServerIndex = i
-            totalServerCount = servers.size
+            withCurrentRun(runEpoch) {
+                currentServerIndex = i
+                totalServerCount = servers.size
+            }
 
             // Stage 2F-F.13 (D2 + D8 + Y4): the protocols to try for THIS server,
             // in the user's Protocol Priority order, via the one capability decision
@@ -3681,10 +3700,12 @@ enum class AttemptOutcome {
             // Wi-Fi/Cellular priority; history must not reorder this sequence.
             val protocolOrder = orderWithRememberedProtocol(supported, history.viewOf(server))
             attempt++
-            sessionAttempts++
+            withCurrentRun(runEpoch) { sessionAttempts++ }
             adapter.log("[AUTO] Trying #$attempt ${server.hostname ?: server.ip}")
-            rememberRemaining(servers, server)
-            skipRequested.set(false)
+            withCurrentRun(runEpoch) {
+                rememberRemaining(servers, server)
+                skipRequested.set(false)
+            }
 
             // AUTOCONNECT-AUDIT D-2: the per-server cumulative NATIVE_BUSY retry-delay
             // budget that used to be accumulated here is gone. A refusal is no longer
@@ -4494,7 +4515,7 @@ enum class AttemptOutcome {
         // everything and it failed" is a real answer to an explicit press, and
         // the operator can press again. A user Stop never reaches this line at
         // all, because stop() cancels the run.
-        resumeFromServerKey = null
+        withCurrentRun(runEpoch) { resumeFromServerKey = null }
         if (runOriginForThisRun == ConnectionOrigin.AUTO_RECONNECT && autoReconnectEnabled()) {
             scheduleFreshCycle("Every compatible server failed", runEpoch)
         } else {
