@@ -1,16 +1,21 @@
 package kittoku.osc.io.incoming
 
-internal class EchoTimer(private val interval: Long, private val echoFunction: suspend () -> Unit) {
-    private var lastTicked = 0L
-    private var deadline = 0L
+internal class EchoTimer(
+    private val interval: Long,
+    private val echoFunction: suspend () -> Unit,
+    private val nowNanos: () -> Long = System::nanoTime,
+) {
+    private val intervalNanos = interval * NANOS_PER_MILLISECOND
+    private var lastTickedNanos = 0L
+    private var deadlineNanos = 0L
 
     private var isEchoWaited = false
 
     private val isOutOfTime: Boolean
-        get() = System.currentTimeMillis() - lastTicked > interval
+        get() = nowNanos() - lastTickedNanos > intervalNanos
 
     private val isDead: Boolean
-        get() = System.currentTimeMillis() > deadline
+        get() = nowNanos() - deadlineNanos > 0L
 
     internal suspend fun checkAlive(): Boolean {
         if (isOutOfTime) {
@@ -21,7 +26,7 @@ internal class EchoTimer(private val interval: Long, private val echoFunction: s
             } else {
                 echoFunction.invoke()
                 isEchoWaited = true
-                deadline = System.currentTimeMillis() + interval
+                deadlineNanos = nowNanos() + intervalNanos
             }
         }
 
@@ -29,7 +34,11 @@ internal class EchoTimer(private val interval: Long, private val echoFunction: s
     }
 
     internal fun tick() {
-        lastTicked = System.currentTimeMillis()
+        lastTickedNanos = nowNanos()
         isEchoWaited = false
+    }
+
+    private companion object {
+        const val NANOS_PER_MILLISECOND = 1_000_000L
     }
 }
