@@ -529,7 +529,7 @@ jobs:
               echo "Instrumentation command exited with status $instrument_status"
               exit "$instrument_status"
             fi
-            grep -Eq 'OK \\([1-9][0-9]* test[s]?\\)' openvpn-service-instrumentation.log
+            grep -Eq 'OK \([1-9][0-9]* test[s]?\)' openvpn-service-instrumentation.log
             ! grep -q 'FAILURES!!!' openvpn-service-instrumentation.log
       - name: Upload OpenVPN instrumentation diagnostics
         if: always()
