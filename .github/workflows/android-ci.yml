@@ -518,9 +518,6 @@ jobs:
             adb install -r target-apk/app-pro-debug.apk
             adb install -r test-apk/VpnM-androidTest.apk
             adb shell pm list instrumentation
-            adb shell am instrument -w -r \
-              -e class de.blinkt.openvpn.core.OpenVPNServiceStartIdInstrumentationTest \
-              vn.unlimit.vpngatepro.test/androidx.test.runner.AndroidJUnitRunner \
-              | tee openvpn-service-instrumentation.log
+            adb shell am instrument -w -r -e class de.blinkt.openvpn.core.OpenVPNServiceStartIdInstrumentationTest vn.unlimit.vpngatepro.test/androidx.test.runner.AndroidJUnitRunner | tee openvpn-service-instrumentation.log
             grep -Eq 'OK \([1-9][0-9]* test[s]?\)' openvpn-service-instrumentation.log
             ! grep -q 'FAILURES!!!' openvpn-service-instrumentation.log
