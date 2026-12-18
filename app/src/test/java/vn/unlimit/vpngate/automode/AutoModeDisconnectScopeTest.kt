@@ -160,10 +160,24 @@ class AutoModeDisconnectScopeTest {
             "connectSoftEther", "connectOpenVpn",
             "startForegroundCompatible(intent, SoftEtherVpnService::class.java)", "SoftEther",
         )
-        assertPublishedAfter(
-            "connectOpenVpn", "connectSstp",
-            "VPNLaunchHelper.startOpenVpnWithOwner(profile, context, null, true)", "OpenVPN",
+        // OpenVPN's CPU-heavy profile parsing is prepared off Main; the
+        // returned launch action is invoked by connectOpenVpn on Main.
+        val openVpnPrepareStart = source.indexOf("private fun prepareOpenVpnLaunch(")
+        val openVpnPrepareEnd = source.indexOf("private fun connectOpenVpn(", openVpnPrepareStart)
+        assertEquals(true, openVpnPrepareStart >= 0 && openVpnPrepareEnd > openVpnPrepareStart)
+        val openVpnPrepare = source.substring(openVpnPrepareStart, openVpnPrepareEnd)
+        val profileStore = openVpnPrepare.indexOf("ProfileManager.setTemporaryProfile(context, profile)")
+        val openVpnLaunch = openVpnPrepare.indexOf("VPNLaunchHelper.startOpenVpnWithOwner(profile, context, null, true)")
+        val openVpnPublish = openVpnPrepare.indexOf("GlobalVpnTracker.reportConnecting(\\"OpenVPN\\"")
+        assertEquals(
+            "OpenVPN profile storage and service launch must precede CONNECTING publication",
+            true,
+            profileStore >= 0 && openVpnLaunch > profileStore && openVpnPublish > openVpnLaunch,
         )
+        val openVpnConnectorStart = source.indexOf("private fun connectOpenVpn(")
+        val openVpnConnectorEnd = source.indexOf("private fun connectSstp(", openVpnConnectorStart)
+        val openVpnConnector = source.substring(openVpnConnectorStart, openVpnConnectorEnd)
+        assertEquals(true, openVpnConnector.contains("preparedLaunch.invoke()"))
         val sstpStart = source.indexOf("private fun connectSstp(")
         val sstpEnd = source.indexOf("private fun startService(", sstpStart)
         assertEquals(true, sstpStart >= 0 && sstpEnd > sstpStart)
