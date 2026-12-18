@@ -219,8 +219,13 @@ class TunnelLivenessProbe(
                     delay(if (alive) intervalMs else PROBE_RETRY_MS)
                 }
             } finally {
-                // Only the current loop may clear the flag (see [generation]).
-                if (myGeneration == generation) running.set(false)
+                // Check the generation and clear the flag under the same monitor
+                // used by start()/stop(). Without this, an old loop could pass
+                // the generation check, pause, then clear running after a new
+                // start() has installed its generation.
+                synchronized(this@TunnelLivenessProbe) {
+                    if (myGeneration == generation) running.set(false)
+                }
             }
         }
     }
