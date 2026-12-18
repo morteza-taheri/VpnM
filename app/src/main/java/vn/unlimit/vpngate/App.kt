@@ -211,10 +211,18 @@ class App : Application() {
             wifiSsidEnabled = { vn.unlimit.vpngate.history.WifiSsidAccess.isEnabled(this) },
         )
 
-        // Initialize default excluded apps
-        initializeDefaultExcludedApps()
         instance = this
         dataUtil = DataUtil(this)
+
+        // Opening the Room database and checking/inserting the default excluded
+        // app used to run synchronously on the main thread during Application
+        // startup. If SQLite was busy (e.g. a server refresh was committing),
+        // returning to VpnM from Recents could stall before the first frame and
+        // trigger Android's "app isn't responding" dialog. This is maintenance
+        // work, so perform it on the existing process IO scope.
+        appScope.launch {
+            initializeDefaultExcludedApps()
+        }
 
         // Permission revocation is not broadcast to apps. Re-check whenever
         // any VpnM screen returns to the foreground so the opt-in never remains
