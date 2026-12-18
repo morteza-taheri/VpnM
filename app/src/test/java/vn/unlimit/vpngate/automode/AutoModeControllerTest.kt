@@ -2715,6 +2715,22 @@ val sstp = AutoModeCandidate(
     }
 
     @Test
+    fun livenessWatcherUsesOnlyTheProbeOwnedByItsTunnel() {
+        val source = sourceOf("src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt")
+        val watcherBody = source.substringAfter("private fun startConnectedWatcher(")
+            .substringBefore("private fun reportArmedTunnelLoss(")
+
+        assertTrue(
+            "a watcher must capture the probe created for its own tunnel",
+            watcherBody.contains("val activeProbe = probe"),
+        )
+        assertFalse(
+            "a stale watcher must not consume proof from the mutable replacement probe",
+            watcherBody.contains("val activeProbe = livenessProbe"),
+        )
+    }
+
+    @Test
     fun a4_theFunnelDisarmsInOneCanonicalOrder() {
         val source = sourceOf("src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt")
         val body = source.substringAfter("private fun reportArmedTunnelLoss(")
