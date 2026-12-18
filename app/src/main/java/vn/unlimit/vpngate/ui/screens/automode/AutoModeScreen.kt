@@ -100,8 +100,11 @@ import androidx.compose.runtime.livedata.observeAsState
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.conflate
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import androidx.compose.ui.Alignment
@@ -179,6 +182,8 @@ fun AutoModeScreen(
         mutableStateOf(viewModel.dataUtil.getDeveloperMode())
     }
     var logText by remember { mutableStateOf(formatLog(state, context)) }
+    val latestState by rememberUpdatedState(state)
+    val logLines = remember(logText) { logText.lines() }
     var selectedCountry by remember { mutableStateOf(viewModel.autoModeCountry()) }
     var countryMenuExpanded by remember { mutableStateOf(false) }
     var availableCountries by remember { mutableStateOf<List<Pair<String, String>>>(emptyList()) }
@@ -194,9 +199,14 @@ fun AutoModeScreen(
     }
 
     LaunchedEffect(Unit) {
-        AutoModeLogStore.lines.collect {
-            logText = formatLog(state, context)
-            developerMode = viewModel.dataUtil.getDeveloperMode()
+        // Module logs can arrive in bursts (especially while the device is
+        // attached to Wi-Fi without validated internet). Keep the newest
+        // snapshot, but limit expensive full-window formatting to 5 updates/s.
+        // `latestState` avoids capturing the initial Disconnected state in this
+        // long-lived effect, which otherwise disables protocol filtering.
+        AutoModeLogStore.lines.conflate().collect {
+            delay(200)
+            logText = formatLog(latestState, context)
         }
     }
     LaunchedEffect(state) {
@@ -731,8 +741,13 @@ fun AutoModeScreen(
                         }
                         val logListState = rememberLazyListState()
                         LaunchedEffect(logText) {
-                            if (logListState.layoutInfo.totalItemsCount > 0) {
-                                logListState.animateScrollToItem(logListState.layoutInfo.totalItemsCount - 1)
+                            val layout = logListState.layoutInfo
+                            val totalItems = layout.totalItemsCount
+                            val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
+                            // Follow new output only when the operator was already
+                            // at the bottom. Do not fight a deliberate history scroll.
+                            if (totalItems > 0 && (lastVisible >= totalItems - 2 || lastVisible < 0)) {
+                                logListState.scrollToItem(totalItems - 1)
                             }
                         }
                         Surface(
@@ -746,7 +761,7 @@ fun AutoModeScreen(
                                 state = logListState,
                                 contentPadding = PaddingValues(8.dp),
                             ) {
-                                items(logText.lines()) { line ->
+                                items(logLines) { line ->
                                     SelectionContainer {
                                         Text(
                                             line,
