@@ -1417,16 +1417,23 @@ enum class AttemptOutcome {
         }
 
         if (isError) {
+            val observedError = current as? AutoModeState.Error ?: return
+            val observedErrorEpoch = sessionEpoch.get()
             adapter.log("[AUTO] Error state: advancing to next server")
-            val remaining = remainingCandidates
-            if (remaining.isEmpty()) {
-                adapter.log("[AUTO] No remaining servers; restarting from top")
-            }
-            // v1.0.52 (§1.6.44) TASK B.3(a): override + start are one transition,
-            // so a concurrent press cannot consume the override and then let this
-            // one start a second run.
+            // The Error snapshot is only permission to attempt this transition.
+            // Stop or a replacement state may win before this lock is acquired.
             synchronized(transitionLock) {
-                overrideServers = if (remaining.isNotEmpty()) remaining else null
+                if (sessionEpoch.get() != observedErrorEpoch || _state.value !== observedError) {
+                    adapter.log("[AUTO] Ignoring stale error-state skip; session or state changed")
+                    return
+                }
+                val remaining = remainingCandidates
+                if (remaining.isEmpty()) {
+                    adapter.log("[AUTO] No remaining servers; restarting from top")
+                }
+                // Override + start are one transition, and the Error snapshot is
+                // revalidated in the same critical section.
+                overrideServers = remaining.ifEmpty { null }
                 startLocked()
             }
         }
