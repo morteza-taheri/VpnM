@@ -129,26 +129,10 @@ object AutoModeEngine {
                         .coerceAtLeast(AutoModeController.NATIVE_SLOT_AWAIT_MS)
                         .coerceAtMost(AutoModeController.NATIVE_SLOT_AWAIT_MAX_MS)
                 },
-// Stage 2F-F.13 (Y4): the controller selects the protocol/endpoint
-                // pairs and hands them over; the probe only measures them.
-                reachabilityFilter = { targets ->
-                      vn.unlimit.vpngate.network.ServerReachabilityTester.filterReachableCandidates(
-                          targets,
-                          timeoutMs = 1200,
-                      )
-                  },
-                // Stage 2F-F.15 (D4 + Y1-b) / Stage 2F-F.16 (Y3): the representative
-                  // active RTT for diagnostics only. Reads the
-                  // AUTO_CONNECT namespace by IP **and** protocol, and takes the
-                  // RTT only from a definitive REACHABLE verdict — UNKNOWN and
-                  // UNREACHABLE contribute nothing, so a silent UDP endpoint can
-                  // never donate a number (or a guess) to the comparator.
-                  // The Server List's protocol-less answer is never read here.
-                  activeRttProvider = { ip, protocol ->
-                      vn.unlimit.vpngate.network.ServerReachabilityTester
-                          .autoConnectResult(ip, protocol)
-                          ?.rttIfReachable()
-                  },
+// Auto Mode intentionally does not run active reachability probes.
+                // Candidate order is derived from connection history and real
+                // tunnel outcomes; a temporary network outage must not pre-filter
+                // servers before an actual connection attempt can update history.
                   // VpnM Phase 1.5: an empty list must not run the attempt loop.
                 emptyServerListMessage = {
                     vn.unlimit.vpngate.App.instance!!
