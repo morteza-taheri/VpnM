@@ -2755,6 +2755,14 @@ val sstp = AutoModeCandidate(
             "self must only be appended when it is not already selected",
             appRulesBody.contains("bridge.selectedApps.none { it.packageName == selfPackage }"),
         )
+
+        val openVpnSource = sourceOf("vpnLib/src/main/java/de/blinkt/openvpn/core/OpenVPNService.java")
+        assertTrue(
+            "OpenVPN allow-list mode must retain this app's UID even when other apps are selected",
+            openVpnSource.contains(
+                "!mProfile.mAllowedAppsVpnAreDisallowed && !mProfile.mAllowedAppsVpn.contains(getPackageName())"
+            ) && openVpnSource.contains("builder.addAllowedApplication(getPackageName())"),
+        )
     }
 
     @Test
