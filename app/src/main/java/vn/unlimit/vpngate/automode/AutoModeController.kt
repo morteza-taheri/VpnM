@@ -3484,17 +3484,24 @@ enum class AttemptOutcome {
         // ending in ERROR_NO_SERVER. Within a cycle, exhausted protocols stay
         // skipped while the remaining protocols/servers are attempted.
         if (runOriginForThisRun == ConnectionOrigin.AUTO_RECONNECT) {
-            val retryLimit = maxAttemptsPerServer().coerceAtLeast(1)
-            val anyProtocolRemaining = qualitySorted.any { candidate ->
-                usableProtocols(candidate, priorities).any { protocol ->
-                    val key = "${serverKey(candidate)}|${protocol.id}"
-                    synchronized(reconnectLock) {
-                        (attemptsPerProtocol[key] ?: 0) < retryLimit
+            val allowancesReset = withCurrentRun(runEpoch) {
+                val retryLimit = maxAttemptsPerServer().coerceAtLeast(1)
+                val anyProtocolRemaining = qualitySorted.any { candidate ->
+                    usableProtocols(candidate, priorities).any { protocol ->
+                        val key = "${serverKey(candidate)}|${protocol.id}"
+                        synchronized(reconnectLock) {
+                            (attemptsPerProtocol[key] ?: 0) < retryLimit
+                        }
                     }
                 }
+                if (!anyProtocolRemaining) {
+                    synchronized(reconnectLock) { attemptsPerProtocol.clear() }
+                    true
+                } else {
+                    false
+                }
             }
-            if (!anyProtocolRemaining) {
-                synchronized(reconnectLock) { attemptsPerProtocol.clear() }
+            if (allowancesReset) {
                 adapter.log("[AUTO] All server/protocol reconnect allowances exhausted; starting a fresh cycle")
             }
         }
@@ -3656,8 +3663,10 @@ enum class AttemptOutcome {
                     false
                 } else {
                     val protocolKey = "${serverKey(server)}|${protocol.id}"
-                    synchronized(reconnectLock) {
-                        (attemptsPerProtocol[protocolKey] ?: 0) >= maxAttemptsPerServer().coerceAtLeast(1)
+                    withCurrentRun(runEpoch) {
+                        synchronized(reconnectLock) {
+                            (attemptsPerProtocol[protocolKey] ?: 0) >= maxAttemptsPerServer().coerceAtLeast(1)
+                        }
                     }
                 }
                 alreadyTriedByFastPath || reconnectAllowanceSpent
@@ -3812,10 +3821,12 @@ enum class AttemptOutcome {
                 if (runOriginForThisRun == ConnectionOrigin.AUTO_RECONNECT) {
                     val retryKey = "${serverKey(server)}|${protocol.id}"
                     val retryLimit = maxAttemptsPerServer().coerceAtLeast(1)
-                    val dialNumber = synchronized(reconnectLock) {
-                        val used = attemptsPerProtocol[retryKey] ?: 0
-                        if (used < retryLimit) attemptsPerProtocol[retryKey] = used + 1
-                        used + 1
+                    val dialNumber = withCurrentRun(runEpoch) {
+                        synchronized(reconnectLock) {
+                            val used = attemptsPerProtocol[retryKey] ?: 0
+                            if (used < retryLimit) attemptsPerProtocol[retryKey] = used + 1
+                            used + 1
+                        }
                     }
                     adapter.log("[AUTO] Reconnect dial $dialNumber/$retryLimit for ${protocol.id}")
                 }
@@ -3905,9 +3916,11 @@ enum class AttemptOutcome {
                     return
                 }
 
-                if (skipRequested.get()) {
+                val protocolSkippedByUser = withCurrentRun(runEpoch) {
+                    skipRequested.get().also { if (it) skipRequested.set(false) }
+                }
+                if (protocolSkippedByUser) {
                     adapter.log("[AUTO] Protocol skipped by user; trying the next protocol of this server")
-                    skipRequested.set(false)
                     adapter.disconnect()
                     ensureRunEpochCurrentOrCancel(runEpoch)
                     connectedProtocol = null
