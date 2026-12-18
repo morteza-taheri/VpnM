@@ -27,9 +27,14 @@ class AutoModeHistorySelectionPolicyTest {
             adapter.contains("withContext(Dispatchers.Default)") &&
                 adapter.contains("prepareOpenVpnLaunch(conn, useUdp, excludedApps, bypassCidrs)"),
         )
-        val launchBody = adapter.substringAfter("private fun prepareOpenVpnLaunch(")
+        val launchBody = adapter.substringAfter("private suspend fun prepareOpenVpnLaunch(")
             .substringBefore("private fun connectOpenVpn(")
         assertTrue("profile parser must remain in the preparation function", launchBody.contains("ConfigParser()"))
+        val profileStoreIo = launchBody.substringAfter("withContext(Dispatchers.IO) {").substringBefore("}")
+        assertTrue(
+            "temporary OpenVPN profile serialization must run on Dispatchers.IO",
+            profileStoreIo.contains("ProfileManager.setTemporaryProfile(context, profile)"),
+        )
         val mainConnector = adapter.substringAfter("private fun connectOpenVpn(")
             .substringBefore("private fun connectSstp(")
         assertFalse("the Main-thread connector must not parse profiles", mainConnector.contains("ConfigParser()"))
