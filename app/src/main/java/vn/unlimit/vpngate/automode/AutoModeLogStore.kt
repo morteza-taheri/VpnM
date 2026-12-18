@@ -29,7 +29,10 @@ object AutoModeLogStore {
         val timestamp: Long,
         val source: Source,
         val text: String,
-    )
+    ) {
+        @Volatile
+        internal var cachedDisplayText: String? = null
+    }
 
     private const val MAX_LINES = 2000
     private const val PUBLISH_INTERVAL_MS = 150L
@@ -48,10 +51,12 @@ object AutoModeLogStore {
 
     fun add(source: Source, text: String) {
         if (paused || text.isBlank()) return
-        val line = Line(System.currentTimeMillis(), source, text.replace('\n', ' ').trim())
+        val normalizedText = text.replace('\n', ' ').trim()
         synchronized(pendingLock) {
             if (paused) return
-            pending.addLast(line)
+            // Stamp inside the enqueue lock so timestamps follow insertion order
+            // even when several module callbacks write concurrently.
+            pending.addLast(Line(System.currentTimeMillis(), source, normalizedText))
             // Bound the unpublished queue too, so a pathological log burst
             // cannot grow memory while the background publisher is delayed.
             while (pending.size > MAX_LINES) pending.removeFirst()
@@ -101,8 +106,11 @@ object AutoModeLogStore {
     }
 
     fun format(line: Line): String {
+        line.cachedDisplayText?.let { return it }
         val stamp = synchronized(timeFormat) { timeFormat.format(Date(line.timestamp)) }
-        return "$stamp ${line.source.name}: ${line.text}"
+        val formatted = "$stamp ${line.source.name}: ${line.text}"
+        line.cachedDisplayText = formatted
+        return formatted
     }
 
     fun clear() {
