@@ -57,6 +57,21 @@ class AutoModeHistorySelectionPolicyTest {
             "SSTP launch must not load split-routing cache on Main",
             sstpConnector.contains("applySstp(") || sstpConnector.contains("bypassCidrs("),
         )
+        val softEtherPreparation = adapter.substringAfter("val preparedSoftEtherOptions = if")
+            .substringBefore("val preparedOpenVpnLaunch = if")
+        assertTrue(
+            "SoftEther Room and CIDR preparation must run on Dispatchers.IO",
+            softEtherPreparation.contains("withContext(Dispatchers.IO)") &&
+                softEtherPreparation.contains("getAllExcludedApps()") &&
+                softEtherPreparation.contains("softEtherBypassRoutes(dataUtil, context)"),
+        )
+        val sstpPreparation = adapter.substringAfter("val preparedSstpBypassCidrs = if")
+            .substringBefore("withContext(Dispatchers.Main)")
+        assertTrue(
+            "SSTP CIDR snapshot must be loaded before entering Main",
+            sstpPreparation.contains("withContext(Dispatchers.IO)") &&
+                sstpPreparation.contains("SplitRoutingSettings.bypassCidrs(dataUtil, context)"),
+        )
     }
 
     @Test
