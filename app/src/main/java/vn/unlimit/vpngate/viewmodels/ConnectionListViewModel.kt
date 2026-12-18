@@ -356,7 +356,7 @@ class ConnectionListViewModel(application: Application) : BaseViewModel(applicat
             withContext(Dispatchers.Main.immediate) {
                 // A user-triggered refresh may finish while this initial read
                 // is in flight. Never overwrite its newer published snapshot.
-                if (vpnGateConnectionList.value == null) {
+                if (cachedServers != null && vpnGateConnectionList.value == null) {
                     vpnGateConnectionList.value = cachedServers
                 }
             }
