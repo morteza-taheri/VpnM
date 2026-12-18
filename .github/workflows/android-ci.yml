@@ -518,6 +518,27 @@ jobs:
             adb install -r target-apk/app-pro-debug.apk
             adb install -r test-apk/VpnM-androidTest.apk
             adb shell pm list instrumentation
-            adb shell am instrument -w -r -e class de.blinkt.openvpn.core.OpenVPNServiceStartIdInstrumentationTest vn.unlimit.vpngatepro.test/androidx.test.runner.AndroidJUnitRunner | tee openvpn-service-instrumentation.log
-            grep -Eq 'OK \([1-9][0-9]* test[s]?\)' openvpn-service-instrumentation.log
+            set +e
+            adb shell am instrument -w -r -e class de.blinkt.openvpn.core.OpenVPNServiceStartIdInstrumentationTest vn.unlimit.vpngatepro.test/androidx.test.runner.AndroidJUnitRunner 2>&1 | tee openvpn-service-instrumentation.log
+            instrument_status=${PIPESTATUS[0]}
+            set -e
+            adb logcat -b all -d -v threadtime > openvpn-instrumentation-logcat.txt
+            adb shell dumpsys activity exit-info vn.unlimit.vpngatepro > openvpn-app-exit-info.txt || true
+            adb shell dumpsys dropbox --print data_app_crash > openvpn-data-app-crash.txt || true
+            if [ "$instrument_status" -ne 0 ]; then
+              echo "Instrumentation command exited with status $instrument_status"
+              exit "$instrument_status"
+            fi
+            grep -Eq 'OK \\([1-9][0-9]* test[s]?\\)' openvpn-service-instrumentation.log
             ! grep -q 'FAILURES!!!' openvpn-service-instrumentation.log
+      - name: Upload OpenVPN instrumentation diagnostics
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: openvpn-instrumentation-diagnostics
+          path: |
+            openvpn-service-instrumentation.log
+            openvpn-instrumentation-logcat.txt
+            openvpn-app-exit-info.txt
+            openvpn-data-app-crash.txt
+          if-no-files-found: warn
