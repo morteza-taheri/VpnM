@@ -4488,10 +4488,10 @@ enum class AttemptOutcome {
     @androidx.annotation.VisibleForTesting
     internal fun scheduleFreshCycleForTests(expectedEpoch: Int) {
         synchronized(transitionLock) {
-                if (isRunEpochCurrentLocked(runEpoch)) {
-                    runOrigin = ConnectionOrigin.AUTO_RECONNECT
-                }
+            if (isRunEpochCurrentLocked(expectedEpoch)) {
+                runOrigin = ConnectionOrigin.AUTO_RECONNECT
             }
+        }
         scheduleFreshCycle("test fresh cycle", expectedEpoch)
     }
 
