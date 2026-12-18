@@ -166,6 +166,7 @@ fun AutoModeScreen(
     )
 
     var showBatteryDialog by remember { mutableStateOf(false) }
+    var isPreparingConnection by remember { mutableStateOf(false) }
 
     // v1.0.52 (§1.6.44) TASK B.1: "Auto-Reconnect in Auto Mode" moved here from
     // Settings. Same persisted key (`SETTING_AUTO_RECONNECT_IN_AUTO_MODE`) and
@@ -272,6 +273,7 @@ fun AutoModeScreen(
     }
 
     fun startAutoModeWithAllChecks() {
+        AutoModeLogStore.add(AutoModeLogStore.Source.AUTO, "[UI] Auto Connect hero tapped")
         // AUTOCONNECT-DEVICE-BUGS-FIX (BUG-1, spec §1.6.32): decide from the same
         // combined state the button renders, so the tap always matches what the
         // user sees. Reading the LiveData value here — rather than a value
@@ -299,53 +301,53 @@ fun AutoModeScreen(
             return
         }
 
+        if (isPreparingConnection) {
+            AutoModeLogStore.add(AutoModeLogStore.Source.AUTO, "[UI] Duplicate start tap ignored during preflight")
+            return
+        }
+        // Give immediate feedback and coalesce repeated taps while the
+        // server-store preflight is running. Previously every tap launched a
+        // separate IO query and several permission/connect requests could race.
+        isPreparingConnection = true
         scope.launch(Dispatchers.IO) {
-            val cache = viewModel.dataUtil.connectionsCache
-            val count = if (cache != null && cache.size() > 0) {
-                cache.size()
-            } else {
-                val app = context.applicationContext as? App
-                try {
-                    app?.vpnGateItemDao?.count() ?: 0
-                } catch (_: Exception) {
-                    0
+            try {
+                val cache = viewModel.dataUtil.connectionsCache
+                val count = if (cache != null && cache.size() > 0) {
+                    cache.size()
+                } else {
+                    val app = context.applicationContext as? App
+                    try {
+                        app?.vpnGateItemDao?.count() ?: 0
+                    } catch (_: Exception) {
+                        0
+                    }
                 }
-            }
 
-            if (count == 0) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.update_server_list_first),
-                        Toast.LENGTH_LONG,
-                    ).show()
-                    onNavigateHome()
+                if (count == 0) {
+                    withContext(Dispatchers.Main) {
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.update_server_list_first),
+                            Toast.LENGTH_LONG,
+                        ).show()
+                        onNavigateHome()
+                    }
+                    // Populate an empty store in the background for the next visit.
+                    try {
+                        AutoModeEngine.defaultServers()
+                    } catch (_: Throwable) {
+                        // Network failures are tolerated; Home shows its own error state.
+                    }
+                    return@launch
                 }
-                // Kick off a background acquisition so the list is populated by
-                // the time the user lands on Home. It goes through the same
-                // acceptance gate as the Update button: a fallback may fill an
-                // empty store, a degraded dataset may not.
-                try {
-                    AutoModeEngine.defaultServers()
-                } catch (_: Throwable) {
-                    // Network failures are tolerated; Home shows its own error state
-                }
-                return@launch
-            }
-            if (count == 0) {
-                withContext(Dispatchers.Main) {
-                    Toast.makeText(
-                        context,
-                        context.getString(R.string.update_server_list_first),
-                        Toast.LENGTH_LONG,
-                    ).show()
-                    onNavigateHome()
-                }
-                return@launch
-            }
 
-            withContext(Dispatchers.Main) {
-                proceedWithPermissionsAndConnect()
+                withContext(Dispatchers.Main) {
+                    proceedWithPermissionsAndConnect()
+                }
+            } finally {
+                withContext(Dispatchers.Main) {
+                    isPreparingConnection = false
+                }
             }
         }
     }
@@ -434,6 +436,7 @@ fun AutoModeScreen(
             AutoConnectHeroButton(
                 state = displayState.display,
                 isExternal = displayState.isExternal,
+                isPreparing = isPreparingConnection,
                 onClick = { startAutoModeWithAllChecks() },
             )
 
@@ -761,6 +764,7 @@ private fun ConnectingSpinner(
 private fun AutoConnectHeroButton(
     state: AutoModeState,
     isExternal: Boolean = false,
+    isPreparing: Boolean = false,
     onClick: () -> Unit,
 ) {
     val infiniteTransition = rememberInfiniteTransition(label = "heroAnimations")
@@ -828,6 +832,8 @@ private fun AutoConnectHeroButton(
 
     val animatedButtonColor by animateColorAsState(primaryColor, label = "buttonColorAnim")
     val animatedGlowColor by animateColorAsState(glowColor, label = "glowColorAnim")
+    val visibleTitleRes = if (isPreparing) R.string.auto_mode_state_connecting else stateTitleRes
+    val visibleSubtitleRes = if (isPreparing) R.string.auto_mode_tap_to_stop else stateSubtitleRes
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -868,6 +874,7 @@ private fun AutoConnectHeroButton(
                     .shadow(elevation = 12.dp, shape = CircleShape, ambientColor = animatedButtonColor, spotColor = animatedButtonColor)
                     .clip(CircleShape)
                     .clickable(
+                        enabled = !isPreparing,
                         interactionSource = remember { MutableInteractionSource() },
                         indication = null,
                         onClick = onClick,
@@ -879,7 +886,7 @@ private fun AutoConnectHeroButton(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier.fillMaxSize(),
                 ) {
-                    if (state is AutoModeState.Connecting) {
+                    if (isPreparing || state is AutoModeState.Connecting) {
                         // BLOCK v1.0.81: the arc spinner replaced the rotating
                         // Sync glyph (whose arrows ran against the rotation).
                         ConnectingSpinner(modifier = Modifier.size(62.dp))
@@ -899,7 +906,7 @@ private fun AutoConnectHeroButton(
 
         // State Title
         Text(
-            text = stringResource(stateTitleRes),
+            text = stringResource(visibleTitleRes),
             style = MaterialTheme.typography.headlineSmall,
             fontWeight = FontWeight.Bold,
             color = animatedButtonColor,
@@ -909,7 +916,7 @@ private fun AutoConnectHeroButton(
 
         // State Subtitle / Hint
         Text(
-            text = stringResource(stateSubtitleRes),
+            text = stringResource(visibleSubtitleRes),
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             textAlign = TextAlign.Center,
