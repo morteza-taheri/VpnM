@@ -27,6 +27,8 @@ class AutoModeEngineTeardownCompletionTest {
         assertTrue(source.contains("if (cause == null)"))
         assertTrue(source.contains("publishTeardownComplete(expectedOwner)"))
         assertTrue(source.contains("setPackage(packageName)"))
+        assertTrue(source.contains("sessionTeardownFailed = true"))
+        assertTrue(source.contains("stoppingController == null && !sessionTeardownFailed"))
     }
 
     @Test

@@ -90,6 +90,10 @@ class SstpVpnService : VpnService() {
     private var controller: Controller?  = null
     @Volatile
     private var sessionTeardownJob: Job? = null
+
+    /** A failed SSTP terminal cleanup must never be mistaken for an idle service. */
+    @Volatile
+    private var sessionTeardownFailed: Boolean = false
     private var mWasConnected = false
     private var currentConnectedIp = ""
     private var totalInBytes = 0L
@@ -379,6 +383,10 @@ class SstpVpnService : VpnService() {
         return when (action) {
             ACTION_VPN_CONNECT -> {
                 val requestedOwner = requireNotNull(intent?.getStringExtra(EXTRA_SESSION_OWNER_TOKEN))
+                if (sessionTeardownFailed) {
+                    Log.e("SstpVpnService", "Rejecting SSTP connect: previous teardown failed and ownership is retained")
+                    return Service.START_NOT_STICKY
+                }
                 var generation = 0
                 if (!admitSessionOwner(requestedOwner) {
                     generation = beginSessionGeneration()
@@ -432,6 +440,7 @@ class SstpVpnService : VpnService() {
                         pendingTeardown.invokeOnCompletion { cause ->
                             if (sessionGeneration.get() == generation) {
                                 if (cause == null) {
+                                    sessionTeardownFailed = false
                                     if (sessionTeardownJob === pendingTeardown) sessionTeardownJob = null
                                     clearSessionOwnerIfCurrent(expectedOwner)
                                     closeIfCurrent(generation)
@@ -439,17 +448,23 @@ class SstpVpnService : VpnService() {
                                 } else {
                                     // A failed/cancelled cleanup is not terminal proof.
                                     // Retain ownership so Auto Mode cannot admit a new engine.
+                                    sessionTeardownFailed = true
                                     Log.e("SstpVpnService", "SSTP teardown failed; owner retained", cause)
                                 }
                             }
                         }
                     }
-                    stoppingController == null -> {
+                    stoppingController == null && !sessionTeardownFailed -> {
                         // Process/service recreation or an already-completed teardown:
                         // there is no controller or pending cleanup left in this process.
                         clearSessionOwnerIfCurrent(expectedOwner)
                         closeIfCurrent(generation)
                         publishTeardownComplete(expectedOwner)
+                    }
+                    stoppingController == null -> {
+                        // A prior cleanup failed. The persisted owner is deliberately
+                        // retained; there is no proof that the TUN/terminals were released.
+                        Log.e("SstpVpnService", "SSTP teardown remains UNCONFIRMED; retaining owner")
                     }
                     else -> {
                         // kill() returned no job while another cleanup owns its mutex.
