@@ -613,3 +613,53 @@ The latest explicit operator decision supersedes older historical defaults in th
 The first CI run after the initial implementation exposed stale tests that still asserted the former 12-second default and old Cellular order. Those failures were not hidden or waived. The assertions were corrected to match the agreed policy. One unrelated collector regression test also contained the old 12-second source assertion and was updated.
 
 **Current state:** awaiting a clean CI run for the complete follow-up commit set. This phase is not closed until all relevant unit tests pass and the resulting branch head is verified. Device-level Auto Mode acceptance remains outstanding.
+
+## 2026-12-19 — AM-016 validation and Connected-Skip race coverage
+
+### AM-016 — fresh-install policy alignment: CI validated
+
+The agreed fresh-install defaults remain SoftEther UDP → MS-SSTP → OpenVPN UDP, with an 8-second attempt timeout (supported range 5–30 seconds). Existing stored profiles, including explicitly empty profiles, remain authoritative.
+
+The consolidated branch head was validated by Android CI run #3092 (`50521763870`) at `e186e5a5913a28b4191c9620f79066ef334aa443`: **completed / success**. The build-pro job passed Unit tests, Routing/SoftEther/SSTP unit tests, app and SoftEther instrumentation-test compilation, and the Debug/Release APK build steps. AM-016's automated CI gate is therefore satisfied. This does not constitute device-level Auto Mode acceptance.
+
+### AM-017 — delayed tunnel-loss callback during Connected Skip
+
+A stale tunnel-loss callback queued before a Connected-state Skip must not steal ownership from the Skip teardown or trigger recovery against the old candidate. The handler now ignores the stale callback while `skipInFlight` is active, with the guard ordered before the nullable dropped-candidate check.
+
+Regression test: `delayedTunnelLossCallbackCannotStealConnectedSkip`.
+
+Validation: Android CI run #3090 (`50519330599`) completed successfully at commit `5f5c5e7957578c43ba35da1c0e9332fd1aef317d`. **Automated validation passed; device race validation remains outstanding.**
+
+### AM-018 — direct Start during Connected Skip
+
+A direct controller-level Start during an in-flight Connected Skip must not stack a second Auto Mode run. The controller admission path rejects the overlapping start while the skip owns the transition.
+
+Regression test: `directStartDuringConnectedSkipCannotStackASecondRun`.
+
+Validation: Android CI run #3090 (`50519330599`) completed successfully at the commit above. **Automated validation passed; device race validation remains outstanding.**
+
+### AM-019 — direct Stop during Connected Skip
+
+A direct controller-level Stop during an in-flight Connected Skip must cancel the continuation. When the held teardown is released, the old Skip must not dial the next candidate or restore a running session.
+
+Regression test: `directStopDuringConnectedSkipCancelsContinuationAndPreventsNextDial`.
+
+Commit: `e186e5a5913a28b4191c9620f79066ef334aa443`.
+
+Validation: Android CI run #3092 (`50521763870`) completed successfully at this exact commit. The build-pro job passed the Unit tests step and all subsequent required build steps. **Automated validation passed; device race validation remains outstanding.**
+
+### CI rerun note
+
+Android CI run #3091 (`50519803011`) initially failed during Gradle plugin resolution for `org.gradle.toolchains.foojay-resolver-convention:1.0.0`, before test execution. Attempt 2 completed successfully. This was an infrastructure/dependency-resolution transient, not a test assertion failure.
+
+### Current branch and acceptance boundary
+
+- Audit branch HEAD: `e186e5a5913a28b4191c9620f79066ef334aa443`.
+- Comparison against `main`: `ahead_by=446`, `behind_by=0`; the audit branch contains all current main history and is not behind.
+- `main` and the separate OpenVPN audit branch were not modified by this work.
+- AM-016 automated CI validation is complete. AM-017, AM-018, and AM-019 have passing JVM/Android CI validation as described above.
+- Instrumentation tests were compiled by these CI runs; they were not executed on a physical device in this validation.
+- Physical-device race campaign and live-server acceptance remain outstanding.
+- AM-015 remains **OPEN / NOT ACCEPTED** because the SoftEther native-slot forced-release risk is unresolved and OpenVPN 3's reflection-loaded implementation remains unavailable for verification.
+
+Green CI proves the listed automated checks/build steps for the exact commit; it does not prove native-call mutual exclusion, real tunnel behavior, or physical-device race safety.
