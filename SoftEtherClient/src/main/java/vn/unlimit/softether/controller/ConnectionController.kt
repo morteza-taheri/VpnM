@@ -1239,11 +1239,33 @@ class ConnectionController(
                             // Valid data received — write frames back-to-back
                             var offset = 0
                             var written = 0
+                            var tunWriteFailed = false
                             for (len in batchLengths) {
                                 if (len == 0) break
                                 val writeResult = terminal.write(receiveBuffer, offset, len)
-                                if (writeResult > 0) written++
-                                offset += len
+                                if (writeResult == len) {
+                                    written++
+                                    offset += len
+                                } else {
+                                    // A revoked/dead TUN can keep returning EIO while
+                                    // native receive continues to deliver queued frames.
+                                    // Ignoring -1 here creates an unbounded hot loop:
+                                    // every batch retries the same dead descriptor and
+                                    // the UI can remain CONNECTED/CONNECTING indefinitely.
+                                    Log.w(
+                                        TAG,
+                                        "TUN write failed (expected=$len, actual=$writeResult); restarting tunnel",
+                                    )
+                                    tunWriteFailed = true
+                                    break
+                                }
+                            }
+                            if (tunWriteFailed) {
+                                if (isConnected() && !isCancelled.get()) {
+                                    triggerReconnect()
+                                }
+                                // Do not keep draining native receive into a dead TUN.
+                                break
                             }
                             if (written > 0) {
                                 bytesReceived.addAndGet(total.toLong())
