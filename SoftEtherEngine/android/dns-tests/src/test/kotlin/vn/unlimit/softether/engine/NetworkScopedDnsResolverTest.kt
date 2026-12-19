@@ -3,10 +3,12 @@ package vn.unlimit.softether.engine
 import java.net.InetAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -132,5 +134,45 @@ class NetworkScopedDnsResolverTest {
             Thread.sleep(50); assertNull(r.resolve("three.test", 100))
             release.countDown(); t1.join(1_500); t2.join(1_500)
         } finally { release.countDown(); r.close() }
+    }
+
+    @Test fun hostOverrideRedirectsOnlyTheConfiguredTlsHostname() {
+        val delegateCalls = AtomicInteger()
+        val delegate = ScopedDnsBackend {
+            delegateCalls.incrementAndGet()
+            arrayOf(InetAddress.getByName("198.51.100.9"))
+        }
+        val override = ScopedDnsHostOverride(
+            hostname = "vpn.example.net",
+            address = byteArrayOf(192.toByte(), 0, 2, 77)
+        )
+        val wrapped = delegate.withHostOverride(override)
+
+        val overridden = wrapped.resolve("VPN.EXAMPLE.NET.")
+        assertNotNull(overridden)
+        assertContentEquals(byteArrayOf(192.toByte(), 0, 2, 77), overridden.single().address)
+        assertEquals(0, delegateCalls.get())
+
+        val passthrough = wrapped.resolve("other.example.net")
+        assertNotNull(passthrough)
+        assertContentEquals(byteArrayOf(198.toByte(), 51.toByte(), 100.toByte(), 9), passthrough.single().address)
+        assertEquals(1, delegateCalls.get())
+    }
+
+    @Test fun nullHostOverrideLeavesBackendUnchanged() {
+        val delegate = ScopedDnsBackend { arrayOf(InetAddress.getByName("192.0.2.90")) }
+        val wrapped = delegate.withHostOverride(null)
+        val result = wrapped.resolve("unchanged.example")
+        assertNotNull(result)
+        assertContentEquals(byteArrayOf(192.toByte(), 0, 2, 90), result.single().address)
+    }
+
+    @Test fun hostOverrideRejectsMalformedInputs() {
+        assertFailsWith<IllegalArgumentException> {
+            ScopedDnsHostOverride(" ", byteArrayOf(192.toByte(), 0, 2, 1))
+        }
+        assertFailsWith<IllegalArgumentException> {
+            ScopedDnsHostOverride("vpn.example.net", byteArrayOf(192.toByte(), 0, 2))
+        }
     }
 }

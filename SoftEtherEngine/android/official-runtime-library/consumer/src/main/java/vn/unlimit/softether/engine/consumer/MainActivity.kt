@@ -29,6 +29,7 @@ class MainActivity : Activity() {
     private lateinit var status: TextView
     private lateinit var runButton: Button
     private lateinit var hostField: EditText
+    private lateinit var destinationField: EditText
     private lateinit var portField: EditText
     private lateinit var hubField: EditText
     private lateinit var usernameField: EditText
@@ -37,6 +38,7 @@ class MainActivity : Activity() {
     private lateinit var mtuField: EditText
     private lateinit var trafficProbeUrlField: EditText
     private lateinit var trafficProbeButton: Button
+    private lateinit var authModeSpinner: Spinner
     private lateinit var tlsModeSpinner: Spinner
     private var pendingVpnStart: android.content.Intent? = null
     private var vpnStartRequested = false
@@ -129,6 +131,20 @@ class MainActivity : Activity() {
         }
     }
 
+    private fun isNumericIpv4(value: String): Boolean {
+        val parts = value.split('.')
+        return parts.size == 4 && parts.all {
+            it.isNotEmpty() && it.all(Char::isDigit) && (it.toIntOrNull() ?: -1) in 0..255
+        }
+    }
+
+    private fun selectedAuthMethod(): String =
+        if (authModeSpinner.selectedItemPosition == 1) {
+            OfficialSoftEtherTestVpnService.AUTH_PASSWORD
+        } else {
+            OfficialSoftEtherTestVpnService.AUTH_ANONYMOUS
+        }
+
     private fun selectedTlsMode(): String = when (tlsModeSpinner.selectedItemPosition) {
         1 -> OfficialSoftEtherTestVpnService.TLS_MODE_CUSTOM_CA
         2 -> OfficialSoftEtherTestVpnService.TLS_MODE_INSECURE
@@ -137,28 +153,38 @@ class MainActivity : Activity() {
 
     private fun buildVpnStartIntent(): android.content.Intent? {
         val host = hostField.text.toString().trim()
+        val destination = destinationField.text.toString().trim()
         val port = portField.text.toString().trim().toIntOrNull()
         val hub = hubField.text.toString().trim()
         val username = usernameField.text.toString().trim()
         val password = passwordField.text.toString()
         val dns = dnsField.text.toString().trim()
         val mtu = mtuField.text.toString().trim().toIntOrNull() ?: 1400
+        val authMethod = selectedAuthMethod()
         val tlsMode = selectedTlsMode()
         val caFile = File(filesDir, OfficialSoftEtherTestVpnService.CUSTOM_CA_FILE)
+        val destinationValid = destination.isEmpty() || isNumericIpv4(destination)
+        val passwordAuth = authMethod == OfficialSoftEtherTestVpnService.AUTH_PASSWORD
         if (host.isBlank() || port == null || port !in 1..65535 || hub.isBlank() ||
-            username.isBlank() || password.isEmpty() || mtu !in 576..9000 ||
+            (passwordAuth && username.isBlank()) || (passwordAuth && password.isEmpty()) ||
+            mtu !in 576..9000 || !destinationValid ||
             (tlsMode == OfficialSoftEtherTestVpnService.TLS_MODE_CUSTOM_CA && !caFile.isFile)
         ) {
-            status.text = "Enter a valid server, port, hub, username and password. MTU must be 576..9000."
+            status.text = "Enter a valid TLS hostname, port and hub. " +
+                "Password is required only for Password authentication. " +
+                "Destination override must be blank or a numeric IPv4 address. MTU must be 576..9000."
             return null
         }
         return android.content.Intent(this, OfficialSoftEtherTestVpnService::class.java).apply {
             action = OfficialSoftEtherTestVpnService.ACTION_START
             putExtra(OfficialSoftEtherTestVpnService.EXTRA_HOST, host)
+            putExtra(OfficialSoftEtherTestVpnService.EXTRA_TLS_HOSTNAME, host)
+            putExtra(OfficialSoftEtherTestVpnService.EXTRA_DESTINATION_IPV4, destination)
             putExtra(OfficialSoftEtherTestVpnService.EXTRA_PORT, port)
             putExtra(OfficialSoftEtherTestVpnService.EXTRA_HUB, hub)
             putExtra(OfficialSoftEtherTestVpnService.EXTRA_USERNAME, username)
             putExtra(OfficialSoftEtherTestVpnService.EXTRA_PASSWORD, password)
+            putExtra(OfficialSoftEtherTestVpnService.EXTRA_AUTH_METHOD, authMethod)
             putExtra(OfficialSoftEtherTestVpnService.EXTRA_DNS_IPV4, dns)
             putExtra(OfficialSoftEtherTestVpnService.EXTRA_MTU, mtu)
             putExtra(OfficialSoftEtherTestVpnService.EXTRA_TLS_MODE, tlsMode)
@@ -363,11 +389,31 @@ class MainActivity : Activity() {
             text = "Use a permitted test account. The password is kept only in this Activity's memory and is not written to disk or Logcat."
             textSize = 13f
         })
-        hostField = addField(form, "Server hostname or IP", "vpn.example.net", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        hostField = addField(form, "TLS hostname / SNI (must match certificate)", "vpn.example.net", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI)
+        destinationField = addField(form, "Destination IPv4 override (optional)", "Leave blank to resolve the TLS hostname", InputType.TYPE_CLASS_TEXT)
+        form.addView(TextView(this).apply {
+            text = "Leave the override blank to connect to the TLS hostname. Set it to a numeric IPv4 " +
+                "to connect directly while SNI and certificate hostname verification still use the TLS hostname. " +
+                "The separate tunnel DNS field below is not the destination."
+            textSize = 12f
+        })
         portField = addField(form, "Server port", "443", InputType.TYPE_CLASS_NUMBER, "443")
         hubField = addField(form, "Virtual Hub", "HUB")
-        usernameField = addField(form, "Username", "test-user")
-        passwordField = addField(form, "Password", "Test account password", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
+        form.addView(TextView(this).apply {
+            text = "Authentication"
+            textSize = 14f
+            setPadding(4, 12, 4, 2)
+        })
+        authModeSpinner = Spinner(this).apply {
+            adapter = ArrayAdapter(
+                this@MainActivity,
+                android.R.layout.simple_spinner_dropdown_item,
+                listOf("Anonymous authentication (no password)", "Password authentication")
+            )
+        }
+        form.addView(authModeSpinner)
+        usernameField = addField(form, "Username", "vpn")
+        passwordField = addField(form, "Password (only for Password authentication)", "Leave blank for Anonymous", InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD)
         dnsField = addField(form, "Optional tunnel DNS IPv4", "Leave blank to omit", InputType.TYPE_CLASS_TEXT)
         mtuField = addField(form, "TUN MTU", "1400", InputType.TYPE_CLASS_NUMBER, "1400")
         form.addView(TextView(this).apply {

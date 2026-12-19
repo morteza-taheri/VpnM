@@ -108,9 +108,13 @@ class OfficialSoftEtherTestVpnService : VpnService() {
             return
         }
         val host = intent.getStringExtra(EXTRA_HOST)?.trim().orEmpty()
+        val tlsHostname = intent.getStringExtra(EXTRA_TLS_HOSTNAME)
+            ?.trim()?.takeIf { it.isNotEmpty() } ?: host
+        val destinationIpv4 = intent.getStringExtra(EXTRA_DESTINATION_IPV4)?.trim().orEmpty()
         val hub = intent.getStringExtra(EXTRA_HUB)?.trim().orEmpty()
         val username = intent.getStringExtra(EXTRA_USERNAME)?.trim().orEmpty()
         val password = intent.getStringExtra(EXTRA_PASSWORD).orEmpty()
+        val authMethod = intent.getStringExtra(EXTRA_AUTH_METHOD) ?: AUTH_ANONYMOUS
         val port = intent.getIntExtra(EXTRA_PORT, DEFAULT_PORT)
         val dns = intent.getStringExtra(EXTRA_DNS_IPV4)?.trim().orEmpty()
         val dnsIpv6 = intent.getStringExtra(EXTRA_DNS_IPV6)?.trim().orEmpty()
@@ -119,19 +123,31 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         val mtu = intent.getIntExtra(EXTRA_MTU, DEFAULT_MTU)
         val tlsMode = intent.getStringExtra(EXTRA_TLS_MODE) ?: TLS_MODE_STANDARD
         val insecureConfirmed = intent.getBooleanExtra(EXTRA_INSECURE_CONFIRMED, false)
-        if (tlsMode !in setOf(TLS_MODE_STANDARD, TLS_MODE_CUSTOM_CA, TLS_MODE_INSECURE) ||
+        val directDestination = destinationIpv4.isNotEmpty()
+        val passwordAuth = authMethod == AUTH_PASSWORD
+        if (authMethod !in setOf(AUTH_ANONYMOUS, AUTH_PASSWORD) ||
+            tlsMode !in setOf(TLS_MODE_STANDARD, TLS_MODE_CUSTOM_CA, TLS_MODE_INSECURE) ||
             (tlsMode == TLS_MODE_INSECURE && !insecureConfirmed) ||
             (tlsMode == TLS_MODE_CUSTOM_CA && !File(filesDir, CUSTOM_CA_FILE).isFile) ||
-            host.isBlank() || hub.isBlank() || username.isBlank() || password.isEmpty() ||
+            host.isBlank() || tlsHostname.isBlank() || hub.isBlank() ||
+            (passwordAuth && username.isBlank()) || (passwordAuth && password.isEmpty()) ||
             port !in 1..65535 || mtu !in 576..9000 ||
             (!useIpv4 && !useIpv6) ||
             (dns.isNotEmpty() && (!useIpv4 || !isIpv4Literal(dns))) ||
-            (dnsIpv6.isNotEmpty() && (!useIpv6 || !isIpv6Literal(dnsIpv6)))
+            (dnsIpv6.isNotEmpty() && (!useIpv6 || !isIpv6Literal(dnsIpv6))) ||
+            (directDestination && !useIpv4) ||
+            (directDestination && !isIpv4Literal(destinationIpv4)) ||
+            (directDestination && !isDnsHostname(tlsHostname))
         ) {
             serviceStatus = "INVALID_CONFIGURATION"
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf(startId)
             return
+        }
+        val dnsHostOverride = if (directDestination) {
+            ScopedDnsHostOverride(tlsHostname, InetAddress.getByName(destinationIpv4).address)
+        } else {
+            null
         }
 
         serviceStatus = when (tlsMode) {
@@ -155,17 +171,31 @@ class OfficialSoftEtherTestVpnService : VpnService() {
             val native = OfficialSoftEtherNativeSessionLifecycleImpl(
                 context = applicationContext,
                 accountCfgProvider = {
-                    org.softether.android.SeNative.buildPasswordAccountCfg(
-                        accountName = "VpnM isolated native TUN acceptance",
-                        hostname = host,
-                        port = port,
-                        hubName = hub,
-                        username = username,
-                        password = password,
-                        checkServerCert = tlsMode != TLS_MODE_INSECURE,
-                        useIpv4 = useIpv4,
-                        useIpv6 = useIpv6
-                    ).also {
+                    val cfg = if (passwordAuth) {
+                        org.softether.android.SeNative.buildPasswordAccountCfg(
+                            accountName = "VpnM isolated native TUN acceptance",
+                            hostname = tlsHostname,
+                            port = port,
+                            hubName = hub,
+                            username = username,
+                            password = password,
+                            checkServerCert = tlsMode != TLS_MODE_INSECURE,
+                            useIpv4 = useIpv4,
+                            useIpv6 = useIpv6
+                        )
+                    } else {
+                        org.softether.android.SeNative.buildAnonymousAccountCfg(
+                            accountName = "VpnM isolated native TUN acceptance",
+                            hostname = tlsHostname,
+                            port = port,
+                            hubName = hub,
+                            username = username,
+                            checkServerCert = tlsMode != TLS_MODE_INSECURE,
+                            useIpv4 = useIpv4,
+                            useIpv6 = useIpv6
+                        )
+                    }
+                    cfg.also {
                         if (tlsMode == TLS_MODE_CUSTOM_CA) {
                             val caFile = File(filesDir, CUSTOM_CA_FILE)
                             val caDer = caFile.readBytes()
@@ -190,6 +220,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
                 service = this,
                 selectedNetworkProvider = { selectedNetwork.get() },
                 nativeSession = native,
+                dnsHostOverride = dnsHostOverride,
                 processLease = NativeLifetimeRegistryOfficialProcessLease(NativeLifetimeRegistry.process),
                 withServiceTunFd = { attach ->
                     tunOwnership.withHandle(sessionId) { descriptor -> attach(descriptor.fd) } ?: false
@@ -205,7 +236,12 @@ class OfficialSoftEtherTestVpnService : VpnService() {
                 throw java.util.concurrent.CancellationException("Service stop requested before native start")
             }
             serviceStatus = "CONNECTING_NATIVE_SESSION"
-            Log.i(TAG, "SERVICE_NATIVE_START_BEGIN session=$sessionId host=$host port=$port tlsMode=$tlsMode")
+            Log.i(
+                TAG,
+                "SERVICE_NATIVE_START_BEGIN session=$sessionId host=$host " +
+                    "tlsHostname=$tlsHostname destinationOverride=${dnsHostOverride != null} " +
+                    "port=$port authMethod=$authMethod tlsMode=$tlsMode"
+            )
             val nativeStarted = sessionOwner.start()
             Log.i(TAG, "SERVICE_NATIVE_START_RETURN success=$nativeStarted ownerState=${sessionOwner.state}")
             if (!nativeStarted) {
@@ -448,6 +484,15 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         }
     }
 
+    private fun isDnsHostname(value: String): Boolean {
+        if (value.isBlank() || value.length > 253 || value.contains(':') || value.endsWith('.')) return false
+        return value.split('.').all { label ->
+            label.isNotEmpty() && label.length <= 63 &&
+                label.first().isLetterOrDigit() && label.last().isLetterOrDigit() &&
+                label.all { it.isLetterOrDigit() || it == '-' }
+        }
+    }
+
     override fun onRevoke() {
         requestStop()
         super.onRevoke()
@@ -489,10 +534,17 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         const val ACTION_START = "vn.unlimit.softether.engine.testvpn.START"
         const val ACTION_STOP = "vn.unlimit.softether.engine.testvpn.STOP"
         const val EXTRA_HOST = "host"
+        /** TLS identity used in the SoftEther CFG; defaults to EXTRA_HOST. */
+        const val EXTRA_TLS_HOSTNAME = "tls_hostname"
+        /** Optional numeric IPv4 destination, mapped only by the forward DNS callback. */
+        const val EXTRA_DESTINATION_IPV4 = "destination_ipv4"
         const val EXTRA_PORT = "port"
         const val EXTRA_HUB = "hub"
         const val EXTRA_USERNAME = "username"
         const val EXTRA_PASSWORD = "password"
+        const val EXTRA_AUTH_METHOD = "auth_method"
+        const val AUTH_ANONYMOUS = "ANONYMOUS"
+        const val AUTH_PASSWORD = "PASSWORD"
         const val EXTRA_DNS_IPV4 = "dns_ipv4"
         const val EXTRA_DNS_IPV6 = "dns_ipv6"
         const val EXTRA_USE_IPV4 = "use_ipv4"

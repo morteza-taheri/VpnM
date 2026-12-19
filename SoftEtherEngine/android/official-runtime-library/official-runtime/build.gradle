@@ -33,6 +33,7 @@ android {
                         '**/OfficialSoftEtherDnsResolver.kt',
                         '**/NetworkScopedDnsResolver.kt',
                         '**/ScopedDnsNetworkState.kt',
+                        '**/ScopedDnsHostOverride.kt',
                         '**/OfficialSoftEtherTestVpnService.kt',
                         '**/NativeLifetimeRegistry.kt',
                         '**/NativeLifetimeRegistryOfficialProcessLease.kt',

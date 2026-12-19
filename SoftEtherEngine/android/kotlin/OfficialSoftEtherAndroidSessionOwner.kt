@@ -58,6 +58,8 @@ internal class OfficialSoftEtherAndroidSessionOwner(
     service: Service,
     private val selectedNetworkProvider: () -> Network?,
     private val nativeSession: OfficialSoftEtherNativeSessionLifecycle,
+    /** Optional isolated-test mapping from the TLS hostname to a direct destination IP. */
+    private val dnsHostOverride: ScopedDnsHostOverride? = null,
     // No default is intentional: a real owner must be composed with the process-wide
     // strict lease adapter; the no-op lease is reserved for isolated coordinator tests.
     private val processLease: OfficialSoftEtherProcessLease,
@@ -236,6 +238,6 @@ internal class OfficialSoftEtherAndroidSessionOwner(
         get() = lifecycle.state
 
     private fun updateSelectedPhysicalNetwork(network: Network?) {
-        updateAndroidDnsNetwork(dnsNetworkState, network)
+        updateAndroidDnsNetwork(dnsNetworkState, network, dnsHostOverride)
     }
 }

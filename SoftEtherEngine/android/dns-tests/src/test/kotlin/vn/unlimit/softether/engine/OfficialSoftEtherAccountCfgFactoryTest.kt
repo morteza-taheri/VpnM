@@ -134,4 +134,43 @@ class OfficialSoftEtherAccountCfgFactoryTest {
             OfficialSoftEtherAccountCfgFactory(malformedParser).create("account", input())
         }
     }
+
+    @Test
+    fun anonymousCfgUsesAuthTypeZeroAndNeverHashesAPassword() {
+        val native = FakeNativeApi(defaults)
+        OfficialSoftEtherAccountCfgFactory(native).create(
+            "anonymous account",
+            input().copy(username = "vpn", password = "")
+        )
+
+        val auth = "AccountDatabase/Account0/ClientAuth/"
+        val triples = native.composed!!.toList().chunked(3).associate { it[0] to it[2] }
+        assertEquals("0", triples[auth + "AuthType"])
+        assertEquals("0", triples[auth + "HashedPassword"])
+        assertEquals("0", triples[auth + "EncryptedPassword"])
+        assertEquals("vpn", triples[auth + "Username"])
+        assertEquals(0, native.hashCalls)
+        assertEquals(0, native.encryptCalls)
+    }
+
+    @Test
+    fun passwordCfgStillUsesOfficialHashAndAuthTypeOne() {
+        val native = FakeNativeApi(defaults)
+        OfficialSoftEtherAccountCfgFactory(native).create(
+            "password account",
+            input().copy(
+                username = "test-user",
+                password = "not-a-real-server-password",
+                authMethod = OfficialAccountAuthMethod.PASSWORD
+            )
+        )
+
+        val auth = "AccountDatabase/Account0/ClientAuth/"
+        val triples = native.composed!!.toList().chunked(3).associate { it[0] to it[2] }
+        assertEquals("1", triples[auth + "AuthType"])
+        assertEquals("official-hash", triples[auth + "HashedPassword"])
+        assertEquals("0", triples[auth + "EncryptedPassword"])
+        assertEquals(1, native.hashCalls)
+        assertEquals(0, native.encryptCalls)
+    }
 }

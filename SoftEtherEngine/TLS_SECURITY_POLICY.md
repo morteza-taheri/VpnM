@@ -79,6 +79,38 @@ The eventual settings UI must expose these modes with clear explanations:
 - If the server certificate cannot be validated and no trustworthy CA can be established, record the endpoint as TLS-unverified and skip secure acceptance. Do not disable verification merely to make the public-server test pass.
 - Any explicitly insecure exploratory connection must be labelled non-acceptance and must not count as a secure test pass.
 
+## Direct destination IP with independent TLS hostname
+
+Upstream SoftEther uses `ClientOption.Hostname` for all three roles: the TCP
+destination lookup, TLS SNI and certificate hostname verification. There is no
+separate `ServerIPv4` account field in the pinned upstream source. Do not claim
+otherwise.
+
+The isolated POC may therefore keep the certificate DNS name in
+`ClientOption.Hostname` and redirect only the forward DNS callback for that
+exact name to a numeric destination address. The UI exposes this as
+`Destination IPv4 override (optional)` while the certificate identity remains
+the `TLS hostname / SNI` field. The override is session-scoped, exact-name
+matched (case-insensitive, optional trailing dot), and all other hostnames keep
+using the selected physical network. SNI and `X509_VERIFY_PARAM_set1_host()`
+still receive the DNS name, so TLS validation is not weakened.
+
+A direct-IP session must still run the ordinary TLS positive and negative
+acceptance gates. Reaching the IP without a matching certificate identity is a
+FAIL, not a secure pass.
+
+## Anonymous authentication in the isolated POC
+
+The pinned upstream Android sample defaults `CLIENT_AUTHTYPE_ANONYMOUS` to `0`
+(`se_jni.c:163`, `Cedar.h:363/375`). A password is not required for this mode.
+
+The isolated POC exposes Anonymous and Password authentication explicitly.
+Anonymous sessions build their account CFG with `OfficialAccountAuthMethod.ANONYMOUS`,
+which produces `AuthType=0` and leaves password hash/encryption fields at `"0"`
+without calling the native password crypto. Password sessions keep the previous
+`AuthType=1` path and still require username and password. No placeholder or
+invented password is injected for anonymous servers.
+
 ## Acceptance boundary
 
 Passing CI, authentication, DHCP, or a TUN traffic probe does not by itself establish production readiness. Full acceptance still requires validated TLS policy, correct TUN attachment and ownership, bidirectional routed traffic, DNS behavior, socket protection/network binding, reconnect handling, and complete native teardown on physical devices.

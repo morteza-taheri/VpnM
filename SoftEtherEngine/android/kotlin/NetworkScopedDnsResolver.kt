@@ -18,5 +18,8 @@ internal fun androidDnsSnapshot(network: Network?, generation: Long): ScopedDnsS
  */
 internal fun updateAndroidDnsNetwork(
     state: ScopedDnsNetworkState,
-    network: Network?
-): Long = state.replace(network?.let(::AndroidNetworkDnsBackend))
+    network: Network?,
+    hostOverride: ScopedDnsHostOverride? = null
+): Long = state.replace(
+    network?.let { AndroidNetworkDnsBackend(it).withHostOverride(hostOverride) }
+)

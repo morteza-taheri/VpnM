@@ -173,6 +173,55 @@ object SeNative {
     }
 
     /**
+     * Builds an anonymous-authenticated account with the official CFG parser
+     * and serializer. No password hash or encryption is needed for AuthType 0.
+     */
+    fun buildAnonymousAccountCfg(
+        accountName: String,
+        hostname: String,
+        port: Int,
+        hubName: String,
+        username: String,
+        checkServerCert: Boolean,
+        useIpv4: Boolean = true,
+        useIpv6: Boolean = false
+    ): String {
+        require(useIpv4 || useIpv6) { "At least one IP family must be enabled" }
+        val nativeApi = object : OfficialSoftEtherCfgNativeApi {
+            override fun nativeCfgDefault(accountName: String): String =
+                this@SeNative.nativeCfgDefault(accountName)
+
+            override fun nativeCfgParse(cfg: String): Array<String>? =
+                this@SeNative.nativeCfgParse(cfg)
+
+            override fun nativeCfgCompose(triples: Array<String>): String =
+                this@SeNative.nativeCfgCompose(triples)
+
+            override fun nativeHashPassword(username: String, password: String): String =
+                this@SeNative.nativeHashPassword(username, password)
+
+            override fun nativeEncryptPassword(password: String): String =
+                this@SeNative.nativeEncryptPassword(password)
+        }
+        return OfficialSoftEtherAccountCfgFactory(nativeApi).create(
+            accountName = accountName,
+            input = OfficialAccountCfgInput(
+                hostname = hostname,
+                port = port,
+                hubName = hubName,
+                username = username,
+                password = "",
+                authMethod = OfficialAccountAuthMethod.ANONYMOUS,
+                checkServerCert = checkServerCert,
+                useEncrypt = true,
+                useCompress = false,
+                useIpv4 = useIpv4,
+                useIpv6 = useIpv6
+            )
+        )
+    }
+
+    /**
      * Installs the packaged official hamcore asset into app-private storage.
      * Safe to call repeatedly; incomplete files are replaced atomically.
      */
