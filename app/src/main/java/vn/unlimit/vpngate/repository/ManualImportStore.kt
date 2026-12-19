@@ -1,6 +1,7 @@
 package vn.unlimit.vpngate.repository
 
 import com.google.gson.Gson
+import com.google.gson.JsonParser
 import com.google.gson.reflect.TypeToken
 import vn.unlimit.vpngate.models.VPNGateItem
 import java.io.File
@@ -199,8 +200,26 @@ class ManualImportStore(private val file: File) {
         return try {
             val json = file.readText(Charsets.UTF_8)
             if (json.isBlank()) return emptyList()
-            val type = object : TypeToken<List<VPNGateItem>>() {}.type
-            gson.fromJson<List<VPNGateItem>>(json, type).orEmpty()
+            val parsed = JsonParser.parseString(json)
+            if (!parsed.isJsonArray) return emptyList()
+
+            // Gson bypasses Kotlin constructors and can therefore populate a
+            // non-null Kotlin property with JSON null (or leave it absent).
+            // hostName is the Room identity and is rendered by Compose in both
+            // Settings and the server list, so reject malformed rows before
+            // they can cross this persistence boundary. Do not rewrite the
+            // source file here: a read must never mutate imported user data.
+            parsed.asJsonArray.mapNotNull { element ->
+                if (!element.isJsonObject) return@mapNotNull null
+                val hostElement = element.asJsonObject.get("hostName")
+                    ?: return@mapNotNull null
+                if (hostElement.isJsonNull || !hostElement.isJsonPrimitive ||
+                    !hostElement.asJsonPrimitive.isString
+                ) return@mapNotNull null
+                val hostName = hostElement.asString.trim()
+                if (hostName.isEmpty()) return@mapNotNull null
+                gson.fromJson(element, VPNGateItem::class.java)?.copy(hostName = hostName)
+            }
         } catch (e: Exception) {
             emptyList()
         }
