@@ -213,7 +213,8 @@ public class OpenVPNServiceStartIdInstrumentationTest {
     }
 
     private static OpenVPNService findServiceInstance(Context context) throws Exception {
-        Intent bindIntent = new Intent(context, OpenVPNService.class);
+        Intent bindIntent = new Intent(context, OpenVPNService.class)
+                .setAction(OpenVPNService.START_SERVICE);
         final OpenVPNService[] result = new OpenVPNService[1];
         final CountDownLatch found = new CountDownLatch(1);
         ServiceConnection connection = new ServiceConnection() {
