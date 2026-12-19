@@ -385,81 +385,12 @@ class SstpVpnService : VpnService() {
         return when (action) {
             ACTION_VPN_CONNECT -> {
                 val requestedOwner = requireNotNull(intent?.getStringExtra(EXTRA_SESSION_OWNER_TOKEN))
-                if (sessionTeardownFailed) {
-                    Log.e("SstpVpnService", "Rejecting SSTP connect: previous teardown failed and ownership is retained")
-                    return Service.START_NOT_STICKY
+                // onStartCommand runs on the main thread. Session replacement can
+                // legitimately wait for native/TUN teardown, so perform it on the
+                // service IO scope rather than blocking the main looper.
+                scope.launch {
+                    connectAfterPreviousTeardown(requestedOwner)
                 }
-                // Fence off stale reconnect/cleanup callbacks before waiting for
-                // them; they must not close the service or start another controller.
-                beginSessionGeneration()
-
-                // SEC-F14: a scheduled reconnect must not survive an explicit
-                // user CONNECT. Reconnects within this logical session retain owner.
-                runBlocking { jobReconnect?.cancelAndJoin() }
-                jobReconnect = null
-
-                // A direct CONNECT can replace an existing SSTP session without
-                // passing through the DISCONNECT action. Invalidate the old
-                // generation BEFORE starting cleanup, then wait for its terminal
-                // job before admitting a new owner or launching another controller.
-                val previousController = controller
-                val pendingSessionTeardown = sessionTeardownJob?.takeIf { it.isActive }
-                controller = null
-                val replacementTeardownJobs = buildList {
-                    previousController?.kill(false, null)?.let(::add)
-                    pendingSessionTeardown?.let { pending ->
-                        if (none { it === pending }) add(pending)
-                    }
-                }
-                if (previousController != null && replacementTeardownJobs.isEmpty()) {
-                    sessionTeardownFailed = true
-                    Log.e("SstpVpnService", "SSTP replacement refused: previous controller teardown was not trackable")
-                    return Service.START_NOT_STICKY
-                }
-                if (replacementTeardownJobs.isNotEmpty()) {
-                    val teardownFinished = runBlocking {
-                        withTimeoutOrNull(SESSION_REPLACEMENT_TEARDOWN_TIMEOUT_MS) {
-                            replacementTeardownJobs.forEach { it.join() }
-                            true
-                        } ?: false
-                    }
-                    if (!teardownFinished || replacementTeardownJobs.any { it.isCancelled }) {
-                        sessionTeardownFailed = true
-                        Log.e("SstpVpnService", "SSTP replacement refused: previous controller teardown was not confirmed")
-                        return Service.START_NOT_STICKY
-                    }
-                    if (pendingSessionTeardown != null &&
-                        replacementTeardownJobs.any { it === pendingSessionTeardown }
-                    ) {
-                        sessionTeardownJob = null
-                    }
-                }
-
-                var generation = 0
-                if (!admitSessionOwner(requestedOwner) {
-                    generation = beginSessionGeneration()
-                }) {
-                    Log.e("SstpVpnService", "SSTP connect refused: owner token could not be committed")
-                    return Service.START_NOT_STICKY
-                }
-                mWasConnected = false
-                currentConnectedIp = ""
-                prefs.edit().putString(PREF_LAST_CONNECTION_ERROR, "").apply()
-                resetTrafficTracking()
-
-                cancelNotification(NOTIFICATION_ERROR_ID)
-                resetReconnectionLife(prefs)
-                if (getBooleanPrefValue(OscPrefKey.LOG_DO_SAVE_LOG, prefs)) {
-                    prepareLogWriter()
-                }
-
-                logWriter?.write("Establish VPN connection")
-                setRootState(false)
-                // Refresh the notification after owner admission so its action
-                // captures this session rather than the replaced session.
-                beForegrounded()
-                initializeClient(generation)
-
                 Service.START_STICKY
             }
 
@@ -578,6 +509,86 @@ class SstpVpnService : VpnService() {
         }
         clearSessionOwnerIfCurrent(ownerPolicy.currentOwner())
         close()
+    }
+
+    private suspend fun connectAfterPreviousTeardown(requestedOwner: String) {
+        if (sessionTeardownFailed) {
+            Log.e("SstpVpnService", "Rejecting SSTP connect: previous teardown failed and ownership is retained")
+            return
+        }
+
+        try {
+            // Fence off stale reconnect/cleanup callbacks before waiting for
+            // them; they must not close the service or start another controller.
+            beginSessionGeneration()
+
+            // SEC-F14: a scheduled reconnect must not survive an explicit
+            // user CONNECT. Reconnects within this logical session retain owner.
+            jobReconnect?.cancelAndJoin()
+            jobReconnect = null
+
+            // A direct CONNECT can replace an existing SSTP session without
+            // passing through the DISCONNECT action. Wait for its terminal job
+            // before admitting a new owner or launching another controller.
+            val previousController = controller
+            val pendingSessionTeardown = sessionTeardownJob?.takeIf { it.isActive }
+            controller = null
+            val replacementTeardownJobs = buildList {
+                previousController?.kill(false, null)?.let(::add)
+                pendingSessionTeardown?.let { pending ->
+                    if (none { it === pending }) add(pending)
+                }
+            }
+            if (previousController != null && replacementTeardownJobs.isEmpty()) {
+                sessionTeardownFailed = true
+                Log.e("SstpVpnService", "SSTP replacement refused: previous controller teardown was not trackable")
+                return
+            }
+            if (replacementTeardownJobs.isNotEmpty()) {
+                val teardownFinished = withTimeoutOrNull(SESSION_REPLACEMENT_TEARDOWN_TIMEOUT_MS) {
+                    replacementTeardownJobs.forEach { it.join() }
+                    true
+                } ?: false
+                if (!teardownFinished || replacementTeardownJobs.any { it.isCancelled }) {
+                    sessionTeardownFailed = true
+                    Log.e("SstpVpnService", "SSTP replacement refused: previous controller teardown was not confirmed")
+                    return
+                }
+                if (pendingSessionTeardown != null &&
+                    replacementTeardownJobs.any { it === pendingSessionTeardown }
+                ) {
+                    sessionTeardownJob = null
+                }
+            }
+
+            var generation = 0
+            if (!admitSessionOwner(requestedOwner) {
+                generation = beginSessionGeneration()
+            }) {
+                Log.e("SstpVpnService", "SSTP connect refused: owner token could not be committed")
+                return
+            }
+            mWasConnected = false
+            currentConnectedIp = ""
+            prefs.edit().putString(PREF_LAST_CONNECTION_ERROR, "").apply()
+            resetTrafficTracking()
+
+            cancelNotification(NOTIFICATION_ERROR_ID)
+            resetReconnectionLife(prefs)
+            if (getBooleanPrefValue(OscPrefKey.LOG_DO_SAVE_LOG, prefs)) {
+                prepareLogWriter()
+            }
+
+            logWriter?.write("Establish VPN connection")
+            setRootState(false)
+            // Refresh the notification after owner admission so its action
+            // captures this session rather than the replaced session.
+            beForegrounded()
+            initializeClient(generation)
+        } catch (e: Exception) {
+            sessionTeardownFailed = true
+            Log.e("SstpVpnService", "SSTP connect/replacement failed closed", e)
+        }
     }
 
     private fun publishTeardownComplete(ownerToken: String) {
