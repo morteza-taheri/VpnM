@@ -2,7 +2,6 @@ package vn.unlimit.vpngate.repository
 
 import com.google.gson.Gson
 import com.google.gson.JsonParser
-import com.google.gson.reflect.TypeToken
 import vn.unlimit.vpngate.models.VPNGateItem
 import java.io.File
 
