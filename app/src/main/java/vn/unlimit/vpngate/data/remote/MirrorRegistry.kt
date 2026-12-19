@@ -73,70 +73,63 @@ object MirrorRegistryStore {
             val root = JsonParser.parseString(json)
             if (!root.isJsonArray) return@runCatching emptyList()
             root.asJsonArray.mapNotNull { element ->
-                if (!element.isJsonObject) return@mapNotNull null
-                val row = element.asJsonObject
-                fun string(name: String): String? =
-                    row.get(name)?.takeUnless { it.isJsonNull }?.asString
-                        ?.takeIf { it.isNotBlank() }
-
-                val origin = string("discoveryOrigin")
-                val kind = when (origin) {
-                    MirrorOrigin.MIRROR_CACHE -> SourceKind.CACHED_MIRROR
-                    MirrorOrigin.BOOTSTRAP_LIST -> SourceKind.BOOTSTRAP_MIRROR
-                    else -> SourceKind.DISCOVERED_MIRROR
-                }
-                val publishedUrl = string("publishedUrl") ?: return@mapNotNull null
-                val identity = SourceUrl.forMirror(publishedUrl, kind, origin)
-                    ?: return@mapNotNull null
-
-                // Gson can set Kotlin non-null fields to null when a persisted
-                // JSON object explicitly contains null. Rebuild the required
-                // identity fields from the validated published URL instead
-                // of allowing a later call to forMirror(null, ...) to crash.
-                val baseUrl = string("baseUrl")
-                    ?.let { SourceUrl.forMirror(it, kind, origin)?.baseUrl }
-                    ?: identity.baseUrl
-                val path = string("publishedPath")
-                    ?.takeIf { it.startsWith("/") && "://" !in it }
-                    ?: identity.path
-                row.addProperty("publishedUrl", identity.url)
-                row.addProperty("baseUrl", baseUrl)
-                row.addProperty("publishedPath", path)
-
-                if (row.get("supportedResources") == null ||
-                    row.get("supportedResources").isJsonNull ||
-                    !row.get("supportedResources").isJsonArray
-                ) {
-                    row.add("supportedResources", JsonArray())
-                } else {
-                    val resources = JsonArray()
-                    row.getAsJsonArray("supportedResources").forEach { value ->
-                        if (value.isJsonPrimitive && value.asJsonPrimitive.isString) {
-                            resources.add(value.asString)
-                        }
-                    }
-                    row.add("supportedResources", resources)
-                }
-                if (string("lastResult") == null) row.addProperty("lastResult", "")
-
-                // Explicit JSON nulls on primitive-backed Kotlin properties
-                // are removed so their constructor defaults (zero) are used.
-                listOf(
-                    "discoveredAt", "lastSuccessAt", "lastFailureAt", "lastStatus",
-                    "lastResponseTimeMs", "failureCount", "htmlConsecutiveFailures",
-                    "csvConsecutiveFailures", "lastHtmlFailureAt", "lastCsvFailureAt",
-                    "lastHtmlSuccessAt", "lastCsvSuccessAt",
-                ).forEach { name ->
-                    if (row.get(name)?.isJsonNull == true) row.remove(name)
-                }
-
+                // Isolate corrupt rows: one malformed value must not discard
+                // otherwise recoverable mirror records from the same cache.
                 runCatching {
+                    if (!element.isJsonObject) return@runCatching null
+                    val row = element.asJsonObject
+                    fun string(name: String): String? =
+                        runCatching {
+                            row.get(name)
+                                ?.takeUnless { it.isJsonNull || !it.isJsonPrimitive || !it.asJsonPrimitive.isString }
+                                ?.asString
+                                ?.takeIf { it.isNotBlank() }
+                        }.getOrNull()
+
+                    val origin = string("discoveryOrigin")
+                    val kind = when (origin) {
+                        MirrorOrigin.MIRROR_CACHE -> SourceKind.CACHED_MIRROR
+                        MirrorOrigin.BOOTSTRAP_LIST -> SourceKind.BOOTSTRAP_MIRROR
+                        else -> SourceKind.DISCOVERED_MIRROR
+                    }
+                    val publishedUrl = string("publishedUrl") ?: return@runCatching null
+                    val identity = SourceUrl.forMirror(publishedUrl, kind, origin)
+                        ?: return@runCatching null
+
+                    // The published URL is authoritative. Never combine its
+                    // host with an independently persisted baseUrl or path.
+                    row.addProperty("publishedUrl", identity.url)
+                    row.addProperty("baseUrl", identity.baseUrl)
+                    row.addProperty("publishedPath", identity.path)
+
+                    val resources = JsonArray()
+                    row.get("supportedResources")
+                        ?.takeUnless { it.isJsonNull || !it.isJsonArray }
+                        ?.asJsonArray
+                        ?.forEach { value ->
+                            if (value.isJsonPrimitive && value.asJsonPrimitive.isString) {
+                                resources.add(value.asString)
+                            }
+                        }
+                    row.add("supportedResources", resources)
+                    if (string("lastResult") == null) row.addProperty("lastResult", "")
+
+                    // Explicit JSON nulls on primitive-backed Kotlin
+                    // properties are removed so constructor defaults apply.
+                    listOf(
+                        "discoveredAt", "lastSuccessAt", "lastFailureAt", "lastStatus",
+                        "lastResponseTimeMs", "failureCount", "htmlConsecutiveFailures",
+                        "csvConsecutiveFailures", "lastHtmlFailureAt", "lastCsvFailureAt",
+                        "lastHtmlSuccessAt", "lastCsvSuccessAt",
+                    ).forEach { name ->
+                        if (row.get(name)?.isJsonNull == true) row.remove(name)
+                    }
+
                     gson.fromJson(row, MirrorRegistryEntry::class.java)
                 }.getOrNull()
             }
         }.getOrDefault(emptyList())
     }
-
     fun toJson(entries: List<MirrorRegistryEntry>): String =
         gson.toJson(entries.take(MAX_ENTRIES))
 
