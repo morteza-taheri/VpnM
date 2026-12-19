@@ -22,7 +22,7 @@ class ServiceCancellationGateTest(unittest.TestCase):
         cancelled = self.source.index('CancellationException("Service stop requested while waiting for underlay network")')
         owner_publish = self.source.index("owner = sessionOwner")
         owner_guard = self.source.index('CancellationException("Service stop requested before native start")')
-        native_start = self.source.index("if (!sessionOwner.start())")
+        native_start = self.source.index("val nativeStarted = sessionOwner.start()")
         self.assertLess(wait, cancelled)
         self.assertLess(cancelled, owner_publish)
         self.assertLess(owner_publish, owner_guard)
