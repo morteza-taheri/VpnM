@@ -4188,16 +4188,6 @@ val sstp = AutoModeCandidate(
         )
     }
 
-    /**
-     * v1.0.54 (§1.6.46) PART 1 / R-1: the same window is reachable from the
-     * Auto Connect button, not only from the Next-Server button.
-     *
-     * While a skip is in flight the state still reads Connected, so a button
-     * press would take the OP-R6 branch — tear the tunnel down a second time
-     * and start a competing run. The press must therefore be distinguished from
-     * a fresh "move on": it is read as the stop that §3 assigns to the Connected
-     * state, which also cancels the pending continuation.
-     */
     @Test
     fun delayedTunnelLossCallbackCannotStealConnectedSkip() = runBlocking {
         val c = controller(
@@ -4246,6 +4236,16 @@ val sstp = AutoModeCandidate(
         )
     }
 
+    /**
+     * v1.0.54 (§1.6.46) PART 1 / R-1: the same window is reachable from the
+     * Auto Connect button, not only from the Next-Server button.
+     *
+     * While a skip is in flight the state still reads Connected, so a button
+     * press would take the OP-R6 branch — tear the tunnel down a second time
+     * and start a competing run. The press must therefore be distinguished from
+     * a fresh "move on": it is read as the stop that §3 assigns to the Connected
+     * state, which also cancels the pending continuation.
+     */
     @Test
     fun buttonPressDuringAnInFlightSkipStopsInsteadOfStartingASecondRun() = runBlocking {
         val c = controller(servers = listOf(server("s1"), server("s2"), server("s3")))
