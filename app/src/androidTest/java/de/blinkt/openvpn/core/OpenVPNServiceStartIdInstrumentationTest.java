@@ -7,7 +7,6 @@ import android.content.Intent;
 import android.content.ServiceConnection;
 import android.os.Handler;
 import android.os.IBinder;
-import android.os.Looper;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -34,6 +33,8 @@ import static org.junit.Assert.assertTrue;
 @RunWith(AndroidJUnit4.class)
 public class OpenVPNServiceStartIdInstrumentationTest {
 
+    private static final int RACE_REPETITIONS = 3;
+
     @Test
     public void olderNotificationDisconnectMustNotStopNewerServiceStart() throws Exception {
         Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
@@ -41,7 +42,6 @@ public class OpenVPNServiceStartIdInstrumentationTest {
                 .setAction(OpenVPNService.START_SERVICE);
 
         CountDownLatch connected = new CountDownLatch(1);
-        CountDownLatch disconnected = new CountDownLatch(1);
         ServiceConnection connection = new ServiceConnection() {
             @Override
             public void onServiceConnected(ComponentName name, IBinder binder) {
@@ -50,7 +50,6 @@ public class OpenVPNServiceStartIdInstrumentationTest {
 
             @Override
             public void onServiceDisconnected(ComponentName name) {
-                disconnected.countDown();
             }
         };
 
@@ -60,58 +59,63 @@ public class OpenVPNServiceStartIdInstrumentationTest {
                 connected.await(5, TimeUnit.SECONDS));
 
         Handler commandHandler = findCommandHandlerFromBinder(context, bindIntent);
-        CountDownLatch blockerEntered = new CountDownLatch(1);
-        CountDownLatch releaseBlocker = new CountDownLatch(1);
-        CountDownLatch queueDrained = new CountDownLatch(1);
+        CountDownLatch[] activeReleaseBlocker = {new CountDownLatch(0)};
 
         try {
-            assertTrue("Could not enqueue command-handler blocker", commandHandler.post(() -> {
-                blockerEntered.countDown();
-                try {
-                    releaseBlocker.await(5, TimeUnit.SECONDS);
-                } catch (InterruptedException interrupted) {
-                    Thread.currentThread().interrupt();
+            for (int iteration = 1; iteration <= RACE_REPETITIONS; iteration++) {
+                CountDownLatch blockerEntered = new CountDownLatch(1);
+                CountDownLatch releaseBlocker = new CountDownLatch(1);
+                CountDownLatch queueDrained = new CountDownLatch(1);
+                activeReleaseBlocker[0] = releaseBlocker;
+
+                assertTrue("Could not enqueue command-handler blocker (iteration " + iteration + ")",
+                        commandHandler.post(() -> {
+                            blockerEntered.countDown();
+                            try {
+                                releaseBlocker.await(5, TimeUnit.SECONDS);
+                            } catch (InterruptedException interrupted) {
+                                Thread.currentThread().interrupt();
+                            }
+                        }));
+                assertTrue("Command-handler blocker did not start (iteration " + iteration + ")",
+                        blockerEntered.await(5, TimeUnit.SECONDS));
+
+                context.startService(new Intent(context, OpenVPNService.class)
+                        .setAction(OpenVPNService.DISCONNECT_VPN));
+                context.startService(new Intent(context, OpenVPNService.class)
+                        .setAction(OpenVPNService.START_SERVICE));
+
+                // Ensure Android delivered both onStartCommand calls before the
+                // command queue is released; their work remains queued behind blocker.
+                InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+
+                releaseBlocker.countDown();
+                assertTrue("Queued service commands did not drain (iteration " + iteration + ")",
+                        commandHandler.post(queueDrained::countDown));
+                assertTrue("Command handler did not reach its barrier (iteration " + iteration + ")",
+                        queueDrained.await(5, TimeUnit.SECONDS));
+
+                // The binding is held across repetitions. A correctly handled newer
+                // start remains started after the older disconnect's stopSelf(startId).
+                List<ActivityManager.RunningServiceInfo> running =
+                        ((ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE))
+                                .getRunningServices(Integer.MAX_VALUE);
+                boolean stillStarted = false;
+                for (ActivityManager.RunningServiceInfo info : running) {
+                    if (OpenVPNService.class.getName().equals(info.service.getClassName())) {
+                        stillStarted = info.started;
+                        break;
+                    }
                 }
-            }));
-            assertTrue("Command-handler blocker did not start",
-                    blockerEntered.await(5, TimeUnit.SECONDS));
-
-            context.startService(new Intent(context, OpenVPNService.class)
-                    .setAction(OpenVPNService.DISCONNECT_VPN));
-            context.startService(new Intent(context, OpenVPNService.class)
-                    .setAction(OpenVPNService.START_SERVICE));
-
-            // Ensure Android delivered both onStartCommand calls before the
-            // command queue is released; their work remains queued behind blocker.
-            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
-
-            releaseBlocker.countDown();
-            assertTrue("Queued service commands did not drain",
-                    commandHandler.post(queueDrained::countDown));
-            assertTrue("Command handler did not reach its barrier",
-                    queueDrained.await(5, TimeUnit.SECONDS));
-
-            // Drop the binding: a correctly handled newer start remains a started
-            // service. If the old disconnect incorrectly stopped it, it disappears.
-            context.unbindService(connection);
-            List<ActivityManager.RunningServiceInfo> running =
-                    ((ActivityManager) context.getSystemService(Context.ACTIVITY_SERVICE))
-                            .getRunningServices(Integer.MAX_VALUE);
-            boolean stillStarted = false;
-            for (ActivityManager.RunningServiceInfo info : running) {
-                if (OpenVPNService.class.getName().equals(info.service.getClassName())) {
-                    stillStarted = info.started;
-                    break;
-                }
+                assertTrue("Older disconnect startId stopped the newer OpenVPN service start "
+                        + "on repetition " + iteration + "/" + RACE_REPETITIONS, stillStarted);
             }
-            assertTrue("Older disconnect startId stopped the newer OpenVPN service start",
-                    stillStarted);
         } finally {
-            releaseBlocker.countDown();
+            activeReleaseBlocker[0].countDown();
             try {
                 context.unbindService(connection);
             } catch (IllegalArgumentException alreadyUnbound) {
-                // The test unbound explicitly after checking the started state.
+                // The binding may already have been removed by framework cleanup.
             }
             context.stopService(new Intent(context, OpenVPNService.class));
         }
