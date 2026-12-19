@@ -1,6 +1,8 @@
 package vn.unlimit.softether.engine
 
+import android.util.Log
 import androidx.annotation.Keep
+import java.util.concurrent.atomic.AtomicInteger
 
 /** Injectable Android DNS callback contract shared by the network-scoped owner and tests. */
 @Keep
@@ -20,6 +22,8 @@ class OfficialSoftEtherDnsResolver private constructor(
     private val backend: OfficialSoftEtherDnsBackend,
     private val closeBackend: () -> Unit
 ) {
+    private val callbackCount = AtomicInteger(0)
+
     internal constructor(delegate: NetworkScopedDnsResolver) : this(
         OfficialSoftEtherDnsBackend { hostname -> delegate.resolve(hostname) },
         { delegate.close() }
@@ -30,8 +34,12 @@ class OfficialSoftEtherDnsResolver private constructor(
 
     /** Called synchronously by a native Mayaqua DNS worker. */
     @Keep
-    fun resolveHostAddresses(hostname: String): Array<ByteArray>? =
-        backend.resolveHostAddresses(hostname)
+    fun resolveHostAddresses(hostname: String): Array<ByteArray>? {
+        val call = callbackCount.incrementAndGet()
+        val result = backend.resolveHostAddresses(hostname)
+        Log.i(TAG, "DNS_CALLBACK call=$call host=$hostname addresses=${result?.size ?: 0}")
+        return result
+    }
 
     external fun nativeInstall(): Boolean
 
@@ -44,6 +52,10 @@ class OfficialSoftEtherDnsResolver private constructor(
      * Clears the native callback first. The Kotlin backend is closed only
      * after JNI confirms that every in-flight callback has returned.
      */
+    private companion object {
+        const val TAG = "VpnMSoftEtherDNS"
+    }
+
     fun clearAfterNativeWorkersStopped(): Boolean {
         val cleared = nativeClear()
         if (cleared) closeBackend()
