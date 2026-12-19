@@ -40,6 +40,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
     }
     private val selectedNetwork = AtomicReference<Network?>(null)
     private val sessionIds = AtomicInteger(1)
+    private val socketCallbackCount = AtomicInteger(0)
     private val networkLock = Any()
     private val networkRevision = AtomicLong(0L)
     private val networkNotificationLock = Any()
@@ -331,7 +332,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         // Serialize the selected-Network snapshot and socket binding with
         // candidate updates. A callback must not bind to a stale underlay while
         // a concurrent network-change callback is publishing a replacement.
-        return synchronized(networkLock) {
+        val protected = synchronized(networkLock) {
             val network = selectedNetwork.get() ?: return@synchronized false
             try {
                 ParcelFileDescriptor.fromFd(fd).use { socket ->
@@ -347,6 +348,11 @@ class OfficialSoftEtherTestVpnService : VpnService() {
                 false
             }
         }
+        val call = socketCallbackCount.incrementAndGet()
+        if (call <= 12 || call % 25 == 0) {
+            Log.i(TAG, "SOCKET_PROTECT_CALLBACK call=$call success=$protected")
+        }
+        return protected
     }
 
     private fun requestStop() {
