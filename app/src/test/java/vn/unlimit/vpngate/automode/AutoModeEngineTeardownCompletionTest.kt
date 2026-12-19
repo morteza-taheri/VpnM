@@ -21,7 +21,7 @@ class AutoModeEngineTeardownCompletionTest {
     @Test
     fun sstpPublishesCompletionOnlyAfterSuccessfulMatchingTeardown() {
         val source = java.io.File(
-            "../../sstpClient/src/main/java/kittoku/osc/service/SstpVpnService.kt",
+            "../sstpClient/src/main/java/kittoku/osc/service/SstpVpnService.kt",
         ).readText()
         assertTrue(source.contains("pendingTeardown.invokeOnCompletion { cause ->"))
         assertTrue(source.contains("if (cause == null)"))
@@ -32,7 +32,7 @@ class AutoModeEngineTeardownCompletionTest {
     @Test
     fun openVpnPublishesCompletionAfterOwnerRetirement() {
         val source = java.io.File(
-            "../../vpnLib/src/main/java/de/blinkt/openvpn/core/OpenVPNService.java",
+            "../vpnLib/src/main/java/de/blinkt/openvpn/core/OpenVPNService.java",
         ).readText()
         val end = source.indexOf("private void endVpnService(String expectedOwnerToken)")
         val body = source.substring(end, source.indexOf("\n    }", end) + 6)

@@ -3992,6 +3992,10 @@ enum class AttemptOutcome {
                     // leaving the half-established attempt behind.
                     withContext(NonCancellable) { adapter.disconnect() }
                     ensureRunEpochCurrentOrCancel(runEpoch)
+                    if (!adapter.lastTeardownWasResolved()) {
+                        adapter.log("[AUTO] Stopping protocol rotation: previous engine teardown is UNCONFIRMED")
+                        break
+                    }
                     // v1.0.31 (AUTOCONNECT-FIX, D-2 / OP-R4): a thrown exception
                     // is one (server, protocol) failing, so it advances to the
                     // NEXT PROTOCOL — the same transition as every other
@@ -4057,6 +4061,10 @@ enum class AttemptOutcome {
                         startedAt = attemptStartedAt,
                     )
                     ensureRunEpochCurrentOrCancel(runEpoch)
+                    if (!adapter.lastTeardownWasResolved()) {
+                        adapter.log("[AUTO] User skip teardown is UNCONFIRMED; stopping protocol rotation")
+                        break
+                    }
                     // BLOCK v1.0.75 (D-1): ONE press skips the CURRENT PROTOCOL
                     // attempt (cancelled through the adapter, stale-callback safe
                     // via the attempt token) and continues with the next enabled
