@@ -389,6 +389,10 @@ class SstpVpnService : VpnService() {
                     Log.e("SstpVpnService", "Rejecting SSTP connect: previous teardown failed and ownership is retained")
                     return Service.START_NOT_STICKY
                 }
+                // Fence off stale reconnect/cleanup callbacks before waiting for
+                // them; they must not close the service or start another controller.
+                beginSessionGeneration()
+
                 // SEC-F14: a scheduled reconnect must not survive an explicit
                 // user CONNECT. Reconnects within this logical session retain owner.
                 runBlocking { jobReconnect?.cancelAndJoin() }
@@ -400,9 +404,6 @@ class SstpVpnService : VpnService() {
                 // job before admitting a new owner or launching another controller.
                 val previousController = controller
                 val pendingSessionTeardown = sessionTeardownJob?.takeIf { it.isActive }
-                if (previousController != null || pendingSessionTeardown != null) {
-                    beginSessionGeneration()
-                }
                 controller = null
                 val replacementTeardownJobs = buildList {
                     previousController?.kill(false, null)?.let(::add)
@@ -427,7 +428,9 @@ class SstpVpnService : VpnService() {
                         Log.e("SstpVpnService", "SSTP replacement refused: previous controller teardown was not confirmed")
                         return Service.START_NOT_STICKY
                     }
-                    if (sessionTeardownJob in replacementTeardownJobs) {
+                    if (pendingSessionTeardown != null &&
+                        replacementTeardownJobs.any { it === pendingSessionTeardown }
+                    ) {
                         sessionTeardownJob = null
                     }
                 }
