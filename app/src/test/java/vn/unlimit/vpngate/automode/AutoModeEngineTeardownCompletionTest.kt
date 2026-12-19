@@ -50,6 +50,8 @@ class AutoModeEngineTeardownCompletionTest {
         assertTrue(connectBody.indexOf("replacementTeardownJobs.forEach { it.join() }") <
             connectBody.indexOf("admitSessionOwner(requestedOwner)"))
         assertTrue(connectBody.contains("replacementTeardownJobs.any { it.isCancelled }"))
+        assertTrue(connectBody.contains("connectCommandMutex.withLock"))
+        assertTrue(source.contains("scope.launch {\\n                    connectAfterPreviousTeardown(requestedOwner)"))
     }
 
     @Test
