@@ -514,10 +514,11 @@ class SstpVpnService : VpnService() {
         close()
     }
 
-    private suspend fun connectAfterPreviousTeardown(requestedOwner: String) = connectCommandMutex.withLock {
+    private suspend fun connectAfterPreviousTeardown(requestedOwner: String) {
+        connectCommandMutex.withLock {
         if (sessionTeardownFailed) {
             Log.e("SstpVpnService", "Rejecting SSTP connect: previous teardown failed and ownership is retained")
-            return
+            return@withLock
         }
 
         try {
@@ -545,7 +546,7 @@ class SstpVpnService : VpnService() {
             if (previousController != null && replacementTeardownJobs.isEmpty()) {
                 sessionTeardownFailed = true
                 Log.e("SstpVpnService", "SSTP replacement refused: previous controller teardown was not trackable")
-                return
+                return@withLock
             }
             if (replacementTeardownJobs.isNotEmpty()) {
                 val teardownFinished = withTimeoutOrNull(SESSION_REPLACEMENT_TEARDOWN_TIMEOUT_MS) {
@@ -555,7 +556,7 @@ class SstpVpnService : VpnService() {
                 if (!teardownFinished || replacementTeardownJobs.any { it.isCancelled }) {
                     sessionTeardownFailed = true
                     Log.e("SstpVpnService", "SSTP replacement refused: previous controller teardown was not confirmed")
-                    return
+                    return@withLock
                 }
                 if (pendingSessionTeardown != null &&
                     replacementTeardownJobs.any { it === pendingSessionTeardown }
@@ -569,7 +570,7 @@ class SstpVpnService : VpnService() {
                 generation = beginSessionGeneration()
             }) {
                 Log.e("SstpVpnService", "SSTP connect refused: owner token could not be committed")
-                return
+                return@withLock
             }
             mWasConnected = false
             currentConnectedIp = ""
@@ -591,6 +592,7 @@ class SstpVpnService : VpnService() {
         } catch (e: Exception) {
             sessionTeardownFailed = true
             Log.e("SstpVpnService", "SSTP connect/replacement failed closed", e)
+            Unit
         }
     }
 
