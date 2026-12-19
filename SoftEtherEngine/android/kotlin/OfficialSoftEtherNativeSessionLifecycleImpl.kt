@@ -1,6 +1,7 @@
 package vn.unlimit.softether.engine
 
 import android.content.Context
+import android.util.Log
 import org.softether.android.SeNative
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -76,15 +77,20 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
         if (runtimeReleasePending || nativeHandle != null || cancellationRequested.get()) return@synchronized false
 
         try {
+            Log.i(TAG, "NATIVE_START_BEGIN ipv4=$useIpv4 ipv6=$useIpv6 timeoutMs=$connectTimeoutMillis")
             // The coordinator calls prepareNativeRuntime() before installing the
             // socket/DNS callbacks. Keep the guard for direct callers; it is
             // idempotent and never reloads an already loaded library.
             if (!prepareNativeRuntime()) return@synchronized false
 
             runtimeReleasePending = true
+            Log.i(TAG, "NATIVE_RUNTIME_INIT_MAYAQUA_BEGIN")
             SeNative.nativeInitMayaqua()
+            Log.i(TAG, "NATIVE_RUNTIME_INIT_MAYAQUA_DONE")
             SeNative.nativeInitCedar()
+            Log.i(TAG, "NATIVE_RUNTIME_INIT_CEDAR_DONE")
             SeNative.nativeCreateCedar()
+            Log.i(TAG, "NATIVE_RUNTIME_CREATE_CEDAR_DONE")
 
             val cfg = accountCfgProvider()
             if (cfg.isBlank() || cancellationRequested.get()) return@synchronized false
@@ -96,6 +102,8 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
 
             if (cancellationRequested.get()) return@synchronized false
             SeNative.nativeBeginConnectCancellationWindow()
+            Log.i(TAG, "NATIVE_CONNECT_CALL_BEGIN")
+            val nativeConnectStartedAt = System.nanoTime()
             // If cancellation raced with opening the native window, restore the
             // native signal and abort before entering nativeConnect.
             if (cancellationRequested.get()) {
@@ -103,6 +111,7 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
                 return@synchronized false
             }
             val handle = SeNative.nativeConnect(cfg, reuseInterface)
+            Log.i(TAG, "NATIVE_CONNECT_CALL_RETURN valid=${handle > 0L} elapsedMs=${(System.nanoTime() - nativeConnectStartedAt) / 1_000_000L}")
             if (handle <= 0L) return@synchronized false
 
             // Publish ownership before polling: timeout, cancellation or a
@@ -111,9 +120,19 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
             // The handle is now owned even if cancellation raced with nativeConnect.
             if (cancellationRequested.get()) return@synchronized false
             val deadline = System.nanoTime() + connectTimeoutMillis * 1_000_000L
+            var lastLoggedStatus: Int? = null
             while (System.nanoTime() < deadline) {
-                if (cancellationRequested.get()) return@synchronized false
-                when (SeNative.nativeGetStatus(handle)) {
+                if (cancellationRequested.get()) {
+                    Log.w(TAG, "NATIVE_CONNECT_CANCELLED_AFTER_HANDLE")
+                    return@synchronized false
+                }
+                val status = SeNative.nativeGetStatus(handle)
+                if (status != lastLoggedStatus) {
+                    val statusText = runCatching { SeNative.nativeGetStatusText(handle) }.getOrDefault("<unavailable>")
+                    Log.i(TAG, "NATIVE_SESSION_STATUS code=$status text=$statusText")
+                    lastLoggedStatus = status
+                }
+                when (status) {
                     1 -> {
                         val mapped = OfficialSoftEtherNegotiatedAddressMapper.map(
                             ipv4Info = if (useIpv4) SeNative.nativeGetIPv4Info(handle) else null,
@@ -123,15 +142,21 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
                         )
                         negotiatedAddresses = mapped
                         connected = true
+                        Log.i(TAG, "NATIVE_NEGOTIATED_ADDRESSES_PASS ipv4=${mapped.ipv4Address != null} ipv6=${mapped.ipv6Address != null}")
                         return@synchronized true
                     }
-                    2, 3 -> return@synchronized false
+                    2, 3 -> {
+                        Log.w(TAG, "NATIVE_SESSION_TERMINAL_STATUS code=$status")
+                        return@synchronized false
+                    }
                     0 -> Thread.sleep(pollIntervalMillis)
                     else -> return@synchronized false
                 }
             }
+            Log.e(TAG, "NATIVE_SESSION_CONNECT_TIMEOUT timeoutMs=$connectTimeoutMillis")
             false
-        } catch (_: Throwable) {
+        } catch (failure: Throwable) {
+            Log.e(TAG, "NATIVE_SESSION_START_EXCEPTION", failure)
             // Do not release here: the lifecycle coordinator must first run
             // the native-worker join and both callback lifetime barriers.
             false
@@ -195,4 +220,8 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
     }
 
     internal fun currentNativeHandle(): Long? = synchronized(lock) { nativeHandle }
+
+    private companion object {
+        const val TAG = "VpnMSoftEtherNative"
+    }
 }
