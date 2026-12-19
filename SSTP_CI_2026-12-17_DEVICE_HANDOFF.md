@@ -250,3 +250,41 @@ Attempt only an update install:
 If signature mismatch or update incompatibility occurs, stop; do not uninstall the production app or clear its data. Report the exact error. Before live SSTP attempts, re-open the official VPN Gate directory and copy an explicitly listed SSTP hostname and port; do not derive either from OpenVPN metadata. Keep TLS identity validation enabled.
 
 No merge to `main`, production-engine replacement, or release qualification is authorized by this handoff.
+
+
+---
+
+## 9. Latest branch-head CI and current device package — 2026-12-19 verification
+
+The current branch head is documentation-only commit `c766efa466299223259c7e980c41054f80088e5e`. Its parent contains the application/test code at `453f71892699446f9612ed142ceed62a755ac990`; the commit changes only this handoff document. The exact current branch-head CI run is:
+
+- Run [50061289346](https://github.com/morteza-taheri/VpnM/actions/runs/50061289346), run number 2875.
+- Job `154332457594` (`build-pro`): **SUCCESS**.
+- Unit tests and Split-routing/SSTP/SoftEther unit tests: **SUCCESS**.
+- ARM64 Android 8+ Debug APK build/upload: **SUCCESS**.
+- Signed ARM64 Android 8+ Release APK build/upload: **SUCCESS**.
+- Instrumentation APK collection and unit-test report upload: **SUCCESS**.
+
+Use these artifacts for the current handoff; they were verified unexpired on 2026-12-19 (GitHub expiry: 2027-03-17):
+
+| Artifact | ID | ZIP SHA-256 |
+|---|---:|---|
+| `vpnm-pro-arm64-android8-debug-apk` | `17121705727` | `20b9ee16ca439a87878b3f8bac37ff407a176f9009108a5a8cc91c886b285771` |
+| `vpnm-pro-arm64-android8-release-apk` | `17121716180` | `f86518bb786cad9f1500cc5e75f4c5586174b396185f1d61fc4be88903445685` |
+| `vpnm-pro-debug-apk` | `17121960004` | `c702affe0607165f80fd3cf407b6b883f0a18fb416c93a347529dd1d8e724b5f` |
+| `apk-pro` | `17121855886` | `0941ea819db99eec36f37cd06b26c9d69f27b9a77c3cbcf3addb6846850badf6` |
+| `unit-test-reports` | `17121805272` | `26a7b86a3ed2848faa69984cec6c0aa239919ece3bc487fd78839fcbddce6e03` |
+| `softether-instrumentation-apks` | `17121770257` | `fd6f85cde74ee98c8b7a3982dd0afe9ad6601c1a8e7aff55c8b41f4af88123cf` |
+
+Current recommended ARM64 Debug package:
+https://github.com/morteza-taheri/VpnM/actions/runs/50061289346/artifacts/17121705727
+
+Signed ARM64 Release package:
+https://github.com/morteza-taheri/VpnM/actions/runs/50061289346/artifacts/17121716180
+
+Unit-test reports:
+https://github.com/morteza-taheri/VpnM/actions/runs/50061289346/artifacts/17121805272
+
+The SHA-256 values in this table are GitHub artifact ZIP digests, not hashes of the APK extracted from the ZIP. Calculate the extracted APK hash locally before installation/reporting.
+
+The code tested by this documentation-only branch-head run includes the pending-application backing-buffer zeroization regression tests from commit `453f71892699446f9612ed142ceed62a755ac990`. Physical-device SSTP/TLS/PPP/data-plane testing remains **NOT TESTED**. No merge to `main` is authorized.
