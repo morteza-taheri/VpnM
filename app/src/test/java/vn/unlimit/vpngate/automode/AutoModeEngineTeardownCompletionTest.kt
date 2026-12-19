@@ -16,6 +16,11 @@ class AutoModeEngineTeardownCompletionTest {
         assertTrue(source.contains("lastNonSoftEtherTeardownConfirmed = false") ||
             source.contains("lastNonSoftEtherTeardownConfirmed = awaitNonSoftEtherTeardown(snapshot)"))
         assertTrue(source.contains("Previous engine teardown is UNCONFIRMED; refusing the next protocol"))
+        val controller = java.io.File(
+            "src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt",
+        ).readText()
+        assertTrue(controller.contains("if (!adapter.lastEngineTeardownConfirmed())"))
+        assertTrue(controller.contains("ERROR_TEARDOWN_UNCONFIRMED"))
     }
 
     @Test

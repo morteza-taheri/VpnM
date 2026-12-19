@@ -524,6 +524,9 @@ class AutoModeController(
          * it from the outcome it already observes.
          */
         fun lastTeardownWasResolved(): Boolean = true
+
+        /** True only when the most recent SSTP/OpenVPN teardown was terminally confirmed. */
+        fun lastEngineTeardownConfirmed(): Boolean = true
     }
 
 /**
@@ -698,6 +701,7 @@ enum class AttemptOutcome {
         )
 
         const val ERROR_NO_SERVER = "no_compatible_server"
+        const val ERROR_TEARDOWN_UNCONFIRMED = "vpn_teardown_unconfirmed"
 
         /** BLOCK v1.0.75 (D-2): every candidate of this session has been tried. */
         const val ERROR_NO_MORE_UNTRIED = "no_more_untried_servers"
@@ -3724,6 +3728,12 @@ enum class AttemptOutcome {
         for (i in startAt until servers.size) {
             val server = servers[i]
             if (!currentCoroutineContext().isActive) return
+            if (!adapter.lastEngineTeardownConfirmed()) {
+                adapter.log("[AUTO] Stopping Auto Mode: previous VPN engine teardown is UNCONFIRMED")
+                setStateForRunOrCancel(runEpoch, AutoModeState.Error(ERROR_TEARDOWN_UNCONFIRMED))
+                clearRunJobIfOwned(thisRunJob)
+                return
+            }
 
             // v1.0.42 (§1.6.35 / F2): the network can drop mid-run. Re-checked
             // before every server so a lost connection stops the run instead of

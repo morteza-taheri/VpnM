@@ -301,6 +301,7 @@
     <string name="auto_mode_go_to_server_list">Go to server list</string>
     <string name="auto_mode_error_no_enabled_protocol">No protocol is enabled. Turn on at least one protocol in Auto Connect Protocol Priority.</string>
     <string name="auto_mode_error_no_server">Could not connect to any available server.</string>
+    <string name="auto_mode_error_teardown_unconfirmed">The previous VPN session could not be safely stopped. Restart the VPN service or app before trying again.</string>
     <string name="auto_mode_error_generic">Auto Mode failed. Tap to try again.</string>
     <string name="auto_mode_error_vpn_permission">VPN permission is required for Auto Mode. Please allow it and try again.</string>
     <string name="auto_mode_error_no_network">No network available. Turn on Wi-Fi or mobile data and try again.</string>

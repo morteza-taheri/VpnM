@@ -790,6 +790,9 @@ class AndroidConnectionAdapter(
         lastTeardownOutcome != TeardownCompletion.Outcome.NATIVE_UNRESOLVED &&
                 lastNonSoftEtherTeardownConfirmed
 
+    override fun lastEngineTeardownConfirmed(): Boolean =
+        lastNonSoftEtherTeardownConfirmed
+
     /**
      * Stage 2F-F.28 Fix D: arm the tunnel watcher BEFORE the connect request.
      *

@@ -602,6 +602,8 @@ fun AutoModeScreen(
                                 ) -> error.message
                                 error.message == AutoModeController.ERROR_NO_SERVER ->
                                     stringResource(R.string.auto_mode_error_no_server)
+                                error.message == AutoModeController.ERROR_TEARDOWN_UNCONFIRMED ->
+                                    stringResource(R.string.auto_mode_error_teardown_unconfirmed)
                                 // BLOCK v1.0.75 (D-2): every candidate of the
                                 // session has been tried — say so instead of the
                                 // generic failure text.
