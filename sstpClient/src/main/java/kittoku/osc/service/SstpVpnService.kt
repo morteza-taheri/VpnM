@@ -50,6 +50,8 @@ import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withTimeoutOrNull
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -105,6 +107,7 @@ class SstpVpnService : VpnService() {
 
     private var jobReconnect: Job? = null
     private val ownerLock = Any()
+    private val connectCommandMutex = Mutex()
     private val ownerPolicy by lazy {
         SstpSessionOwnerPolicy(prefs.getString(SESSION_OWNER_KEY, null))
     }
@@ -511,7 +514,7 @@ class SstpVpnService : VpnService() {
         close()
     }
 
-    private suspend fun connectAfterPreviousTeardown(requestedOwner: String) {
+    private suspend fun connectAfterPreviousTeardown(requestedOwner: String) = connectCommandMutex.withLock {
         if (sessionTeardownFailed) {
             Log.e("SstpVpnService", "Rejecting SSTP connect: previous teardown failed and ownership is retained")
             return
