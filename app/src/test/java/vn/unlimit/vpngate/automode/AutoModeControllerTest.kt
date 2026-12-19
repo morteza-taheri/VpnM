@@ -4199,6 +4199,54 @@ val sstp = AutoModeCandidate(
      * state, which also cancels the pending continuation.
      */
     @Test
+    fun delayedTunnelLossCallbackCannotStealConnectedSkip() = runBlocking {
+        val c = controller(
+            servers = listOf(server("s1"), server("s2"), server("s3")),
+            reconnectInitialDelayMs = 0L,
+        )
+        c.start()
+        val beforeSkip = c.awaitTerminal() as AutoModeState.Connected
+        val expectedEpoch = c.sessionEpochForTests()
+        val expectedGeneration = c.tunnelGenerationForTests()
+        val dialsBefore = adapter.connects.size
+
+        // Hold the user Skip in its deliberate teardown window. The public
+        // state and tunnel generation intentionally remain Connected here.
+        val gate = CompletableDeferred<Unit>()
+        adapter.disconnectGate = gate
+        c.skipToNextServer()
+        withTimeout(2_000) {
+            while (adapter.logs.none { it == "disconnect" }) delay(5)
+        }
+        assertTrue("Skip must still own the Connected transition", c.state.value is AutoModeState.Connected)
+
+        // Replay an OS loss callback that was captured before Skip disarmed the
+        // watcher but was delivered only after Skip had acquired transitionLock.
+        c.onUnexpectedDisconnectForTests(expectedEpoch, expectedGeneration)
+
+        assertTrue(
+            "the delayed loss callback must be rejected during user Skip: ${adapter.logs}",
+            adapter.logs.any { it.contains("Ignoring tunnel-loss callback during user Skip") },
+        )
+        assertFalse(
+            "a deliberate Skip must not be reclassified as an unexpected loss",
+            adapter.logs.any { it.contains("Unexpected disconnect:") },
+        )
+        assertTrue("the Skip continuation must retain Connected until teardown releases", c.state.value is AutoModeState.Connected)
+
+        gate.complete(Unit)
+        adapter.disconnectGate = null
+        val final = c.awaitNextTerminalAfterChange(beforeSkip)
+        assertTrue("Skip should finish on the next server, got $final", final is AutoModeState.Connected)
+        assertEquals("s2", (final as AutoModeState.Connected).hostname)
+        assertEquals(
+            "only the requested next server should be dialled after Skip",
+            listOf("s2"),
+            adapter.connects.drop(dialsBefore).map { it.first },
+        )
+    }
+
+    @Test
     fun buttonPressDuringAnInFlightSkipStopsInsteadOfStartingASecondRun() = runBlocking {
         val c = controller(servers = listOf(server("s1"), server("s2"), server("s3")))
         c.start()
