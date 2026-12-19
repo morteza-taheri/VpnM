@@ -197,6 +197,23 @@ class ManualImportStoreTest {
     }
 
     @Test
+    fun `rows with missing or null host identity are skipped without rewriting source`() {
+        val original = """[
+            {"hostName":"valid.example","ip":"203.0.113.8"},
+            {"hostName":null,"ip":"203.0.113.9"},
+            {"ip":"203.0.113.10"},
+            null,
+            {"hostName":"   ","ip":"203.0.113.11"}
+        ]""".trimIndent()
+        file.writeText(original, Charsets.UTF_8)
+
+        val rows = store.items()
+
+        assertEquals(listOf("valid.example"), rows.map { it.hostName })
+        assertEquals(original, file.readText(Charsets.UTF_8))
+    }
+
+    @Test
     fun `an empty file reads as empty`() {
         file.writeText("", Charsets.UTF_8)
         assertTrue(store.items().isEmpty())
