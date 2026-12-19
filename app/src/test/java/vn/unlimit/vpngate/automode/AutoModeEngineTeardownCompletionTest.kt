@@ -41,9 +41,9 @@ class AutoModeEngineTeardownCompletionTest {
         val source = java.io.File(
             "../sstpClient/src/main/java/kittoku/osc/service/SstpVpnService.kt",
         ).readText()
-        val connectStart = source.indexOf("ACTION_VPN_CONNECT -> {")
-        val disconnectStart = source.indexOf("ACTION_VPN_DISCONNECT -> {", connectStart)
-        val connectBody = source.substring(connectStart, disconnectStart)
+        val connectStart = source.indexOf("private suspend fun connectAfterPreviousTeardown")
+        val helperEnd = source.indexOf("private fun publishTeardownComplete", connectStart)
+        val connectBody = source.substring(connectStart, helperEnd)
         assertTrue(connectBody.indexOf("beginSessionGeneration()") <
             connectBody.indexOf("previousController?.kill(false, null)"))
         assertTrue(connectBody.contains("withTimeoutOrNull(SESSION_REPLACEMENT_TEARDOWN_TIMEOUT_MS)"))
