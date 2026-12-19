@@ -444,7 +444,13 @@ class SstpVpnService : VpnService() {
                                     if (sessionTeardownJob === pendingTeardown) sessionTeardownJob = null
                                     clearSessionOwnerIfCurrent(expectedOwner)
                                     closeIfCurrent(generation)
-                                    publishTeardownComplete(expectedOwner)
+                                    if (ownerPolicy.currentOwner() == null &&
+                                        getPersistedSessionOwnerToken(this) == null
+                                    ) {
+                                        publishTeardownComplete(expectedOwner)
+                                    } else {
+                                        Log.e("SstpVpnService", "SSTP owner retirement not durable; completion withheld")
+                                    }
                                 } else {
                                     // A failed/cancelled cleanup is not terminal proof.
                                     // Retain ownership so Auto Mode cannot admit a new engine.
@@ -459,7 +465,13 @@ class SstpVpnService : VpnService() {
                         // there is no controller or pending cleanup left in this process.
                         clearSessionOwnerIfCurrent(expectedOwner)
                         closeIfCurrent(generation)
-                        publishTeardownComplete(expectedOwner)
+                        if (ownerPolicy.currentOwner() == null &&
+                            getPersistedSessionOwnerToken(this) == null
+                        ) {
+                            publishTeardownComplete(expectedOwner)
+                        } else {
+                            Log.e("SstpVpnService", "SSTP owner retirement not durable; completion withheld")
+                        }
                     }
                     stoppingController == null -> {
                         // A prior cleanup failed. The persisted owner is deliberately

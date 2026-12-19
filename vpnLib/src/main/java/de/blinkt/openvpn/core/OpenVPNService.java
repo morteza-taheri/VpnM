@@ -456,11 +456,15 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                 }
             }
         }
-        // Only the matching process-stop callback reaches this point. Publish a
-        // package-scoped completion carrying the retired owner's token.
-        sendBroadcast(new Intent(ACTION_TEARDOWN_COMPLETE)
-                .setPackage(getPackageName())
-                .putExtra(EXTRA_TEARDOWN_COMPLETED_OWNER_TOKEN, expectedOwnerToken));
+        // Only a durably retired owner is terminal proof. If persistence failed,
+        // withhold completion so Auto Mode remains fail-closed.
+        if (getSessionOwnerToken() == null && getPersistedSessionOwnerToken(this) == null) {
+            sendBroadcast(new Intent(ACTION_TEARDOWN_COMPLETE)
+                    .setPackage(getPackageName())
+                    .putExtra(EXTRA_TEARDOWN_COMPLETED_OWNER_TOKEN, expectedOwnerToken));
+        } else {
+            VpnStatus.logWarning("OpenVPN owner retirement not durable; teardown completion withheld");
+        }
     }
 
     @RequiresApi(Build.VERSION_CODES.O)
