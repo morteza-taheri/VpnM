@@ -303,3 +303,55 @@ These are volunteer-operated public relays, not controlled test infrastructure. 
 - Public SSTP endpoint retrieval for the next run: PENDING until test time; no endpoint is frozen into this plan.
 - Physical Android SSTP interoperability tests: NOT TESTED pending device availability on 2026-12-17.
 - CI success remains build/automated-test evidence only and must not be represented as a live VPN Gate connection result.
+
+
+---
+
+## 9. Superseding device package and live VPN Gate candidates — 2026-12-19
+
+Use the current branch-head handoff document for the latest CI provenance:
+https://github.com/morteza-taheri/VpnM/blob/audit/sstp-module-wiring/SSTP_CI_2026-12-17_DEVICE_HANDOFF.md
+
+Current verified CI run: [50061289346](https://github.com/morteza-taheri/VpnM/actions/runs/50061289346), run #2875, SUCCESS. This is a documentation-only branch-head commit over the app/test code at `453f71892699446f9612ed142ceed62a755ac990`. The ARM64 Android 8+ Debug artifact is `17121705727`; download it here:
+https://github.com/morteza-taheri/VpnM/actions/runs/50061289346/artifacts/17121705727
+
+The artifact is verified unexpired (GitHub expiry 2027-03-17). GitHub ZIP SHA-256:
+`20b9ee16ca439a87878b3f8bac37ff407a176f9009108a5a8cc91c886b285771`
+This is the ZIP digest, not the extracted APK hash. Extract the APK and calculate its own SHA-256 locally before installation. Do not use the older artifact IDs in the historical sections above when this current artifact is available.
+
+### Live public VPN Gate SSTP candidates observed 2026-12-19
+
+The official VPN Gate directory was rechecked on 2026-12-19. The following rows explicitly displayed an MS-SSTP link and an SSTP Hostname. These are candidates only; re-open the directory immediately before each attempt and verify the exact row still exists:
+
+- Primary candidate — Korea Republic: `vpn436881174.opengw.net:995` (28 sessions; displayed ping 30 ms).
+- Fallback 1 — Korea Republic: `vpn672943141.opengw.net:1745` (34 sessions; displayed ping 28 ms).
+- Fallback 2 — Korea Republic: `vpn470331891.opengw.net:1848` (9 sessions; displayed ping 33 ms).
+
+Official sources:
+- Live server directory: https://www.vpngate.net/en/
+- Official SSTP instructions: https://www.vpngate.net/en/howto_sstp.aspx
+
+The official guide currently specifies the public username/password as `vpn` / `vpn`, and requires the exact SSTP hostname from the server list; append `:port` when the published port is not 443. Recheck this guide at test time. Do not substitute an IP address or infer an SSTP endpoint from OpenVPN data.
+
+These are volunteer-operated relays. Their status, endpoint, certificate and availability may change at any time. Keep TLS certificate-chain and hostname validation enabled. A certificate mismatch is a failed identity check, not a reason to bypass validation. If the primary endpoint is unavailable or fails before a protocol stage can be evaluated, record the exact stage and try a fallback. Do not attribute a relay outage to the client without corroborating evidence.
+
+### Operator quick-start
+
+1. Download and extract the current ARM64 Android 8+ Debug artifact linked above.
+2. Calculate the extracted APK hash in PowerShell:
+   `certutil -hashfile VpnM-arm64-android8.apk SHA256`
+3. Connect the Xiaomi Redmi Note 10 (Android 13 / API 33, arm64-v8a) by USB and run:
+   `adb devices`
+   `adb shell dumpsys package vn.unlimit.vpngatepro`
+4. Attempt update installation only:
+   `adb install -r VpnM-arm64-android8.apk`
+   If signature mismatch or update incompatibility occurs, STOP. Do not uninstall the production app or clear its data.
+5. Capture focused logs before testing:
+   `adb logcat -c`
+   `adb logcat -v threadtime -s SSLTerminal:E SSTPController:E SstpVpnService:D AutoMode:D > sstp-device-log.txt`
+6. Connect manually to the primary published SSTP hostname/port. Verify TLS identity, PPP authentication, IPv4 IPCP, DNS/routes and bidirectional traffic. TCP reachability alone is not a successful SSTP test.
+7. Disconnect and verify TUN/routes/service cleanup. Repeat with fallback relays if needed.
+8. Continue with negative TLS/auth cases on a controlled endpoint where available, network handover, Auto Mode, Quick Settings, at least 20 connect/disconnect cycles and a 30-minute traffic soak.
+9. Stop log capture with Ctrl+C. Redact credentials, authentication material, tokens and sensitive identifiers before sharing logs.
+
+Record each scenario in the worksheet above as PASS, FAIL, BLOCKED or NOT TESTED. A scenario not actually executed is NOT TESTED. A public-relay outage is BLOCKED for that endpoint, not automatically a client FAIL. No production-engine change or merge to `main` is authorized by this test plan.
