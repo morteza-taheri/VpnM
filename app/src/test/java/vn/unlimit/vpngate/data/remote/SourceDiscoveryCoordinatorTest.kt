@@ -397,6 +397,12 @@ class SourceDiscoveryCoordinatorTest {
                 "publishedUrl": null,
                 "baseUrl": null,
                 "discoveryOrigin": "canonical_directory"
+              },
+              {
+                "publishedUrl": "http://140.199.128.42:1812/custom/",
+                "baseUrl": "http://140.199.128.43:1813",
+                "publishedPath": "/wrong/",
+                "discoveryOrigin": "canonical_directory"
               }
             ]
         """.trimIndent()
@@ -407,7 +413,12 @@ class SourceDiscoveryCoordinatorTest {
         assertEquals("http://140.199.128.40:1810", registry.single().baseUrl)
         assertEquals("/en/", registry.single().publishedPath)
         assertTrue(registry.single().supportedResources.isEmpty())
-        assertEquals("", registry.single().lastResult)
+        assertEquals("", registry.first().lastResult)
+        assertEquals(
+            "http://140.199.128.42:1812",
+            registry.last().baseUrl,
+        )
+        assertEquals("/custom/", registry.last().publishedPath)
 
         // Exercise the same registry through the coordinator path that used
         // to call SourceUrl.forMirror(entry.baseUrl, ...), crashing on null.
