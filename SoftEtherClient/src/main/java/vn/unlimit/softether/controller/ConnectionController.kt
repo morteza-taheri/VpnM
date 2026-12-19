@@ -1261,7 +1261,12 @@ class ConnectionController(
                                 }
                             }
                             if (tunWriteFailed) {
-                                if (isConnected() && !isCancelled.get()) {
+                                // The terminal can fail while the service still
+                                // publishes CONNECTING as well as CONNECTED. Let
+                                // triggerReconnect() apply its lifecycle guards;
+                                // gating only on isConnected() would strand a
+                                // failed in-flight setup in CONNECTING forever.
+                                if (!isCancelled.get()) {
                                     triggerReconnect()
                                 }
                                 // Do not keep draining native receive into a dead TUN.
