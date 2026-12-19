@@ -204,10 +204,14 @@ class OfficialSoftEtherTestVpnService : VpnService() {
                 throw java.util.concurrent.CancellationException("Service stop requested before native start")
             }
             serviceStatus = "CONNECTING_NATIVE_SESSION"
-            if (!sessionOwner.start()) {
+            Log.i(TAG, "SERVICE_NATIVE_START_BEGIN session=$sessionId host=$host port=$port tlsMode=$tlsMode")
+            val nativeStarted = sessionOwner.start()
+            Log.i(TAG, "SERVICE_NATIVE_START_RETURN success=$nativeStarted ownerState=${sessionOwner.state}")
+            if (!nativeStarted) {
                 throw IllegalStateException("Official SoftEther native session did not reach configured state")
             }
 
+            Log.i(TAG, "SERVICE_NEGOTIATED_ADDRESSES_READ_BEGIN")
             val negotiated = sessionOwner.negotiatedAddresses()
                 ?: throw IllegalStateException("Native session returned no negotiated interface addresses")
             serviceStatus = "ESTABLISHING_ANDROID_TUN"
@@ -240,6 +244,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
                 }
             }
 
+            Log.i(TAG, "SERVICE_ANDROID_TUN_ESTABLISH_BEGIN ipv4=$useIpv4 ipv6=$useIpv6 mtu=$mtu")
             val installed = tunOwnership.install(sessionId) { builder.establish() }
             val descriptor = when (installed) {
                 is TunInstallResult.Installed -> installed.handle
@@ -250,6 +255,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
             }
 
             serviceStatus = "ATTACHING_NATIVE_TUN_FD"
+            Log.i(TAG, "SERVICE_NATIVE_TUN_ATTACH_BEGIN fd=${descriptor.fd}")
             if (!sessionOwner.attachOwnedTunFd()) {
                 throw IllegalStateException("Native VLanAndroid rejected the service-owned TUN fd")
             }
@@ -263,7 +269,9 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         } catch (failure: Throwable) {
             Log.e(TAG, "Official SoftEther test VPN start failed", failure)
             serviceStatus = "START_FAILED: ${failure.javaClass.simpleName}: ${failure.message.orEmpty()}"
+            Log.i(TAG, "SERVICE_FAILURE_CLEANUP_BEGIN ownerPresent=${owner != null}")
             val stopped = runCatching { owner?.stop() ?: true }.getOrDefault(false)
+            Log.i(TAG, "SERVICE_FAILURE_CLEANUP_RESULT stopped=$stopped")
             if (stopped) {
                 owner = null
                 val sessionId = activeSessionId
@@ -274,6 +282,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
                 stopSelf(startId)
             } else {
                 serviceStatus = "FAILED_RETAINED: native cleanup unresolved"
+                Log.e(TAG, "SERVICE_FAILURE_CLEANUP_RETAINED session=$activeSessionId")
             }
         }
     }
