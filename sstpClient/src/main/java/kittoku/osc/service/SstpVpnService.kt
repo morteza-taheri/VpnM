@@ -58,6 +58,8 @@ import java.util.Locale
 /** Public contract for every caller that starts or stops the SSTP service. */
 const val ACTION_VPN_CONNECT = "kittoku.osc.connect"
 const val ACTION_VPN_DISCONNECT = "kittoku.osc.disconnect"
+const val ACTION_VPN_TEARDOWN_COMPLETE = "kittoku.osc.teardown_complete"
+const val EXTRA_TEARDOWN_COMPLETED_OWNER_TOKEN = "kittoku.osc.EXTRA_TEARDOWN_COMPLETED_OWNER_TOKEN"
 
 internal const val NOTIFICATION_ERROR_CHANNEL = "ERROR"
 internal const val NOTIFICATION_CRITICAL_CHANNEL = "CRITICAL"
@@ -427,11 +429,18 @@ class SstpVpnService : VpnService() {
 
                 when {
                     pendingTeardown != null -> {
-                        pendingTeardown.invokeOnCompletion {
+                        pendingTeardown.invokeOnCompletion { cause ->
                             if (sessionGeneration.get() == generation) {
-                                if (sessionTeardownJob === pendingTeardown) sessionTeardownJob = null
-                                clearSessionOwnerIfCurrent(expectedOwner)
-                                closeIfCurrent(generation)
+                                if (cause == null) {
+                                    if (sessionTeardownJob === pendingTeardown) sessionTeardownJob = null
+                                    clearSessionOwnerIfCurrent(expectedOwner)
+                                    closeIfCurrent(generation)
+                                    publishTeardownComplete(expectedOwner)
+                                } else {
+                                    // A failed/cancelled cleanup is not terminal proof.
+                                    // Retain ownership so Auto Mode cannot admit a new engine.
+                                    Log.e("SstpVpnService", "SSTP teardown failed; owner retained", cause)
+                                }
                             }
                         }
                     }
@@ -440,6 +449,7 @@ class SstpVpnService : VpnService() {
                         // there is no controller or pending cleanup left in this process.
                         clearSessionOwnerIfCurrent(expectedOwner)
                         closeIfCurrent(generation)
+                        publishTeardownComplete(expectedOwner)
                     }
                     else -> {
                         // kill() returned no job while another cleanup owns its mutex.
@@ -494,6 +504,14 @@ class SstpVpnService : VpnService() {
         }
         clearSessionOwnerIfCurrent(ownerPolicy.currentOwner())
         close()
+    }
+
+    private fun publishTeardownComplete(ownerToken: String) {
+        sendBroadcast(
+            Intent(ACTION_VPN_TEARDOWN_COMPLETE)
+                .setPackage(packageName)
+                .putExtra(EXTRA_TEARDOWN_COMPLETED_OWNER_TOKEN, ownerToken),
+        )
     }
 
     private fun initializeClient(generation: Int = beginSessionGeneration()) {

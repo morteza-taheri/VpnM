@@ -1,7 +1,9 @@
 package vn.unlimit.vpngate.automode
 
+import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.VpnService
 import android.os.Build
 import android.util.Log
@@ -13,6 +15,8 @@ import de.blinkt.openvpn.core.VPNLaunchHelper
 import kittoku.osc.preference.OscPrefKey
 import kittoku.osc.service.ACTION_VPN_CONNECT
 import kittoku.osc.service.ACTION_VPN_DISCONNECT
+import kittoku.osc.service.ACTION_VPN_TEARDOWN_COMPLETE
+import kittoku.osc.service.EXTRA_TEARDOWN_COMPLETED_OWNER_TOKEN
 import kittoku.osc.service.SstpVpnService
 import kotlinx.coroutines.CompletableDeferred
 import kotlinx.coroutines.async
@@ -235,6 +239,10 @@ class AndroidConnectionAdapter(
     @Volatile
     private var lastTeardownOutcome: TeardownCompletion.Outcome? = null
 
+    /** False when OpenVPN/SSTP did not publish terminal completion for this exact owner. */
+    @Volatile
+    private var lastNonSoftEtherTeardownConfirmed: Boolean = true
+
     /**
      * Stage 2F-F.2 (Q-7): L2TP/IPsec is the one protocol this adapter cannot
      * drive unattended — it needs the OS Settings UI, which no background
@@ -415,6 +423,87 @@ class AndroidConnectionAdapter(
             dispatchDisconnectIntents(snapshot, teardownAttemptId)
         }
 
+        /**
+         * Wait for a non-native VPN service to confirm terminal cleanup for this exact
+         * owner. The receiver is registered before dispatch to avoid losing fast events.
+         */
+        private suspend fun awaitNonSoftEtherTeardown(
+            snapshot: AutoModeDisconnectSnapshot,
+        ): Boolean {
+            val action: String
+            val ownerToken: String?
+            val completionAction: String
+            val completionExtra: String
+            val service: Class<*>
+            val currentOwner: String?
+            when (snapshot.protocol) {
+                AutoModeProtocol.OPENVPN_TCP, AutoModeProtocol.OPENVPN_UDP -> {
+                    action = OpenVPNService.DISCONNECT_VPN
+                    ownerToken = snapshot.openVpnOwnerToken
+                    completionAction = OpenVPNService.ACTION_TEARDOWN_COMPLETE
+                    completionExtra = OpenVPNService.EXTRA_TEARDOWN_COMPLETED_OWNER_TOKEN
+                    service = OpenVPNService::class.java
+                    currentOwner = OpenVPNService.getPersistedSessionOwnerToken(context)
+                }
+                AutoModeProtocol.MS_SSTP -> {
+                    action = ACTION_VPN_DISCONNECT
+                    ownerToken = snapshot.sstpOwnerToken
+                    completionAction = ACTION_VPN_TEARDOWN_COMPLETE
+                    completionExtra = EXTRA_TEARDOWN_COMPLETED_OWNER_TOKEN
+                    service = SstpVpnService::class.java
+                    currentOwner = SstpVpnService.getPersistedSessionOwnerToken(context)
+                }
+                else -> return true
+            }
+            if (ownerToken.isNullOrBlank()) {
+                log("[AUTO] Cannot await ${snapshot.protocol.id} teardown without its owner token")
+                return false
+            }
+            if (currentOwner == null) {
+                log("[AUTO] ${snapshot.protocol.id} owner already retired; no teardown remains")
+                return true
+            }
+            if (currentOwner != ownerToken) {
+                log("[AUTO] ${snapshot.protocol.id} owner changed; refusing to overlap a replacement session")
+                return false
+            }
+            val signal = CompletableDeferred<Unit>()
+            val receiver = object : BroadcastReceiver() {
+                override fun onReceive(context: Context?, intent: Intent?) {
+                    if (intent?.getStringExtra(completionExtra) == ownerToken) signal.complete(Unit)
+                }
+            }
+            val filter = IntentFilter(completionAction)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.registerReceiver(receiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                context.registerReceiver(receiver, filter)
+            }
+            try {
+                withContext(Dispatchers.Main) {
+                    startService(
+                        action,
+                        service,
+                        expectedSstpOwnerToken = if (service == SstpVpnService::class.java) ownerToken else null,
+                        expectedOpenVpnOwnerToken = if (service == OpenVPNService::class.java) ownerToken else null,
+                    )
+                }
+                val confirmed = withTimeoutOrNull(TEARDOWN_TIMEOUT_MS) {
+                    signal.await()
+                    true
+                } ?: false
+                if (confirmed) {
+                    log("[AUTO] ${snapshot.protocol.id} teardown COMPLETE (owner=${ownerToken.take(8)})")
+                } else {
+                    log("[AUTO] ${snapshot.protocol.id} teardown UNCONFIRMED after ${TEARDOWN_TIMEOUT_MS}ms")
+                }
+                return confirmed
+            } finally {
+                runCatching { context.unregisterReceiver(receiver) }
+            }
+        }
+
         /** Dispatch only the immutable attempt identity captured by its caller. */
         private fun dispatchDisconnectIntents(
             snapshot: AutoModeDisconnectSnapshot,
@@ -536,6 +625,7 @@ class AndroidConnectionAdapter(
                 )
             } ?: return
             val protocol = snapshot.protocol
+            lastNonSoftEtherTeardownConfirmed = true
             val expectedOwnerToken = snapshot.softEtherOwnerToken
             val expectedSstpOwnerToken = snapshot.sstpOwnerToken
             val expectedOpenVpnOwnerToken = snapshot.openVpnOwnerToken
@@ -550,13 +640,9 @@ class AndroidConnectionAdapter(
             // synchronous stop path; do not manufacture a SoftEther teardown just to
             // wait for its unrelated NOOP callback.
             if (AutoModeDisconnectTarget.SOFTETHER !in disconnectTargetsFor(protocol)) {
-                withContext(Dispatchers.Main) {
-                    dispatchDisconnectIntents(
-                        protocol,
-                        expectedSoftEtherOwnerToken = expectedOwnerToken,
-                        expectedSstpOwnerToken = expectedSstpOwnerToken,
-                        expectedOpenVpnOwnerToken = expectedOpenVpnOwnerToken,
-                    )
+                lastNonSoftEtherTeardownConfirmed = awaitNonSoftEtherTeardown(snapshot)
+                if (!lastNonSoftEtherTeardownConfirmed) {
+                    log("[AUTO] Engine teardown NOT confirmed for ${protocol.id}; next protocol is blocked")
                 }
                 synchronized(attemptIdentityLock) {
                     if (disconnectSnapshotStillOwnsCurrentAttempt(
@@ -701,7 +787,8 @@ class AndroidConnectionAdapter(
      * evidence actually covers.
      */
     override fun lastTeardownWasResolved(): Boolean =
-        lastTeardownOutcome != TeardownCompletion.Outcome.NATIVE_UNRESOLVED
+        lastTeardownOutcome != TeardownCompletion.Outcome.NATIVE_UNRESOLVED &&
+                lastNonSoftEtherTeardownConfirmed
 
     /**
      * Stage 2F-F.28 Fix D: arm the tunnel watcher BEFORE the connect request.
@@ -1011,6 +1098,13 @@ class AndroidConnectionAdapter(
      * stuck.
      */
     override suspend fun awaitNativeSlotRelease(timeoutMs: Long): Boolean {
+        // A non-native engine that did not publish its owner-correlated terminal event
+        // is not safe to follow with another protocol, even when SoftEther's native
+        // registry happens to be empty.
+        if (!lastNonSoftEtherTeardownConfirmed) {
+            log("[AUTO] Previous engine teardown is UNCONFIRMED; refusing the next protocol")
+            return false
+        }
         if (!isNativeSlotBusy()) return true
         val startedAt = System.currentTimeMillis()
         while (System.currentTimeMillis() - startedAt < timeoutMs) {

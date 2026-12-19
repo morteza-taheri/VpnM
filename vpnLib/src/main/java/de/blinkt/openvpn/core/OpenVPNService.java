@@ -93,6 +93,8 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     public static final String EXTRA_START_REASON = "de.blinkt.openvpn.startReason";
 
     public static final String DISCONNECT_VPN = "de.blinkt.openvpn.DISCONNECT_VPN";
+    public static final String ACTION_TEARDOWN_COMPLETE = "de.blinkt.openvpn.ACTION_TEARDOWN_COMPLETE";
+    public static final String EXTRA_TEARDOWN_COMPLETED_OWNER_TOKEN = "de.blinkt.openvpn.EXTRA_TEARDOWN_COMPLETED_OWNER_TOKEN";
     public static final String EXTRA_SESSION_OWNER_TOKEN = "de.blinkt.openvpn.EXTRA_SESSION_OWNER_TOKEN";
     public static final String EXTRA_EXPECTED_SESSION_OWNER_TOKEN = "de.blinkt.openvpn.EXTRA_EXPECTED_SESSION_OWNER_TOKEN";
     private static final String SESSION_OWNER_KEY = "vpnm.openvpn.current_session_owner";
@@ -454,6 +456,11 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                 }
             }
         }
+        // Only the matching process-stop callback reaches this point. Publish a
+        // package-scoped completion carrying the retired owner's token.
+        sendBroadcast(new Intent(ACTION_TEARDOWN_COMPLETE)
+                .setPackage(getPackageName())
+                .putExtra(EXTRA_TEARDOWN_COMPLETED_OWNER_TOKEN, expectedOwnerToken));
     }
 
     @RequiresApi(Build.VERSION_CODES.O)

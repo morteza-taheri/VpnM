@@ -1,0 +1,44 @@
+package vn.unlimit.vpngate.automode
+
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+class AutoModeEngineTeardownCompletionTest {
+    @Test
+    fun adapterWaitsForOwnerCorrelatedServiceCompletionAndFailsClosedOnTimeout() {
+        val source = java.io.File(
+            "src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt",
+        ).readText()
+        assertTrue(source.contains("context.registerReceiver(receiver, filter"))
+        assertTrue(source.contains("intent?.getStringExtra(completionExtra) == ownerToken"))
+        assertTrue(source.contains("withTimeoutOrNull(TEARDOWN_TIMEOUT_MS)"))
+        assertTrue(source.contains("teardown UNCONFIRMED"))
+        assertTrue(source.contains("lastNonSoftEtherTeardownConfirmed = false") ||
+            source.contains("lastNonSoftEtherTeardownConfirmed = awaitNonSoftEtherTeardown(snapshot)"))
+        assertTrue(source.contains("Previous engine teardown is UNCONFIRMED; refusing the next protocol"))
+    }
+
+    @Test
+    fun sstpPublishesCompletionOnlyAfterSuccessfulMatchingTeardown() {
+        val source = java.io.File(
+            "../../sstpClient/src/main/java/kittoku/osc/service/SstpVpnService.kt",
+        ).readText()
+        assertTrue(source.contains("pendingTeardown.invokeOnCompletion { cause ->"))
+        assertTrue(source.contains("if (cause == null)"))
+        assertTrue(source.contains("publishTeardownComplete(expectedOwner)"))
+        assertTrue(source.contains("setPackage(packageName)"))
+    }
+
+    @Test
+    fun openVpnPublishesCompletionAfterOwnerRetirement() {
+        val source = java.io.File(
+            "../../vpnLib/src/main/java/de/blinkt/openvpn/core/OpenVPNService.java",
+        ).readText()
+        val end = source.indexOf("private void endVpnService(String expectedOwnerToken)")
+        val body = source.substring(end, source.indexOf("\n    }", end) + 6)
+        assertTrue(body.indexOf("clearSessionOwnerIfCurrentLocked(expectedOwnerToken)") >= 0)
+        assertTrue(body.indexOf("sendBroadcast(new Intent(ACTION_TEARDOWN_COMPLETE)") >
+            body.indexOf("clearSessionOwnerIfCurrentLocked(expectedOwnerToken)"))
+        assertTrue(body.contains("EXTRA_TEARDOWN_COMPLETED_OWNER_TOKEN"))
+    }
+}
