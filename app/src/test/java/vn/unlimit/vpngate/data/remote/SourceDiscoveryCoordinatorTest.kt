@@ -379,4 +379,50 @@ class SourceDiscoveryCoordinatorTest {
         assertEquals("deadline exhaustion is not a mirror health failure", 0, firstEntry.csvConsecutiveFailures)
     }
 
+
+
+    @Test
+    fun `persisted registry with explicit null baseUrl is repaired safely`() = runBlocking {
+        val json = """
+            [
+              {
+                "publishedUrl": "http://140.199.128.40:1810/en/",
+                "baseUrl": null,
+                "publishedPath": "/en/",
+                "supportedResources": null,
+                "lastResult": null,
+                "discoveryOrigin": "canonical_directory"
+              },
+              {
+                "publishedUrl": null,
+                "baseUrl": null,
+                "discoveryOrigin": "canonical_directory"
+              },
+              {
+                "publishedUrl": "http://140.199.128.42:1812/custom/",
+                "baseUrl": "http://140.199.128.43:1813",
+                "publishedPath": "/wrong/",
+                "discoveryOrigin": "canonical_directory"
+              }
+            ]
+        """.trimIndent()
+
+        val registry = MirrorRegistryStore.load(json)
+        assertEquals(2, registry.size)
+        assertEquals("http://140.199.128.40:1810/en/", registry.first().publishedUrl)
+        assertEquals("http://140.199.128.40:1810", registry.first().baseUrl)
+        assertEquals("/en/", registry.first().publishedPath)
+        assertTrue(registry.first().supportedResources.isEmpty())
+        assertEquals("", registry.first().lastResult)
+        assertEquals(
+            "http://140.199.128.42:1812",
+            registry.last().baseUrl,
+        )
+        assertEquals("/custom/", registry.last().publishedPath)
+
+        // Exercise the same registry through the coordinator path that used
+        // to call SourceUrl.forMirror(entry.baseUrl, ...), crashing on null.
+        val result = coordinator(FakeFetcher(emptyMap()), registry).discover(false)
+        assertTrue(result.summary.failedSources.isNotEmpty())
+    }
 }
