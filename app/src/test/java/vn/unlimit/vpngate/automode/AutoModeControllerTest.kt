@@ -4304,6 +4304,45 @@ val sstp = AutoModeCandidate(
     }
 
     /**
+     * A direct Start call must not stack a fresh run over a Connected-skip
+     * continuation. The continuation owns the job slot before teardown begins,
+     * even though the public state intentionally remains Connected.
+     */
+    @Test
+    fun directStartDuringConnectedSkipCannotStackASecondRun() = runBlocking {
+        val c = controller(servers = listOf(server("s1"), server("s2"), server("s3")))
+        c.start()
+        val beforeSkip = c.awaitTerminal() as AutoModeState.Connected
+        val dialsBefore = adapter.connects.size
+
+        val gate = CompletableDeferred<Unit>()
+        adapter.disconnectGate = gate
+        c.skipToNextServer()
+        withTimeout(2_000) {
+            while (adapter.logs.none { it == "disconnect" }) delay(5)
+        }
+
+        // Exercise the controller API directly (not the UI button mapping).
+        c.start()
+        assertTrue(
+            "the in-flight skip must retain the active job owner",
+            adapter.logs.any { it.contains("start ignored: already running") },
+        )
+
+        gate.complete(Unit)
+        adapter.disconnectGate = null
+        val final = c.awaitNextTerminalAfterChange(beforeSkip)
+        assertTrue("expected the skip continuation to connect, got $final", final is AutoModeState.Connected)
+        assertEquals("s2", (final as AutoModeState.Connected).hostname)
+        assertEquals(
+            "direct Start must not create a competing dial",
+            listOf("s2"),
+            adapter.connects.drop(dialsBefore).map { it.first },
+        )
+        assertFalse("the completed continuation must release run ownership", c.isRunning)
+    }
+
+    /**
      * v1.0.54 (§1.6.46) PART 1 / R-1: a burst of presses is ONE skip.
      *
      * Deterministic on purpose: the guard is set synchronously inside the first
