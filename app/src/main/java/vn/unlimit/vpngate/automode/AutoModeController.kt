@@ -1204,8 +1204,21 @@ enum class AttemptOutcome {
         val current = _state.value
         val observedEntryEpoch = sessionEpoch.get()
         val connecting = current is AutoModeState.Connecting && isRunning
+        val staleConnecting = current is AutoModeState.Connecting && !isRunning
         val isConnected = current is AutoModeState.Connected
         val isError = current is AutoModeState.Error
+
+        if (staleConnecting) {
+            // The screen can still display Connecting after the Auto Mode run
+            // has already ended (for example, a service/tunnel loss racing the
+            // controller state update). Do not reject the user's Try Next tap:
+            // route it through the external-tunnel continuation, which requests
+            // teardown before resolving and starting the next candidate.
+            val tracker = GlobalVpnTracker.vpnState.value
+            adapter.log("[AUTO] Stale Connecting state without an active run; recovering and trying next")
+            skipFromExternal(tracker.serverIp, tracker.serverHost)
+            return
+        }
 
         if (!connecting && !isConnected && !isError) {
             // PART C / device finding V7: a manually-connected (externally-owned)
@@ -2502,6 +2515,16 @@ enum class AttemptOutcome {
             // BLOCK v1.0.75 (D-2): a user stop ends the session as well.
             sessionTriedKeys.clear()
             if (!isRunning) {
+                // A stale Connecting state may outlive its Auto Mode Job while
+                // the VPN service still owns an attempt. A hero-button tap is an
+                // explicit user cancellation, so enqueue teardown before clearing
+                // the UI state instead of silently returning here.
+                if (_state.value is AutoModeState.Connecting) {
+                    adapter.requestDisconnect()
+                    scope.launch(start = CoroutineStart.UNDISPATCHED) {
+                        adapter.disconnect()
+                    }
+                }
                 setState(AutoModeState.Disconnected)
                 return
             }
