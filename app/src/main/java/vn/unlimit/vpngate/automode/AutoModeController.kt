@@ -2001,19 +2001,23 @@ enum class AttemptOutcome {
                 adapter.log("[AUTO] Ignoring tunnel-loss callback from a replaced tunnel")
                 return
             }
-            if (_state.value !is AutoModeState.Connected || dropped == null) {
+            if (_state.value !is AutoModeState.Connected) {
                 adapter.log("[AUTO] Ignoring tunnel-loss callback without an Auto Mode-owned tunnel")
                 return
             }
             // A callback may already be queued on an OS thread when a user Skip
             // disarms the watcher. Skip deliberately keeps the public state and
-            // tunnel generation at Connected until teardown finishes, so the
-            // epoch/generation checks above alone cannot distinguish that stale
-            // loss from a genuine drop. The in-flight flag is published under
-            // this same lock before Skip begins teardown; reject the delayed
-            // callback rather than letting Auto-Reconnect steal the continuation.
+            // tunnel generation at Connected until teardown finishes, and clears
+            // connectedCandidate as soon as it owns the transition. Therefore
+            // this guard must precede the dropped-candidate null check as well as
+            // the lossReported CAS; otherwise the callback is merely classified
+            // as an unowned loss and the race is not explicitly fenced.
             if (skipInFlight) {
                 adapter.log("[AUTO] Ignoring tunnel-loss callback during user Skip")
+                return
+            }
+            if (dropped == null) {
+                adapter.log("[AUTO] Ignoring tunnel-loss callback without an Auto Mode-owned tunnel")
                 return
             }
 
