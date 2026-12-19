@@ -341,8 +341,15 @@ class SourceDiscoveryCoordinator(
             MirrorOrigin.BOOTSTRAP_LIST -> SourceKind.BOOTSTRAP_MIRROR
             else -> SourceKind.DISCOVERED_MIRROR
         }
-        return SourceUrl.forMirror(entry.baseUrl, kind, entry.discoveryOrigin)
-            ?.withPath(path)
+        // The persisted registry may contain an explicit JSON null in
+        // baseUrl (Gson can bypass Kotlin constructor defaults). publishedUrl
+        // is the canonical persisted URL and is sufficient to rebuild the
+        // validated identity; only fall back to baseUrl for older records.
+        val identity = SourceUrl.forMirror(entry.publishedUrl, kind, entry.discoveryOrigin)
+            ?: SourceUrl.forMirror(entry.baseUrl, kind, entry.discoveryOrigin)
+            ?: return null
+        val safePath = path.takeIf { it.startsWith("/") && "://" !in it } ?: identity.path
+        return identity.withPath(safePath)
     }
 
     private fun remainingBudgetMs(deadlineNanos: Long, requestedMs: Long): Long {

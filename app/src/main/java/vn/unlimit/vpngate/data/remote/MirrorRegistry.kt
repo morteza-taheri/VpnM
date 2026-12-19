@@ -1,7 +1,8 @@
 package vn.unlimit.vpngate.data.remote
 
 import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
+import com.google.gson.JsonArray
+import com.google.gson.JsonParser
 import vn.unlimit.vpngate.parser.VpnGateHtmlParser
 
 /** One resource a mirror was validated for. */
@@ -65,15 +66,73 @@ object MirrorRegistryStore {
     internal const val RETRY_COOLDOWN_MS = 30 * 60_000L
 
     private val gson = Gson()
-    private val listType = object : TypeToken<List<MirrorRegistryEntry>>() {}.type
 
     fun load(json: String?): List<MirrorRegistryEntry> {
         if (json.isNullOrBlank()) return emptyList()
         return runCatching {
-            gson.fromJson<List<MirrorRegistryEntry>>(json, listType).orEmpty()
+            val root = JsonParser.parseString(json)
+            if (!root.isJsonArray) return@runCatching emptyList()
+            root.asJsonArray.mapNotNull { element ->
+                // Isolate corrupt rows: one malformed value must not discard
+                // otherwise recoverable mirror records from the same cache.
+                runCatching {
+                    if (!element.isJsonObject) {
+                        throw IllegalArgumentException("Mirror registry row is not an object")
+                    }
+                    val row = element.asJsonObject
+                    fun string(name: String): String? =
+                        runCatching {
+                            row.get(name)
+                                ?.takeUnless { it.isJsonNull || !it.isJsonPrimitive || !it.asJsonPrimitive.isString }
+                                ?.asString
+                                ?.takeIf { it.isNotBlank() }
+                        }.getOrNull()
+
+                    val origin = string("discoveryOrigin")
+                    val kind = when (origin) {
+                        MirrorOrigin.MIRROR_CACHE -> SourceKind.CACHED_MIRROR
+                        MirrorOrigin.BOOTSTRAP_LIST -> SourceKind.BOOTSTRAP_MIRROR
+                        else -> SourceKind.DISCOVERED_MIRROR
+                    }
+                    val publishedUrl = string("publishedUrl")
+                        ?: throw IllegalArgumentException("Mirror registry row has no published URL")
+                    val identity = SourceUrl.forMirror(publishedUrl, kind, origin)
+                        ?: throw IllegalArgumentException("Mirror registry URL is invalid")
+
+                    // The published URL is authoritative. Never combine its
+                    // host with an independently persisted baseUrl or path.
+                    row.addProperty("publishedUrl", identity.url)
+                    row.addProperty("baseUrl", identity.baseUrl)
+                    row.addProperty("publishedPath", identity.path)
+
+                    val resources = JsonArray()
+                    row.get("supportedResources")
+                        ?.takeUnless { it.isJsonNull || !it.isJsonArray }
+                        ?.asJsonArray
+                        ?.forEach { value ->
+                            if (value.isJsonPrimitive && value.asJsonPrimitive.isString) {
+                                resources.add(value.asString)
+                            }
+                        }
+                    row.add("supportedResources", resources)
+                    if (string("lastResult") == null) row.addProperty("lastResult", "")
+
+                    // Explicit JSON nulls on primitive-backed Kotlin
+                    // properties are removed so constructor defaults apply.
+                    listOf(
+                        "discoveredAt", "lastSuccessAt", "lastFailureAt", "lastStatus",
+                        "lastResponseTimeMs", "failureCount", "htmlConsecutiveFailures",
+                        "csvConsecutiveFailures", "lastHtmlFailureAt", "lastCsvFailureAt",
+                        "lastHtmlSuccessAt", "lastCsvSuccessAt",
+                    ).forEach { name ->
+                        if (row.get(name)?.isJsonNull == true) row.remove(name)
+                    }
+
+                    gson.fromJson(row, MirrorRegistryEntry::class.java)
+                }.getOrNull()
+            }
         }.getOrDefault(emptyList())
     }
-
     fun toJson(entries: List<MirrorRegistryEntry>): String =
         gson.toJson(entries.take(MAX_ENTRIES))
 
