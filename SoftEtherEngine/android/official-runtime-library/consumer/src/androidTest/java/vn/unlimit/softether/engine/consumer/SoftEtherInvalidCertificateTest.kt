@@ -17,6 +17,8 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
+import org.junit.AfterClass
+import org.junit.BeforeClass
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -88,11 +90,11 @@ class SoftEtherInvalidCertificateTest {
             ?: throw AssertionError("No validated non-VPN physical Network is available for the TLS rejection probe")
 
         val passwordFile = File(context.filesDir, passwordFileName)
-        val passwordBytes = try {
-            passwordFile.readBytes()
-        } finally {
-            passwordFile.delete()
-        }
+        // The class contains two independent probes. Cache the one-shot secret
+        // before either test runs so the first method cannot consume the file
+        // needed by the second method. @AfterClass zeroes the cached bytes.
+        val passwordBytes = cachedPasswordBytes?.copyOf()
+            ?: throw AssertionError("Disposable test password was not staged before the TLS probe class")
         val password = try {
             passwordBytes.toString(Charsets.UTF_8)
         } finally {
@@ -266,7 +268,37 @@ class SoftEtherInvalidCertificateTest {
         }
     }
 
-    private companion object {
+    companion object {
         const val TAG = "VpnMSoftEtherInvalidCert"
+        private var cachedPasswordBytes: ByteArray? = null
+
+        @BeforeClass
+        @JvmStatic
+        fun stageDisposablePasswordForClass() {
+            val args = InstrumentationRegistry.getArguments()
+            val passwordFileName = args.getString("password_file")
+                ?.takeIf { it.isNotBlank() }
+                ?: throw AssertionError("Missing instrumentation argument: password_file")
+            require(passwordFileName == "vpnm-real-server-password.tmp") {
+                "Unexpected password file name"
+            }
+            val context = InstrumentationRegistry.getInstrumentation().targetContext
+            val passwordFile = File(context.filesDir, passwordFileName)
+            val bytes = try {
+                passwordFile.readBytes()
+            } finally {
+                // Consume the hand-off file exactly once, before either test.
+                passwordFile.delete()
+            }
+            assertTrue("Disposable test password file was empty", bytes.isNotEmpty())
+            cachedPasswordBytes = bytes
+        }
+
+        @AfterClass
+        @JvmStatic
+        fun clearDisposablePasswordForClass() {
+            cachedPasswordBytes?.fill(0)
+            cachedPasswordBytes = null
+        }
     }
 }
