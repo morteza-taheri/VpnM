@@ -1,7 +1,8 @@
 package vn.unlimit.vpngate.data.remote
 
 import com.google.gson.Gson
-import com.google.gson.reflect.TypeToken
+import com.google.gson.JsonArray
+import com.google.gson.JsonParser
 import vn.unlimit.vpngate.parser.VpnGateHtmlParser
 
 /** One resource a mirror was validated for. */
@@ -65,12 +66,74 @@ object MirrorRegistryStore {
     internal const val RETRY_COOLDOWN_MS = 30 * 60_000L
 
     private val gson = Gson()
-    private val listType = object : TypeToken<List<MirrorRegistryEntry>>() {}.type
 
     fun load(json: String?): List<MirrorRegistryEntry> {
         if (json.isNullOrBlank()) return emptyList()
         return runCatching {
-            gson.fromJson<List<MirrorRegistryEntry>>(json, listType).orEmpty()
+            val root = JsonParser.parseString(json)
+            if (!root.isJsonArray) return@runCatching emptyList()
+            root.asJsonArray.mapNotNull { element ->
+                if (!element.isJsonObject) return@mapNotNull null
+                val row = element.asJsonObject
+                fun string(name: String): String? =
+                    row.get(name)?.takeUnless { it.isJsonNull }?.asString
+                        ?.takeIf { it.isNotBlank() }
+
+                val origin = string("discoveryOrigin")
+                val kind = when (origin) {
+                    MirrorOrigin.MIRROR_CACHE -> SourceKind.CACHED_MIRROR
+                    MirrorOrigin.BOOTSTRAP_LIST -> SourceKind.BOOTSTRAP_MIRROR
+                    else -> SourceKind.DISCOVERED_MIRROR
+                }
+                val publishedUrl = string("publishedUrl") ?: return@mapNotNull null
+                val identity = SourceUrl.forMirror(publishedUrl, kind, origin)
+                    ?: return@mapNotNull null
+
+                // Gson can set Kotlin non-null fields to null when a persisted
+                // JSON object explicitly contains null. Rebuild the required
+                // identity fields from the validated published URL instead
+                // of allowing a later call to forMirror(null, ...) to crash.
+                val baseUrl = string("baseUrl")
+                    ?.let { SourceUrl.forMirror(it, kind, origin)?.baseUrl }
+                    ?: identity.baseUrl
+                val path = string("publishedPath")
+                    ?.takeIf { it.startsWith("/") && "://" !in it }
+                    ?: identity.path
+                row.addProperty("publishedUrl", identity.url)
+                row.addProperty("baseUrl", baseUrl)
+                row.addProperty("publishedPath", path)
+
+                if (row.get("supportedResources") == null ||
+                    row.get("supportedResources").isJsonNull ||
+                    !row.get("supportedResources").isJsonArray
+                ) {
+                    row.add("supportedResources", JsonArray())
+                } else {
+                    val resources = JsonArray()
+                    row.getAsJsonArray("supportedResources").forEach { value ->
+                        if (value.isJsonPrimitive && value.asJsonPrimitive.isString) {
+                            resources.add(value.asString)
+                        }
+                    }
+                    row.add("supportedResources", resources)
+                }
+                if (string("lastResult") == null) row.addProperty("lastResult", "")
+
+                // Explicit JSON nulls on primitive-backed Kotlin properties
+                // are removed so their constructor defaults (zero) are used.
+                listOf(
+                    "discoveredAt", "lastSuccessAt", "lastFailureAt", "lastStatus",
+                    "lastResponseTimeMs", "failureCount", "htmlConsecutiveFailures",
+                    "csvConsecutiveFailures", "lastHtmlFailureAt", "lastCsvFailureAt",
+                    "lastHtmlSuccessAt", "lastCsvSuccessAt",
+                ).forEach { name ->
+                    if (row.get(name)?.isJsonNull == true) row.remove(name)
+                }
+
+                runCatching {
+                    gson.fromJson(row, MirrorRegistryEntry::class.java)
+                }.getOrNull()
+            }
         }.getOrDefault(emptyList())
     }
 
