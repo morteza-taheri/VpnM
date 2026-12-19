@@ -162,6 +162,11 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         } finally {
             // Socket ownership was detached above. Always close every owned FD,
             // even if callback removal or management signaling unexpectedly fails.
+            // Closing a LocalSocket from another thread does not reliably
+            // unblock a thread currently blocked in InputStream.read() on all
+            // Android releases. Shut down the read side first so the management
+            // reader observes EOF and can finish its finally cleanup promptly.
+            shutdownSocketInputQuietly(acceptedSocket);
             closeSocketQuietly(acceptedSocket);
             closeServerSocketQuietly(serverSocket);
             closeSocketQuietly(managementSocketOwner);
@@ -370,6 +375,16 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                 closeManagementListener(listener, listenerOwner);
                 closePendingFileDescriptors();
             }
+        }
+    }
+
+    private void shutdownSocketInputQuietly(LocalSocket socket) {
+        if (socket == null)
+            return;
+        try {
+            socket.shutdownInput();
+        } catch (IOException ignored) {
+            // The socket may already be closed or not yet connected.
         }
     }
 
