@@ -37,6 +37,22 @@ class AutoModeEngineTeardownCompletionTest {
     }
 
     @Test
+    fun directSstpConnectWaitsForPreviousTeardownBeforeAdmittingReplacementOwner() {
+        val source = java.io.File(
+            "../sstpClient/src/main/java/kittoku/osc/service/SstpVpnService.kt",
+        ).readText()
+        val connectStart = source.indexOf("ACTION_VPN_CONNECT -> {")
+        val disconnectStart = source.indexOf("ACTION_VPN_DISCONNECT -> {", connectStart)
+        val connectBody = source.substring(connectStart, disconnectStart)
+        assertTrue(connectBody.indexOf("beginSessionGeneration()") <
+            connectBody.indexOf("previousController?.kill(false, null)"))
+        assertTrue(connectBody.contains("withTimeoutOrNull(SESSION_REPLACEMENT_TEARDOWN_TIMEOUT_MS)"))
+        assertTrue(connectBody.indexOf("replacementTeardownJobs.forEach { it.join() }") <
+            connectBody.indexOf("admitSessionOwner(requestedOwner)"))
+        assertTrue(connectBody.contains("replacementTeardownJobs.any { it.isCancelled }"))
+    }
+
+    @Test
     fun openVpnPublishesCompletionAfterOwnerRetirement() {
         val source = java.io.File(
             "../vpnLib/src/main/java/de/blinkt/openvpn/core/OpenVPNService.java",
