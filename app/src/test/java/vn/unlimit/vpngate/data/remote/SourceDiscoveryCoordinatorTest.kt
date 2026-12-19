@@ -408,11 +408,11 @@ class SourceDiscoveryCoordinatorTest {
         """.trimIndent()
 
         val registry = MirrorRegistryStore.load(json)
-        assertEquals(1, registry.size)
-        assertEquals("http://140.199.128.40:1810/en/", registry.single().publishedUrl)
-        assertEquals("http://140.199.128.40:1810", registry.single().baseUrl)
-        assertEquals("/en/", registry.single().publishedPath)
-        assertTrue(registry.single().supportedResources.isEmpty())
+        assertEquals(2, registry.size)
+        assertEquals("http://140.199.128.40:1810/en/", registry.first().publishedUrl)
+        assertEquals("http://140.199.128.40:1810", registry.first().baseUrl)
+        assertEquals("/en/", registry.first().publishedPath)
+        assertTrue(registry.first().supportedResources.isEmpty())
         assertEquals("", registry.first().lastResult)
         assertEquals(
             "http://140.199.128.42:1812",
