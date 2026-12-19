@@ -379,4 +379,39 @@ class SourceDiscoveryCoordinatorTest {
         assertEquals("deadline exhaustion is not a mirror health failure", 0, firstEntry.csvConsecutiveFailures)
     }
 
+
+
+    @Test
+    fun `persisted registry with explicit null baseUrl is repaired safely`() = runBlocking {
+        val json = """
+            [
+              {
+                "publishedUrl": "http://140.199.128.40:1810/en/",
+                "baseUrl": null,
+                "publishedPath": "/en/",
+                "supportedResources": null,
+                "lastResult": null,
+                "discoveryOrigin": "canonical_directory"
+              },
+              {
+                "publishedUrl": null,
+                "baseUrl": null,
+                "discoveryOrigin": "canonical_directory"
+              }
+            ]
+        """.trimIndent()
+
+        val registry = MirrorRegistryStore.load(json)
+        assertEquals(1, registry.size)
+        assertEquals("http://140.199.128.40:1810/en/", registry.single().publishedUrl)
+        assertEquals("http://140.199.128.40:1810", registry.single().baseUrl)
+        assertEquals("/en/", registry.single().publishedPath)
+        assertTrue(registry.single().supportedResources.isEmpty())
+        assertEquals("", registry.single().lastResult)
+
+        // Exercise the same registry through the coordinator path that used
+        // to call SourceUrl.forMirror(entry.baseUrl, ...), crashing on null.
+        val result = coordinator(FakeFetcher(emptyMap()), registry).discover(false)
+        assertTrue(result.summary.failedSources.isNotEmpty())
+    }
 }
