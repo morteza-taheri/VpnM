@@ -121,6 +121,46 @@ public class OpenVPNServiceStartIdInstrumentationTest {
         }
     }
 
+    @Test
+    public void stopProcessTerminatesPublishedNativeChild() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        OpenVPNThread runner = new OpenVPNThread(
+                null,
+                new String[]{"/system/bin/sleep", "60"},
+                context.getApplicationInfo().nativeLibraryDir,
+                context.getCacheDir().getCanonicalPath());
+        runner.setReplaceConnection();
+
+        Field processField = OpenVPNThread.class.getDeclaredField("mProcess");
+        processField.setAccessible(true);
+        Thread processThread = new Thread(runner, "OpenVPNNativeStopInstrumentationTest");
+        processThread.start();
+
+        try {
+            long deadline = System.nanoTime() + TimeUnit.SECONDS.toNanos(5);
+            Process child = null;
+            while (System.nanoTime() < deadline && processThread.isAlive()) {
+                child = (Process) processField.get(runner);
+                if (child != null)
+                    break;
+                Thread.sleep(25);
+            }
+
+            assertNotNull("OpenVPN child process did not publish its Process handle", child);
+            runner.stopProcess();
+            processThread.join(5000);
+
+            assertTrue("OpenVPN runner did not exit after native child termination",
+                    !processThread.isAlive());
+            // A returned runner has completed waitFor(); exitValue() must therefore
+            // be available and proves the child did not outlive its Java owner.
+            child.exitValue();
+        } finally {
+            runner.stopProcess();
+            processThread.join(5000);
+        }
+    }
+
     private static Handler findCommandHandlerFromBinder(Context context, Intent bindIntent)
             throws Exception {
         // ServiceConnection callbacks provide only the public AIDL binder. The
