@@ -7,6 +7,8 @@ import android.content.Intent;
 import android.content.ServiceConnection;
 import android.os.Handler;
 import android.os.IBinder;
+import android.net.LocalSocket;
+import android.net.LocalSocketAddress;
 
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
@@ -15,6 +17,10 @@ import org.junit.Test;
 import org.junit.runner.RunWith;
 
 import java.lang.reflect.Field;
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
@@ -159,6 +165,88 @@ public class OpenVPNServiceStartIdInstrumentationTest {
             runner.stopProcess();
             processThread.join(5000);
         }
+    }
+
+    @Test
+    public void managementSocketCanBeReboundAfterAcceptedSessionStops() throws Exception {
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        OpenVPNService service = findServiceInstance(context);
+        String socketName = context.getCacheDir().getAbsolutePath() + "/mgmtsocket";
+
+        OpenVpnManagementThread management = new OpenVpnManagementThread(null, service);
+        assertTrue("Could not bind the OpenVPN management socket",
+                management.openManagementInterface(context));
+
+        Thread readerThread = new Thread(management, "OpenVPNManagementSocketInstrumentationTest");
+        LocalSocket client = new LocalSocket();
+        OpenVpnManagementThread replacement = null;
+        try {
+            readerThread.start();
+            client.connect(new LocalSocketAddress(
+                    socketName, LocalSocketAddress.Namespace.FILESYSTEM));
+            client.setSoTimeout(5000);
+            BufferedReader greeting = new BufferedReader(new InputStreamReader(
+                    client.getInputStream(), StandardCharsets.UTF_8));
+            assertTrue("Management reader did not send its version greeting",
+                    "version 3".equals(greeting.readLine()));
+
+            // Stop while the management reader is blocked waiting for peer input.
+            // Both the accepted socket and the filesystem listener owner must retire.
+            management.stopVPN(false);
+            readerThread.join(5000);
+            assertTrue("Management reader remained alive after socket shutdown",
+                    !readerThread.isAlive());
+
+            replacement = new OpenVpnManagementThread(null, service);
+            assertTrue("Management socket path could not be rebound after session teardown",
+                    replacement.openManagementInterface(context));
+        } finally {
+            try {
+                client.close();
+            } catch (IOException ignored) {
+            }
+            management.stopVPN(false);
+            readerThread.join(5000);
+            if (replacement != null)
+                replacement.stopVPN(false);
+        }
+    }
+
+    private static OpenVPNService findServiceInstance(Context context) throws Exception {
+        Intent bindIntent = new Intent(context, OpenVPNService.class);
+        final OpenVPNService[] result = new OpenVPNService[1];
+        final CountDownLatch found = new CountDownLatch(1);
+        ServiceConnection connection = new ServiceConnection() {
+            @Override
+            public void onServiceConnected(ComponentName name, IBinder binder) {
+                try {
+                    for (Field field : binder.getClass().getDeclaredFields()) {
+                        if (OpenVPNService.class.isAssignableFrom(field.getType())) {
+                            field.setAccessible(true);
+                            result[0] = (OpenVPNService) field.get(binder);
+                            break;
+                        }
+                    }
+                } catch (Exception ignored) {
+                    result[0] = null;
+                } finally {
+                    found.countDown();
+                }
+            }
+
+            @Override
+            public void onServiceDisconnected(ComponentName name) {
+            }
+        };
+        if (!context.bindService(bindIntent, connection, Context.BIND_AUTO_CREATE))
+            throw new AssertionError("Could not bind OpenVPNService for management socket test");
+        if (!found.await(5, TimeUnit.SECONDS)) {
+            context.unbindService(connection);
+            throw new AssertionError("Timed out obtaining OpenVPNService instance");
+        }
+        context.unbindService(connection);
+        assertNotNull("Could not obtain OpenVPNService instance", result[0]);
+        return result[0];
     }
 
     private static Handler findCommandHandlerFromBinder(Context context, Intent bindIntent)
