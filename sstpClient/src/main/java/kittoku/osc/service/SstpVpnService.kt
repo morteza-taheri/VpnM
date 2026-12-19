@@ -594,6 +594,7 @@ class SstpVpnService : VpnService() {
             Log.e("SstpVpnService", "SSTP connect/replacement failed closed", e)
             Unit
         }
+        }
     }
 
     private fun publishTeardownComplete(ownerToken: String) {
