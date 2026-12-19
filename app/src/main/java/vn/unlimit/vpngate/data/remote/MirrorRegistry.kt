@@ -76,7 +76,9 @@ object MirrorRegistryStore {
                 // Isolate corrupt rows: one malformed value must not discard
                 // otherwise recoverable mirror records from the same cache.
                 runCatching {
-                    if (!element.isJsonObject) return@runCatching null
+                    if (!element.isJsonObject) {
+                        throw IllegalArgumentException("Mirror registry row is not an object")
+                    }
                     val row = element.asJsonObject
                     fun string(name: String): String? =
                         runCatching {
@@ -92,9 +94,10 @@ object MirrorRegistryStore {
                         MirrorOrigin.BOOTSTRAP_LIST -> SourceKind.BOOTSTRAP_MIRROR
                         else -> SourceKind.DISCOVERED_MIRROR
                     }
-                    val publishedUrl = string("publishedUrl") ?: return@runCatching null
+                    val publishedUrl = string("publishedUrl")
+                        ?: throw IllegalArgumentException("Mirror registry row has no published URL")
                     val identity = SourceUrl.forMirror(publishedUrl, kind, origin)
-                        ?: return@runCatching null
+                        ?: throw IllegalArgumentException("Mirror registry URL is invalid")
 
                     // The published URL is authoritative. Never combine its
                     // host with an independently persisted baseUrl or path.
