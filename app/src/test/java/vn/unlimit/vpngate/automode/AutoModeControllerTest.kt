@@ -4343,6 +4343,47 @@ val sstp = AutoModeCandidate(
     }
 
     /**
+     * The public button mapping already covers Stop during a Connected Skip.
+     * This pins the controller's direct stop() contract independently, so
+     * callers that bypass the UI cannot leave the skip continuation alive.
+     */
+    @Test
+    fun directStopDuringConnectedSkipCancelsContinuationAndPreventsNextDial() = runBlocking {
+        val c = controller(servers = listOf(server("s1"), server("s2"), server("s3")))
+        c.start()
+        assertTrue(c.awaitTerminal() is AutoModeState.Connected)
+        val dialsBefore = adapter.connects.size
+
+        val gate = CompletableDeferred<Unit>()
+        adapter.disconnectGate = gate
+        c.skipToNextServer()
+        withTimeout(2_000) {
+            while (adapter.logs.none { it == "disconnect" }) delay(5)
+        }
+        assertTrue("the skip must still own the Connected transition", c.state.value is AutoModeState.Connected)
+
+        // Exercise the controller API directly, not the UI button mapping.
+        c.stop()
+        assertEquals(AutoModeState.Disconnected, c.state.value)
+        assertTrue(
+            "direct stop must execute the explicit stop path: ${adapter.logs}",
+            adapter.logs.any { it.contains("User requested stop") },
+        )
+
+        gate.complete(Unit)
+        adapter.disconnectGate = null
+        repeat(20) { delay(10) }
+
+        assertEquals(
+            "a directly stopped skip must not dial the next server: ${adapter.connects.drop(dialsBefore)}",
+            dialsBefore,
+            adapter.connects.size,
+        )
+        assertEquals(AutoModeState.Disconnected, c.state.value)
+        assertFalse("direct stop must release run ownership", c.isRunning)
+    }
+
+    /**
      * v1.0.54 (§1.6.46) PART 1 / R-1: a burst of presses is ONE skip.
      *
      * Deterministic on purpose: the guard is set synchronously inside the first
