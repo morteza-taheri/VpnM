@@ -382,8 +382,9 @@ class SoftEtherVpnService : VpnService() {
      * Physical internet networks only. VPN transports are explicitly excluded;
      * the selected network is used for native sockets created after the TUN is up.
      */
-    @Volatile
-    private var selectedPhysicalNetwork: Network? = null
+    private val physicalNetworkSelectionLock = Any()
+    private val socketBindingGate =
+        PhysicalNetworkSocketBindingGate<Network>(physicalNetworkSelectionLock)
 
     private val physicalNetworkCapabilities =
         ConcurrentHashMap<Network, NetworkCapabilities>()
@@ -402,16 +403,20 @@ class SoftEtherVpnService : VpnService() {
                     capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
                     capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
 
-            if (usable) {
-                physicalNetworkCapabilities[network] = NetworkCapabilities(capabilities)
-            } else {
-                physicalNetworkCapabilities.remove(network)
+            synchronized(physicalNetworkSelectionLock) {
+                if (usable) {
+                    physicalNetworkCapabilities[network] = NetworkCapabilities(capabilities)
+                } else {
+                    physicalNetworkCapabilities.remove(network)
+                }
             }
             refreshPhysicalNetworkSelection()
         }
 
         override fun onLost(network: Network) {
-            physicalNetworkCapabilities.remove(network)
+            synchronized(physicalNetworkSelectionLock) {
+                physicalNetworkCapabilities.remove(network)
+            }
             Log.d(TAG, "Physical network lost: $network")
             refreshPhysicalNetworkSelection()
         }
@@ -422,25 +427,29 @@ class SoftEtherVpnService : VpnService() {
      * transport becomes available. On initial selection prefer Wi-Fi, then
      * Ethernet, then cellular. Only validated, non-VPN networks are eligible.
      */
-    @Synchronized
     private fun refreshPhysicalNetworkSelection() {
-        val candidates = physicalNetworkCapabilities.entries
-        val current = selectedPhysicalNetwork
-        val next = if (current != null && physicalNetworkCapabilities.containsKey(current)) {
-            current
-        } else {
-            candidates.maxByOrNull { (_, caps) ->
-                when {
-                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 3
-                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 2
-                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 1
-                    else -> 0
-                }
-            }?.key
-        }
+        // Update the selected Network under the same gate used by native socket
+        // protection/binding. Reconnect callbacks intentionally run after the
+        // lock is released to avoid waiting on native teardown while holding it.
+        val change = synchronized(physicalNetworkSelectionLock) {
+            val current = socketBindingGate.currentNetwork()
+            val next = if (current != null && physicalNetworkCapabilities.containsKey(current)) {
+                current
+            } else {
+                physicalNetworkCapabilities.entries.maxByOrNull { (_, caps) ->
+                    when {
+                        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 3
+                        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 2
+                        caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 1
+                        else -> 0
+                    }
+                }?.key
+            }
+            socketBindingGate.updateSelectedNetwork(next)
+        } ?: return
 
-        if (next == current) return
-        selectedPhysicalNetwork = next
+        val current = change.previous
+        val next = change.current
         runCatching { setUnderlyingNetworks(next?.let { arrayOf(it) } ?: emptyArray()) }
             .onFailure { Log.w(TAG, "Could not update VPN underlying network: ${it.message}") }
 
@@ -458,21 +467,19 @@ class SoftEtherVpnService : VpnService() {
      */
     @Keep
     fun protectAndBindSocket(fd: Int): Boolean {
-        if (fd < 0 || !protect(fd)) return false
-        val network = selectedPhysicalNetwork ?: run {
-            Log.e(TAG, "No validated physical network available for native socket fd=$fd")
-            return false
+        val bound = socketBindingGate.protectAndBind(
+            fd = fd,
+            protect = { socketFd -> protect(socketFd) },
+            bind = { network, socketFd ->
+                ParcelFileDescriptor.fromFd(socketFd).use { duplicate ->
+                    network.bindSocket(duplicate.fileDescriptor)
+                }
+            },
+        )
+        if (!bound) {
+            Log.e(TAG, "Failed to protect and bind native socket fd=$fd to the selected physical network")
         }
-
-        return try {
-            ParcelFileDescriptor.fromFd(fd).use { duplicate ->
-                network.bindSocket(duplicate.fileDescriptor)
-            }
-            true
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to bind native socket fd=$fd to $network", e)
-            false
-        }
+        return bound
     }
 
     override fun onCreate() {
@@ -2122,8 +2129,10 @@ if (sessionPolicy.isRunning) {
             // Callback was not registered
         } finally {
             networkCallbackRegistered = false
-            physicalNetworkCapabilities.clear()
-            selectedPhysicalNetwork = null
+            synchronized(physicalNetworkSelectionLock) {
+                physicalNetworkCapabilities.clear()
+                socketBindingGate.updateSelectedNetwork(null)
+            }
             runCatching { setUnderlyingNetworks(emptyArray()) }
         }
     }
