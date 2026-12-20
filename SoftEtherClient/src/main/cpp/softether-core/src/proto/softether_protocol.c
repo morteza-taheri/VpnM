@@ -3531,15 +3531,23 @@ void softether_disconnect(softether_connection_t* conn) {
     // Force-close holds the matching READ lock through shutdown(), so neither
     // the fd nor the transport can be closed/freed or reused under that reader.
     pthread_rwlock_wrlock(&conn->primary_transport_lifetime_lock);
-    if (conn->socket_fd >= 0) {
-        LOGD("Closing primary socket fd");
-        int saved_fd = conn->socket_fd;
-        conn->socket_fd = -1;
-        __sync_synchronize();
-        close(saved_fd);
-    }
+    int saved_primary_fd = conn->socket_fd;
+    conn->socket_fd = -1;
+    __sync_synchronize();
     nat_tr_to_destroy = conn->nat_t_transport;
     conn->nat_t_transport = NULL;
+    if (saved_primary_fd >= 0) {
+        if (nat_tr_to_destroy != NULL) {
+            // The transport owns this app-facing fd and will close it during
+            // destroy. Shutdown it now to wake SSL I/O, but do not close it
+            // here or rudp_transport_destroy() would close the same fd twice.
+            LOGD("Shutting down NAT-T app fd; transport retains close ownership");
+            shutdown(saved_primary_fd, SHUT_RDWR);
+        } else {
+            LOGD("Closing primary socket fd");
+            close(saved_primary_fd);
+        }
+    }
     pthread_rwlock_unlock(&conn->primary_transport_lifetime_lock);
 
     // Serialize SSL-context teardown against every in-flight I/O site:
