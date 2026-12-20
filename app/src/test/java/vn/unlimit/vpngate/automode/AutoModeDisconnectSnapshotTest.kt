@@ -15,6 +15,24 @@ class AutoModeDisconnectSnapshotTest {
     }
 
     @Test
+    fun armedOutcomeUsesWaitLocalVerdictsNotAdapterWideMutableFlags() {
+        val sourceFile = java.io.File(
+            "src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt",
+        )
+        assertEquals(true, sourceFile.exists())
+        val source = sourceFile.readText()
+        val outcomeStart = source.indexOf("override suspend fun awaitArmedOutcome(")
+        val outcomeEnd = source.indexOf("private fun logClassification(", outcomeStart)
+        assertEquals(true, outcomeStart >= 0 && outcomeEnd > outcomeStart)
+        val outcome = source.substring(outcomeStart, outcomeEnd)
+        assertEquals(true, outcome.contains("awaitArmedTunnelResult(protocol, timeoutMs)"))
+        assertEquals(true, outcome.contains("terminalFailure = waitResult.terminalFailure"))
+        assertEquals(true, outcome.contains("nativeBusyRefusal = waitResult.nativeBusyRefusal"))
+        assertEquals(false, outcome.contains("terminalFailure = lastArmedFailure"))
+        assertEquals(false, outcome.contains("nativeBusyRefusal = lastArmedBusyRefused"))
+    }
+
+    @Test
     fun capturesProtocolAndAllOwnerTokensAsOneImmutableRequest() {
         val snapshot = captureAutoModeDisconnectSnapshot(
             protocol = AutoModeProtocol.SOFTETHER_TCP,
