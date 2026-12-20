@@ -92,10 +92,14 @@ class NativeLifetimeRegistry(
         android.util.Log.w("NativeLifetimeRegistry", message)
     },
     /**
-     * Wall-clock source, injectable so the soft-bound can be exercised deterministically
-     * in a unit test without sleeping for [NATIVE_SLOT_FORCE_RELEASE_AFTER_MS].
+     * Monotonic elapsed-time source, injectable so the soft-bound can be exercised
+     * deterministically in a unit test without sleeping for [NATIVE_SLOT_FORCE_RELEASE_AFTER_MS].
+     *
+     * These values are durations, not timestamps: a wall-clock correction must never make
+     * a still-running JNI operation appear old enough for a forced slot release. nanoTime()
+     * is monotonic and is available in both Android and the JVM unit-test runtime.
      */
-    private val nowMs: () -> Long = { System.currentTimeMillis() },
+    private val nowMs: () -> Long = { System.nanoTime() / 1_000_000L },
 ) {
 
     /**
@@ -183,14 +187,14 @@ class NativeLifetimeRegistry(
     private var deadlineExpired = false
 
     /**
-     * Wall-clock ms at which teardown was requested for [activeAttemptId], or 0 when no
+     * Monotonic elapsed ms at which teardown was requested for [activeAttemptId], or 0 when no
      * teardown has been requested. Recorded by [markTeardownRequested]; the soft-bound in
      * [tryAcquire] measures "held past deadline" from here.
      */
     private var teardownRequestedAtMs = 0L
 
     /**
-     * Wall-clock ms at which [activeAttemptId] entered [Phase.CONNECTING], or 0 when it
+     * Monotonic elapsed ms at which [activeAttemptId] entered [Phase.CONNECTING], or 0 when it
      * never did. Recorded by [markNativeEntered]; the CONNECTING soft-bound in
      * [tryAcquire] measures "stuck in CONNECTING" from here.
      *
