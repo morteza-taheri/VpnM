@@ -24,7 +24,10 @@ class TlsPolicyUiContractTest(unittest.TestCase):
 
     def test_custom_ca_is_validated_normalized_and_added_before_connect(self):
         self.assertIn("certificate.basicConstraints >= 0", self.activity)
+        self.assertIn("keyUsage == null || (keyUsage.size > 5 && keyUsage[5])", self.activity)
         self.assertIn("certificate.notBefore.time <= now && certificate.notAfter.time > now", self.activity)
+        self.assertIn("der.size <= 65_536", self.activity)
+        self.assertIn("MAX_CA_CERT_BYTES = 65_536", self.service)
         self.assertIn("val der = certificate.encoded", self.activity)
         # Custom anchors must use the shared DER validation facade, not call JNI directly.
         self.assertIn("SeNative.addValidatedCaAnchor(caDer)", self.service)
