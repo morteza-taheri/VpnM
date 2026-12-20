@@ -315,11 +315,37 @@ The upstream `Network.c` code has a `SavedCert` exception: if verification faile
 
 This is full-certificate equality, not SPKI fingerprint pinning. It is not the same as trusting a CA. It can override a chain or hostname verification error for that exact, unexpired saved leaf certificate. The current VpnM account mapper does not explicitly populate `ServerCert`, and the Android test CFGs do not intentionally exercise this exception. Do not expose or describe this behavior as a supported pinning feature without a separate explicit product policy and dedicated tests. A future test must verify both the intended exact-certificate acceptance and rejection of a different certificate.
 
-### Android default trust-store question remains open
+### Android default trust-store integration: confirmed source behavior and VpnM gap
 
-The upstream code only calls `SSL_CTX_set_default_verify_paths()` when `AddDefaultCA` is true. The current Kotlin account mapper explicitly maps `CheckServerCert`, but does not explicitly map `AddDefaultCA`; the native CFG default therefore determines whether system/default OpenSSL trust paths are enabled for a newly built account.
+The pinned official Android JNI implementation at `SoftEtherVPN-Android/app/src/main/cpp/se_jni.c` explicitly writes `AddDefaultCA=false` in `nativeCfgDefault()` (alongside `CheckServerCert=false`). VpnM's account mapper changes `CheckServerCert` but intentionally leaves `AddDefaultCA` untouched. Therefore a newly built VpnM account has `AddDefaultCA=false`.
 
-Do not assume that OpenSSL's default verify paths on Android automatically contain the Android OS user/system CA set. Before claiming that standard validation trusts the normal Android public CA ecosystem, add a runtime test using a publicly trusted endpoint and inspect the effective `AddDefaultCA` CFG value and trust-store behavior. The custom-CA test proves only that a CA injected into Cedar can be used; it does not prove Android system-store integration.
+When `CheckServerCert=true`, `Session.c` copies that false value into `SSL_VERIFY_OPTION`. In client mode, `Network.c` calls `SSL_CTX_set_default_verify_paths()` only when this flag is true, so the Android account does not rely on OpenSSL's default file/directory paths.
+
+The official Android client solves this by explicitly harvesting the platform trust manager's effective accepted issuers in `SeNative.kt` using `TrustManagerFactory.getDefaultAlgorithm()`, `init(null as KeyStore?)`, and `X509TrustManager.acceptedIssuers`. It submits each DER certificate through `nativeAddCaCert()`. `Network.c` always adds the Cedar CA list to the OpenSSL store when peer verification is active, independently of `AddDefaultCA`. This is the intended Android trust path: platform trust anchors are inserted into Cedar, not inferred from OpenSSL's default paths.
+
+**Confirmed VpnM gap before this change:** the VpnM isolated runtime exposed `nativeAddCaCert()` and the custom-CA tests used it, but its `SeNative.kt` did not seed the Android platform trust manager's accepted issuers. Thus a public-CA server could fail verification even with `CheckServerCert=true`; the existing private-CA integration test did not cover platform-root seeding.
+
+The VpnM runtime now has `seedPlatformCaAnchors()`, which:
+- obtains the app's effective default `X509TrustManager` accepted issuers;
+- rejects an empty trust set, malformed/oversized DER, or any native CA insertion failure;
+- installs the anchors after Cedar creation and before session creation;
+- returns accepted/total counts for diagnostics.
+
+The real-server and negative-certificate instrumentation probes now call this method before creating a session and assert that `AddDefaultCA=false` remains explicit. The negative untrusted-chain case therefore means “no custom trust anchor”; it still runs with the platform trust anchors installed.
+
+Do **not** claim that user-installed Android CAs are included automatically. The actual accepted issuer set is governed by the app's Android trust configuration and target SDK; the helper intentionally consumes that effective set rather than bypassing platform policy. If VpnM later wants user-added CAs, make that a separately documented, explicit user-trust policy and test it independently.
+
+### CA insertion ownership and session snapshot
+
+The pinned JNI implementation validates DER length (1..65536 bytes), converts it with `BufToX()`, calls `AddCa(cedar, x)`, then frees its temporary `X`. `AddCa()` deduplicates by full-certificate comparison and stores `CloneX(x)`, so Cedar owns an independent copy; the JNI caller may safely free its temporary object.
+
+When a new client session is created with certificate verification enabled, `Session.c` clones Cedar's current `CaList` into that session's `SSL_VERIFY_OPTION`. This means:
+- seed platform roots and add imported/custom roots **before** `nativeConnect()`;
+- adding a CA after a session is already created does not update that session's cloned trust list;
+- Cedar owns its stored copy until deletion or runtime teardown;
+- duplicate calls do not add duplicate certificate objects, although the JNI wrapper's return value indicates successful parsing/insertion path, not whether the list size increased.
+
+The implementation does not set `AddDefaultCA=true` as a workaround. Android system trust is passed through Cedar's explicit CA list, which is independently consumed by the upstream TLS verification path.
 
 ### Negative TLS test acceptance quality
 
