@@ -1799,7 +1799,7 @@ static int softether_try_nat_t_connect(softether_connection_t* conn,
     // Forward the original hostname as target_hostname so the relay can route
     // hostname-with-hint servers (Network.c:5475-5482).
     if (nat_t_connect_ex_protected(ip4.s_addr, NAT_T_SVC_NAME, NULL, host,
-                                  (uint32_t)conn->timeout_ms, &nr, NULL,
+                                  (uint32_t)conn->timeout_ms, &nr, &conn->abort_connect,
                                   conn->protect_socket_fn, conn->protect_socket_ctx) != 0) {
         LOGE("NAT-T rendezvous failed: error=%d", nr.error_code);
         return ERR_TCP_CONNECT;
