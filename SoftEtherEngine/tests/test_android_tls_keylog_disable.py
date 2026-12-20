@@ -12,9 +12,9 @@ SOURCE = r"""
 // Log SSL keys
 void keylog_cb_func(const SSL* ssl, const char* line)
 {
-	Debug("SSL_KEYLOG_BEGIN\\n");
+	Debug("SSL_KEYLOG_BEGIN\n");
 	Debug(line);
-	Debug("\\nSSL_KEYLOG_END\\n");
+	Debug("\nSSL_KEYLOG_END\n");
 }
 
 // Create the SSL_CTX
