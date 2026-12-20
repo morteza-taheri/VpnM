@@ -911,3 +911,17 @@ Remediation:
 Validation:
 - CI for this latest code/report state is pending or queued; no passing result is claimed yet.
 - A deterministic native regression test for cancellation latency and physical-device validation remain outstanding. AM-015 remains **OPEN / NOT ACCEPTED**.
+
+
+### Sequential NAT-T cancellation propagation (2026-12-20)
+
+The sequential TCP-first fallback path called `nat_t_connect_ex_protected(..., cancel_flag=NULL, ...)`, unlike the parallel-race path which supplied its shared cancellation flag. The connection handle already has a terminal `abort_connect` flag, and `softether_force_close_socket()` publishes it atomically. As a result, user cancellation during the NAT-T rendezvous polling loop was not observed by the sequential fallback.
+
+Remediation:
+- The sequential fallback now passes `&conn->abort_connect` to NAT-T, matching the existing cancellation contract used by the primary TCP connect and parallel transport workers.
+- This makes cancellation observable during the NAT-T request/poll loop (which checks the flag at up to 50-ms intervals). It does **not** interrupt a blocking `getaddrinfo()`; DNS cancellation remains a separate open issue.
+- Commit: `f43a859fc20926b51038178500b1b0a29b12a2c3`.
+
+Validation:
+- The CI run for the immediately preceding head `4eb5b2e` is not evidence for this change. A fresh run for the new head/report is required.
+- No device validation is claimed. AM-015 remains **OPEN / NOT ACCEPTED**.
