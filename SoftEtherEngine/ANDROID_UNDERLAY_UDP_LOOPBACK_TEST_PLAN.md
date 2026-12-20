@@ -33,9 +33,10 @@ Pinned upstream source inspection of `src/Mayaqua/Network.c` establishes this ex
 The previously identified mismatch between Mayaqua's route-derived local IP and the explicitly selected Android Network is a real ordering mismatch, but the upstream fallback changes its likely impact:
 
 - If the route-derived local IP is not bindable after `Network.bindSocket()`, the first descriptor is closed by `NewUDP4()` and the constructor retries with wildcard bind.
-- The wildcard retry is protected/bound to the selected Android Network again, so it should not silently migrate to the process-default network merely because the explicit local bind failed.
-- The practical risks are an unnecessary failed socket attempt, a second protect/bind callback, extra latency, and an untested fallback path—not yet a proven wrong-underlay leak.
-- If the callback fails because the selected network changed, the fallback call is a new socket and callback attempt. It may succeed only if the new callback snapshot is valid; otherwise it returns NULL. The old fd must remain closed.
+- Importantly, `NewUDP4ForSpecificIp()` retries after **any** NULL result from the first `NewUDP4()`, not only a bind failure. A socket-creation failure or a rejected protect callback also enters the wildcard retry.
+- The wildcard retry is a new fd and is protected/bound to the selected Android Network again. It should not silently migrate to the process-default network merely because the explicit local bind failed.
+- If the callback rejects because the selected network changed after protect/bind, the first fd is closed; the wildcard retry takes a fresh callback snapshot and may succeed on the newly selected network. This is a new socket, not reuse of the stale descriptor.
+- The practical risks are an unnecessary failed socket attempt, a second protect/bind callback, extra latency, and a first callback failure being masked by a successful second attempt—not yet a proven wrong-underlay leak. Tests must distinguish both callback attempts and record their generations.
 
 Therefore **do not remove `GetBestLocalIpForTarget()` or change the Android UDP bind policy yet**. First measure the explicit-bind/fallback sequence on a device with Wi-Fi and cellular both available.
 
@@ -51,7 +52,8 @@ Run with both Wi-Fi and cellular validated and available at the same time. Recor
 | UDP-UNDERLAY-04 | Cellular | Target whose system-default route prefers Wi-Fi | Explicit route-derived local bind may fail; wildcard retry must remain bound to cellular. |
 | UDP-UNDERLAY-05 | Either | Force explicit local bind failure in a test seam | First fd closes exactly once; second fd is distinct, protected, bound, and wildcard-bound. |
 | UDP-UNDERLAY-06 | Either | Change selected underlay between first failure and fallback | First fd remains closed; second callback uses a fresh generation; no stale fd is reused. |
-| UDP-UNDERLAY-07 | Either | Callback rejects first socket | First fd closes; verify whether the upstream constructor attempts fallback and that the second callback also fails closed when appropriate. |
+| UDP-UNDERLAY-07 | Either | Callback rejects first socket | First fd closes; verify fallback is attempted with a new fd, record both callback results/generations, and ensure the second callback also fails closed when appropriate. |
+| UDP-UNDERLAY-09 | Either | Callback rejects first fd due generation change, then new selection stabilizes | First fd closes; wildcard retry uses a distinct fd and fresh generation; successful retry must not be mistaken for success of the first attempt. |
 | UDP-UNDERLAY-08 | Either | Direct RUDP and NAT-T RUDP | Both client paths reach the expected ephemeral UDP constructor and no server/listener constructor is accidentally treated as a client socket. |
 
 Acceptance criteria:
