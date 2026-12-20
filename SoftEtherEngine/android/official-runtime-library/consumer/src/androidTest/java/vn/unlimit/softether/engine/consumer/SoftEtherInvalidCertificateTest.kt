@@ -177,7 +177,7 @@ class SoftEtherInvalidCertificateTest {
                 } catch (error: IllegalArgumentException) {
                     throw AssertionError("Instrumentation argument 'ca_der_base64' is not valid Base64", error)
                 }
-                assertTrue("Official runtime rejected the trusted CA certificate", SeNative.nativeAddCaCert(caDer) == 1)
+                SeNative.addValidatedCaAnchor(caDer)
                 Log.i(TAG, "HOSTNAME_PROBE_CA_INSTALLED bytes=${caDer.size}")
             }
             Log.i(TAG, "INVALID_CERT_PROBE_BEGIN install_trust_anchor=$installTrustAnchor endpoint=$hostname:$port")
