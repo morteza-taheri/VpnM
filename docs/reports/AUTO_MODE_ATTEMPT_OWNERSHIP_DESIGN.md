@@ -222,3 +222,15 @@ The service-side compare-before-teardown token check remains authoritative. If s
 For commit `25db76f8466f6aacc33aff9f67934165ca0df32c`, Android CI run [50665385915](https://github.com/morteza-taheri/VpnM/actions/runs/50665385915) completed successfully. The `build-pro` job passed the Unit tests, Routing/SoftEther/SSTP unit tests, app and SoftEther instrumentation-test compilation, and APK build/upload steps. This resolves the prior Foojay plugin-resolution failure for this run.
 
 This is build/test evidence only. It does not execute the physical A/B race scenarios, prove service-acceptance correlation, or validate the attempt-scoped runtime cleanup. AM-015 remains OPEN; Auto Mode remains NOT ACCEPTED.
+
+## Provisional owner publication fix (2026-12-20 follow-up)
+
+Commit `8b73f7d7b3e202242f06a592d774f8fe0b9f732c` changes the SoftEther and SSTP launch paths in `AndroidConnectionAdapter`:
+
+- Both paths now build the start Intent with a fresh owner token, submit the start command, and only then publish that token into the adapter's current-owner field.
+- If the Android service-start dispatch throws, the catch path clears the field only when it still equals that exact provisional token, then rethrows the original failure.
+- This prevents a thrown dispatch from leaving a phantom adapter owner token that could later be captured by disconnect logic.
+
+**Guarantee boundary:** a normal return from `startForegroundService` / `startService` confirms only that Android accepted the start request. It does not prove that the VPN service admitted the session or that the engine became active. The token is therefore still only a dispatched/provisional identity at this layer; this patch does not implement service acceptance receipts, per-attempt engine records, or attempt-scoped teardown.
+
+**Verification status:** this is a source-level change only at this checkpoint. No CI result or device-runtime result is claimed for commit `8b73f7d7b3e202242f06a592d774f8fe0b9f732c`. AM-015 remains OPEN and Auto Mode remains NOT ACCEPTED.
