@@ -1329,16 +1329,20 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
             // made the fabricated signal fire repeatedly during exactly the window where
             // native ownership was still held.
             //
-            // NOOP_REENTRANT still completes the waiter (a waiter must not hang) but
-            // asserts nothing about native cleanup, so a consumer can tell it apart from
-            // a confirmed teardown.
+            // A re-entrant stop is NOOP only after the process-wide native lease
+            // has been released. The first stop clears service fields before its
+            // asynchronous destroy job completes, so those fields alone are insufficient.
+            val reentrantOutcome = TeardownCompletion.reentrantOutcome(
+                nativeSlotAdmissible = NativeLifetimeRegistry.process.isAdmissible(),
+            )
+            if (reentrantOutcome == TeardownCompletion.Outcome.NATIVE_UNRESOLVED) {
+                Log.w(TAG, "Re-entrant teardown while native lease is held; reporting unresolved")
+            }
             notifyTeardownComplete(
                 TeardownCompletion.of(
                     attemptId = teardownAttemptId,
                     sessionId = tearingDown,
-                    outcome = TeardownCompletion.reentrantOutcome(
-                        nativeSlotAdmissible = NativeLifetimeRegistry.process.isAdmissible(),
-                    ),
+                    outcome = reentrantOutcome,
                 ),
             )
             return
