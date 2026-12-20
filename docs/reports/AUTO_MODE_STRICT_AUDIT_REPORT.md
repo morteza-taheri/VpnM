@@ -874,3 +874,26 @@ Validation:
 - CI #3129 (`50584660202`) was observed in progress for the older head `89265a330c57efb54a99028c60d3c4d627057e1a`; it does not validate the RUDP follow-up commits.
 - No CI run for `c957b04af5834b1f8dfbeb6a11070c06fa372fd7` was returned by the commit-run lookup at audit time. A fresh full CI result is required for the current head.
 - No physical-device validation is claimed. AM-015 remains **OPEN / NOT ACCEPTED**.
+
+
+### RUDP adopted-socket failure cleanup (2026-12-20)
+
+A caller/ownership review of the NAT-T-to-RUDP handoff found a concrete descriptor leak:
+
+- NAT-T returns a protected UDP descriptor in `nr.udp_fd` on success.
+- The parallel and sequential connection paths pass that descriptor as `rudp_transport_config_t.udp_fd`; on RUDP connect failure they destroy the transport and do not separately close the descriptor, consistent with transfer to the transport.
+- In `rudp_transport_connect()`, the descriptor was assigned to the local `udp_fd`, but if `rt_set_nonblocking(udp_fd)` failed, cleanup closed it only when `cfg->udp_fd < 0`. For an adopted NAT-T descriptor this left the descriptor open; `t->udp_fd` had not yet been assigned, so `rudp_transport_destroy()` could not close it either.
+
+Remediation:
+- The nonblocking-setup failure path now closes the selected UDP descriptor regardless of whether it was created locally or transferred from NAT-T. This is the single-owner cleanup expected by the existing callers.
+- Commit: `64db3b5f484e6fe49878be76ff251cad2380d4e1`.
+
+Remaining NAT-T limitations:
+- `nat_t_resolve_relay()` still calls synchronous `getaddrinfo()` before the rendezvous deadline and cancellation loop. Thus DNS latency is not bounded by `timeout_ms`, and cancellation cannot interrupt an in-progress resolver call.
+- The sequential `softether_try_nat_t_connect()` call currently passes a NULL cancellation flag to `nat_t_connect_ex_protected()`; the parallel-race path passes its shared atomic cancellation flag. The sequential path therefore relies on socket interruption after a descriptor exists and cannot observe the same explicit cancellation signal during DNS.
+- Primary-to-ALT DNS fallback is sequential and can incur two resolver waits. No unsafe asynchronous resolver/thread-lifetime workaround was introduced in this pass.
+
+Validation:
+- Android CI run `#3132` (`50585876773`) was in progress for the prior report head `e42841168770b576486b55a7e87ea371807dbcbc`; it does not validate commit `64db3b5`.
+- A fresh complete CI result is required for this code change and the subsequent report commit.
+- No physical-device validation is claimed. AM-015 remains **OPEN / NOT ACCEPTED**.
