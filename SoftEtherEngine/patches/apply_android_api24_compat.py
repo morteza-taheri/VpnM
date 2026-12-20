@@ -230,7 +230,7 @@ static UINT AndroidWideToUtf8(char *dst, UINT size, wchar_t *src)
 	return o;
 }
 """
-android_decoder_block = "#ifdef\\t__ANDROID__\\n" + android_decoder + "\\n#endif\\t// __ANDROID__"
+android_decoder_block = "#ifdef\t__ANDROID__\n" + android_decoder + "\n#endif\t// __ANDROID__"
 replace_once(
     c,
     android_decoder_original,
@@ -240,7 +240,7 @@ replace_once(
 replace_once(
     c,
     android_decoder_block,
-    android_decoder_block + "\\n" + android_encoder + "\\n",
+    android_decoder_block + "\n" + android_encoder + "\n",
     "Android UTF-8 encoder insertion point",
 )
 
