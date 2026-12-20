@@ -80,6 +80,29 @@ class NativePrepareOrderContractTest(unittest.TestCase):
         self.assertIn("user-added CAs are not implicitly trusted", policy)
         self.assertIn("targets Android API 36", policy)
 
+    def test_ca_native_insertion_is_private_and_custom_anchors_are_validated(self):
+        source = read("official-runtime-library/official-runtime/src/main/java/org/softether/android/SeNative.kt")
+        self.assertIn("private external fun nativeAddCaCert(der: ByteArray): Int", source)
+        validator = source[source.index("fun addValidatedCaAnchor("):source.index("fun seedPlatformCaAnchors()")]
+        for marker in (
+            "CertificateFactory.getInstance(\"X.509\")",
+            "input.available() == 0",
+            "canonicalDer.contentEquals(der)",
+            "certificate.basicConstraints >= 0",
+            "certificate.keyUsage",
+            "requireCurrentValidity = true",
+            "nativeAddCaCert(canonicalDer) == 1",
+            "canonicalDer.fill(0)",
+        ):
+            self.assertIn(marker, validator)
+        service = read("kotlin/OfficialSoftEtherTestVpnService.kt")
+        self.assertIn("SeNative.addValidatedCaAnchor(caDer)", service)
+        self.assertNotIn("SeNative.nativeAddCaCert(", service)
+        for test_name in ("SoftEtherRealServerIntegrationTest.kt", "SoftEtherInvalidCertificateTest.kt"):
+            test = (CONSUMER / "src/androidTest/java/vn/unlimit/softether/engine/consumer" / test_name).read_text(encoding="utf-8")
+            self.assertIn("SeNative.addValidatedCaAnchor(caDer)", test)
+            self.assertNotIn("SeNative.nativeAddCaCert(", test)
+
     def test_se_native_has_controlled_idempotent_load_and_hamcore_verification(self):
         source = read("official-runtime-library/official-runtime/src/main/java/org/softether/android/SeNative.kt")
         load = source[source.index("fun loadNativeLibrary()"):source.index("fun isNativeLibraryLoaded()")]
