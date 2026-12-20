@@ -203,7 +203,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
                                 "Custom CA certificate must be between 1 byte and $MAX_CA_CERT_BYTES bytes"
                             }
                             try {
-                                check(org.softether.android.SeNative.nativeAddCaCert(caDer) == 1) {
+                                check(org.softether.android.SeNative.addValidatedCaAnchor(caDer) == 1) {
                                     "Official Cedar runtime rejected the selected CA certificate"
                                 }
                             } finally {
