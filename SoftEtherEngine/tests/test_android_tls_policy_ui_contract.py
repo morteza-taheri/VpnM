@@ -36,6 +36,7 @@ class TlsPolicyUiContractTest(unittest.TestCase):
         self.assertIn("fun addValidatedCaAnchor(", self.native)
         self.assertIn("Trust an additional CA certificate?", self.activity)
         self.assertIn("This is not a pin to one server certificate", self.activity)
+        self.assertIn("Choose Trust selected CA for the next session", self.activity)
         self.assertIn("multiple certificates from that CA", self.activity)
         self.assertIn("nativeAddCaCert(canonicalDer) == 1", self.native)
         self.assertIn("caDer.fill(0)", self.service)
