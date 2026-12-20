@@ -854,3 +854,23 @@ Validation status:
 - CI #3127 (`50584533461`) for `0d41f56` was cancelled while subsequent commits were pushed. It is not validation evidence for the atomic-read changes.
 - A fresh complete CI run is still required for the latest head `67d4d618831267d2fe903248ac6ef3fbeb66bba6`.
 - No physical-device validation is claimed. AM-015 remains **OPEN / NOT ACCEPTED**.
+
+
+### RUDP worker lifecycle follow-up (2026-12-20)
+
+The RUDP transport worker review found two additional cross-thread publication issues:
+
+- `halt` was written by the connect/disconnect/destroy caller while the worker read it in its loop and error path using ordinary accesses. All accesses now use atomic release stores / acquire loads.
+- `result_ready` was published while holding the mutex, but the worker also polled it outside the mutex. Its publication and every read now use release/acquire atomic operations; `result_ok` remains protected by the mutex.
+- The invalid-argument path in `rudp_transport_connect` dereferenced `t` when `t == NULL`; it now guards the error-code assignment.
+
+Commits:
+- `a989c2a69f1053ac84466fb1fe85b405b70db360` — atomic RUDP worker stop and result flags, plus NULL-argument guard.
+- `c957b04af5834b1f8dfbeb6a11070c06fa372fd7` — make the remaining result-publication guard atomic.
+
+Additional NAT-T lifecycle limitation found (not yet changed): relay resolution uses synchronous `getaddrinfo()` before the cancellable request/poll loop. Therefore the caller's cancellation flag and the configured connect timeout do not bound time spent inside system DNS resolution. The loop checks cancellation once it begins, and the UDP socket cleanup paths close the descriptor on ordinary failure; however DNS cancellation/timeout remains an open audit item. A follow-up should use a bounded/cancellable resolver strategy or explicitly separate DNS timing from the rendezvous timeout, with tests for cancellation during resolution and primary-to-ALT fallback.
+
+Validation:
+- CI #3129 (`50584660202`) was observed in progress for the older head `89265a330c57efb54a99028c60d3c4d627057e1a`; it does not validate the RUDP follow-up commits.
+- No CI run for `c957b04af5834b1f8dfbeb6a11070c06fa372fd7` was returned by the commit-run lookup at audit time. A fresh full CI result is required for the current head.
+- No physical-device validation is claimed. AM-015 remains **OPEN / NOT ACCEPTED**.
