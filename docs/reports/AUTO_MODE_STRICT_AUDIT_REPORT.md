@@ -1039,11 +1039,11 @@ Native counter evidence was extracted from the seven stage-specific logcat files
 
 | Test | Requested / native completed | setup failures | crashes | suspicious / EBADF | thread completion |
 |---|---:|---:|---:|---:|---|
-| A3 `test14A3NatTForceCloseVsDestroy` | 10 / 10 | 0 | 0 | suspicious=0 | both worker functions reported done; pthread_join called |
-| A3 `test17A3Stage100` | 100 / 100 | 0 | 0 | suspicious=0 | both worker functions reported done; pthread_join called |
-| A3 `test18A3Stage1000` | 1,000 / 1,000 | 0 | 0 | suspicious=0 | both worker functions reported done; pthread_join called |
-| A3 `test19A3Stage10000` | 10,000 / 10,000 | 0 | 0 | suspicious=0 | both worker functions reported done; pthread_join called |
-| A3 `test20A3Stage100000` | 100,000 / 100,000 | 0 | 0 | suspicious=0 | both worker functions reported done; pthread_join called |
+| A3 `test14A3NatTForceCloseVsDestroy` | 10 / 10 | 0 | 0 | suspicious=0 | pthread_join called twice; return values are not checked |
+| A3 `test17A3Stage100` | 100 / 100 | 0 | 0 | suspicious=0 | pthread_join called twice; return values are not checked |
+| A3 `test18A3Stage1000` | 1,000 / 1,000 | 0 | 0 | suspicious=0 | pthread_join called twice; return values are not checked |
+| A3 `test19A3Stage10000` | 10,000 / 10,000 | 0 | 0 | suspicious=0 | pthread_join called twice; return values are not checked |
+| A3 `test20A3Stage100000` | 100,000 / 100,000 | 0 | 0 | suspicious=0 | pthread_join called twice; return values are not checked |
 | A6 `test15A6NatTStress` | 10,000 / 10,000 | 0 | 0 | ebadf_count=0 | joined=10,000 |
 | A6 `test21A6Stage100000` | 100,000 / 100,000 | 0 | 0 | ebadf_count=0 | joined=100,000 |
 
@@ -1052,7 +1052,7 @@ All seven instrumentation invocations reported `OK (1 test)` and `INSTRUMENTATIO
 Interpretation and scope limitation:
 - A3/A6 provide physical-device stress evidence for the concurrent `softether_force_close_socket()` versus `softether_disconnect()` / NAT-T transport-claim path, using an allocated RUDP transport and socket-pair descriptors.
 - Despite the legacy A3 method name containing “VsDestroy”, the test joins the force-close and disconnect threads before calling `softether_destroy()` in cleanup. It therefore does **not** test arbitrary concurrent access to the connection object while its final `softether_destroy()` is freeing that object. The documented caller contract remains: force-close users must have returned before final connection destruction.
-- A3's `all_threads_joined=yes` summary string is derived from its `crashes == 0` flag rather than an independently accumulated join count. The test does call `pthread_join()` for both created threads in every successful setup iteration, and the thread-done flags are set by the worker functions; unlike A6, A3 does not separately fail on a false done flag. A6 explicitly checks the done flags and reports its joined count.
+- A3's `all_threads_joined=yes` summary string is derived from its `crashes == 0` flag rather than an independently accumulated join count. The test invokes `pthread_join()` for both created threads in every successful setup iteration, but ignores the `pthread_join()` return values. It captures the worker-done flags in a local evidence struct but does not use them to determine the test verdict or log them independently. A6 explicitly checks the done flags and reports its joined count.
 - These hermetic socket-pair stress tests do not establish successful connection to a public VPNGate server, nor do they validate the separate same-protocol session-owner-token race tracked by AM-015.
 
 Validation conclusion:
