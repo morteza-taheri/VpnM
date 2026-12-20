@@ -59,10 +59,12 @@ The upstream scheduler maintains:
 The code updates Cedar's aggregate current TCP queue size from deltas, but the inspected send/receive drop sites do not increment a per-session drop counter or preserve a drop reason.
 
 Observed drop sites:
-1. Session packet ingestion discards a packet when `CurrentSendQueueSize > MAX_BUFFERING_PACKET_SIZE` or `block_all_packets` is set.
+1. Session packet ingestion discards a packet when `CurrentSendQueueSize > MAX_BUFFERING_PACKET_SIZE`. The local `block_all_packets` variable is initialized false and has no assignment elsewhere in the inspected `SessionMain()`; it does not currently add a second active drop condition in this function.
 2. Session packet ingestion discards a newly built block when the selected `SendBlocks` / `SendBlocks2` queue has `num_item > MAX_STORED_QUEUE_NUM`. The strict `>` comparison means the queue may reach one item beyond the nominal limit before a subsequent insertion is rejected.
 3. `InsertReceivedBlockToQueue()` frees an incoming block when `ReceivedBlocks->num_item >= MAX_STORED_QUEUE_NUM`. For TCP it increments `TotalRecvSize` / `TotalRecvSizeReal` before this capacity check, so traffic totals are not equivalent to successfully delivered packet totals.
 4. `ConnectionSend()` drains and frees every pending block in the selected queue when the chosen socket's `SendFifo->size` is already at or above its per-socket quota. This is a batch drop, not merely rejection of one new block.
+5. In `ConnectionReceive()`, before inserting received blocks, the code checks the Cedar-wide `CedarGetQueueBudgetBalance()`. When the budget is zero, the block is freed without reaching `InsertReceivedBlockToQueue()`. This applies to multiple receive paths, including TCP-decoded blocks, UDP-acceleration receive blocks, and R-UDP bulk blocks. It is a distinct global-budget drop reason and must be counted separately from the per-connection queue-cap drop.
+6. TCP socket reads are limited by `CedarGetFifoBudgetBalance()`; when no FIFO budget remains, the receive path sets `SOCK_LATER` rather than reading more bytes. This is backpressure/read throttling, not an immediate packet drop. The receive FIFO budget and received-block queue budget are separate accounting layers.
 
 These are materially different failure modes and should not be collapsed into a single generic “packet loss” counter.
 
@@ -82,6 +84,7 @@ The same ordering means the quota is also evaluated before the R-UDP bulk branch
 - `LateCount` is a coarse local send-backpressure signal, not RTT, congestion-window, loss rate, or end-to-end latency.
 - A socket selected for a queue batch can have a large FIFO already; the quota check then discards the entire selected queue for that scheduling pass. The current algorithm does not first select a different socket based on available FIFO headroom.
 - Because the quota check precedes the UDP acceleration and R-UDP bulk branches, TCP FIFO occupancy may gate non-TCP egress. This is a high-priority instrumentation target, not yet a justified behavior change.
+- A zero Cedar-wide receive queue budget can drop packets before the per-connection receive queue is reached. Conversely, zero FIFO budget pauses TCP reads. Diagnostics must distinguish both global resource controls.
 - Under saturation, increasing queue limits could increase memory and latency without fixing the bottleneck. Do not tune limits before measuring queue occupancy, age, drop reason, and per-socket send progress.
 - TCP stream reliability does not prevent these application-level queue drops: once SoftEther discards a block before writing it to a socket, TCP cannot retransmit that block.
 
@@ -91,15 +94,18 @@ Before changing scheduling or backpressure, add bounded, low-overhead counters a
 
 | Metric | Capture point | Required dimensions |
 |---|---|---|
-| Send-ingress drop packets/bytes | Session packet ingestion, buffer cap / block-all branch | reason, priority queue, transport |
+| Send-ingress drop packets/bytes | Session packet ingestion, buffer cap branch | reason, priority queue, transport |
 | Send-queue-full drop packets/bytes | queue item limit branch | `SendBlocks` vs `SendBlocks2`, transport |
 | SendFifo quota batch drops | `ConnectionSend()` quota branch | selected socket ID/direction, queued blocks/bytes, quota, actual egress mode (TCP / UDP acceleration / R-UDP bulk) |
-| Receive-queue drop packets/bytes | `InsertReceivedBlockToQueue()` | TCP/UDP path, queue occupancy at drop |
+| Receive global-budget drops | `ConnectionReceive()`, zero queue-budget branches | receive path, bytes, global budget snapshot |
+| Receive-queue cap drops | `InsertReceivedBlockToQueue()` | TCP/UDP path, queue occupancy at drop |
+| FIFO read throttling | `CedarGetFifoBudgetBalance()` branch | socket ID/direction, FIFO bytes, available budget |
 | Per-socket backpressure | `SOCK_LATER` / FIFO drain | socket ID, direction, LateCount, FIFO bytes |
 | Connection state | admission, connect success/failure, removal | requested max, negotiated max, in-progress, established, direction |
 
 Implementation constraints:
-- Prefer per-session counters updated by the thread that owns each decision; avoid a global lock on packet hot paths.
+- Prefer per-session counters updated by the SessionMain/ConnectionReceive/ConnectionSend owner where possible; confirm thread ownership for each call path before adding non-atomic fields.
+- Cedar-wide budget drops are observed in session receive paths but the budget itself is shared across sessions; do not mutate global Cedar accounting merely to add per-session diagnostics.
 - Use saturating or wide counters and snapshot/reset semantics that cannot race with teardown.
 - Do not log per packet. Emit periodic or on-demand snapshots only.
 - Keep diagnostics behind a compile-time flag or a no-op Release implementation; verify Release binary behavior and cost.
