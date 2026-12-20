@@ -46,7 +46,7 @@ Confirm package installation and ABI:
 
 Start capture before launch:
 - adb logcat -c
-- adb logcat -v threadtime -s VpnMSoftEtherTestVpn:I VpnMSoftEtherPOC:I '*:S'
+- adb logcat -v threadtime -s VpnMSoftEtherTestVpn:I VpnMSoftEtherPOC:I '*:S'\n\nRetain `SERVICE_TUN_CLOSE_BEGIN` and `SERVICE_TUN_CLOSE_RETURN` lines; their monotonic timestamps are emitted by the service.
 
 Launch:
 - adb shell am start -n vn.unlimit.softether.engine.consumer.api29/vn.unlimit.softether.engine.consumer.MainActivity
@@ -80,7 +80,7 @@ If the build is debuggable and Android permits inspection, inspect /proc/<pid>/f
 
 **Pass:** stop completes, VPN route is removed, no FAILED_RETAINED appears, and any accessible FD observation is consistent with close-after-native-join.
 
-**Limitation:** current service logs do not timestamp immediately before and after PFD close. If /proc inspection is unavailable, exact runtime close timing remains unmeasured; source ordering alone is not runtime proof.
+**Close-boundary instrumentation (added in the current branch):** the service now emits `SERVICE_TUN_CLOSE_BEGIN` immediately before `TunOwnershipCoordinator.releaseIfOwnedOrAbsent()` and `SERVICE_TUN_CLOSE_RETURN` immediately after it returns. Each line includes the session ID, descriptor number, monotonic `elapsedRealtimeNanos`, release result, and whether release was initiated by owner teardown or the service fallback. Capture both markers for the same session. The interval is the coordinator's close operation, not a kernel-level proof that every duplicated descriptor has vanished; combine it with the native teardown result and, when permitted, `/proc/<pid>/fd/<fd>` observations. These logs improve timing evidence but do not replace device execution.
 
 ## 7. Repeated lifecycle and stop-during-connect (TUN-03 / TUN-04)
 
@@ -116,7 +116,7 @@ Do not infer Android packet atomicity from desktop /dev/net/tun, the fake host a
 | Server identity (no password) | |
 | TLS trust mode | |
 | TUN-01 attach and browser traffic | |
-| TUN-02 disconnect / FD observation | |
+| TUN-02 disconnect / FD observation / close-boundary markers | |
 | TUN-03 10 lifecycle cycles | |
 | TUN-04 5 stop-during-connect cycles | |
 | TUN-05 underlay handover | |
