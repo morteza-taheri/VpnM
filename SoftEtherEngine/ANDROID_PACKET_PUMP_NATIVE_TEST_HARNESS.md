@@ -91,7 +91,7 @@ The pinned Android path and VpnM patch now use one explicit ownership protocol:
 
 1. VLanAndroidNew initializes TunFd = -1 before the pump thread is started. This is a pre-publication initialization, not a concurrent access.
 2. JNI validates the incoming descriptor with fcntl(F_GETFD), then takes the process-global g_lock and checks that the supplied adapter is still g_v.
-3. VLanAndroidSetTunFd refuses a negative or already-published descriptor. It checks both F_GETFL and F_SETFL, requires non-blocking mode, drains stale packets with a bounded 512-packet loop, retries EINTR up to 16 consecutive times, and fails closed on other read outcomes.
+3. VLanAndroidSetTunFd refuses a negative or already-published descriptor. It checks both F_GETFL and F_SETFL, requires non-blocking mode, drains stale packets up to a 512-packet budget, then performs one additional read to prove quiescence; if a 513th packet is still queued, it fails closed without publishing the FD. It retries EINTR up to 16 consecutive times and fails closed on other read outcomes.
 4. Only after preparation does the setter publish with __atomic_store_n(..., __ATOMIC_RELEASE).
 5. The packet-pump worker takes one __atomic_load_n(..., __ATOMIC_ACQUIRE) snapshot per outer pass and uses that local tun_fd for poll/read/write. No concurrent plain TunFd reads remain in the pump.
 6. nativeDisconnect takes the same g_lock, removes g_v admission, stops the Session, and frees the Android VLAN. VLanAndroidFree joins the pump and IPv6 workers before returning.
@@ -99,7 +99,7 @@ The pinned Android path and VpnM patch now use one explicit ownership protocol:
 
 The important safety property is the combination, not the atomic integer alone: g_lock serializes attach against disconnect; the worker uses a stable snapshot; teardown joins the worker; and the Java owner closes only after the join. The setter is intentionally one-shot for each VLAN_ANDROID instance: a second live descriptor is rejected rather than replacing an FD that a worker might still be using. A reconnect creates a new native adapter while the Android VpnService may retain its descriptor.
 
-**Evidence boundary:** source-contract tests verify the lock/atomic/ordering anchors, and CI compiles this patched code. This does not yet replace a physical test that deliberately delays a write while disconnect occurs and verifies that the Android-owned descriptor remains open until all native workers have joined. ThreadSanitizer has not yet been run against the full JNI/FD ownership path.
+**Drain-budget hardening (2026-12-20):** the previous implementation could publish after dropping exactly 512 packets without proving the queue was empty. The setter now probes once beyond the 512-packet drop budget; a further packet causes attach failure instead of silently publishing a descriptor with an unknown stale backlog. The source-contract test asserts this guard occurs before the release-store. The new CI run for commit 0317a125 is pending; do not count this latest change as accepted until its tests and Android build pass.\n\n**Evidence boundary:** source-contract tests verify the lock/atomic/ordering anchors, and CI compiles this patched code. This does not yet replace a physical test that deliberately delays a write while disconnect occurs and verifies that the Android-owned descriptor remains open until all native workers have joined. ThreadSanitizer has not yet been run against the full JNI/FD ownership path.
 
 ## 5. TUN write semantics must be measured independently
 
