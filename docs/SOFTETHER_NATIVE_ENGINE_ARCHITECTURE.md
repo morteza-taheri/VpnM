@@ -1118,3 +1118,97 @@ Pinned-source references:
 - [VLanAndroid.c — IPv4 cached lease and IPv6 cache setup](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/VLanAndroid.c)
 
 **Evidence boundary:** these are code-path findings for the pinned upstream source. They do not prove the current VpnM TUN Builder MTU, real-world packet loss under load, DHCP/RA timing against a particular VPN Gate server, or Android network-handover behavior. Those require separate source checks and physical-device tests.
+
+
+### 25.20 Underlay network changes: what the pinned Cedar code does and does not guarantee
+
+This section is based on the pinned upstream revision `5be682bda753b65a24b9ee87edf336a105a9a87a`, principally `Cedar/Session.c`, `Cedar/Connection.c`, `Cedar/UdpAccel.c`, and `Mayaqua/Network.c`. It deliberately distinguishes source-proven recovery from Android network handover, which is not established by these code paths.
+
+**A. The session retry loop is a session-level redial, not transparent migration of an existing TCP flow**
+
+The client session main loop clears the cached server/local IP values and protocol detail fields before a new connection attempt, invokes the normal session connection path, and waits according to the configured retry interval after failure/disconnection. The retry interval can grow with retry count (with a cap in the relevant cascade-client path). A fresh `ClientConnect()` creates a new connection and re-enters the TCP/TLS/protocol negotiation path.
+
+Implications:
+- a failed underlay TCP connection is not magically moved to a new Android Network while retaining the same TCP 4-tuple;
+- recovery can happen by creating a new connection/session attempt through the normal dial path;
+- DNS/server address resolution and socket protection must work again for that new attempt;
+- this is session reconnection, not packet-preserving seamless handover.
+
+**B. Additional TCP channels are redundancy/parallelism inside the current session, not a network migration API**
+
+For TCP sessions, Cedar periodically considers additional channels while the current channel count is below `MaxConnection`. An additional connection is established through its own TCP connect and TLS/session acceptance sequence. A failed individual TCP worker can remove only that channel, and the session may create a replacement channel later. The SessionMain timeout logic can nevertheless terminate the whole session if the required connection state cannot be restored within its configured windows, or if all channels are gone in cases covered by the timeout conditions.
+
+This is valuable resilience against a single channel failure, but it does not prove that the replacement channel will use a different Android Network. The socket creation path must be explicitly bound/protected by the Android integration if a particular Network is required.
+
+**C. UDP acceleration has candidate-endpoint probing, but not proof of socket rebind after a route change**
+
+The UDP accelerator keeps multiple candidate peer address/port combinations (the negotiated endpoint, reported endpoint, and NAT-T-observed endpoint when distinct). When the peer stops responding, keepalive logic can send probes to alternative candidates. NAT-T-observed public mapping changes also trigger a TCP keepalive path and additional UDP liveness work.
+
+However:
+- all these probes use the existing UDP socket object;
+- the source reviewed here does not show that Cedar closes and recreates the UDP socket on Android `onAvailable()`, `onLost()`, or a Wi-Fi/mobile transition;
+- it does not show a call that rebinds that socket to a new Android `Network`;
+- an underlay address or NAT mapping change is not the same thing as a change of Android Network binding.
+
+Therefore alternative endpoint probing may recover from some peer/NAT endpoint changes while the original UDP socket remains viable, but it must not be described as guaranteed Wi-Fi-to-cellular UDP migration.
+
+**D. UDP socket send errors can escalate to session failure**
+
+In the reviewed path, if `SendTo()` fails and the socket's `IgnoreSendErr` flag is false, `UdpAccelSend()` sets `FatalError`. SessionMain observes this fatal UDP accelerator error and marks the packet adapter/session failed. This is materially different from a guaranteed transparent UDP socket recreation. The data send path may use TCP while UDP is not currently send-ready, but a fatal UDP socket error can still cause the session to fail rather than merely leaving acceleration disabled.
+
+This nuance should be reflected in diagnostics:
+- `UDP acceleration negotiated`;
+- `UDP socket alive / send errors`;
+- `UDP currently send-ready`;
+- `TCP data path currently available`;
+- `session fatal / reconnecting`.
+
+Do not collapse these into one Boolean called “UDP connected”.
+
+**E. What Android must provide outside Cedar**
+
+The pinned native source does not itself implement Android `ConnectivityManager.NetworkCallback` policy. The Android service/controller layer must own underlay network lifecycle and make an explicit decision when the active network changes:
+1. identify the active Android Network and its capabilities;
+2. ensure new protected TCP and UDP sockets are routed through the intended underlay;
+3. decide whether the existing sockets are still usable or should be retired;
+4. if a socket is retired, coordinate a native reconnect/reinitialization rather than attempting concurrent unsynchronized use;
+5. preserve the TUN descriptor only if the selected reconnect strategy requires it, and respect the stale-queue behavior documented in section 25.19;
+6. report whether the session recovered on the same underlay or was redialled on a different underlay.
+
+The existing Android socket-protector patch is necessary to avoid routing the VPN transport sockets back into the VPN TUN, but `VpnService.protect()` alone does not select a particular Wi-Fi or cellular Network. If explicit per-Network routing is required, it needs Android Network-aware socket binding at the service/socket integration boundary, with a clear policy for the VPN's own transport sockets. Do not bind VPN transport sockets to the VPN's own TUN Network, which would create a routing loop.
+
+**F. Recommended handover state machine and test matrix**
+
+Suggested states:
+- `UNDERLAY_STABLE`
+- `UNDERLAY_CHANGED`
+- `TCP_CHANNELS_DEGRADED`
+- `UDP_ACCEL_DEGRADED`
+- `REDIAL_REQUIRED`
+- `SESSION_REAUTHENTICATING`
+- `L3_RECONFIGURING`
+- `RECOVERED_SAME_UNDERLAY`
+- `RECOVERED_NEW_UNDERLAY`
+- `RECOVERY_FAILED`
+
+Suggested tests on a physical Android device:
+1. Wi-Fi remains active while cellular is enabled (no default-network change): verify no accidental transport rebinding.
+2. Wi-Fi is disabled and cellular becomes default: record whether old TCP channels fail, whether a new TCP dial succeeds, and which Network carries it.
+3. Cellular-to-Wi-Fi transition with a new local/private address.
+4. UDP acceleration active before transition: distinguish UDP readiness loss from TCP session loss.
+5. UDP acceleration unavailable before transition: verify TCP data path recovery independently.
+6. transition during DHCP/IPv6 configuration, before the UI reports fully connected.
+7. repeated transitions and rapid toggling: verify no duplicate TUN pump, stale FD, leaked native session, or overlapping reconnect.
+8. test IPv4 and IPv6 underlay separately where supported.
+
+For each test capture Android active Network identity/capabilities, protected socket creation/bind events, native TCP channel count, UDP readiness/fatal error, session state, DHCP/RA completion, TUN FD lifecycle, and first successful bidirectional packet after recovery.
+
+**Evidence boundary:** the upstream source proves session retry, additional TCP channel attempts, UDP alternative endpoint probing, and fatal UDP error handling. It does not prove Android NetworkCallback integration, socket migration, socket rebinding, or seamless Wi-Fi/mobile handover. Those claims require inspection of VpnM's Android service/controller and a physical device test.
+
+Pinned-source references:
+- [Session.c — session loop and additional-channel retry](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Session.c#L240-L300)
+- [Session.c — TCP channel recovery timeout conditions](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a/src/Cedar/Session.c#L580-L635)
+- [Session.c — additional TCP connection scheduling](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a/src/Cedar/Session.c#L900-L970)
+- [UdpAccel.c — UDP send errors and alternate endpoint probes](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a/src/Cedar/UdpAccel.c#L450-L520)
+- [UdpAccel.c — UDP send readiness](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a/src/Cedar/UdpAccel.c#L520-L580)
+- [Connection.c — per-channel send selection and UDP/TCP data path](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a/src/Cedar/Connection.c#L1020-L1215)
