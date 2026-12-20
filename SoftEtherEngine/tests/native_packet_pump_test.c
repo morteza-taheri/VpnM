@@ -10,8 +10,8 @@ typedef struct Fake {
  int writes, dequeues4, dequeues6, releases;
  int last_fd; size_t last_len; unsigned char last_data[16];
 } Fake;
-static Block *b4(void *p){ Fake*f=p; f->dequeues4++; return f->i4<f->n4?f->q4[f->i4++]:NULL; }
-static Block *b6(void *p){ Fake*f=p; f->dequeues6++; return f->i6<f->n6?f->q6[f->i6++]:NULL; }
+static void *b4(void *p){ Fake*f=p; f->dequeues4++; return f->i4<f->n4?f->q4[f->i4++]:NULL; }
+static void *b6(void *p){ Fake*f=p; f->dequeues6++; return f->i6<f->n6?f->q6[f->i6++]:NULL; }
 static size_t bs(void*p,void*b){(void)p;return ((Block*)b)->size;}
 static const unsigned char *bd(void*p,void*b){(void)p;return ((Block*)b)->data;}
 static void rel(void*p,void*b){Fake*f=p;Block*x=b;x->frees++;f->releases++;}
