@@ -9,7 +9,7 @@ JNI source blob after protector hardening: `85ee0b84a8eba87fb61b7ad8ef1bfe3695fd
 This report records the JNI handle migration. All 27 JNI exports now use the opaque registry token contract; 24 normal entrypoints acquire a NORMAL lease, `nativeForceCloseSocket` acquires an INTERRUPT lease, `nativeDestroy` closes through the registry, and `nativeCreate` registers the object. A static source scan found zero direct casts of the incoming Java handle to `softether_connection_t*`.
 
 ## CI checkpoint
-GitHub Actions run [50655623164](https://github.com/morteza-taheri/VpnM/actions/runs/50655623164), Android CI run 3419, targets the latest N-17 test commit `071294236030b6a7d1b08fcef2109cc7393199a1`. At the last check it was `pending` with no jobs exposed yet. An earlier run 3413 had entered `in_progress`; its initial completed steps included the pre-existing isolated socket-protector lifecycle script, but it does not include the new N-17 instrumentation additions. Android CI is therefore **not yet verified**.
+Android CI run 3419 for N-17 test commit `071294236030b6a7d1b08fcef2109cc7393199a1` was cancelled before jobs became available. Run 3413 remains `in_progress` but targets the earlier pre-N-17 commit `374600fa415bb9b683dd371a7f0f4c0a7c622eb2`; its pre-existing isolated socket-protector lifecycle script passed, but it does not build the new N-17 additions. Latest run [50655693416](https://github.com/morteza-taheri/VpnM/actions/runs/50655693416), Android CI run 3420, targets the current report/test tree and is `pending` with no jobs exposed yet. Android CI is therefore **not yet verified**.
 
 ## JNI entrypoint inventory
 The refreshed `softether_jni.c` contains 27 Java-native entrypoints (28 `JNIEXPORT` declarations including `JNI_OnLoad`) and zero direct casts of the incoming Java handle to `softether_connection_t*`:
@@ -65,7 +65,7 @@ A lease is a single-owner stack object. Do not copy it, store it beyond the JNI 
 ## Validation and remaining work
 1. Static source scan: 27 Java-native entrypoints (plus `JNI_OnLoad`), 24 NORMAL leases, one INTERRUPT lease, registry-backed create/destroy, and zero direct incoming-handle pointer casts — PASS.
 2. Existing registry host tests with ASAN/UBSAN and TSAN previously passed; rerun them against the unchanged registry implementation as part of final validation.
-3. New N-17 native race tests and T-PROTECT-05/08/09 source-shape tests are committed; execution awaits Android CI run 3419.
+3. New N-17 native race tests and T-PROTECT-05/08/09 source-shape tests are committed; execution awaits Android CI run 3420. Run 3419 was cancelled before starting.
 4. Add/execute JNI-level instrumentation for stale token, duplicate destroy, invalid token, and blocked connect versus destroy; N-17 does not replace these registry tests.
 5. Separately define FD snapshot lifetime semantics.
 6. Run Redmi Note 10 device regression after CI. Do not merge to `main` before these gates pass.
