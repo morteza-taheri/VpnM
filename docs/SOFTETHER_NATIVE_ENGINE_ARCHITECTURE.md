@@ -728,3 +728,23 @@ Additional pinned-source files:
 - `src/Cedar/Protocol.c`: server-side port allocation and client-side peer endpoint/key/cookie initialization from the negotiated control exchange.
 
 **Correct mental model:** TCP control negotiation supplies the initial peer UDP endpoint and acceleration parameters; the client binds its own ephemeral UDP port; the NAT-T service (UDP/5004 in this pinned revision) reports the externally observed client mapping; the core uses keepalives and endpoint candidates to establish/maintain a usable peer UDP path. None of these values should be inferred from VPN Gate's `SE_UDP_Port` field.
+
+
+### 25.10 Control-plane negotiation and active-state semantics confirmed in Protocol.c / Connection.c
+
+The pinned source confirms the control-plane sequence more specifically than a generic “UDP negotiation” description:
+
+- After the server accepts the SoftEther control session, it creates/initializes its UDP acceleration endpoint and prepares the peer-facing UDP acceleration parameters.
+- The client-side control response is checked for `use_udp_acceleration`. When enabled, the client reads the negotiated acceleration version, peer server IP and port, server key material (V1/V2), client/server cookies, encryption flag and fast-disconnect-detection option.
+- The client then calls `UdpAccelInitClient` with the peer endpoint, selected key, and cookies. A nonzero peer port is required by this initializer. The local UDP socket had already been created independently by `NewUdpAccel`.
+- The session's `UseUdpAcceleration` is set after successful client initialization, but this still means the acceleration facility is initialized/enabled—not necessarily that a stable bidirectional UDP path is currently usable.
+- In the connection processing loop, Cedar updates `IsUsingUdpAcceleration` from `UdpAccelIsSendReady(..., true)`. The client status RPC exports both `IsUdpAccelerationEnabled` and `IsUsingUdpAcceleration` separately.
+
+Therefore:
+- `IsUdpAccelerationEnabled=true` means negotiated/configured acceleration state exists.
+- `IsUsingUdpAcceleration=true` is the stronger current-use signal, based on Cedar's send-readiness/keepalive logic.
+- Neither status alone proves sustained payload throughput; packet/byte counters and observed UDP payload are useful corroboration.
+- Do not expose or log the negotiated key material or cookies. Log only protocol version, booleans, endpoint metadata where safe, and state transitions.
+
+This also corrects a subtle timing point: peer IP/port and key/cookie parameters are supplied by the TCP control-plane exchange before the UDP path is confirmed ready. NAT-T then discovers the client's externally observed mapping and helps the core maintain/reconcile peer endpoint candidates. It is not accurate to say the peer port is first learned solely from the NAT-T service.
+
