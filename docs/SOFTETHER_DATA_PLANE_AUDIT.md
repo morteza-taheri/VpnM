@@ -281,3 +281,20 @@ These are source-derived protocol properties; validate against both client and s
 5. Repeat for both client and server roles, and separately record queue-budget drops so overload does not masquerade as replay rejection.
 
 No upstream protocol behavior or production code was changed by this audit.
+
+
+## 10. UDP accelerator lifecycle across connection establishment and underlay changes
+
+The pinned client-side control flow in `Protocol.c` establishes a useful boundary:
+
+- A UDP accelerator socket is created during direct-TCP connection negotiation when UDP acceleration is allowed and the session has no existing accelerator.
+- The server's authenticated Welcome/control response supplies the selected UDP version, server key material, cookies, peer address and port. Only then does `UdpAccelInitClient()` install the directional cipher contexts and mark the accelerator initialized.
+- If UDP acceleration is declined or initialization is unsuccessful, the client frees the provisional accelerator and sets the session's UDP acceleration state off.
+- The active session's `SessionMain()` checks `UdpAccel->FatalError`; when set, it marks the session disconnected. The normal send fallback is therefore not a general in-place UDP socket replacement mechanism.
+- Session teardown frees the accelerator, drains its receive queue, releases its UDP socket and cipher contexts, and stops/joins its NAT-T resolver thread.
+
+No active-session path was found in this traced control flow that recreates/rebinds the existing UDP accelerator socket after an Android `Network` handover while preserving the same SoftEther session. The source supports initial creation and final teardown, but not a proven hot-rebind/recreate operation for the active accelerator. A full connection/session reconnect may create a fresh accelerator during the next negotiation; that is materially different from seamless UDP recovery.
+
+**Engineering implication:** Android underlay handover should be treated as a potential session-lifecycle event, not merely a UDP endpoint update. The existing TCP socket, UDP accelerator socket and Android `Network` binding can have different validity after handover. Do not promise that TCP fallback alone preserves the session after a fatal UDP descriptor error.
+
+**Acceptance test:** while V2 acceleration is active, switch Wi-Fi to mobile data and back. Record (without secrets) the selected Android Network identity, socket protect/bind results, UDP send/receive errno classes, `FatalError`, UDP-ready state, TCP control/data socket state, session state and whether a fresh authenticated negotiation occurs. Verify that no socket silently routes through the VPN TUN recursively.
