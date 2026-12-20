@@ -855,14 +855,8 @@ class AndroidConnectionAdapter(
         armedAttemptFailed = failed
         armedAttemptId = attemptId
         pendingArm = protocol
-        // AUTOCONNECT-AUDIT D-4: arm a third deferred for a terminal failure the stack
-        // reports before the budget expires, so a fast failure ends the wait instead of
-        // costing the full per-attempt timeout. Reset the per-attempt flag here, because
-        // it is only meaningful for the attempt that armed it.
-        lastArmedFailure = false
-        // v1.0.37 (AUTOCONNECT-FIX-7, Fix-1): the refusal verdict is per-attempt too, so a
-        // stale `true` from a previous attempt can never classify this one.
-        lastArmedBusyRefused = false
+        // Terminal-failure and native-busy verdicts live in the per-wait deferreds;
+        // they are returned as an immutable result rather than stored adapter-wide.
         // v1.0.53 (§1.6.45) TASK B.6: same per-attempt discipline for the missing-config
         // verdict. `connect()` sets it, `awaitArmedOutcome()` reads it, and every
         // `armTunnelWatch()` clears it, so a profile-less attempt can never label a
@@ -948,58 +942,6 @@ class AndroidConnectionAdapter(
     @Volatile
     private var armedAttemptFailed: CompletableDeferred<Boolean>? = null
 
-    /**
-     * AUTOCONNECT-AUDIT D-4: did the attempt that just ended report a terminal failure?
-     *
-     * [awaitArmedTunnel] returns a boolean, which cannot express three outcomes, and its
-     * callers include the plain "did a tunnel come up" path. The verdict is therefore
-     * remembered here for [awaitArmedOutcome] to read immediately afterwards, and reset
-     * by every [armTunnelWatch] so a stale flag can never describe a later attempt.
-     */
-    @Volatile
-    private var lastArmedFailure = false
-
-    /**
-     * v1.0.37 (AUTOCONNECT-FIX-7, Fix-1): did the armed attempt end because the START was
-     * REFUSED, or merely because its budget expired?
-     *
-     * [awaitArmedOutcome] has to tell two situations apart that used to look identical:
-     *
-     *  - **case 1 — our own attempt timed out while its native operation is still running.**
-     *    `tryAcquire()` succeeded, the server was contacted, and the slot is held by the very
-     *    operation this attempt started. The correct outcome is [TIMED_OUT]; the post-attempt
-     *    path already knows how to clean up after it.
-     *  - **case 2 — the start was refused.** `tryAcquire()` failed because a PREVIOUS
-     *    operation still owns the slot, so the server was never contacted. The correct
-     *    outcome is [NATIVE_BUSY].
-     *
-     * `armedNativeBusy` completes only through `TunnelStateWatcher.onSoftEtherNativeBusy`,
-     * which the service fires only when it refuses a start (`TunnelStateWatcher.kt:301-305`).
-     * Its completion is therefore an exact discriminator: it cannot fire for our own attempt.
-     * The previous code re-checked `isNativeSlotBusy()` instead, which answers "yes" in BOTH
-     * cases and mis-labelled case 1 as a refusal — the defect the v1.0.36 device run exposed
-     * (`DEVICE_VERIFY_AUTOCONNECT_FIX_6_REPORT.md` §7.1: both terminals had
-     * `registry=attempt=N phase=CONNECTING` with N equal to the controller's own attempt).
-     *
-     * Captured in [awaitArmedTunnel]'s `finally` for the same reason as [lastArmedFailure]:
-     * the deferreds are dropped there, and the verdict has to outlive them.
-     */
-    @Volatile
-    private var lastArmedBusyRefused = false
-
-    /**
-     * v1.0.53 (§1.6.45) TASK B.6: did the attempt that just ended fail because the
-     * protocol had no data to dial?
-     *
-     * Set by [connectOpenVpn] when the `.ovpn` profile is absent, read by
-     * [awaitArmedOutcome] before it waits, and cleared by every [armTunnelWatch].
-     *
-     * A field rather than a thrown exception on purpose. Throwing would make the
-     * controller's generic `catch (e: Exception)` path run `adapter.disconnect()` — a
-     * teardown of a tunnel this attempt never started — and would still not produce a
-     * distinguishable [AutoModeController.AttemptOutcome]. A flag lets the outcome be
-     * reported as its own value, with no teardown and no wait.
-     */
     @Volatile
     private var lastMissingConfig = false
 
