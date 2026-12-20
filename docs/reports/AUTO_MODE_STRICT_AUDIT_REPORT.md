@@ -775,7 +775,16 @@ CI:
 - Android CI #3105, run ID `50580994658`, targets the test commit above. It was queued at the time of this report update; no pass/fail result is claimed.
 - Earlier run #3103 (run ID `50580820972`) was cancelled and is not evidence.
 
-The race fix is source- and deterministic-unit-test-backed once CI passes, but does not prove the real native `softether_force_close_socket` implementation reliably unblocks `nativeCreate`/connect on Android. Device validation remains required. AM-015 remains **OPEN / NOT ACCEPTED** pending CI, native/device validation, and source verification of the OpenVPN 3 reflection-loaded implementation.
+The race fix is source- and deterministic-unit-test-backed once CI passes, but does not prove the real native `softether_force_close_socket` implementation reliably unblocks `nativeCreate`/connect on Android. Device validation remains required.
+
+A final ordering review found that the connect flow could exit while the separate `interruptNative(handle)` call was still executing. Cleanup is now explicitly deferred while the interrupt is in progress: whichever thread observes both (a) flow exit and (b) interrupt return claims cleanup, never before. This closes the possibility of `nativeDestroy` racing the still-running `nativeForceCloseSocket` call.
+
+Regression test: `cleanupWaitsUntilTheInFlightSocketInterruptReturns` blocks the fake interrupt with a latch, exits the flow concurrently, asserts that destroy/release have not happened, then releases the interrupt and asserts exactly one destroy and one lease release.
+
+Commits:
+- Interrupt/cleanup barrier and one-shot ownership: `2c4b859b780b1efe630845e0861cbe654969547c`
+- Regression test for interrupt-vs-destroy ordering: `060b4505cd7dc0a6358636b9a6afc5df873da55a`
+- Flow-state encapsulation for the barrier: `8e7823532e04e6c6a55a7097691290f278ab1746` AM-015 remains **OPEN / NOT ACCEPTED** pending CI, native/device validation, and source verification of the OpenVPN 3 reflection-loaded implementation.
 
 
 ### Native follow-up: preserve cancellation across the JNI entry boundary
