@@ -234,3 +234,26 @@ Commit `8b73f7d7b3e202242f06a592d774f8fe0b9f732c` changes the SoftEther and SSTP
 **Guarantee boundary:** a normal return from `startForegroundService` / `startService` confirms only that Android accepted the start request. It does not prove that the VPN service admitted the session or that the engine became active. The token is therefore still only a dispatched/provisional identity at this layer; this patch does not implement service acceptance receipts, per-attempt engine records, or attempt-scoped teardown.
 
 **Verification status:** this is a source-level change only at this checkpoint. No CI result or device-runtime result is claimed for commit `8b73f7d7b3e202242f06a592d774f8fe0b9f732c`. AM-015 remains OPEN and Auto Mode remains NOT ACCEPTED.
+
+## Ledger-to-runtime integration boundary (2026-12-20 follow-up)
+
+A fresh source review confirms that `AttemptOwnershipLedger` and its unit tests exist, but the ledger is not wired into `AndroidConnectionAdapter` or the controller's real launch/teardown path.
+
+The immediate integration blocker is the current adapter contract:
+
+- `ConnectionAdapter.connect(candidate, protocol)` receives no attempt identity.
+- `armTunnelWatch(protocol)` and `awaitArmedOutcome(protocol, timeoutMs)` are likewise protocol-scoped rather than attempt-scoped.
+- The real adapter still coordinates teardown through `currentProtocol` plus three independent owner-token fields. The disconnect snapshot captures all three tokens, but target selection and teardown waiting are still primarily selected from the scalar protocol.
+- Consequently, adding a private ledger to the adapter without first threading a stable attempt key through the controller contract would not establish reliable attempt-to-engine ownership. A guessed or adapter-local key could diverge from the controller's run/attempt identity, especially across fast-path fallback, cancellation, and late completion.
+
+**Required next implementation slice (not yet implemented):**
+
+1. Introduce a stable attempt identity at the controller boundary and pass it consistently to watcher arm, connect, outcome wait, and attempt-scoped disconnect.
+2. Ensure fast-path and normal-path attempts allocate identities from the same monotonic source; a fallback must never reuse the previous attempt's key.
+3. Bind each service owner token to the exact attempt key only after a service-side acceptance receipt. Android start-dispatch return alone is not an acceptance receipt.
+4. Derive teardown targets from immutable per-engine owner records, not from `currentProtocol`; retain service-side compare-before-stop as the final authority.
+5. Add controller/adapter race tests for cancellation during preparation, late A dispatch after B begins, watcher replacement, engine replacement, and global user stop.
+
+The existing `AttemptOwnershipLedgerTest` covers the ledger's isolated state transitions, not the integration contract above. No runtime guarantee is inferred from those tests.
+
+**Status:** architecture integration remains pending; AM-015 remains OPEN; Auto Mode remains NOT ACCEPTED.
