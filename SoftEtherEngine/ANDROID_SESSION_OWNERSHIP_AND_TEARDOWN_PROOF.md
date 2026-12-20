@@ -34,7 +34,7 @@ The official Android session is a graph of separately owned resources:
 - SessionConnect invokes the adapter's pa->Free(s) callback at the end of a connection attempt when pa_inited is true (Session.c around line 684). VLanAndroidPaFree is currently empty and explicitly leaves tubes/IPC to VLanAndroidFree. StopSession waits for the Cedar client thread, so this callback has completed before VpnM proceeds to VLanAndroidFree.
 - SESSION.Account is a borrowed pointer. NewClientSessionEx clones option/auth/certificate material but assigns s->Account = account.
 - VLAN_ANDROID owns IPC, in-process SOCK, TUBE references and its two Android worker threads.
-- The TUN fd is borrowed from Android VpnService; Kotlin owns the ParcelFileDescriptor.
+- The TUN fd is borrowed from Android VpnService; Kotlin owns the ParcelFileDescriptor. JNI nativeSetTunFd currently forwards the raw VLAN_ANDROID pointer directly to VLanAndroidSetTunFd without taking g_lock.
 - The main pump and IPv6 gate have independent lifetimes. StopSession does not join either Android bridge worker.
 
 ## 4. Direct source proof of the teardown dependency
@@ -119,6 +119,20 @@ However, ACTION_STOP and ACTION_REVOKE are handled on the Android service comman
 
 **Architecture implication:** VpnM should model the session as a serialized actor/state machine with one lifecycle owner and explicit commands (CONNECT, INTERRUPT, DISCONNECT, REVOKE), rather than assuming Android Service callbacks and the native worker execute on the same thread. The actor may accept an interrupt signal from another thread, but only the owner should perform final destroy/release after all native and adapter workers have joined. TUN close is a later phase, never an immediate side effect of ACTION_STOP.
 
+## 7.2 TUN descriptor publication is a separate synchronization problem
+
+Pinned official se_jni.c implements nativeSetTunFd as a direct call to VLanAndroidSetTunFd((VLAN_ANDROID *)handle, fd); it does not take g_lock or verify that the handle still equals g_v. In pinned VLanAndroid.c, VLanAndroidSetTunFd drains the newly supplied fd and then writes v->TunFd = fd.
+
+The Android main pump is already started by VLanAndroidStart before nativeConnect returns. Its loop reads v->TunFd at several sites (around VLanAndroid.c lines 882, 903, 909 and 984): it checks whether the descriptor is negative, copies it into pollfd, calls read(v->TunFd), and writes through v->TunFd. The field is a plain int in VLAN_ANDROID, and the pinned source shows no common lock or atomic access around these reads and the setter write.
+
+Therefore the first TUN attachment can race with the running pump's reads. This is not merely the handle-versus-disconnect issue: even if Kotlin serializes nativeSetTunFd against nativeDisconnect, the pump thread is an independent concurrent reader. Under the C memory model, unsynchronized concurrent read/write of this field is a data race. A narrow attach-vs-disconnect race is also possible for any caller that does not serialize the raw handle, because nativeSetTunFd does not validate g_v under g_lock.
+
+**Classification:** source-proven unsynchronized access pattern when the descriptor is attached after VLanAndroidStart; runtime impact and manifestation still require native instrumentation. The current VpnM Kotlin lifecycle implementation serializes attachTunFd and stopAndJoinWorkers through its lifecycle lock, which protects against those two JNI calls racing each other, but it does not by itself synchronize the native pump's reads of v->TunFd.
+
+**Fix direction to evaluate:** either (a) make TunFd an explicitly atomic descriptor field and use acquire/release loads/stores consistently at every read/write site, with a documented single-assignment/no-close-before-join contract; or (b) add a dedicated descriptor lock and take a stable fd snapshot under that lock at every pump use, while ensuring the fd cannot be closed/replaced until the pump has stopped using the snapshot. Do not mix atomic and non-atomic accesses. If future reconnects replace the fd while the pump is active, an atomic integer alone is not sufficient to prevent close/reuse of an fd number; use a stronger ownership/handoff barrier.
+
+The setter's stale-queue drain should remain before publication, so the pump cannot consume old queued packets before the drain completes. Test first attachment while the pump repeatedly checks/waits on TunFd, attachment during poll, and stop racing with attach. Add TEARDOWN-12 for these barriers before choosing the implementation.
+
 ## 8. Required deterministic tests
 
 | ID | Scenario | Required assertion |
@@ -134,6 +148,7 @@ However, ACTION_STOP and ACTION_REVOKE are handled on the Android service comman
 | TEARDOWN-09 | Disconnect races with status polling | getter sees either a live object or disconnected state, never freed memory |
 | TEARDOWN-10 | Runtime release requested with active/connecting session | release is rejected or waits for all sessions and callback workers |
 | TEARDOWN-11 | Desktop NewClientSessionEx returns while ClientThread exits before r->ClientSession publication | account field is never republished with a freed SESSION; account lock and worker exit are coordinated by a real shared ownership protocol |
+| TEARDOWN-12 | Attach TUN fd while Android pump is running; race attach with disconnect | all pump reads observe a valid published fd or the pre-attach sentinel; no data race, stale fd use or close-before-join |
 
 For host-native runs, use ASAN and TSAN where supported. Android instrumentation should add explicit worker barriers and event logs; a high-volume loop without barriers is stress testing, not deterministic proof.
 
