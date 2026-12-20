@@ -706,3 +706,25 @@ The following remain explicit audit tasks before production integration:
 - **Not yet demonstrated on VpnM Android**: successful UDP acceleration against a real VPN Gate server; exact peer/NAT endpoint sequence on-device; all-socket protection completeness; live UDP fallback/recovery transitions; negotiated cipher/version for a real session.
 - **Implementation rule**: never promote a documented capability or source-level path into a physical-test PASS without device/runtime evidence.
 
+
+
+### 25.9 Important port-topology refinement from the pinned source
+
+A deeper read of the same pinned revision adds a fourth port category. Do not collapse these into one “UDP port”:
+
+1. **Client local UDP bind port**: client mode calls `NewUDPEx3(0, ip)`; the OS assigns the local ephemeral port.
+2. **SoftEther server-side UDP acceleration socket**: server mode tries the configured Cedar UDP port range `UDP_SERVER_PORT_LOWER..UDP_SERVER_PORT_HIGHER` (40000–44999 in this pinned source), and falls back to OS port assignment if none is available. This is not the public TCP listener port.
+3. **NAT Traversal service endpoint**: `Mayaqua/Network.h` in this pinned revision defines `UDP_NAT_T_PORT = 5004` and DNS names under `nat-traversal.softether-network.net` (with an alternate domain). `UdpAccelPoll` sends NAT-T requests to the resolved NAT-T service IP on that service port and accepts replies from that endpoint. This is a rendezvous/mapping-discovery service port, not the peer's UDP acceleration port and not the client's local bind port.
+4. **Peer UDP acceleration endpoint**: client initialization receives a peer IP and nonzero peer port from the TCP control exchange (`Protocol.c` reads `udp_acceleration_server_ip` and `udp_acceleration_server_port` and passes them to `UdpAccelInitClient`). The UDP acceleration object tracks current, reported, and NAT-T-observed peer endpoint candidates separately.
+
+The NAT-T response is parsed into the client's externally observed public IP/port (`MyIpNatT`, `MyPortNatT`); the object tracks changes and can send keepalives to alternative peer endpoint candidates. Thus the NAT-T service helps discover the mapping, while the control exchange supplies initial peer endpoint information and subsequent NAT-T/control updates may refine the candidate set. The peer endpoint is not simply “the NAT-T server port”.
+
+The server-side range and NAT-T service port above are source facts for the pinned revision only. They must not be used as hard-coded Android client destination ports. Android must protect the client UDP socket before it sends either peer traffic or NAT-T requests through that socket. The DNS lookup for the NAT-T service is also part of the socket/network audit.
+
+Additional pinned-source files:
+- `src/Mayaqua/Network.h`: `UDP_NAT_T_PORT`, NAT-T DNS service names, and the NAT-T DNS lookup intervals.
+- `src/Cedar/UdpAccel.c`: NAT-T request to `nat_t_ip:UDP_NAT_T_PORT`, parsing of externally observed address/port, and alternate peer-endpoint keepalive attempts.
+- `src/Cedar/UdpAccel.h`: server UDP acceleration port range and separate local/peer/NAT-observed endpoint fields.
+- `src/Cedar/Protocol.c`: server-side port allocation and client-side peer endpoint/key/cookie initialization from the negotiated control exchange.
+
+**Correct mental model:** TCP control negotiation supplies the initial peer UDP endpoint and acceleration parameters; the client binds its own ephemeral UDP port; the NAT-T service (UDP/5004 in this pinned revision) reports the externally observed client mapping; the core uses keepalives and endpoint candidates to establish/maintain a usable peer UDP path. None of these values should be inferred from VPN Gate's `SE_UDP_Port` field.
