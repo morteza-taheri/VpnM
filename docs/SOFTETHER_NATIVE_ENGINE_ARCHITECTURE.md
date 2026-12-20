@@ -1510,3 +1510,45 @@ Source references:
 - [Pinned upstream Session.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Session.c)
 - [VpnM Android official-runtime CMake](https://github.com/morteza-taheri/VpnM/blob/feature/softether-native-engine/SoftEtherEngine/android/official-runtime/CMakeLists.txt)
 - [VpnM TLS security policy](https://github.com/morteza-taheri/VpnM/blob/feature/softether-native-engine/SoftEtherEngine/TLS_SECURITY_POLICY.md)
+
+
+### 25.26 Queue limits, backpressure, and socket scheduling
+
+Pinned upstream: 5be682bda753b65a24b9ee87edf336a105a9a87a. Primary sources: src/Cedar/Cedar.h, src/Cedar/Session.c, src/Cedar/Connection.c, and src/Mayaqua/Network.c.
+
+**A. Cedar queue limits are explicit and build-mode dependent**
+
+- In the normal-memory build, Cedar.h defaults MAX_SEND_SOCKET_QUEUE_SIZE to 1600*1600 bytes (2,560,000 bytes), MIN_SEND_SOCKET_QUEUE_SIZE to 1600*200 bytes (320,000 bytes), MAX_STORED_QUEUE_NUM to 1024, and MAX_BUFFERING_PACKET_SIZE to 1600*1600 bytes.
+- Under USE_STRATEGY_LOW_MEMORY, the defaults are smaller: maximum send queue 1600*200 bytes (320,000 bytes), minimum send queue 1600*50 bytes (80,000 bytes), MAX_STORED_QUEUE_NUM 384, and MAX_BUFFERING_PACKET_SIZE 1600*300 bytes (480,000 bytes).
+- These are defaults inside VPN_GP overrides; they are not guaranteed runtime values until the actual Android build configuration and global parameter values are checked.
+- MAX_SEND_SOCKET_QUEUE_NUM defaults to 128 packet/queue items per processing pass.
+
+**B. Queue overflow is loss/backpressure behavior, not unlimited buffering**
+
+- Session.c checks CurrentSendQueueSize against MAX_BUFFERING_PACKET_SIZE before buffering packets obtained from the packet adapter. Once the limit is exceeded, newly obtained packets are freed rather than queued.
+- Connection.c computes a per-socket FIFO quota as max(MAX_SEND_SOCKET_QUEUE_SIZE / MaxConnection, MIN_SEND_SOCKET_QUEUE_SIZE). When the selected socket FIFO has reached that quota, it drains and frees the queued blocks from the corresponding send queue instead of allowing unbounded growth.
+- Therefore raising MaxConnection can reduce the per-channel quota until the minimum quota floor applies. This creates a direct interaction between channel count, burst tolerance, memory use, and packet drops.
+- Queue depth and dropped packet counters should be measured during load tests. A high throughput result accompanied by queue drops or high latency is not a healthy tuning result.
+
+**C. UDP sizing and TCP_NODELAY observations**
+
+- Cedar.h describes UDP_BUF_SIZE as 32 KiB and labels it the target UDP packet size. This is a core buffer/target constant, not an Android TUN MTU and not proof that one 32 KiB UDP datagram is emitted on the underlay.
+- Network.c sets TCP_NODELAY on accepted IPv4 and IPv6 TCP sockets in the server accept path. This observation alone does not establish the option on every outbound Android client socket. Verify the client socket creation path before claiming Nagle is disabled for the Android native client.
+- Avoid changing TCP_NODELAY or OS socket buffer sizes globally without measuring latency, packetization, throughput, and battery on the actual client path.
+
+**D. Android tuning and instrumentation requirements**
+
+1. Record compile-time USE_STRATEGY_LOW_MEMORY and all VPN_GP queue overrides in the Android build provenance.
+2. Expose sanitized metrics for queue high-water marks, packet drops due to buffer/quota limits, active TCP channel count, and UDP readiness.
+3. Stress with bursty traffic, long RTT, packet loss, and competing interactive flows; capture latency percentiles as well as throughput.
+4. Test single and multiple TCP channels because the per-socket queue quota depends on MaxConnection.
+5. Keep queue changes independent from MTU changes so a performance regression can be attributed to one variable.
+6. Do not increase queue limits merely to hide congestion: larger queues can increase bufferbloat and memory pressure without increasing bottleneck capacity.
+
+**Decision:** treat queue sizes as bounded flow-control policy, not simple speed knobs. Preserve bounded memory and fairness; tune only from measured queue occupancy, packet loss, latency, and resource data.
+
+Source references:
+- [Pinned upstream Cedar.h](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Cedar.h)
+- [Pinned upstream Session.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Session.c)
+- [Pinned upstream Connection.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Connection.c)
+- [Pinned upstream Network.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Mayaqua/Network.c)
