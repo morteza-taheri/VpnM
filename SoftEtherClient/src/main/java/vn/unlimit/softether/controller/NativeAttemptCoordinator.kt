@@ -179,6 +179,12 @@ internal class NativeAttemptCoordinator(
             return handle
         }
 
+        /** Caller holds [lock]. Ends the interrupt phase and reports whether flow exit won. */
+        internal fun finishInterruptLocked(): Boolean {
+            interruptInProgress = false
+            return exited.count == 0L
+        }
+
         internal fun awaitExit(timeoutMs: Long): Boolean =
             exited.await(timeoutMs, TimeUnit.MILLISECONDS)
 
@@ -267,13 +273,12 @@ internal class NativeAttemptCoordinator(
     private fun performInterrupt(flow: Flow, handle: Long) {
         try {
             interruptNative(handle)
-        } catch (e: Exception) {
-            onUnresolved("socket interrupt failed for handle $handle: ${e.message}")
+        } catch (e: Throwable) {
+            onUnresolved("socket interrupt failed for handle $handle: ${e.javaClass.simpleName}: ${e.message}")
         }
 
         val ownsCleanup = synchronized(lock) {
-            flow.interruptInProgress = false
-            flow.exited.count == 0L &&
+            flow.finishInterruptLocked() &&
                 teardownRequested &&
                 claimCleanupLocked(FLOW_EXIT)
         }
