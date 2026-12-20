@@ -5078,48 +5078,12 @@ enum class AttemptOutcome {
         wedgeTracker.countFor(wedgeKey(candidate))
 
     /**
-     * FIX-2: the single funnel for Auto Mode's **terminal give-up** caused by this
-     * application's own unresolved native operation.
+     * Legacy recovery hook retained for source compatibility; the current Auto Mode flow
+     * does not call it. A NATIVE_BUSY slot-wait expiry is a local admission failure and
+     * must never be converted into a server wedge or a server-attributable verdict.
      *
-     * ## FIX-2 — release our own wedged native operation
-     *
-     * Device evidence (V3): Auto Mode gave up while the wedged attempt was still holding the
-     * process-wide native slot, and left the service's `connectionJob` set. Nothing was ever
-     * asked to tear down, so the TEARDOWN soft-bound — verified working on device
-     * (`[REGISTRY] FORCED_RELEASE_AFTER_TIMEOUT: attempt=2 held for 106041 ms`) — had no
-     * TEARDOWN holder to reclaim. Issuing the teardown here is what moves the slot into
-     * [NativeLifetimeRegistry.Phase.TEARDOWN] with an expired deadline, which is exactly the
-     * state that bound exists to recover.
-     *
-     * Ordering mirrors the Stage 2F-F.28 Fix E contract already used by [stop] and
-     * [disconnectNow]: request the teardown first, publish the terminal state second. The
-     * request is fire-and-forget, so it cannot delay the terminal state.
-     *
-     * ## FIX-3 — remember which server did this (superseded by AUTOCONNECT-AUDIT D-5)
-     *
-     * This used to record a wedge against [server]. That was wrong and contradicted the
-     * message logged one branch above it: the give-up happens because *our own* previous
-     * native operation never resolved, so the server was never contacted and its health is
-     * unknown. Two such give-ups were enough to exclude a perfectly good server from the
-     * session for the rest of the process.
-     *
-     * The ledger is now written where a server is genuinely implicated — an attempt that
-     * reached it and produced no tunnel within the budget ([recordWedge]) — and a give-up
-     * caused by our own unresolved operation records nothing.
-     *
-     * ## v1.0.34 — the D-5 rule is narrowed, not reverted
-     *
-     * Device evidence (DEVICE_VERIFY_AUTOCONNECT_FIX_3_REPORT.md §7.4) showed that D-5 was
-     * right about *why* it was written and wrong as an absolute: the NATIVE_BUSY terminal
-     * can be caused by the selected endpoint itself (TCP handshake fine, VPNCONNECT
-     * watermark rejected, RUDP fallback handshake unbounded), and because that terminal
-     * ends the run on the FIRST refusal, the per-run counter can never reach
-     * [NATIVE_BUSY_WEDGE_THRESHOLD]. The endpoint was therefore re-selected in 5/5 runs.
-     *
-     * So the caller at the NATIVE_BUSY terminal now records the wedge BEFORE invoking this
-     * function. This function itself still records nothing: it is also reached from the
-     * post-attempt site, where the "our own operation, server never contacted" reasoning
-     * still holds exactly as D-5 described.
+     * Server wedges are recorded only after a timed-out attempt has entered the connection
+     * path. See [recordWedge].
      */
     private fun giveUpWithUnresolvedNativeOperation() {
         adapter.log(
