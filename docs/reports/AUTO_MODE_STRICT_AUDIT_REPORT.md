@@ -743,3 +743,33 @@ A follow-up review of `NativeAttemptCoordinator.Flow.publishHandle()` found a ra
 The new fail-closed registry prevents a second native attempt from overlapping the unresolved first attempt, but it can intentionally leave SoftEther unavailable until that first flow exits. A reliable late-handle interruption path is needed to improve recovery without weakening ownership.
 
 AM-015 remains **OPEN / NOT ACCEPTED**. OpenVPN 3's reflection-loaded implementation is still unavailable for source verification, and no physical-device race campaign has been performed. No changes were made to `main` or the separate OpenVPN audit branch.
+
+
+### Follow-up: late native-handle publication race
+
+A second concrete ordering defect was confirmed in `NativeAttemptCoordinator.Flow.publishHandle()`: teardown could mark the flow terminal while `nativeCreate()` was still executing and observe handle `0`. If `nativeCreate()` then returned a valid handle, the old `publishHandle()` only stored it; the earlier teardown request was never replayed against the newly available socket.
+
+The coordinator now closes that window:
+
+- `Flow.publishHandle()` publishes the handle under the same coordinator lock used by `requestTeardown()`.
+- Both paths call the same one-shot interrupt-claim operation while holding that lock.
+- If teardown wins before the handle exists, publication claims and performs the deferred socket interrupt.
+- If publication wins first, teardown claims and performs the interrupt.
+- The native interrupt still runs outside the coordinator lock and does not destroy the structure or release the process-wide lease.
+- The one-shot claim prevents both paths from interrupting the same handle twice.
+
+`ConnectionController.performConnect()` and the reconnect path both publish the handle immediately after `nativeCreate()`, before proceeding to the next native operation; both use the updated coordinator path.
+
+Deterministic regression coverage added:
+- `teardownBeforeNativeCreateReturns_interruptsHandleWhenItIsPublished`: teardown first sees handle zero; late publication must interrupt exactly that handle; cleanup/release only follows flow exit.
+- `concurrentTeardownAndHandlePublication_claimsExactlyOneInterrupt`: 25 latch-coordinated publication/teardown races assert one interrupt, one destroy and one lease release per attempt.
+
+Commits:
+- Coordinator fix: `fce8d04377940b11a3097c46a8ed4731861e4228`
+- Regression tests: `a8b1666e865fadff6a4457ca3e407bd6cd5b7bfa`
+
+CI:
+- Android CI #3105, run ID `50580994658`, targets the test commit above. It was queued at the time of this report update; no pass/fail result is claimed.
+- Earlier run #3103 (run ID `50580820972`) was cancelled and is not evidence.
+
+The race fix is source- and deterministic-unit-test-backed once CI passes, but does not prove the real native `softether_force_close_socket` implementation reliably unblocks `nativeCreate`/connect on Android. Device validation remains required. AM-015 remains **OPEN / NOT ACCEPTED** pending CI, native/device validation, and source verification of the OpenVPN 3 reflection-loaded implementation.
