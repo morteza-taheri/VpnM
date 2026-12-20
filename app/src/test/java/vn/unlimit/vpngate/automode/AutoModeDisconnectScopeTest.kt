@@ -2,6 +2,7 @@ package vn.unlimit.vpngate.automode
 
 import org.junit.Assert.assertEquals
 import org.junit.Test
+import vn.unlimit.softether.TeardownCompletion
 
 class AutoModeDisconnectScopeTest {
 
