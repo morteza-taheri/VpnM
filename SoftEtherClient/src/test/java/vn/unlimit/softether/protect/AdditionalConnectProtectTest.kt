@@ -221,15 +221,13 @@ class AdditionalConnectProtectTest {
 
         val idxClear = destroy.indexOf("softether_clear_socket_protector(conn);")
         val idxDestroy = destroy.indexOf("softether_destroy(conn);")
-        val idxRelease = destroy.indexOf("jni_socket_protector_release(env, protector);")
+        val idxRelease = destroy.indexOf("jni_socket_protector_release(close_context->env, protector);")
 
-        assertTrue("nativeDestroy must clear the hook", idxClear >= 0)
-        assertTrue("nativeDestroy must still destroy the connection", idxDestroy >= 0)
+        assertTrue("nativeDestroy must destroy the connection", idxDestroy >= 0)
         assertTrue("nativeDestroy must release the protector", idxRelease >= 0)
-
         assertTrue(
-            "the hook must be cleared before the connection is freed",
-            idxClear < idxDestroy,
+            "nativeDestroy must NOT clear callback fields before the worker is joined",
+            idxClear < 0 || idxClear > idxDestroy,
         )
         assertTrue(
             "the host ref must be released only AFTER softether_destroy() joined the " +
@@ -297,4 +295,51 @@ class AdditionalConnectProtectTest {
             clears >= 2,
         )
     }
+
+
+    // T-PROTECT-08 — JNI registration and connect start share connect_mutex.
+    @Test
+    fun testProtect08RegistrationSerializedWithConnectStart() {
+        val registration = slice(
+            jniC,
+            "Java_vn_unlimit_softether_client_SoftEtherClient_nativeSetSocketProtector(",
+            "JNIEXPORT jint JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeConnect(",
+        )
+        val coreSetter = slice(
+            protocolC,
+            "int softether_set_socket_protector(softether_connection_t* conn,",
+            "void softether_clear_socket_protector(",
+        )
+        val connectEntry = slice(
+            protocolC,
+            "int softether_connect_with_hub(softether_connection_t* conn,",
+            "// Disconnect",
+        )
+        val lock = registration.indexOf("pthread_mutex_lock(&conn->connect_mutex)")
+        val globalRef = registration.indexOf("NewGlobalRef")
+        val coreCall = registration.indexOf("softether_set_socket_protector(conn, jni_protect_socket_cb, p)")
+        val unlock = registration.lastIndexOf("pthread_mutex_unlock(&conn->connect_mutex)")
+        assertTrue("JNI setter must acquire connect_mutex", lock >= 0)
+        assertTrue("NewGlobalRef must occur inside serialized update", globalRef > lock && globalRef < unlock)
+        assertTrue("core setter must occur inside serialized update", coreCall > globalRef && coreCall < unlock)
+        assertTrue("core setter must acquire connect_mutex", coreSetter.contains("pthread_mutex_lock(&conn->connect_mutex)"))
+        assertTrue("core setter must reject late registration", coreSetter.contains("conn->state != STATE_DISCONNECTED"))
+        assertTrue("public connect must acquire connect_mutex", connectEntry.contains("pthread_mutex_lock(&conn->connect_mutex)"))
+    }
+
+    // T-PROTECT-09 — callback context remains alive until worker join.
+    @Test
+    fun testProtect09DestroyRetainsProtectorUntilWorkerJoined() {
+        val destroy = slice(jniC, "static void se_jni_close_destroy(", "JNIEXPORT jint JNICALL JNI_OnLoad")
+        val coreDestroy = slice(protocolC, "void softether_destroy(softether_connection_t* conn) {", "// Force-close the primary socket fd")
+        val idxJoin = coreDestroy.indexOf("pthread_join(conn->additional_thread, NULL)")
+        val idxDestroy = destroy.indexOf("softether_destroy(conn)")
+        val idxRelease = destroy.indexOf("jni_socket_protector_release(close_context->env, protector)")
+        assertTrue("core destroy must join additional-connect worker", idxJoin >= 0)
+        assertTrue("JNI close must call core destroy", idxDestroy >= 0)
+        assertTrue("JNI must release context after core destroy", idxRelease > idxDestroy)
+        assertTrue("JNI close must not clear callback fields before worker join",
+            destroy.indexOf("softether_clear_socket_protector(conn);") < 0)
+    }
+
 }
