@@ -527,7 +527,7 @@ static void rt_set_disconnected(rudp_transport_t* t, int by_you) {
 
 static void rt_signal_result(rudp_transport_t* t, int ok) {
     pthread_mutex_lock(&t->lock);
-    if (!t->result_ready) {
+    if (!__atomic_load_n(&t->result_ready, __ATOMIC_ACQUIRE)) {
         __atomic_store_n(&t->result_ready, 1, __ATOMIC_RELEASE);
         t->result_ok = ok;
         pthread_cond_signal(&t->cond);
