@@ -590,3 +590,18 @@ This section records an important transport distinction for implementation and V
 6. VPN Gate CSV `SE_UDP_Port` is informational input only; `0` must not disable the official core's UDP acceleration path.
 
 **Evidence boundary:** The rules above capture the protocol/implementation model to preserve. The exact socket/port behavior for the pinned upstream revision still requires source-level confirmation and physical-device observation. Do not state a particular negotiated UDP port or claim that UDP acceleration is active until the native diagnostics prove it.
+
+### Pinned-source trace and Android socket-hook audit (2026-12-20)
+
+The following details were confirmed by reading the exact pinned source revision `5be682bda753b65a24b9ee87edf336a105a9a87a` (not a moving upstream branch):
+
+- `src/Cedar/Protocol.c` (client-side session setup, around the `NewUdpAccel(..., true, true, ...)` call) initializes UDP acceleration after the TCP control session negotiates support. The client-side UDP acceleration object is created with `client_mode=true` and `random_port=true`.
+- `src/Cedar/UdpAccel.c` (`NewUdpAccel`) selects `NewUDPEx3(0, ip)` for client mode / random-port mode. A local UDP port of zero is therefore requested; the OS assigns the local ephemeral port when the socket is bound.
+- `src/Mayaqua/Network.c`: `NewUDPEx3` dispatches to `NewUDP4` or `NewUDP6`; `NewUDP4` / `NewUDP6` create and bind the datagram socket. The Android socket-protector patch inserts the fail-closed protect callback for `port == 0` in both functions before bind. This covers the normal client UDP-acceleration socket creation path, including IPv4 and IPv6.
+- The peer UDP endpoint is not inferred from VPN Gate's `SE_UDP_Port` CSV field. The negotiated peer address/port are supplied to the UDP acceleration state by the protocol setup and may subsequently be updated by NAT-T information carried in the session keepalive/control path (`src/Cedar/Connection.c`).
+- `src/Cedar/Connection.c` exposes the runtime distinction: it evaluates `UdpAccelIsSendReady(...)` and updates `Session.IsUsingUdpAcceleration`; this is the meaningful “currently using UDP acceleration” state, not merely the presence of a UDP socket or successful TCP login.
+- `src/Cedar/Client.c` exports both `IsUdpAccelerationEnabled` and `IsUsingUdpAcceleration` in the client status structure. Future Android diagnostics should expose these separately if the JNI status surface is extended.
+
+**Audit boundary / follow-up:** the patch intentionally protects ephemeral UDP sockets (`port == 0`) and outbound TCP sockets. It does not protect every UDP socket created for unrelated features, listeners, raw sockets, or sockets bound to explicit nonzero ports. Before production integration, enumerate every UDP socket path reachable in the Android client role and classify it as required outbound, listener/server-only, raw/diagnostic, or unused. Do not broaden the hook indiscriminately: protect required client sockets before bind/connect/send, while preserving listener and raw-socket semantics. Add a regression test that asserts the client UDP-acceleration path reaches the protect callback for both address families and that callback failure aborts socket creation (fail closed).
+
+**Terminology correction:** in this path the local ephemeral port is selected by the OS when the client binds its UDP socket; the remote peer endpoint is provided/updated by SoftEther's control/NAT-T exchange. Thus “the port is negotiated” must not be read as saying that both local and remote UDP ports are selected in the same way. The TCP listener remains the published initial endpoint.
