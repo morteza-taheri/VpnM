@@ -154,12 +154,12 @@ try {
         "-e", "hub", $Hub,
         "-e", "username", $Username,
         "-e", "password_file", $secretFileName,
-        "-e", "tls_trust_source", $TlsTrustSource,
-        $runner
+        "-e", "tls_trust_source", $TlsTrustSource
     )
     if ($TlsTrustSource -eq "custom-ca") {
-        $testArgs = @($testArgs[0..($testArgs.Count - 2)]) + @("-e", "ca_der_base64", $caDerBase64, $runner)
+        $testArgs += @("-e", "ca_der_base64", $caDerBase64)
     }
+    $testArgs += $runner
     if ($Serial) { $output = & adb -s $Serial @testArgs 2>&1 }
     else { $output = & adb @testArgs 2>&1 }
     $exitCode = $LASTEXITCODE
