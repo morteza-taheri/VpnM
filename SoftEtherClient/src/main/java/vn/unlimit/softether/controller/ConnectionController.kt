@@ -479,6 +479,12 @@ class ConnectionController(
             if (created == 0L) {
                 throw Exception("Failed to create native connection")
             }
+            // Teardown may have arrived while nativeCreate() was blocked. publishHandle()
+            // has now replayed the socket interrupt; do not proceed into socket setup or
+            // nativeConnectWithHub on a terminal controller.
+            if (isCancelled.get() || nativeLifecycle.isDestroyed()) {
+                throw CancellationException("Teardown began while nativeCreate was running")
+            }
 
             // v1.0.51 (ADDITIONAL-CONNECT-PROTECT): arm the native socket
             // protector BEFORE any connect can start. The additional TCP
@@ -1465,6 +1471,13 @@ class ConnectionController(
             nativeHandle = created
             if (created == 0L) {
                 throw Exception("Failed to create native connection for reconnect")
+            }
+            // A stop can race nativeCreate(). The coordinator has replayed the socket
+            // interrupt at publication; claim cleanup here on this flow thread and do not
+            // continue issuing setup/connect calls against the terminal handle.
+            if (isCancelled.get() || nativeLifecycle.isDestroyed()) {
+                claimAndDestroyNativeHandle()
+                return
             }
 
             // v1.0.51 (ADDITIONAL-CONNECT-PROTECT): a reconnect builds a brand
