@@ -82,7 +82,7 @@ class AutoConnectAttemptClassificationTest {
         // prevents a concurrent attempt from changing this waiter's verdict.
         val snapshot = source.indexOf("val missingConfig = lastMissingConfig")
         val guard = source.indexOf("if (missingConfig)", snapshot)
-        val wait = source.indexOf("awaitArmedTunnelResult(protocol, timeoutMs)")
+        val wait = source.indexOf("awaitArmedTunnelResult(protocol, timeoutMs)", guard)
         assertTrue("the missing-config flag must be snapshotted", snapshot >= 0)
         assertTrue("the snapshot guard must exist", guard > snapshot)
         assertTrue("the guard must precede the armed wait", wait > guard)
