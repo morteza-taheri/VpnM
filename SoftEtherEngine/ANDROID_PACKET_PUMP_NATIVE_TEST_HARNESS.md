@@ -1,0 +1,148 @@
+# Android Packet Pump Native Test Harness
+
+## Status and scope
+
+This document defines the first native test-harness increment for the official SoftEther Android packet pump at upstream pin `5be682bda753b65a24b9ee87edf336a105a9a87a`.
+
+The target is the production logic in `src/Cedar/VLanAndroid.c`, primarily `VLanAndroidThread` and the TUN descriptor handover in `VLanAndroidSetTunFd`. The current Python source-contract tests are useful guards, but they do not execute the C packet-pump state machine, exercise BLOCK ownership, or detect C data races.
+
+**No production code is changed by this document. No native harness has yet been implemented or executed.** The next patch must make the tested code path shared with production rather than merely copying its algorithm into a test.
+
+## 1. Source-derived state machine
+
+The pump currently maintains:
+
+- `pending`: at most one IPC `BLOCK *` owned by the pump;
+- `pending_ofs`: byte offset into that block;
+- `tun_bytes`, `tun_pkt`, and `tun_dbytes`: inbound TUN packet/burst accounting;
+- `v->TunFd`: descriptor shared between the setter thread and the pump thread.
+
+The IPC-to-TUN loop behaves as follows:
+
+1. If no block is pending, dequeue IPv4 first; dequeue IPv6 only when IPv4 returned NULL and IPv6 is enabled.
+2. Free zero-sized blocks immediately.
+3. Write the remaining bytes from `pending_ofs`.
+4. On positive progress, advance the offset and free/reset the block when the full size has been written.
+5. On `EAGAIN/EWOULDBLOCK`, stop this inner loop but retain the pending block and offset.
+6. On `EINTR`, retry.
+7. On other write outcomes, leave the inner loop. The pending block remains owned until a later path frees it.
+8. If the next outer pass sees `TunFd < 0`, it frees and resets any pending block before waiting.
+9. On final pump exit, the function's cleanup path frees any remaining pending block.
+
+This creates a critical test requirement: a write error followed by FD detach must release the pending block exactly once. A successful partial write followed by `EAGAIN` must preserve the offset and object identity until completion or detach.
+
+## 2. Harness architecture
+
+### 2.1 Required seam
+
+Add a small internal packet-pump operations interface around the narrow operations needed by the extracted state-machine helper:
+
+- IPv4 dequeue;
+- IPv6 dequeue;
+- BLOCK size/data access and release;
+- TUN write;
+- TUN descriptor snapshot/readiness.
+
+The production adapter must call the existing Cedar/IPC and POSIX operations. The test adapter supplies deterministic queues, BLOCK identities, scripted write results and errno values.
+
+The helper must own the pending pointer and offset as one state object. The test must compile and execute this same helper used by production. A second hand-maintained implementation in the test is not acceptable.
+
+Do not introduce a public JNI API or alter SoftEther's public headers for this seam. Keep it internal to the Android VLan implementation or a private header. Compile the seam out of release builds if the selected implementation requires test-only instrumentation; the production helper itself must remain the same code in both builds.
+
+### 2.2 Deterministic controls
+
+The fake adapter must support:
+
+- ordered IPv4 and IPv6 queues;
+- unique BLOCK IDs and allocation/free counters;
+- scripted write outcomes: positive full, positive short, `-1/EAGAIN`, `-1/EINTR`, zero, and fatal error;
+- barriers before dequeue, before write, and before FD snapshot/publication;
+- a fake FD state that can transition from detached to attached and back;
+- trace events with monotonically increasing sequence numbers.
+
+Avoid sleeps as synchronization. Tests must use barriers/condition variables and bounded watchdog timeouts only to detect deadlock.
+
+## 3. Test matrix
+
+| Test | Injected sequence | Required result |
+|---|---|---|
+| PP-01 | One IPv4 BLOCK; full write | One dequeue, one write completion, exactly one free |
+| PP-02 | One IPv6 BLOCK; IPv4 queue empty | IPv6 is dequeued and freed exactly once |
+| PP-03 | Zero-sized BLOCK | Freed once; no write attempted |
+| PP-04 | Short positive write, then EAGAIN, then remaining positive write | Same BLOCK identity retained; offset advances correctly; one final free |
+| PP-05 | EINTR, then full positive write | Retry without changing offset or freeing early |
+| PP-06 | Fatal write error, then FD detach observed by next outer pass | Pending BLOCK is released exactly once |
+| PP-07 | FD detached while a BLOCK is pending | Pending BLOCK is released once and offset resets to zero |
+| PP-08 | Continuous IPv4 arrivals while IPv6 remains queued | Measure maximum IPv6 service gap; determine whether strict IPv4 preference starves IPv6 |
+| PP-09 | IPv4 and IPv6 both queued with intermittent IPv4 gaps | IPv6 is serviced when IPv4 dequeue returns NULL |
+| PP-10 | Pump exits with a pending BLOCK | Exit cleanup releases it exactly once |
+| PP-11 | FD publication races with pump descriptor snapshot | ThreadSanitizer reports no data race after the synchronization fix |
+| PP-12 | FD detach/disconnect races with a write attempt | No write uses a closed/reused descriptor; ownership is joined before close |
+
+PP-08 is initially a characterization test, not a requirement to change scheduling. If it demonstrates starvation, decide on a bounded fairness policy separately and add regression thresholds.
+
+## 4. TUN write semantics must be measured independently
+
+The current code advances `pending_ofs` after any positive short `write()`. That is a source fact, not proof that splitting one packet over multiple writes preserves the Android TUN packet boundary.
+
+Before changing this behavior:
+
+1. Build a minimal native probe around a real `VpnService.Builder().establish()` descriptor on Android.
+2. Send a deliberately sized packet and control the reader so the write path can be observed.
+3. Record the return value, errno, packet count and received packet boundaries.
+4. Repeat with representative MTUs and buffer pressure.
+5. Keep host `/dev/net/tun` results separate from Android results; they are not interchangeable evidence.
+
+If Android TUN writes are packet-atomic and never return a positive short count for the tested configuration, preserve that as measured behavior but retain a defensive test for the helper's scripted short-write path. If short writes are possible, verify whether a second write creates a separate packet before accepting the current offset-resume behavior.
+
+## 5. TUN FD setter tests
+
+The setter currently makes the descriptor non-blocking, drains up to 512 reads, and publishes it. The next harness increment should add a separate injected syscall seam for:
+
+- `fcntl(F_GETFL)` failure;
+- `fcntl(F_SETFL)` failure;
+- drain `read()` returning `EINTR`;
+- drain ending with `EAGAIN/EWOULDBLOCK`;
+- exactly 512 queued packets;
+- more than 512 queued packets;
+- invalid or already-closed descriptor.
+
+The intended contract should be explicit: do not publish an FD if non-blocking setup failed; retry drain on `EINTR`; stop normally on `EAGAIN/EWOULDBLOCK`; and report whether the bounded drain reached quiescence. Do not silently claim that a 512-read cap guarantees an empty queue.
+
+These tests must be introduced only after the setter and pump use one coherent descriptor synchronization/ownership model. A mutex around the setter alone is insufficient if pump reads remain unsynchronized. An atomic integer alone is insufficient if the old descriptor can be closed and reused while the pump is using it.
+
+## 6. Build and sanitizer strategy
+
+### Host-native stage
+
+- Build the production-shared helper and fake adapter with Clang/GCC using `-std=c11 -Wall -Wextra -Werror`.
+- Run all deterministic PP tests without Android or a real VPN server.
+- Run AddressSanitizer and UndefinedBehaviorSanitizer on the same binary.
+- Run ThreadSanitizer on publication/detach race tests where the host toolchain supports it.
+- Emit a concise machine-readable summary with test IDs, counts, and failure details.
+
+### Android stage
+
+- Compile the same helper into the Android native library.
+- Add an instrumentation entry point that uses a real `VpnService` TUN descriptor for packet-boundary and lifecycle checks.
+- Keep fake-adapter tests separate from real-descriptor tests in reports.
+- Repeat on the supported API 29+ arm64 configuration and the Redmi Note 10 Android 13 target when a physical device is available.
+
+### CI stage
+
+Add a dedicated host-native harness step to `.github/workflows/softether-official-jni-poc.yml`. It must build and execute the harness before the Android cross-build matrix. Preserve the existing source-contract tests; they complement, but do not replace, native execution.
+
+Do not make CI claim physical Android TUN validation or Android TSAN coverage unless those exact tests are actually run on a supported device/runtime.
+
+## 7. Implementation order and gates
+
+1. Extract the smallest production-shared pending-BLOCK state-machine helper without changing scheduling or FD synchronization.
+2. Add fake adapter and PP-01..PP-07, PP-09..PP-10.
+3. Run host tests plus ASAN/UBSAN; inspect ownership traces.
+4. Add PP-08 characterization and decide whether fairness change is justified.
+5. Add the FD syscall seam and setter tests.
+6. Design and implement one synchronization model for FD publication, use, detach and close.
+7. Run TSAN on the host-shared synchronization path, then Android instrumentation for real descriptor behavior.
+8. Only after these gates, consider production behavior changes.
+
+**Non-goals for the first increment:** broad refactoring of Cedar IPC, changing IPv4/IPv6 scheduling, changing packet framing, introducing atomics without a complete close/join proof, or modifying the TLS/session lifecycle. Keep each risk independently reviewable.
