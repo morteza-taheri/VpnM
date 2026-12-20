@@ -264,7 +264,8 @@ int se_resolve_addrinfo(const char *node, const char *service,
             break;
         }
 
-        if (cancel_flag != NULL && *cancel_flag != 0) {
+        if (cancel_flag != NULL &&
+            __atomic_load_n(cancel_flag, __ATOMIC_ACQUIRE) != 0) {
             request->abandoned = 1;
             outcome = SE_RESOLVE_CANCELLED;
             pthread_mutex_unlock(&request->mutex);
