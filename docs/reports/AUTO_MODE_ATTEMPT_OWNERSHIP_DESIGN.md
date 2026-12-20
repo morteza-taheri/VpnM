@@ -29,13 +29,13 @@ The adapter's `lastMissingConfig` is a shared volatile Boolean. `connectOpenVpn(
 
 Use a controller-generated, monotonically increasing attempt key that is independent of `runEpoch`, `runSequence`, and history tokens. Allocate a fresh key for every actual dial, including the native-slot retry.
 
-Maintain three separate ownership fields in the real adapter:
+Maintain three separate ownership domains in the real adapter:
 
 | Identity | Owns | Must not be used as |
 |---|---|---|
 | `activeAttemptKey` | Permission to proceed through preparation and start a dial | Proof that a service is already owned |
 | `armedAttemptKey` | Watcher and the result waiter for one dial | Service/session ownership |
-| `engineAttemptKey` | The service session launched by one dial | Permission for a newer attempt to start |
+| `engineOwners[EngineSlot]` | The accepted service session for each engine slot (SoftEther, SSTP, OpenVPN) | Permission for a newer attempt to start |
 
 The key is a correlation identity; existing per-service owner tokens remain the authoritative service-level guard.
 
@@ -126,3 +126,47 @@ This is distinct from attempt-scoped adapter cleanup. Serializing callbacks with
 A source scan confirms exactly three dial entry paths (fast path, normal protocol, native-slot retry) and multiple unscoped cleanup paths. Network-loss cleanup, cancellation/exception cleanup, protocol rotation, and user/global stop are not interchangeable. The first implementation slice must key the three dial paths and their corresponding wait/attempt cleanup; global stop and explicit user actions remain global and invalidate pending preparations.
 
 The current lastMissingConfig field is still a shared volatile Boolean despite comments describing per-attempt behavior. It is reset during watcher arm, set during OpenVPN launch preparation, and read by the waiter. It must become part of the immutable per-attempt verdict/record, not merely be guarded by a new lock.
+
+
+## Runtime integration audit (2026-12-20, after ledger checkpoint)
+
+The latest source inspection confirms that the ownership model has **not yet been wired into runtime**. The additive ledger currently exists as a standalone model and its unit tests pass in CI, but the production call graph still uses the legacy unkeyed interface.
+
+### Exact runtime gaps confirmed in HEAD `5a6430835a8215addc7c872e46fcd1860aa10b64`
+
+1. `ConnectionAdapter` still exposes only unkeyed `connect`, `armTunnelWatch`, `awaitArmedOutcome`, and `disconnect`. There are no attempt-scoped adapter methods or compatibility defaults yet.
+2. All three controller dial paths remain unkeyed:
+   - Fast path: arm/connect/await around lines 3481–3504.
+   - Normal protocol attempt: arm/connect/await around lines 3940–4035.
+   - Native-slot recovery retry: arm/connect/await around lines 4360–4405.
+   `historyToken` is created for history/accounting and is not an attempt-ownership identity.
+3. `AndroidConnectionAdapter.connect()` performs protocol preparation before entering the Main-thread launch block. The final block synchronizes on `attemptIdentityLock`, but there is no attempt-key check before preparation or at the launch boundary. A stale coroutine can therefore finish preparation and reach the launch block.
+4. `disconnect()` calls `disarmArmedTunnelWatch()` before taking `attemptIdentityLock` and snapshots the currently visible protocol/service owner tokens globally. This is safe only as a global teardown operation; it is unsafe as cleanup for a particular stale dial because it has no expected attempt key.
+5. The watcher itself has a useful local identity: `armedAttemptId` and `TunnelStateWatcher.endAttempt(expectedAttemptId)`. Its `finally` path compares the captured ID before clearing the current arm. However, the controller cannot name the attempt it wants to arm, await, or disconnect, so this local protection does not close the cross-attempt cleanup gap.
+6. `lastMissingConfig` remains a shared `@Volatile Boolean`: arm resets it, OpenVPN preparation may set it, and `awaitArmedOutcome` reads it. It is not stored in an immutable per-attempt record.
+7. The service owner tokens remain distinct and must stay authoritative: `softEtherSessionOwnerToken`, `sstpSessionOwnerToken`, and `openVpnSessionOwnerToken`. The new ledger correctly models engine ownership per slot rather than as one scalar, because different engine services can overlap during replacement/teardown windows.
+
+### Ledger checkpoint and verification
+
+The standalone `AttemptOwnershipLedger` now models:
+- one active preparation/launch key;
+- one armed watcher/waiter key;
+- a map of engine owners indexed by `EngineSlot`, allowing independent SoftEther/SSTP/OpenVPN ownership.
+
+Its tests cover stale preparation, stale watcher cleanup, engine replacement, concurrent owners in distinct slots, global stop semantics, and watcher/engine divergence. This is a **model-level checkpoint only**; no production runtime invariant is proven by these tests alone.
+
+For commit `5a6430835a8215addc7c872e46fcd1860aa10b64`:
+- Android CI: PASS — [run 50660990737](https://github.com/morteza-taheri/VpnM/actions/runs/50660990737).
+- Auto Mode Android Instrumentation workflow: PASS — [run 50660990735](https://github.com/morteza-taheri/VpnM/actions/runs/50660990735).
+
+### Integration sequence (revised)
+
+1. Add attempt-scoped methods to `ConnectionAdapter` with defaults delegating to legacy methods, then override them in the Android adapter.
+2. Introduce a controller-owned monotonic attempt sequence independent of run epoch and history tokens; allocate a new key for every actual dial, including native-slot retry.
+3. Implement active-key checks before and after preparation, with the final check serialized against launch.
+4. Bind watcher arm/wait/deferred verdicts to the same attempt key; move missing-config into the per-attempt result.
+5. Implement `disconnectAttempt(key)` so it disarms only that key and tears down only engine slots still owned by that key, preserving service owner-token compare-before-teardown.
+6. Keep explicit user stop, `requestDisconnect()`, and terminal recovery teardown global; classify network-loss and cancellation cleanup by their actual scope rather than converting every disconnect call mechanically.
+7. Add deterministic controller/adapter A/B tests before changing callback-source correlation. Then separately carry immutable service owner identity through SoftEther, SSTP, and OpenVPN state events.
+
+**Acceptance remains unchanged:** Auto Mode is NOT ACCEPTED; AM-015 remains OPEN. The two successful workflows validate the current code's build/tests, not runtime race elimination.
