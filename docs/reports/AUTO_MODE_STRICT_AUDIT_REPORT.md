@@ -1021,3 +1021,42 @@ Remediation: updated the public header comments to state the single-owner contra
 Commit: `7732ac13cc6e2b9aae75addcc8199d5891831263`.
 
 Validation: CI #3161 attempt 1 failed before unit-test execution because Gradle could not resolve `org.gradle.toolchains.foojay-resolver-convention:1.0.0` from the configured plugin repositories. The failed Job was re-run (attempt 2) on the same source head; it was queued when this note was prepared. The new header/report commits require CI validation on their final head. No A3/A6 native test execution or Android device validation is claimed. AM-015 remains **OPEN / NOT ACCEPTED**.
+
+### Physical-device A3/A6 validation — 2026-12-20
+
+The previously pending A3/A6 physical-device validation was completed on a real Android 13 / API 33 device (model 2201117TG, arm64-v8a). The complete class was not run; only the seven named hermetic NativeConnectionTest methods were invoked individually. No VPN was active, no concurrent test was running, and the device remained stable during the run.
+
+Build identity:
+- Branch: `audit/auto-mode-strict-audit`.
+- Tested source commit: `46dc5c2cad55f17d67cb222ffc77baa6b1ae9bba`.
+- CI #3164 / run ID `50595457862`: success for that exact commit.
+- Instrumentation artifact: `softether-instrumentation-apks`, artifact ID `17354246263`.
+- APK: `SoftEtherClient-debug-androidTest.apk`.
+- SHA-256: `6388972d05c5e0318d86bdad7b3396350cfb6d480d979d1b51eb67bedc3e0dc4`; downloaded artifact hash matched before installation.
+- Instrumentation component was obtained from the device's `pm list instrumentation` output: `vn.unlimit.softether.test/androidx.test.runner.AndroidJUnitRunner`.
+
+Native counter evidence was extracted from the seven stage-specific logcat files. The instrumentation text files themselves did not contain these counters; the NativeTest logcat records did.
+
+| Test | Requested / native completed | setup failures | crashes | suspicious / EBADF | thread completion |
+|---|---:|---:|---:|---:|---|
+| A3 `test14A3NatTForceCloseVsDestroy` | 10 / 10 | 0 | 0 | suspicious=0 | both worker functions reported done; pthread_join called |
+| A3 `test17A3Stage100` | 100 / 100 | 0 | 0 | suspicious=0 | both worker functions reported done; pthread_join called |
+| A3 `test18A3Stage1000` | 1,000 / 1,000 | 0 | 0 | suspicious=0 | both worker functions reported done; pthread_join called |
+| A3 `test19A3Stage10000` | 10,000 / 10,000 | 0 | 0 | suspicious=0 | both worker functions reported done; pthread_join called |
+| A3 `test20A3Stage100000` | 100,000 / 100,000 | 0 | 0 | suspicious=0 | both worker functions reported done; pthread_join called |
+| A6 `test15A6NatTStress` | 10,000 / 10,000 | 0 | 0 | ebadf_count=0 | joined=10,000 |
+| A6 `test21A6Stage100000` | 100,000 / 100,000 | 0 | 0 | ebadf_count=0 | joined=100,000 |
+
+All seven instrumentation invocations reported `OK (1 test)` and `INSTRUMENTATION_STATUS_CODE: 0`. The logs reported no crash, native exception, EBADF, SIGABRT, SIGSEGV, timeout, test failure, skip, or abnormal device restart. The user retained the complete per-stage instrumentation and logcat files plus the extraction summary under `C:\Users\M\Downloads\`; no tests were rerun for this review.
+
+Interpretation and scope limitation:
+- A3/A6 provide physical-device stress evidence for the concurrent `softether_force_close_socket()` versus `softether_disconnect()` / NAT-T transport-claim path, using an allocated RUDP transport and socket-pair descriptors.
+- Despite the legacy A3 method name containing “VsDestroy”, the test joins the force-close and disconnect threads before calling `softether_destroy()` in cleanup. It therefore does **not** test arbitrary concurrent access to the connection object while its final `softether_destroy()` is freeing that object. The documented caller contract remains: force-close users must have returned before final connection destruction.
+- A3's `all_threads_joined=yes` summary string is derived from its `crashes == 0` flag rather than an independently accumulated join count. The test does call `pthread_join()` for both created threads in every successful setup iteration, and the thread-done flags are set by the worker functions; unlike A6, A3 does not separately fail on a false done flag. A6 explicitly checks the done flags and reports its joined count.
+- These hermetic socket-pair stress tests do not establish successful connection to a public VPNGate server, nor do they validate the separate same-protocol session-owner-token race tracked by AM-015.
+
+Validation conclusion:
+- **A3/A6 physical execution: PASS for all seven requested stages and all native counters shown above.**
+- This supersedes earlier statements in this report that A3/A6 device execution was pending or had not been performed.
+- The successful CI #3164 build and physical instrumentation execution are separate evidence and both are recorded.
+- **AM-015 remains FOUND / NOT FIXED / OPEN** because it tracks the separate critical same-engine session-ownership issue; passing A3/A6 does not close that finding. The remaining synchronous `getaddrinfo()` cancellation limitation also remains as documented above.
