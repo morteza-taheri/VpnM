@@ -211,7 +211,7 @@ object SeNative {
                 // apply the user-import validity window to platform anchors:
                 // the platform trust manager owns that policy.
                 addCaAnchor(der, requireCurrentValidity = false)
-            } catch (failure: Throwable) {
+            } catch (failure: Exception) {
                 throw IllegalStateException(
                     "Cedar rejected Android platform trust anchor " + (index + 1) + " of " + anchors.size,
                     failure
