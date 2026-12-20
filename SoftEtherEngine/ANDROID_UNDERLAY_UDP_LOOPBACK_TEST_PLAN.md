@@ -133,7 +133,18 @@ A source file existing in the upstream tree is not evidence that it is linked in
 - First execute UDP-UNDERLAY-01..08 and LOOPBACK-01..06 on Android, then add deterministic native close/no-send race tests.
 - Keep the official engine isolated from production Gradle wiring and do not modify `main`.
 
-## 8. Evidence references
+## 8. Source-contract guard added
+
+A new Python regression test, `SoftEtherEngine/tests/test_android_socket_fd_failure_contract.py`, guards the exact Android patch templates:
+
+- UDP4 and UDP6 callback rejection closes the newly created descriptor and returns before bind.
+- TCP4 and TCP6 callback rejection closes the descriptor, marks it `INVALID_SOCKET`, and does so before the existing bind/connect guard.
+- Only ephemeral UDP (port 0) is selected by the UDP hooks; raw/listener port paths remain outside this hook.
+- The patcher's own post-transform verifier continues to require exactly four family hooks.
+
+This is a **source-contract test**, not a runtime FD ownership proof. It does not execute patched Mayaqua, observe kernel close calls, detect descriptor-number reuse, or prove that a native caller never sends after a callback failure. The existing `socket_protector_lifecycle_test.c` separately exercises the callback gate's fail-closed return and clear/wait lifetime barrier; it also does not test the Cedar caller's socket close behavior. Those runtime assertions remain acceptance blockers.
+
+## 9. Evidence references
 
 - Official pinned source: `src/Mayaqua/Network.c`, functions `NewUDP4ForSpecificIp`, `GetBestLocalIpForTarget`, `NewUDP4`, `NewUDP6`, `BindConnectTimeoutIPv4`, and `BindConnectThreadForIPv6`.
 - VpnM Android patcher: `SoftEtherEngine/patches/apply_android_socket_protector.py`.
