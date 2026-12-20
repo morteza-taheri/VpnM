@@ -111,8 +111,16 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
                 return@synchronized false
             }
             val handle = SeNative.nativeConnect(cfg, reuseInterface)
-            Log.i(TAG, "NATIVE_CONNECT_CALL_RETURN valid=${handle > 0L} elapsedMs=${(System.nanoTime() - nativeConnectStartedAt) / 1_000_000L}")
-            if (handle <= 0L) return@synchronized false
+            // JNI returns (jlong)VLAN_ANDROID*: pointers are opaque bit patterns,
+            // not positive integers. On 64-bit Android a valid pointer may have
+            // its sign bit set, so zero is the only invalid-handle sentinel.
+            val handleValid = handle != 0L
+            Log.i(
+                TAG,
+                "NATIVE_CONNECT_CALL_RETURN valid=$handleValid handle=$handle handleHex=${java.lang.Long.toHexString(handle)} " +
+                    "elapsedMs=${(System.nanoTime() - nativeConnectStartedAt) / 1_000_000L}"
+            )
+            if (!handleValid) return@synchronized false
 
             // Publish ownership before polling: timeout, cancellation or a
             // native status error must still flow through disconnect/join.
