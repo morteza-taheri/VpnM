@@ -14,13 +14,15 @@ PATCHER = (
 ).read_text(encoding="utf-8")
 
 class AndroidSocketFdFailureContractTest(unittest.TestCase):
-    def _function(self, name: str, next_name: str) -> str:
-        start = PATCHER.index(f'{name} =')
-        end = PATCHER.index(f'{next_name} =', start)
+    def _assignment_block(self, name: str, end_marker: str) -> str:
+        start = PATCHER.index(f"{name} =")
+        end = PATCHER.index(end_marker, start)
         return PATCHER[start:end]
 
     def test_udp4_rejection_closes_fd_and_returns_before_bind(self):
-        block = self._function("udp_patch", "source = replace_once_in_region")
+        block = self._assignment_block(
+            "udp_patch", "source = replace_once_in_region("
+        )
         self.assertIn("port == 0 && VpnMProtectOutboundSocket((int)s) != 0", block)
         self.assertIn("closesocket(s);", block)
         self.assertIn("return NULL;", block)
