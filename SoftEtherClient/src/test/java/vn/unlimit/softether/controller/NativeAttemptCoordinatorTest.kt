@@ -77,6 +77,7 @@ class NativeAttemptCoordinatorTest {
 
         val destroyCount = AtomicInteger(0)
         val interruptCount = AtomicInteger(0)
+        val interruptedHandles = java.util.Collections.synchronizedList(mutableListOf<Long>())
         val destroyedHandles = java.util.Collections.synchronizedList(mutableListOf<Long>())
 
         /**
@@ -134,6 +135,7 @@ class NativeAttemptCoordinatorTest {
 
         fun interrupt(h: Long) {
             interruptCount.incrementAndGet()
+            interruptedHandles.add(h)
         }
 
         fun destroy(h: Long) {
@@ -315,6 +317,80 @@ class NativeAttemptCoordinatorTest {
             "destruction must be observed with no flow executing",
             native.flowExecutingDuringDestroy,
         )
+    }
+
+    // ------------------------------------------ late nativeCreate handle publication
+
+    @Test
+    fun teardownBeforeNativeCreateReturns_interruptsHandleWhenItIsPublished() {
+        val native = FakeNative(initialHandle = 0L)
+        val c = coordinatorFor(native)
+        val flow = requireNotNull(c.beginFlow())
+        assertEquals(0L, flow.currentHandle)
+
+        assertEquals(
+            NativeAttemptCoordinator.TeardownOutcome.UNRESOLVED,
+            c.requestTeardown(SHORT_TIMEOUT_MS),
+        )
+        assertEquals("no handle existed at teardown admission", 0, native.interruptCount.get())
+        assertEquals("ownership remains held", 0, releases.get())
+        assertFalse(registry.isAdmissible())
+
+        native.publish(HANDLE)
+        flow.publishHandle(HANDLE)
+
+        assertEquals("late publication must trigger the deferred interrupt", 1, native.interruptCount.get())
+        assertEquals(listOf(HANDLE), native.interruptedHandles.toList())
+        assertEquals("interrupting is not destroying", 0, native.destroyCount.get())
+        assertEquals("interrupting is not releasing", 0, releases.get())
+
+        flow.exit()
+        assertTrue("the exiting flow performs confirmed cleanup", c.awaitCleanupConfirmed(5_000))
+        assertEquals(1, native.destroyCount.get())
+        assertEquals(1, releases.get())
+        assertTrue(registry.isAdmissible())
+    }
+
+    @Test
+    fun concurrentTeardownAndHandlePublication_claimsExactlyOneInterrupt() {
+        repeat(25) { iteration ->
+            releases.set(0)
+            val native = FakeNative(initialHandle = 0L)
+            val c = coordinatorFor(native)
+            val flow = requireNotNull(c.beginFlow())
+            native.publish(HANDLE)
+
+            val ready = CountDownLatch(2)
+            val go = CountDownLatch(1)
+            val publish = thread("late-handle-publish-$iteration") {
+                ready.countDown()
+                go.await()
+                flow.publishHandle(HANDLE)
+            }
+            val teardown = thread("late-handle-teardown-$iteration") {
+                ready.countDown()
+                go.await()
+                c.requestTeardown(SHORT_TIMEOUT_MS)
+            }
+            publish.start()
+            teardown.start()
+            assertTrue("iteration $iteration: both racers ready", ready.await(5, TimeUnit.SECONDS))
+            go.countDown()
+            joinOrFail(publish, "handle publisher at iteration $iteration")
+            joinOrFail(teardown, "teardown at iteration $iteration")
+
+            assertEquals(
+                "iteration $iteration: teardown/publication ordering must claim one interrupt",
+                1,
+                native.interruptCount.get(),
+            )
+            assertEquals(listOf(HANDLE), native.interruptedHandles.toList())
+            flow.exit()
+            assertTrue("iteration $iteration: cleanup confirmed", c.awaitCleanupConfirmed(5_000))
+            assertEquals("iteration $iteration: exactly one destroy", 1, native.destroyCount.get())
+            assertEquals("iteration $iteration: exactly one lease release", 1, releases.get())
+            assertTrue("iteration $iteration: registry reopened", registry.isAdmissible())
+        }
     }
 
     // ------------------------------------------------ Case C/D: late return, zero handle
