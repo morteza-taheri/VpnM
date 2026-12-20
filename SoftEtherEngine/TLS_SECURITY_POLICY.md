@@ -115,4 +115,4 @@ invented password is injected for anonymous servers.
 
 Passing CI, authentication, DHCP, or a TUN traffic probe does not by itself establish production readiness. Full acceptance still requires validated TLS policy, correct TUN attachment and ownership, bidirectional routed traffic, DNS behavior, socket protection/network binding, reconnect handling, and complete native teardown on physical devices.
 
-This document is a design/acceptance contract. It does not claim that the three UI modes have already been implemented.
+This document is a design/acceptance contract. The three TLS modes described under “Consumer test-app implementation status” refer only to the isolated consumer/test APK. They do not establish production VpnM integration, Android system trust-store coverage, physical-device acceptance, or production readiness.
