@@ -822,4 +822,21 @@ class NativeConnectionTest {
         Log.d(TAG, "N-17-A abort latch passed: ${result.errorMessage}")
     }
 
+
+
+    /**
+     * Test 43: AM-015 — bounded resolver worker lifecycle. Hermetic: injected
+     * resolver backend; no VPNGate server or external network dependency.
+     */
+    @Test
+    fun test43BoundedResolverLifecycle() {
+        Log.d(TAG, "Running bounded resolver lifecycle test")
+        val result = nativeTestBoundedResolverLifecycle()
+        assertTrue(
+            "Bounded resolver lifecycle failed: ${result.errorMessage} (code: ${result.errorCode})",
+            result.success
+        )
+        Log.d(TAG, "Bounded resolver lifecycle passed: ${result.errorMessage}")
+    }
+
 }
