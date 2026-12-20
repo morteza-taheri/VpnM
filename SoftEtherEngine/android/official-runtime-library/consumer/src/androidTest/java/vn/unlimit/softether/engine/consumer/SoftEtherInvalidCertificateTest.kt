@@ -15,6 +15,7 @@ import android.util.Base64
 import android.util.Log
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.AfterClass
@@ -221,16 +222,25 @@ class SoftEtherInvalidCertificateTest {
                 "Runtime connected although TLS verification should have rejected the certificate: status=$status text=$statusText",
                 status == 1
             )
-            val lower = statusText.lowercase()
-            val rejectedForCertificate = lower.contains("cert") ||
-                lower.contains("hostname") ||
-                lower.contains("(85)") ||
-                lower.contains("(149)")
-            assertTrue(
-                "Connection failed but not for a certificate verification reason; status=$status text=$statusText",
-                rejectedForCertificate
+            // Upstream Network.c maps an untrusted chain to 85 and a
+            // trusted-chain hostname mismatch to 149. Do not accept generic
+            // connection failure or status-text keyword matches as TLS proof.
+            val expectedNativeError = if (installTrustAnchor) 149 else 85
+            val nativeErrorCode = Regex("""\\((\\d+)\\)""")
+                .findAll(statusText)
+                .lastOrNull()
+                ?.groupValues
+                ?.getOrNull(1)
+                ?.toIntOrNull()
+            assertEquals(
+                "Wrong or missing native TLS verification error; status=$status text=$statusText",
+                expectedNativeError,
+                nativeErrorCode
             )
-            Log.i(TAG, "INVALID_CERT_REJECTED_PASS trust_anchor=$installTrustAnchor status=$status dnsCallbacks=${dnsCalls.get()}")
+            Log.i(
+                TAG,
+                "INVALID_CERT_REJECTED_PASS trust_anchor=$installTrustAnchor status=$status native_error=$nativeErrorCode dnsCallbacks=${dnsCalls.get()}"
+            )
         } finally {
             var workersStopped = handle == 0L
             var cleanupFailure: Throwable? = null
