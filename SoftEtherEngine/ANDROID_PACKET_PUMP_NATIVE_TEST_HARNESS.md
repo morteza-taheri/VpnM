@@ -49,7 +49,7 @@ Add a small internal packet-pump operations interface around the narrow operatio
 
 The production adapter must call the existing Cedar/IPC and POSIX operations. The test adapter supplies deterministic queues, BLOCK identities, scripted write results and errno values.
 
-The helper must own the pending pointer and offset as one state object. The test must compile and execute this same helper used by production. A second hand-maintained implementation in the test is not acceptable.
+The helper must own the pending pointer and offset as one state object. The current short-write offset-resume behavior is preserved only because it is what upstream does; it is not yet a claim that splitting one TUN packet across multiple writes is valid on every Android kernel. The test must compile and execute this same helper used by production. A second hand-maintained implementation in the test is not acceptable.
 
 Do not introduce a public JNI API or alter SoftEther's public headers for this seam. Keep it internal to the Android VLan implementation or a private header. Compile the seam out of release builds if the selected implementation requires test-only instrumentation; the production helper itself must remain the same code in both builds.
 
@@ -85,7 +85,23 @@ Avoid sleeps as synchronization. Tests must use barriers/condition variables and
 
 PP-08 is initially a characterization test, not a requirement to change scheduling. If it demonstrates starvation, decide on a bounded fairness policy separately and add regression thresholds.
 
-## 4. TUN write semantics must be measured independently
+## 4. TUN FD publication, ownership and close ordering
+
+The pinned Android path and VpnM patch now use one explicit ownership protocol:
+
+1. VLanAndroidNew initializes TunFd = -1 before the pump thread is started. This is a pre-publication initialization, not a concurrent access.
+2. JNI validates the incoming descriptor with fcntl(F_GETFD), then takes the process-global g_lock and checks that the supplied adapter is still g_v.
+3. VLanAndroidSetTunFd refuses a negative or already-published descriptor. It checks both F_GETFL and F_SETFL, requires non-blocking mode, drains stale packets with a bounded 512-packet loop, retries EINTR up to 16 consecutive times, and fails closed on other read outcomes.
+4. Only after preparation does the setter publish with __atomic_store_n(..., __ATOMIC_RELEASE).
+5. The packet-pump worker takes one __atomic_load_n(..., __ATOMIC_ACQUIRE) snapshot per outer pass and uses that local tun_fd for poll/read/write. No concurrent plain TunFd reads remain in the pump.
+6. nativeDisconnect takes the same g_lock, removes g_v admission, stops the Session, and frees the Android VLAN. VLanAndroidFree joins the pump and IPv6 workers before returning.
+7. Kotlin owns the ParcelFileDescriptor and must keep it open until nativeDisconnect(handle) returns. Only then may Kotlin close it.
+
+The important safety property is the combination, not the atomic integer alone: g_lock serializes attach against disconnect; the worker uses a stable snapshot; teardown joins the worker; and the Java owner closes only after the join. The setter is intentionally one-shot for each VLAN_ANDROID instance: a second live descriptor is rejected rather than replacing an FD that a worker might still be using. A reconnect creates a new native adapter while the Android VpnService may retain its descriptor.
+
+**Evidence boundary:** source-contract tests verify the lock/atomic/ordering anchors, and CI compiles this patched code. This does not yet replace a physical test that deliberately delays a write while disconnect occurs and verifies that the Android-owned descriptor remains open until all native workers have joined. ThreadSanitizer has not yet been run against the full JNI/FD ownership path.
+
+## 5. TUN write semantics must be measured independently
 
 The current code advances `pending_ofs` after any positive short `write()`. That is a source fact, not proof that splitting one packet over multiple writes preserves the Android TUN packet boundary.
 
@@ -99,7 +115,7 @@ Before changing this behavior:
 
 If Android TUN writes are packet-atomic and never return a positive short count for the tested configuration, preserve that as measured behavior but retain a defensive test for the helper's scripted short-write path. If short writes are possible, verify whether a second write creates a separate packet before accepting the current offset-resume behavior.
 
-## 5. TUN FD setter tests
+## 6. TUN FD setter tests
 
 The setter currently makes the descriptor non-blocking, drains up to 512 reads, and publishes it. The next harness increment should add a separate injected syscall seam for:
 
@@ -115,7 +131,7 @@ The intended contract should be explicit: do not publish an FD if non-blocking s
 
 These tests must be introduced only after the setter and pump use one coherent descriptor synchronization/ownership model. A mutex around the setter alone is insufficient if pump reads remain unsynchronized. An atomic integer alone is insufficient if the old descriptor can be closed and reused while the pump is using it.
 
-## 6. Build and sanitizer strategy
+## 7. Build and sanitizer strategy
 
 ### Host-native stage
 
@@ -138,7 +154,7 @@ Add a dedicated host-native harness step to `.github/workflows/softether-officia
 
 Do not make CI claim physical Android TUN validation or Android TSAN coverage unless those exact tests are actually run on a supported device/runtime.
 
-## 7. Implementation order and gates
+## 8. Implementation order and gates
 
 1. Extract the smallest production-shared pending-BLOCK state-machine helper without changing scheduling or FD synchronization.
 2. Add fake adapter and PP-01..PP-07, PP-09..PP-10.
