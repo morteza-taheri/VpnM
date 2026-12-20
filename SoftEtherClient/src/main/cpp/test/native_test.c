@@ -1686,6 +1686,7 @@ typedef struct {
 static void *stress_a3_force_close_thread(void *arg) {
     stress_a3_ctx_t *ctx = (stress_a3_ctx_t *)arg;
     int saved = errno;
+    errno = 0;  // make a failed shutdown observable; success need not clear errno
     softether_force_close_socket(ctx->conn);
     ctx->force_close_errno = errno;
     ctx->force_close_done = 1;
@@ -1910,7 +1911,7 @@ native_test_result_t test_a3_nat_t_force_close_vs_destroy(int iterations) {
              iterations, crashes, suspicios_runs, setup_failures,
              (crashes == 0) ? "yes" : "NO");
 
-    if (stress_abort || crashes > 0) {
+    if (stress_abort || crashes > 0 || suspicios_runs > 0) {
         test_result_init(&result, false, ERR_UNKNOWN, msg, duration);
     } else {
         test_result_init(&result, true, ERR_NONE, msg, duration);
@@ -1997,7 +1998,7 @@ native_test_result_t test_a6_nat_t_stress(int iterations) {
              iterations, (int)(total_joined), crashes, setup_failures,
              ebafd_count, total_joined);
 
-    if (stress_abort || crashes > 0) {
+    if (stress_abort || crashes > 0 || ebafd_count > 0) {
         test_result_init(&result, false, ERR_UNKNOWN, msg, duration);
     } else {
         test_result_init(&result, true, ERR_NONE, msg, duration);
