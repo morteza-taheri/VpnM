@@ -976,3 +976,21 @@ Commits:
 - `90afd0a74c436b80aaec295844d2b6fd62811e9f` — document independent lock ordering.
 
 Validation: CI #3141 succeeded for the earlier head `0a4658bb9c207001f4d406b116b174635f31d1e9`, before this remediation. CI runs #3143–#3145 were cancelled as follow-up commits arrived. A fresh full CI run for the final code/report head is required. No native stress-test execution or physical Android validation is claimed. AM-015 remains **OPEN / NOT ACCEPTED**.
+
+
+### Follow-up hardening: primary socket descriptor lifetime and stress-test verdicts (2026-12-20)
+
+A second pass found that protecting only the NAT-T pointer was insufficient: `softether_disconnect()` closes `conn->socket_fd` before claiming/destroying the NAT-T transport, while `rudp_transport_get_fd()` returns that same app-facing descriptor. A reader could therefore avoid use-after-free yet still race a close and potentially act on a recycled descriptor.
+
+The lock was consequently renamed to `primary_transport_lifetime_lock` and its scope expanded:
+
+- `softether_force_close_socket()` holds READ across both the primary `socket_fd` shutdown and the optional transport pointer / FD use.
+- `softether_disconnect()` holds WRITE while it retires and closes `socket_fd` **and** removes the shared NAT-T pointer in the same critical section. It destroys the claimed transport only after releasing the lock and completing SSL teardown.
+- TCP socket publication, TCP handshake-failure close/reset, NAT-T publication, and parallel-race winner publication are all protected by the same WRITE lock. The initial `-1` assignment in `softether_create()` occurs before the connection is published to other threads.
+- The A3/A6 stress-test force-close thread now clears its thread-local `errno` before the call, and both tests now fail if they observe `EBADF` rather than merely logging/counting it. Test setup also publishes the fake-but-real-allocated RUDP transport under the same lock.
+
+Current source review confirms every post-construction assignment to `conn->socket_fd` and every shared `conn->nat_t_transport` access in `softether_protocol.c` is inside the primary transport lifetime lock or the lock-protected claim helper. The lock does not make it valid to call any connection API concurrently with final `softether_destroy()`; callers must still join/stop force-close users before freeing the connection object.
+
+Latest code changes include commits `4669aeb3` (coordinate descriptor close and transport claim), `002595d1` (guard TCP publication/rollback), `c1323ed5` (name the lock for its full scope), `1ce012ab` (header update), `af99a212` (test setup), and `1bb2714d` (make EBADF fail A3/A6). These are source changes only; no native stress execution is claimed.
+
+CI correction: CI #3141 completed **successfully** for its older head `0a4658bb9c207001f4d406b116b174635f31d1e9`; it predates all lifetime-lock changes. Runs #3143–#3146 were cancelled as successive commits arrived. A fresh run for the final code and report head is required. AM-015 remains **OPEN / NOT ACCEPTED**.
