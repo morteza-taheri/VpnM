@@ -210,3 +210,24 @@ Relevant references:
 - AOSP implementation inspected: https://android.googlesource.com/platform/frameworks/base/+/b56f57e/core/java/android/net/Network.java (see `bindSocket(FileDescriptor)` and `NetworkUtils.bindSocketToNetwork`).
 
 Test implication: run LOOPBACK-01 on the target Android API/device with the same selected physical Network used by the VPN engine. Capture the return/exception from `Network.bindSocket()`, the subsequent loopback `connect()`, `accept()`, and bidirectional RUDP payload. Repeat with Wi-Fi selected and cellular selected while both are available. Do not extrapolate from emulator or desktop Linux results to the physical Android build.
+
+
+## 4.3. Native NewTcpPair probe added (execution pending)
+
+The isolated Android JNI probe now exposes the pinned Mayaqua `NewTcpPair()` path rather than relying only on a connection attempt to the closed port `127.0.0.1:1`.
+
+Probe behavior:
+
+1. Calls the actual upstream `NewTcpPair(&left, &right)`.
+2. Upstream creates a local-only listener through `ListenAnyPortEx2(true, true)`.
+3. Upstream creates the client side with `Connect("127.0.0.1", listener_port)`; this must traverse the patched outbound TCP callback.
+4. Upstream accepts the connection and builds its tube-backed bulk pair.
+5. The probe disconnects and releases both returned sockets.
+
+The Android instrumentation test records the callback counter before/after this operation, requires `NewTcpPair()` to succeed, and requires at least one callback. The listener itself is not expected to invoke the outbound callback. This is a more representative compatibility check for the path used by `RUDPInitSock()`.
+
+Important limit: this probe validates listener/connect/accept and teardown, but it does not instantiate a complete RUDP session or prove encrypted RUDP payload delivery. The test's callback count is aggregate; it does not yet expose fd identity or distinguish callback role beyond the fact that the listener is not an outbound hook. The test is wired into the existing ordered native lifecycle instrumentation case after Mayaqua/Cedar initialization.
+
+A source-contract test now checks the JNI export, NewTcpPair call, cleanup of both sockets, and Kotlin instrumentation invocation. The CI workflow also runs `test_android_socket_fd_failure_contract.py`, including the corrected UDP4 block boundary helper.
+
+**Status:** source and test wiring committed; no CI run or device execution has yet been observed. Do not mark LOOPBACK-01 passed until the instrumented Android test succeeds on the target device, ideally with Wi-Fi and cellular both independently selected.
