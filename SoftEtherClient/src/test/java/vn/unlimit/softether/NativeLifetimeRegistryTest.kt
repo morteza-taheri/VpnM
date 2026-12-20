@@ -74,6 +74,26 @@ class NativeLifetimeRegistryTest {
     }
 
     @Test
+    fun reentrantTeardownIsUnresolvedUntilTheNativeLeaseIsReleased() {
+        val registry = registry()
+        val lease = registry.acquire()
+        registry.markNativeEntered(lease)
+        registry.markTeardownRequested(lease)
+
+        assertEquals(
+            TeardownCompletion.Outcome.NATIVE_UNRESOLVED,
+            TeardownCompletion.reentrantOutcome(registry.isAdmissible()),
+        )
+        assertFalse(registry.isAdmissible())
+
+        assertTrue(registry.confirmTeardown(lease))
+        assertEquals(
+            TeardownCompletion.Outcome.NOOP_REENTRANT,
+            TeardownCompletion.reentrantOutcome(registry.isAdmissible()),
+        )
+    }
+
+    @Test
     fun confirmedTeardownReopensAdmissionWithANewAttemptId() {
         val registry = registry()
         val first = registry.acquire()
