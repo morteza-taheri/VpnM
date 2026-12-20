@@ -447,7 +447,21 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         }
         owner = null
         val sessionId = activeSessionId
-        if (sessionId != TunOwnershipCoordinator.NO_SESSION) tunOwnership.releaseIfOwnedOrAbsent(sessionId)
+        if (sessionId != TunOwnershipCoordinator.NO_SESSION) {
+            val fdBeforeClose = tunOwnership.withHandle(sessionId) { it.fd } ?: -1
+            Log.i(
+                TAG,
+                "SERVICE_TUN_CLOSE_BEGIN session=$sessionId fd=$fdBeforeClose " +
+                    "elapsedRealtimeNanos=${SystemClock.elapsedRealtimeNanos()} phase=normal_stop"
+            )
+            tunOwnership.releaseIfOwnedOrAbsent(sessionId).also { released ->
+                Log.i(
+                    TAG,
+                    "SERVICE_TUN_CLOSE_RETURN session=$sessionId fd=$fdBeforeClose released=$released " +
+                        "elapsedRealtimeNanos=${SystemClock.elapsedRealtimeNanos()} phase=normal_stop"
+                )
+            }
+        }
         activeSessionId = TunOwnershipCoordinator.NO_SESSION
         unregisterPhysicalNetworkCallback()
         serviceStatus = "STOPPED"
