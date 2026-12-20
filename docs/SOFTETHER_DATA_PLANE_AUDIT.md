@@ -388,3 +388,28 @@ The public `size` argument is a byte count, not a count of `wchar_t` elements. T
 
 A new host C test compiles the exact decoder embedded in the patch and covers valid 1–4 byte sequences, overlong input, surrogate encodings, out-of-range scalars, truncated sequences and byte-capacity boundaries. The existing encoder test remains in place. The patch also remains fail-closed against the pinned upstream source block.
 
+### UDP V2 replay mitigation design — not yet implemented
+
+The existing V2 wire format must remain unchanged for compatibility. A receiver-side replay filter can use the authenticated 12-byte packet IV as the packet identity: the sender evolves its next IV from the previous encrypted packet's ciphertext, while each datagram carries its own IV and can be decrypted independently. This allows a receiver to remember recently accepted IVs without requiring in-order delivery or changing the tick fields.
+
+A safe insertion point is **after successful AEAD authentication, cookie validation, structural-length validation and tick-window validation, but before creating/enqueuing the inner packet block**. The check-and-insert operation must be atomic if multiple receive workers can reach the parser concurrently. Do not mark an IV before AEAD authentication: otherwise unauthenticated traffic could poison the replay state. The cache must be scoped to one UDP accelerator/session and discarded with that session.
+
+A simple exact IV cache has predictable memory cost but scales with packet rate. Assuming a 30-second retention window and 16 bytes per entry for IV plus compact age/metadata, raw storage alone is approximately:
+
+| Receive rate | Entries retained | Raw storage |
+|---:|---:|---:|
+| 1,000 packets/s | 30,000 | 0.46 MiB |
+| 10,000 packets/s | 300,000 | 4.58 MiB |
+| 100,000 packets/s | 3,000,000 | 45.78 MiB |
+
+A hash table adds substantial overhead. A rotating Bloom filter can reduce memory, but introduces false-positive packet drops; at a target false-positive probability of 10^-6, the idealized Bloom sizing is about 28.8 bits per retained packet (before allocator/segment metadata): roughly 0.10 MiB, 1.03 MiB and 10.3 MiB at those same rates. The number of hash operations and cache-clearing behavior also need benchmarking.
+
+Recommended engineering sequence:
+1. Instrument per-session V2 packet rate, duplicate IV observations, receive reordering, parser latency and memory before choosing a data structure.
+2. Build a deterministic harness test for same-IV replay, unique-IV reordering, loss, burst rates, concurrent duplicate arrival and filter expiry.
+3. Compare an exact bounded hash/LRU cache with a rotating Bloom filter under representative mobile throughput and memory limits.
+4. Expose counters for duplicate rejection and filter saturation without logging IVs, keys or payloads.
+5. Keep V1 unchanged and do not alter V2 packet fields. If a strict sequence-number replay window is eventually required, negotiate a new protocol version rather than silently changing V2.
+
+A bounded cache that evicts before the 30-second tick acceptance window is only a best-effort mitigation; it must not be described as complete replay protection. No replay filter has been added to the upstream parser yet.
+
