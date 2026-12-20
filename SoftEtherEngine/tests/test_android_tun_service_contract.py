@@ -44,7 +44,7 @@ assert 'releaseTunWithTrace(sessionId, "normal_stop")' in stop
 # Actual close markers live in one helper so all release paths use identical
 # instrumentation. A missing descriptor is logged as SKIP, not as a second close.
 release = service[service.index("private fun releaseTunWithTrace("):service.index("private fun unregisterPhysicalNetworkCallback()")]
-assert release.index("SERVICE_TUN_CLOSE_BEGIN") < release.index("releaseIfOwnedOrAbsent(sessionId)") < release.index("SERVICE_TUN_CLOSE_RETURN")
+assert release.index("SERVICE_TUN_CLOSE_SKIP") < release.index("releaseIfOwnedOrAbsent(sessionId)") < release.index("SERVICE_TUN_CLOSE_BEGIN") < release.rindex("releaseIfOwnedOrAbsent(sessionId)") < release.index("SERVICE_TUN_CLOSE_RETURN")
 assert "SERVICE_TUN_CLOSE_SKIP" in release
 assert "SystemClock.elapsedRealtimeNanos()" in release
 
