@@ -109,7 +109,6 @@ class TeardownCompletion private constructor(
         fun foreignStackTerminal(sessionId: Int = 0): TeardownCompletion =
             TeardownCompletion(0, sessionId, Outcome.FOREIGN_STACK_TERMINAL)
 
-        /** True when [attemptId] belongs to the filtered SoftEther teardown sequence. */
         /**
          * Classify a re-entrant stop from the authoritative process-wide native gate.
          * Service fields are cleared before asynchronous native destruction finishes,
@@ -118,6 +117,7 @@ class TeardownCompletion private constructor(
         fun reentrantOutcome(nativeSlotAdmissible: Boolean): Outcome =
             if (nativeSlotAdmissible) Outcome.NOOP_REENTRANT else Outcome.NATIVE_UNRESOLVED
 
+        /** True when [attemptId] belongs to the filtered SoftEther teardown sequence. */
         fun isSequenced(result: TeardownCompletion): Boolean =
             result.outcome != Outcome.FOREIGN_STACK_TERMINAL
     }
