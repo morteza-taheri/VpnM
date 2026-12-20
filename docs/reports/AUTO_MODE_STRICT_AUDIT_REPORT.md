@@ -663,3 +663,23 @@ Android CI run #3091 (`50519803011`) initially failed during Gradle plugin resol
 - AM-015 remains **OPEN / NOT ACCEPTED** because the SoftEther native-slot forced-release risk is unresolved and OpenVPN 3's reflection-loaded implementation remains unavailable for verification.
 
 Green CI proves the listed automated checks/build steps for the exact commit; it does not prove native-call mutual exclusion, real tunnel behavior, or physical-device race safety.
+## 2026-12-20 — AM-020: monotonic clock for native-slot soft bounds
+
+### Finding
+
+`NativeLifetimeRegistry` used `System.currentTimeMillis()` as the elapsed-time source for both the CONNECTING and TEARDOWN soft bounds. These bounds are duration checks, but wall-clock time can jump forward or backward due to manual clock changes or time synchronization. A forward jump could therefore make an unresolved JNI operation appear to have exceeded its safety bound and trigger a forced slot release earlier than the real elapsed duration. That could admit a replacement native attempt while the old operation is still executing.
+
+### Change
+
+- Replaced the production time source with `System.nanoTime() / 1_000_000L`, a monotonic elapsed-time source available in Android and JVM tests.
+- Updated the source documentation to distinguish monotonic elapsed time from wall-clock timestamps.
+- Kept the injected clock seam and the existing threshold logic unchanged. No force-release thresholds or ownership rules were changed.
+
+### Validation and status
+
+- Existing deterministic `NativeLifetimeRegistryTest` soft-bound tests use the injected clock and remain applicable to the unchanged threshold logic.
+- The fix is committed on `audit/auto-mode-strict-audit` as `3340b293ed7cedd7a22814578e6b04bf1c85138d`.
+- No GitHub Actions run was returned for this commit when queried by commit SHA. Therefore **CI validation is pending**; no test-pass claim is made for AM-020.
+- This change removes premature soft-bound triggering caused by wall-clock jumps. It does **not** solve the underlying residual that a genuinely stuck native operation may still be running when either documented soft bound expires and the registry force-releases its lease.
+
+AM-015 remains **OPEN / NOT ACCEPTED**. AM-020 is **IMPLEMENTED / CI PENDING**. Physical-device validation remains outstanding.
