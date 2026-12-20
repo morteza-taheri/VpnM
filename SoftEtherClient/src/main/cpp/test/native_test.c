@@ -4073,3 +4073,40 @@ native_test_result_t test_peer_fingerprint_pin(void) {
                    message, get_test_timestamp_ms() - start_time);
   return result;
 }
+
+
+// N-17-A: a cancellation published before the JNI connect entry must remain
+// latched. The old entry-point reset erased this flag and could start a fresh
+// transport after the user had already requested teardown. Hermetic: no DNS,
+// socket creation, or VPNGate server is involved because connect must return
+// ERR_TIMEOUT before any transport stage begins.
+native_test_result_t test_connect_abort_latched_before_entry(void) {
+  long start_time = get_test_timestamp_ms();
+  native_test_result_t result;
+  softether_connection_t* conn = softether_create();
+  if (conn == NULL) {
+    test_result_init(&result, false, ERR_UNKNOWN,
+                     "N-17-A: softether_create failed",
+                     get_test_timestamp_ms() - start_time);
+    return result;
+  }
+
+  __atomic_store_n(&conn->abort_connect, 1, __ATOMIC_RELEASE);
+  int rc = softether_connect_with_hub(conn, "127.0.0.1", 1,
+      "user", "pass", "vpngate", 1,
+      "", "", 0, "", "", "",
+      "", "", 0, "", "", 0, NULL);
+  int still_aborted = __atomic_load_n(&conn->abort_connect, __ATOMIC_ACQUIRE);
+
+  // The handle was never connected; destroy is safe and does not need a disconnect.
+  softether_destroy(conn);
+
+  bool pass = (rc == ERR_TIMEOUT && still_aborted == 1);
+  char message[224];
+  snprintf(message, sizeof(message),
+      "N-17-A abort latch: rc=%d (want ERR_TIMEOUT=%d), flag_after=%d (want 1)",
+      rc, ERR_TIMEOUT, still_aborted);
+  test_result_init(&result, pass, pass ? ERR_NONE : ERR_UNKNOWN,
+                   message, get_test_timestamp_ms() - start_time);
+  return result;
+}
