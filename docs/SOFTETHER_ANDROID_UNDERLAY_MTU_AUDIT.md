@@ -107,3 +107,18 @@ Before changing production code:
 ## 7. Decision
 
 No production MTU or socket-binding behavior is changed in this audit. The current architecture has the correct high-level network-reconnect strategy and fail-closed socket protection. The outstanding correctness hardening is synchronization/generation around selected-network binding; the outstanding performance question is empirical MTU/PMTU behavior across real Wi-Fi and cellular paths.
+
+## 8. Where the calculated UDP MSS is actually applied
+
+The MSS value is not just diagnostic metadata. In the pinned upstream:
+- `ConnectionReceive()` computes `s->UdpAccelMss` once when it is still zero.
+- `HubPaPutPacket()` takes the minimum of the hub-level TCP MSS policy, the session's configured `AdjustMss`, and the UDP-acceleration MSS when UDP acceleration is active.
+- It applies that target through `AdjustTcpMssL2()` to forwarded packets.
+
+The same MSS constraint is also considered when packets are forwarded to a destination session. Therefore the conservative 12-byte V2 difference can reduce the advertised/rewritten TCP MSS slightly; it is a conservative throughput trade-off, not an unsafe oversize allowance.
+
+For the pinned constants, using `MTU_FOR_PPPOE = 1454`:
+- IPv4 outer UDP V2 framing: exact arithmetic gives 1321 bytes; current legacy-V1-overhead arithmetic gives 1309 bytes.
+- IPv6 outer UDP V2 framing: exact arithmetic gives 1301 bytes; current legacy-V1-overhead arithmetic gives 1289 bytes.
+
+These are arithmetic results from the source constants and header sizes, not measured goodput or a recommendation to change upstream. They assume the same inner Ethernet + IPv4 + TCP header budget used by the existing function. The conservative current value should remain until an upstream-compatible test demonstrates that changing it improves throughput without fragmentation or regressions.
