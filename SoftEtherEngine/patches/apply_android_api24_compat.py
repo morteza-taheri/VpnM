@@ -58,6 +58,7 @@ android_decoder_original = "#ifdef\t__ANDROID__\nUINT AndroidUtf8ToWide(wchar_t 
 android_decoder = r"""UINT AndroidUtf8ToWide(wchar_t *dst, UINT size, char *src)
 {
 	UINT i = 0, o = 0;
+	UINT dst_chars = size / sizeof(wchar_t);
 
 	if (src == NULL)
 	{
@@ -122,7 +123,7 @@ android_decoder = r"""UINT AndroidUtf8ToWide(wchar_t *dst, UINT size, char *src)
 		// size-query path used by UnixCalcStrToUni and is intentionally unbounded.
 		if (dst != NULL)
 		{
-			if (size == 0 || o >= size - 1)
+			if (dst_chars < 1 || o + 1 >= dst_chars)
 			{
 				break;
 			}
@@ -133,7 +134,7 @@ android_decoder = r"""UINT AndroidUtf8ToWide(wchar_t *dst, UINT size, char *src)
 		i += consumed;
 	}
 
-	if (dst != NULL && size > 0)
+	if (dst != NULL && dst_chars >= 1)
 	{
 		dst[o] = 0;
 	}
