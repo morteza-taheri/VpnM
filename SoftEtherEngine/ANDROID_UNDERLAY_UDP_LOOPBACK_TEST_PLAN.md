@@ -226,7 +226,9 @@ Probe behavior:
 
 The Android instrumentation test records the callback counter before/after this operation, requires `NewTcpPair()` to succeed, and requires at least one callback. The listener itself is not expected to invoke the outbound callback. This is a more representative compatibility check for the path used by `RUDPInitSock()`.
 
-Important limit: this probe validates listener/connect/accept and teardown, but it does not instantiate a complete RUDP session or prove encrypted RUDP payload delivery. The test's callback count is aggregate; it does not yet expose fd identity or distinguish callback role beyond the fact that the listener is not an outbound hook. The test is wired into the existing ordered native lifecycle instrumentation case after Mayaqua/Cedar initialization.
+**Important test-service limitation:** the current `NativeSessionProbeService` deliberately increments a counter and returns true; it does not call `VpnService.protect()` or `Network.bindSocket()`. Therefore this instrumentation validates the official listener/connect/accept path and JNI callback reachability, but it does **not** validate Android's real per-socket underlay binding behavior. A separate VPN-service-backed device test is still required to test the production protect-then-bind callback with a selected physical Network.
+
+The probe validates listener/connect/accept and teardown, but it does not instantiate a complete RUDP session or prove encrypted RUDP payload delivery. The test's callback count is aggregate; it does not yet expose fd identity or distinguish callback role beyond the fact that the listener is not an outbound hook. The test is wired into the existing ordered native lifecycle instrumentation case after Mayaqua/Cedar initialization.
 
 A source-contract test now checks the JNI export, NewTcpPair call, cleanup of both sockets, and Kotlin instrumentation invocation. The CI workflow also runs `test_android_socket_fd_failure_contract.py`, including the corrected UDP4 block boundary helper.
 
