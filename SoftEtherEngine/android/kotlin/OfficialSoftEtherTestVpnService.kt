@@ -13,6 +13,7 @@ import android.net.NetworkRequest
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
+import android.os.SystemClock
 import android.util.Log
 import androidx.annotation.Keep
 import java.io.File
@@ -227,7 +228,21 @@ class OfficialSoftEtherTestVpnService : VpnService() {
                 withServiceTunFd = { attach ->
                     tunOwnership.withHandle(sessionId) { descriptor -> attach(descriptor.fd) } ?: false
                 },
-                releaseServiceTun = { tunOwnership.releaseIfOwnedOrAbsent(sessionId) }
+                releaseServiceTun = {
+                    val fdBeforeClose = tunOwnership.withHandle(sessionId) { it.fd } ?: -1
+                    Log.i(
+                        TAG,
+                        "SERVICE_TUN_CLOSE_BEGIN session=$sessionId fd=$fdBeforeClose " +
+                            "elapsedRealtimeNanos=${SystemClock.elapsedRealtimeNanos()} phase=owner_teardown"
+                    )
+                    tunOwnership.releaseIfOwnedOrAbsent(sessionId).also { released ->
+                        Log.i(
+                            TAG,
+                            "SERVICE_TUN_CLOSE_RETURN session=$sessionId fd=$fdBeforeClose released=$released " +
+                                "elapsedRealtimeNanos=${SystemClock.elapsedRealtimeNanos()} phase=owner_teardown"
+                        )
+                    }
+                }
             )
             // Publish first, then re-check the service gate. If stop wins before
             // publication it is observed here; if it wins after publication its
@@ -314,7 +329,21 @@ class OfficialSoftEtherTestVpnService : VpnService() {
             if (stopped) {
                 owner = null
                 val sessionId = activeSessionId
-                if (sessionId != TunOwnershipCoordinator.NO_SESSION) tunOwnership.releaseIfOwnedOrAbsent(sessionId)
+                if (sessionId != TunOwnershipCoordinator.NO_SESSION) {
+                    val fdBeforeClose = tunOwnership.withHandle(sessionId) { it.fd } ?: -1
+                    Log.i(
+                        TAG,
+                        "SERVICE_TUN_CLOSE_BEGIN session=$sessionId fd=$fdBeforeClose " +
+                            "elapsedRealtimeNanos=${SystemClock.elapsedRealtimeNanos()} phase=service_fallback"
+                    )
+                    tunOwnership.releaseIfOwnedOrAbsent(sessionId).also { released ->
+                        Log.i(
+                            TAG,
+                            "SERVICE_TUN_CLOSE_RETURN session=$sessionId fd=$fdBeforeClose released=$released " +
+                                "elapsedRealtimeNanos=${SystemClock.elapsedRealtimeNanos()} phase=service_fallback"
+                        )
+                    }
+                }
                 activeSessionId = TunOwnershipCoordinator.NO_SESSION
                 unregisterPhysicalNetworkCallback()
                 stopForeground(STOP_FOREGROUND_REMOVE)
