@@ -4266,13 +4266,11 @@ enum class AttemptOutcome {
                         // (DEVICE_VERIFY_AUTOCONNECT_FIX_6_REPORT.md §7.1). The endpoint was
                         // never given the chance the native layer was still working towards.
                         //
-                        // No wedge is recorded here. Since Fix-1 a NATIVE_BUSY means the
-                        // start was REFUSED because a previous operation owns the slot: this
-                        // server was never contacted, so a strike against it would be
-                        // evidence about the wrong endpoint. The v1.0.34 terminal wedge is
-                        // therefore withdrawn; repeated genuine refusals are still counted
-                        // by `nativeBusyThisServer` above, and a server that is actually
-                        // unreachable still accumulates strikes through TIMED_OUT.
+                        // No wedge is recorded here. NATIVE_BUSY means the start was
+                        // refused because an earlier operation owns the process-wide slot.
+                        // The selected endpoint was not contacted, so repeated refusals remain
+                        // local admission failures. Only a timed-out attempt that entered the
+                        // connection path can add a server wedge.
                         val waitedMs = System.currentTimeMillis() - slotWaitStartedAt
                         adapter.log(
                             "[AUTO] Slot-wait expired on ${protocol.id}; moving on " +
