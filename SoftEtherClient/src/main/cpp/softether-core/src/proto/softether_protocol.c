@@ -2001,7 +2001,7 @@ static void* transport_thread_tcp(void* arg) {
         nanosleep(&ts, NULL);
     }
 
-    if (ctx->ctrl->cancel_flag) {
+    if (__atomic_load_n(&ctx->ctrl->cancel_flag, __ATOMIC_ACQUIRE)) {
         LOGD("[%s] cancelled before start", transport_name(TRANSPORT_TCP));
         return NULL;
     }
@@ -2029,7 +2029,7 @@ static void* transport_thread_tcp(void* arg) {
     sock->fd = -1;  // take ownership
     socket_destroy(sock);
 
-    if (ctx->ctrl->cancel_flag) {
+    if (__atomic_load_n(&ctx->ctrl->cancel_flag, __ATOMIC_ACQUIRE)) {
         LOGD("[%s] cancelled after connect", transport_name(TRANSPORT_TCP));
         close(fd);
         r->error = ERR_TCP_CONNECT;
@@ -2129,7 +2129,7 @@ static void* transport_thread_rudp_direct(void* arg) {
         nanosleep(&ts, NULL);
     }
 
-    if (ctx->ctrl->cancel_flag) {
+    if (__atomic_load_n(&ctx->ctrl->cancel_flag, __ATOMIC_ACQUIRE)) {
         LOGD("[%s] cancelled before start", transport_name(TRANSPORT_RUDP_DIRECT));
         return NULL;
     }
@@ -2165,7 +2165,7 @@ static void* transport_thread_rudp_direct(void* arg) {
         return NULL;
     }
 
-    if (ctx->ctrl->cancel_flag) {
+    if (__atomic_load_n(&ctx->ctrl->cancel_flag, __ATOMIC_ACQUIRE)) {
         rudp_transport_destroy(tr);
         r->error = ERR_TCP_CONNECT;
         return NULL;
@@ -2245,7 +2245,7 @@ static void* transport_thread_natt(void* arg) {
         nanosleep(&ts, NULL);
     }
 
-    if (ctx->ctrl->cancel_flag) {
+    if (__atomic_load_n(&ctx->ctrl->cancel_flag, __ATOMIC_ACQUIRE)) {
         LOGD("[%s] cancelled before start", transport_name(TRANSPORT_NATT));
         return NULL;
     }
@@ -2274,7 +2274,7 @@ static void* transport_thread_natt(void* arg) {
         return NULL;
     }
 
-    if (ctx->ctrl->cancel_flag) {
+    if (__atomic_load_n(&ctx->ctrl->cancel_flag, __ATOMIC_ACQUIRE)) {
         if (nr.udp_fd >= 0) close(nr.udp_fd);
         r->error = ERR_TCP_CONNECT;
         return NULL;
@@ -2304,7 +2304,7 @@ static void* transport_thread_natt(void* arg) {
         return NULL;
     }
 
-    if (ctx->ctrl->cancel_flag) {
+    if (__atomic_load_n(&ctx->ctrl->cancel_flag, __ATOMIC_ACQUIRE)) {
         rudp_transport_destroy(tr);
         r->error = ERR_TCP_CONNECT;
         return NULL;
@@ -2382,7 +2382,7 @@ static void* transport_thread_dns(void* arg) {
         nanosleep(&ts, NULL);
     }
 
-    if (ctx->ctrl->cancel_flag) {
+    if (__atomic_load_n(&ctx->ctrl->cancel_flag, __ATOMIC_ACQUIRE)) {
         LOGD("[%s] cancelled before start", transport_name(TRANSPORT_DNS));
         return NULL;
     }
@@ -2419,7 +2419,7 @@ static void* transport_thread_dns(void* arg) {
         return NULL;
     }
 
-    if (ctx->ctrl->cancel_flag) {
+    if (__atomic_load_n(&ctx->ctrl->cancel_flag, __ATOMIC_ACQUIRE)) {
         rudp_transport_destroy(tr);
         r->error = ERR_TCP_CONNECT;
         return NULL;
@@ -2497,7 +2497,7 @@ static void* transport_thread_icmp(void* arg) {
         nanosleep(&ts, NULL);
     }
 
-    if (ctx->ctrl->cancel_flag) {
+    if (__atomic_load_n(&ctx->ctrl->cancel_flag, __ATOMIC_ACQUIRE)) {
         LOGD("[%s] cancelled before start", transport_name(TRANSPORT_ICMP));
         return NULL;
     }
@@ -2534,7 +2534,7 @@ static void* transport_thread_icmp(void* arg) {
         return NULL;
     }
 
-    if (ctx->ctrl->cancel_flag) {
+    if (__atomic_load_n(&ctx->ctrl->cancel_flag, __ATOMIC_ACQUIRE)) {
         rudp_transport_destroy(tr);
         r->error = ERR_TCP_CONNECT;
         return NULL;
