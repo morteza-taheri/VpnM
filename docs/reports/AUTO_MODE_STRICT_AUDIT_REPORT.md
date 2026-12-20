@@ -1059,4 +1059,14 @@ Validation conclusion:
 - **A3/A6 physical execution: PASS for all seven requested stages and all native counters shown above.**
 - This supersedes earlier statements in this report that A3/A6 device execution was pending or had not been performed.
 - The successful CI #3164 build and physical instrumentation execution are separate evidence and both are recorded.
-- **AM-015 remains FOUND / NOT FIXED / OPEN** because it tracks the separate critical same-engine session-ownership issue; passing A3/A6 does not close that finding. The remaining synchronous `getaddrinfo()` cancellation limitation also remains as documented above.
+- **AM-015 remains OPEN / NOT ACCEPTED pending its final native validation.** Its relevant lifecycle race is the teardown-before-native-handle-publication path: teardown may observe handle `0` while `nativeCreate()` is still executing, and the returned handle must still receive the pending socket interrupt before any cleanup/release. A second related invariant is that `abort_connect` is terminal for a native handle and must not be reset when `softether_connect_with_hub()` enters.
+
+Source and test status at this audit head:
+- `NativeAttemptCoordinator` registers the connect flow before `nativeCreate()`; `requestTeardown()` and `Flow.publishHandle()` serialize on the same lock, so late publication replays the pending interrupt.
+- JVM tests cover late handle publication, concurrent publication/teardown (25 controlled races), and deferring cleanup until the interrupt returns. CI #3164 passed `:SoftEtherClient:testDebugUnitTest` and the separate Routing/SoftEther/SSTP unit-test job.
+- Native code now treats `abort_connect` as a terminal latch and checks it after acquiring `connect_mutex`; it does not clear the flag on connect entry. The hermetic instrumentation test `test42NativeAbortLatchBeforeConnect` exists and was compiled into the instrumentation APK, but it was **not included** in the seven physical A3/A6 invocations reported above. A physical execution of this one test remains outstanding.
+- A3/A6 physical tests validate the NAT-T force-close/disconnect transport and descriptor lifecycle; they do not execute the Kotlin `NativeAttemptCoordinator` race or the N-17-A abort-latch test.
+
+The next targeted device check is only `vn.unlimit.softether.test.NativeConnectionTest#test42NativeAbortLatchBeforeConnect`; it does not require VPNGate, and the full instrumentation class must not be run. The existing A3/A6 results remain accepted as physical stress evidence, but they are not substituted for this distinct check.
+
+The remaining synchronous `getaddrinfo()` cancellation limitation also remains as documented above.
