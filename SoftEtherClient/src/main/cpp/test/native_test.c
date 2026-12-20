@@ -4231,15 +4231,20 @@ native_test_result_t test_bounded_resolver_lifecycle(void) {
   }
   {
     pthread_condattr_t attr;
-    if (pthread_condattr_init(&attr) != 0 ||
-        pthread_condattr_setclock(&attr, CLOCK_MONOTONIC) != 0 ||
-        pthread_cond_init(&fixture.condition, &attr) != 0) {
-      pthread_condattr_destroy(&attr);
+    int attr_rc = pthread_condattr_init(&attr);
+    if (attr_rc != 0) {
+      pthread_mutex_destroy(&fixture.mutex);
+      failure = "resolver fixture condition attributes init failed";
+      goto done;
+    }
+    attr_rc = pthread_condattr_setclock(&attr, CLOCK_MONOTONIC);
+    if (attr_rc == 0) attr_rc = pthread_cond_init(&fixture.condition, &attr);
+    pthread_condattr_destroy(&attr);
+    if (attr_rc != 0) {
       pthread_mutex_destroy(&fixture.mutex);
       failure = "resolver fixture monotonic condition init failed";
       goto done;
     }
-    pthread_condattr_destroy(&attr);
   }
 
   capacity = se_resolver_test_worker_capacity();
