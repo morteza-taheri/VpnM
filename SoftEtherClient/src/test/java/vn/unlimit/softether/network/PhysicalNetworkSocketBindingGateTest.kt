@@ -11,7 +11,7 @@ import java.util.concurrent.atomic.AtomicReference
 
 class PhysicalNetworkSocketBindingGateTest {
     @Test
-    fun underlayCannotChangeBetweenProtectAndBind() {
+    fun underlayChangeDuringBinderBindRejectsStaleSocket() {
         val lock = Any()
         val gate = PhysicalNetworkSocketBindingGate<String>(lock)
         gate.updateSelectedNetwork("wifi")
@@ -20,7 +20,7 @@ class PhysicalNetworkSocketBindingGateTest {
         val releaseBind = CountDownLatch(1)
         val selectionUpdated = CountDownLatch(1)
         val failure = AtomicReference<Throwable?>()
-        var bindResult = false
+        var bindResult = true
 
         val binder = Thread {
             try {
@@ -41,22 +41,21 @@ class PhysicalNetworkSocketBindingGateTest {
         binder.start()
         assertTrue("socket bind did not enter", bindEntered.await(2, TimeUnit.SECONDS))
 
+        // Selection can progress while Android Binder work is in flight.
         val selector = Thread {
             gate.updateSelectedNetwork("cellular")
             selectionUpdated.countDown()
         }
         selector.start()
+        assertTrue("network selection was blocked by Binder call", selectionUpdated.await(2, TimeUnit.SECONDS))
 
-        // Selection must wait while the socket is being protected and bound.
-        assertFalse(selectionUpdated.await(100, TimeUnit.MILLISECONDS))
         releaseBind.countDown()
-
         binder.join(2_000)
         selector.join(2_000)
         failure.get()?.let { throw AssertionError("worker failed", it) }
 
-        assertTrue(bindResult)
-        assertTrue(selectionUpdated.await(100, TimeUnit.MILLISECONDS))
+        // The native callback receives false and must close this stale fd.
+        assertFalse(bindResult)
         assertEquals("cellular", gate.currentNetwork())
     }
 
