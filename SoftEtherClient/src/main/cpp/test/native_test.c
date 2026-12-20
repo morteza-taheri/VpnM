@@ -4135,6 +4135,25 @@ typedef struct {
   struct addrinfo *result;
 } resolver_test_caller_t;
 
+typedef struct {
+  volatile int cancel;
+  softether_socket_t *socket;
+  int result_code;
+  int error_number;
+  long elapsed_ms;
+} resolver_test_tcp_caller_t;
+
+static void *resolver_test_tcp_caller_main(void *opaque) {
+  resolver_test_tcp_caller_t *caller = (resolver_test_tcp_caller_t *)opaque;
+  long start = get_test_timestamp_ms();
+  caller->result_code = socket_connect_timeout_cancel(
+      caller->socket, "resolver-blocked.test", 443, 2000, &caller->cancel);
+  caller->error_number = errno;
+  caller->elapsed_ms = get_test_timestamp_ms() - start;
+  return NULL;
+}
+
+
 static int resolver_test_backend(const char *node, const char *service,
                                  const struct addrinfo *hints,
                                  struct addrinfo **result, void *context) {
@@ -4357,6 +4376,46 @@ native_test_result_t test_bounded_resolver_lifecycle(void) {
   resolver_test_release_workers(&fixture);
   if (resolver_test_wait_idle(2000) != 0) {
     failure = "cancelled late resolver worker failed to drain";
+  }
+
+  /* Exercise the real TCP connect call site with a blocked resolver.
+   * Cancellation must escape DNS before connect/poll is ever reached.
+   */
+  if (failure == NULL) {
+    resolver_test_tcp_caller_t tcp_caller;
+    softether_socket_t *tcp_socket = socket_create(SOCKET_TYPE_TCP);
+    pthread_t tcp_thread;
+    memset(&tcp_caller, 0, sizeof(tcp_caller));
+    tcp_caller.socket = tcp_socket;
+    fixture.entered = 0;
+    fixture.release = 0;
+    if (tcp_socket == NULL ||
+        pthread_create(&tcp_thread, NULL, resolver_test_tcp_caller_main,
+                       &tcp_caller) != 0) {
+      failure = "could not start TCP call-site cancellation test";
+      if (tcp_socket != NULL) socket_destroy(tcp_socket);
+    } else {
+      if (resolver_test_wait_entered(&fixture, 1, 1000) != 0) {
+        failure = "TCP call-site did not enter the injected blocking resolver";
+        resolver_test_release_workers(&fixture);
+      } else {
+        tcp_caller.cancel = 1;
+      }
+      pthread_join(tcp_thread, NULL);
+      if (tcp_caller.result_code == 0 ||
+          tcp_caller.error_number != ECANCELED ||
+          tcp_caller.elapsed_ms >= 500) {
+        failure = "TCP call-site did not return promptly with ECANCELED";
+      }
+      if (se_resolver_test_outstanding() != 1) {
+        failure = "TCP cancellation did not retain worker accounting";
+      }
+      resolver_test_release_workers(&fixture);
+      if (resolver_test_wait_idle(2000) != 0) {
+        failure = "TCP call-site late resolver worker failed to drain";
+      }
+      socket_destroy(tcp_socket);
+    }
   }
 
 reset_backend:
