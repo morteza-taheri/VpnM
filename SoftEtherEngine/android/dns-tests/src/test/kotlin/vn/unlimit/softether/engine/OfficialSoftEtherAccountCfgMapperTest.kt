@@ -91,6 +91,17 @@ class OfficialSoftEtherAccountCfgMapperTest {
         assertEquals("1", value(passwordAuth, "AccountDatabase/Account0/ClientAuth/AuthType"))
     }
 
+    @Test fun preservesAndroidNativeDefaultCaPolicyWhenEnablingCertificateChecks() {
+        val triples = map(
+            OfficialAccountAuthMethod.PASSWORD,
+            triples = defaults(
+                "AccountDatabase/Account0/AddDefaultCA", "bool", "false"
+            )
+        )
+        assertEquals("true", value(triples, "AccountDatabase/Account0/CheckServerCert"))
+        assertEquals("false", value(triples, "AccountDatabase/Account0/AddDefaultCA"))
+    }
+
     @Test fun mapsHashedPasswordAuthentication() {
         val triples = map(OfficialAccountAuthMethod.PASSWORD)
         assertEquals("1", value(triples, "AccountDatabase/Account0/ClientAuth/AuthType"))
