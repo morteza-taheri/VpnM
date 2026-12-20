@@ -1339,7 +1339,7 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
                 teardownComplete = teardownComplete,
             )
             if (reentrantOutcome == TeardownCompletion.Outcome.NATIVE_UNRESOLVED) {
-                Log.w(TAG, "Re-entrant teardown while native lease is held; reporting unresolved")
+                Log.w(TAG, "Re-entrant teardown while resources remain; reporting unresolved")
             }
             notifyTeardownComplete(
                 TeardownCompletion.of(
