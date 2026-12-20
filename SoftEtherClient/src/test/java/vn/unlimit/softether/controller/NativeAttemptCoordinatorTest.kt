@@ -77,6 +77,10 @@ class NativeAttemptCoordinatorTest {
 
         val destroyCount = AtomicInteger(0)
         val interruptCount = AtomicInteger(0)
+        @Volatile
+        var interruptGate: CountDownLatch? = null
+        @Volatile
+        var interruptEntered: CountDownLatch? = null
         val interruptedHandles = java.util.Collections.synchronizedList(mutableListOf<Long>())
         val destroyedHandles = java.util.Collections.synchronizedList(mutableListOf<Long>())
 
@@ -136,6 +140,8 @@ class NativeAttemptCoordinatorTest {
         fun interrupt(h: Long) {
             interruptCount.incrementAndGet()
             interruptedHandles.add(h)
+            interruptEntered?.countDown()
+            interruptGate?.await(5, TimeUnit.SECONDS)
         }
 
         fun destroy(h: Long) {
@@ -391,6 +397,44 @@ class NativeAttemptCoordinatorTest {
             assertEquals("iteration $iteration: exactly one lease release", 1, releases.get())
             assertTrue("iteration $iteration: registry reopened", registry.isAdmissible())
         }
+    }
+
+    @Test
+    fun cleanupWaitsUntilTheInFlightSocketInterruptReturns() {
+        val native = FakeNative(initialHandle = 0L)
+        val c = coordinatorFor(native)
+        val flow = requireNotNull(c.beginFlow())
+        native.publish(HANDLE)
+        flow.publishHandle(HANDLE)
+
+        val interruptEntered = CountDownLatch(1)
+        val allowInterruptToReturn = CountDownLatch(1)
+        native.interruptEntered = interruptEntered
+        native.interruptGate = allowInterruptToReturn
+
+        val teardown = thread("interrupt-before-cleanup-teardown") {
+            assertEquals(
+                NativeAttemptCoordinator.TeardownOutcome.ALREADY_CONFIRMED,
+                c.requestTeardown(TEARDOWN_TIMEOUT_MS),
+            )
+        }
+        teardown.start()
+        assertTrue("socket interrupt must start", interruptEntered.await(5, TimeUnit.SECONDS))
+
+        // The connect flow can exit while the teardown thread is still inside the
+        // socket interrupt. Cleanup must wait; otherwise it could free the handle
+        // while nativeForceCloseSocket is still using it.
+        flow.exit()
+        assertEquals("destroy must wait for interrupt return", 0, native.destroyCount.get())
+        assertEquals("lease must remain held during interrupt", 0, releases.get())
+        assertFalse(registry.isAdmissible())
+
+        allowInterruptToReturn.countDown()
+        joinOrFail(teardown, "teardown waiting for interrupt")
+        assertTrue("cleanup must complete after interrupt returns", c.awaitCleanupConfirmed(5_000))
+        assertEquals(1, native.destroyCount.get())
+        assertEquals(1, releases.get())
+        assertTrue(registry.isAdmissible())
     }
 
     // ------------------------------------------------ Case C/D: late return, zero handle
