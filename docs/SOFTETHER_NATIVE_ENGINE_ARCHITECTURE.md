@@ -857,3 +857,41 @@ Pinned-source references:
 - [Session.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Session.c)
 - [AzureClient.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/AzureClient.c)
 
+
+
+### 25.16 Confirmed data-plane behavior when UDP Acceleration loses readiness
+
+A direct read of the pinned `Connection.c` send and receive loops resolves an important previously open question: for the ordinary TCP-based session with UDP Acceleration negotiated, Cedar has an explicit per-send fallback to the TCP data path.
+
+**Send selection (Connection.c, around the send-queue drain):**
+
+- If `UseUdpAcceleration` is true, the UDP accelerator exists, and `UdpAccelIsSendReady(..., true)` returns true, queued blocks are sent using `UdpAccelSendBlock`.
+- Otherwise, for a normal non-in-process session, the same send queue is serialized into the selected TCP socket's send FIFO using `WriteSendFifo`.
+- The R-UDP bulk-transfer branch is a separate condition and must not be confused with this ordinary TCP-session fallback.
+- Thus, when UDP is not currently ready, Cedar does not need to terminate the TCP session merely because the accelerated path is unavailable: outgoing queued data takes the TCP branch, provided the TCP connection itself remains healthy.
+
+**Receive path:**
+
+- The connection loop polls the UDP accelerator and drains its receive queue into Cedar's normal received-block queue.
+- Independently, it continues processing data arriving on the TCP sockets.
+- Therefore the normal session has both a UDP receive path and a TCP receive path; UDP readiness is not the same thing as session liveness.
+
+**Important precision / limitation:**
+
+- This is a send-path selection/fallback, not proof of lossless migration for packets already transmitted over UDP. A packet sent just before readiness expires may still be lost; the source trace here does not establish exactly-once delivery or retransmission semantics across the UDP/TCP boundary.
+- It is also not proof that the Android UDP socket automatically rebinds to a newly active Android Network. The TCP fallback can preserve traffic while TCP remains alive, but restoration of UDP acceleration after a network handover remains a separate test.
+- Do not log “UDP disconnected” as “VPN disconnected”. Report the data-plane mode transition while retaining the TCP/session state independently.
+- The TCP fallback is conditional on the existing TCP socket(s) being connected and writable; it does not rescue a dead TCP control/data transport.
+
+**Recommended Android diagnostics state machine**
+
+| Session/TCP | UDP negotiated | UDP ready | Reported state |
+|---|---|---|---|
+| Connected | No | No | Connected over TCP |
+| Connected | Yes | No | Connected over TCP; UDP acceleration waiting/unavailable |
+| Connected | Yes | Yes | Connected; UDP acceleration active |
+| Disconnected | Either | Either | VPN session disconnected |
+
+Use separate timestamps/counters for UDP-ready transitions and session disconnects. Do not infer UDP readiness from the negotiated flag alone.
+
+Pinned source: [Connection.c at the exact submodule revision](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Connection.c), particularly the send-queue selection around lines 1176–1291 and UDP/TCP receive processing around lines 1752–1816.
