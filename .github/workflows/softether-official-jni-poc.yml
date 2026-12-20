@@ -81,6 +81,10 @@ jobs:
         working-directory: vpnm
         run: python3 SoftEtherEngine/tests/test_android_socket_probe_contract.py
 
+      - name: Test fail-closed native socket descriptor ownership
+        working-directory: vpnm
+        run: python3 SoftEtherEngine/tests/test_android_socket_fd_failure_contract.py
+
       - name: Test non-blocking underlay callback ordering
         working-directory: vpnm
         run: python3 SoftEtherEngine/tests/test_android_network_callback_nonblocking.py
@@ -312,6 +316,7 @@ jobs:
             Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeInstall \
             Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeClear \
             Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpLoopbackProbe \
+            Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpPairProbe \
             Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcp6LoopbackProbe \
             Java_vn_unlimit_softether_engine_OfficialSoftEtherDnsResolver_nativeInstall \
             Java_vn_unlimit_softether_engine_OfficialSoftEtherDnsResolver_nativeClear; do
