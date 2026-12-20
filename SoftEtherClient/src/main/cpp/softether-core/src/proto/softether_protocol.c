@@ -1224,7 +1224,7 @@ void softether_force_close_socket(softether_connection_t* conn) {
     // Checked inside the TCP connect poll and between transport stages, so a
     // user cancel unwinds the hanging connect in ~200ms instead of waiting for
     // the whole timeout budget (TCP + fallback stages).
-    conn->abort_connect = 1;
+    __atomic_store_n(&conn->abort_connect, 1, __ATOMIC_RELEASE);
 
     // Interrupt the primary TCP socket.  shutdown() causes any blocking
     // SSL_read/SSL_write to return with an error, which lets the connect
@@ -2900,8 +2900,14 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
     const unsigned long long perf_start_ms = softether_perf_now_ms();
     unsigned long long perf_phase_ms = perf_start_ms;
 
-    // Fresh connect: clear any abort left over from a previous cancel.
-    conn->abort_connect = 0;
+    // Cancellation is terminal for a connection handle. softether_create() starts
+    // abort_connect at zero via calloc(); never clear it here, because a concurrent
+    // force-close may arrive after the Kotlin admission check but before this JNI
+    // function acquires connect_mutex. Clearing it here would lose that stop request.
+    if (__atomic_load_n(&conn->abort_connect, __ATOMIC_ACQUIRE)) {
+        LOGW("Connect refused: this native handle was already cancelled");
+        return ERR_TIMEOUT;
+    }
 
     // Ensure no stale NAT-T transport is carried into a fresh connect attempt
     // (re-entered via softether_reconnect). The app fd must already be closed.
@@ -3131,7 +3137,7 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
 
         // A concurrent softether_force_close_socket() (user cancel) must not
         // fall through to another full-timeout transport stage.
-        if (conn->abort_connect) {
+        if (__atomic_load_n(&conn->abort_connect, __ATOMIC_ACQUIRE)) {
             LOGD("Connect aborted by user (abort flag) - skipping UDP fallback");
             softether_disconnect(conn);
             return ERR_TIMEOUT;
@@ -3161,7 +3167,7 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
 
     // A cancel that arrived while the transport race was running must not
     // proceed to login (and another timeout budget).
-    if (conn->abort_connect) {
+    if (__atomic_load_n(&conn->abort_connect, __ATOMIC_ACQUIRE)) {
         LOGD("Connect aborted by user (abort flag) - skipping login");
         softether_disconnect(conn);
         return ERR_TIMEOUT;
@@ -3274,7 +3280,7 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
 
     // Abort before the (long) session/RUDP setup + DHCP if the user cancelled
     // while the login was in flight.
-    if (conn->abort_connect) {
+    if (__atomic_load_n(&conn->abort_connect, __ATOMIC_ACQUIRE)) {
         LOGD("Connect aborted by user (abort flag) - skipping session setup");
         softether_disconnect(conn);
         return ERR_TIMEOUT;
