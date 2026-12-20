@@ -24,7 +24,7 @@ class TlsPolicyUiContractTest(unittest.TestCase):
         self.assertIn("certificate.basicConstraints >= 0", self.activity)
         self.assertIn("certificate.notBefore.time <= now && certificate.notAfter.time > now", self.activity)
         self.assertIn("val der = certificate.encoded", self.activity)
-        self.assertIn("nativeAddCaCert(caDer) == 1", self.service)
+        self.assertIn("SeNative.addValidatedCaAnchor(caDer)", self.service)
         self.assertIn("caDer.fill(0)", self.service)
         self.assertIn("checkServerCert = tlsMode != TLS_MODE_INSECURE", self.service)
         self.assertLess(self.service.index("nativeAddCaCert(caDer)"), self.service.index("sessionOwner.start()"))
