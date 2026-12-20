@@ -349,10 +349,40 @@ The implementation does not set `AddDefaultCA=true` as a workaround. Android sys
 
 ### Negative TLS test acceptance quality
 
-The existing `SoftEtherInvalidCertificateTest` verifies that the CFG has `CheckServerCert=true`, then expects a failed session whose status text contains certificate/hostname indicators. This is a useful integration probe, but its acceptance is only as strong as the test endpoint and supplied arguments:
-- For the untrusted-chain case, the endpoint must actually present a chain not anchored by any configured/default trust source.
-- For the hostname-mismatch case, the supplied trusted CA must validate the presented chain while the certificate SAN/CN intentionally does not match the `host` argument.
-- The test must retain the actual native error code as well as status text; text matching alone is not a substitute for an asserted exact error classification.
+`SoftEtherInvalidCertificateTest` now seeds the platform trust anchors before the Session is created and asserts exact native error codes parsed from native status text:
+- `85`: the presented certificate chain is not trusted by platform or explicitly injected Cedar anchors.
+- `149`: the chain is trusted, but the certificate hostname does not match the TLS identity.
+
+This is stronger than keyword matching, but the instrumentation test has only been compiled by CI so far; it has not yet been executed against a controlled endpoint on a physical Android device. The endpoint and supplied arguments must still satisfy:
+- For the untrusted-chain case, the endpoint must present a chain not anchored by the platform trust manager or any explicit Cedar CA.
+- For the hostname-mismatch case, the supplied trusted CA must validate the presented chain while the certificate SAN intentionally does not match the TLS hostname.
 - Both negative cases must prove teardown completes and that no connection reaches configured state.
 
-**Current conclusion:** the official source has a coherent peer-chain + hostname verification path when `CheckServerCert=true`, with Cedar CA injection supported. Android default trust-store coverage and the exact saved-certificate exception remain separate acceptance items. No TLS verification setting was weakened or changed by this audit.
+**Current conclusion:** the official peer-chain and hostname verification path is coherent when `CheckServerCert=true`. Platform trust-anchor harvesting and Cedar insertion are now wired into the isolated secure-session lifecycle; production VpnM integration and physical acceptance remain open. The exact saved-certificate exception remains a separate policy item. No TLS verification setting was weakened by this audit.
+
+### Deterministic UDP V2 parser harness
+
+A host-native deterministic harness now compiles and links against the pinned upstream `libcedar.so` and `libmayaqua.so`, then calls the real exported `UdpAccelProcessRecvPacket()`. It does not substitute a mock parser. The workflow verifies the symbol is exported before linking the harness.
+
+The harness exercises:
+1. The same authenticated datagram twice, with identical IV, ciphertext, tag and tick values.
+2. The strict stale-tick boundary immediately inside and exactly at 30,000 ms.
+3. Two independently authenticated packets delivered out of order.
+4. IV, ciphertext and tag corruption, truncation, cookie mismatch and an inner length larger than the authenticated payload.
+
+The host harness passed in the API24, API29 normal and API29 diagnostics matrix jobs in CI run `50642494552`. The completed API24 and API29 normal jobs emitted:
+- `KNOWN_REPLAY_BEHAVIOR: identical authenticated V2 datagram delivered twice`
+- `PASS: UDP V2 stale-tick comparison rejects at the exact 30000 ms boundary`
+- `PASS: valid V2 packets remain independently decryptable when delivered out of order`
+- `PASS: IV, ciphertext, tag, truncation, cookie, and inner-length failures are rejected`
+
+This is parser-level evidence on the host build, not an Android TUN or physical-device test. The separate source trace through `ConnectionReceive()` and `SessionMain()` found no later duplicate filter in the traced delivery path. Therefore a replay accepted by this parser can proceed as a second Cedar packet block. No replay mitigation or wire-protocol change has been applied; the memory/CPU cost and false-positive trade-offs of a bounded replay cache still require design work.
+
+### Android UTF-8 conversion hardening
+
+The upstream Android `AndroidUtf8ToWide()` decoder accepted broad lead-byte patterns and checked continuation bytes, but did not reject overlong encodings, UTF-16 surrogate code points or values above U+10FFFF. The API24 compatibility patch now replaces that decoder with strict scalar validation and U+FFFD replacement for invalid input.
+
+The public `size` argument is a byte count, not a count of `wchar_t` elements. The decoder therefore uses `size / sizeof(wchar_t)`, reserves one wide element for the NUL terminator, and preserves the existing `dst == NULL` size-query path. The companion Android UTF-8 encoder deliberately retains SoftEther's `size == 0` unbounded-destination convention used by `Format(..., 0, ...)` and CFG declaration serialization. The whole `AndroidUtf8.h` helper from `main` was not copied because its zero-size destination contract differs; only the compatible strict decoder behavior was adapted.
+
+A new host C test compiles the exact decoder embedded in the patch and covers valid 1–4 byte sequences, overlong input, surrogate encodings, out-of-range scalars, truncated sequences and byte-capacity boundaries. The existing encoder test remains in place. The patch also remains fail-closed against the pinned upstream source block.
+
