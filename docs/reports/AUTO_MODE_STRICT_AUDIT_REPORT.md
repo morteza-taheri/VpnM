@@ -941,3 +941,17 @@ Validation:
 - CI #3133 passed for the earlier socket-cleanup commit `64db3b5`; it does not validate the subsequent RUDP polling, sequential cancellation, or DNS deadline changes.
 - CI #3136 was running for the earlier report head `4eb5b2e`; it does not validate the latest changes. A fresh full CI run is required for the final head.
 - No physical-device validation is claimed. AM-015 remains **OPEN / NOT ACCEPTED**.
+
+
+### NAT-T force-close versus transport destruction: pointer lifetime race (2026-12-20)
+
+A focused review of the native RUDP lifecycle found a remaining race in `softether_force_close_socket()`:
+
+- The function reads `conn->nat_t_transport` directly and then calls `rudp_transport_get_fd()` on that pointer.
+- Concurrent teardown uses `take_nat_t_transport()` to atomically exchange the shared pointer to NULL and then immediately calls `rudp_transport_destroy()`, which joins the worker, closes descriptors, destroys the transport mutex/condition variable, and frees the object.
+- The CAS in `take_nat_t_transport()` prevents two teardown callers from claiming and freeing the same transport. It does **not** protect a reader that loaded the pointer immediately before another thread claims and frees it. That reader can therefore call `rudp_transport_get_fd()` on freed memory (or race descriptor closure).
+- The existing A3/A6 stress tests deliberately overlap force-close and disconnect/destroy, but the force-close path's raw pointer read is not itself protected by the CAS ownership claim.
+
+Status: **OPEN — not patched in this pass.** A safe remediation needs a lifetime synchronization mechanism around both transport publication/claim and force-close's pointer use (for example, a dedicated connection-level mutex with a documented lock order). Merely making the pointer load atomic would not pin the object and would not fix the use-after-free. The regression test should specifically assert that force-close and destroy can overlap repeatedly without invalid pointer access, fd reuse corruption, or sanitizer/fdsan failures.
+
+Validation: the latest CI run #3141 is still in progress for head `0a4658bb9c207001f4d406b116b174635f31d1e9`; this newly documented finding has not been remediated or tested. AM-015 remains **OPEN / NOT ACCEPTED**.
