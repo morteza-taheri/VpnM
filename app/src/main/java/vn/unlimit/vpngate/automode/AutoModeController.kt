@@ -681,7 +681,6 @@ enum class AttemptOutcome {
          * so a server that was refused on every protocol could never be excluded and
          * was re-selected indefinitely (DEVICE_VERIFY_AUTOCONNECT_FIX_REPORT.md §7).
          */
-        const val NATIVE_BUSY_WEDGE_THRESHOLD = 2
 
         /**
          * Protocol order used when no provider is supplied at all (library
@@ -3870,10 +3869,6 @@ enum class AttemptOutcome {
             // counts "runs in which this server produced no tunnel", so trying a second
             // protocol on the same server must not count as a second strike.
             var wedgedThisServer = false
-            // v1.0.32 (AUTOCONNECT-FIX-2, BUG-B): how many NATIVE_BUSY refusals this
-            // server produced in THIS run. See the NATIVE_BUSY branch for why a refusal
-            // is not always innocent, and [NATIVE_BUSY_WEDGE_THRESHOLD].
-            var nativeBusyThisServer = 0
             // F.29 §8.2: whether at least one protocol on THIS server was rejected
             // at the endpoint layer. Only then may the server be abandoned as a
             // server-attributable failure; timeouts alone never qualify.
@@ -4203,42 +4198,12 @@ enum class AttemptOutcome {
                         connectedProtocol = protocol
                         break
                     }
-                    // AUTOCONNECT-AUDIT D-2: a refusal is not a server verdict. It means
-                    // this application's OWN previous native operation is still running, so
-                    // the selected server was never contacted.
-                    //
-                    // v1.0.32 (AUTOCONNECT-FIX-2, BUG-B): that reasoning holds for the
-                    // FIRST refusal on a server, and stops holding when the same server
-                    // produces refusal after refusal inside one run. A server whose every
-                    // protocol is refused was never contacted by any of them, yet it keeps
-                    // winning the re-selection because nothing records it — so the run
-                    // spends a full native-slot budget on it and terminates without ever
-                    // reaching the next server. Device evidence
-                    // (DEVICE_VERIFY_AUTOCONNECT_FIX_REPORT.md §7): vpn131251792 was
-                    // selected in four consecutive runs (`attempt=12/13/14/15`), each
-                    // ending in `Native slot not released within 25000ms … stopping`, and
-                    // no `Skipping …: excluded for this session` line was ever emitted.
-                    //
-                    // The count is per server per run and is consumed once: a single
-                    // refusal still says nothing about the server (a leftover operation
-                    // from the previous server is the common cause), so one strike must
-                    // not exclude anything. Reaching [NATIVE_BUSY_WEDGE_THRESHOLD] in the
-                    // same run is evidence about THIS endpoint, and is recorded through
-                    // the same one-wedge-per-server-per-run path as TIMED_OUT.
-                    nativeBusyThisServer++
-                    if (!wedgedThisServer &&
-                        nativeBusyThisServer >= NATIVE_BUSY_WEDGE_THRESHOLD
-                    ) {
-                        adapter.log(
-                            "[AUTO] NATIVE_BUSY x$nativeBusyThisServer on " +
-                                    "${server.hostname ?: server.ip}; recording a wedge " +
-                                    "(the endpoint never accepted a native attempt)",
-                        )
-                        withCurrentRun(runEpoch) {
-                            recordWedge(server, key)
-                            wedgedThisServer = true
-                        }
-                    }
+                    // NATIVE_BUSY is an application-wide admission refusal: the selected
+                    // endpoint was not contacted by this attempt. Repeated refusals do not
+                    // improve attribution because the occupied slot may belong to any earlier
+                    // server or an unresolved operation. Never turn this local condition into
+                    // a server wedge; only a timed-out attempt that actually entered the
+                    // connection path may contribute to the wedge ledger.
                     //
                     // The release of the process-wide slot is directly observable, so wait
                     // for the real event instead of paying a fixed number of blind retries
@@ -5169,19 +5134,10 @@ enum class AttemptOutcome {
      * wedge against [server] and, at [WedgeTracker.EXCLUSION_THRESHOLD], exclude it from
      * the rest of the session.
      *
-     * Called for an attempt that actually reached the server and did not come up
-     * ([AttemptOutcome.TIMED_OUT]), and — since v1.0.32 — for a server that refused
-     * [NATIVE_BUSY_WEDGE_THRESHOLD] times in the same run. A single refusal
-     * (`NATIVE_BUSY`, the server was never contacted) and a fast native failure
-     * (`NATIVE_ERROR`, the endpoint answered but is not usable) remain deliberately
-     * not wedges: the first says nothing about the server on its own, and the second is
-     * already cheap to recover from.
-     *
-     * v1.0.34 adds a third caller: the NATIVE_BUSY **terminal** (the slot wait expired
-     * without a release). The per-run counter described above cannot fire there, because
-     * that terminal ends the run on its first refusal; the process-scoped ledger is the
-     * only place the strike can survive. See DEVICE_VERIFY_AUTOCONNECT_FIX_3_REPORT.md
-     * §7.4 and the call site for the full rationale.
+     * Called only for an attempt that actually reached the connection path and
+     * timed out without establishing a tunnel. NATIVE_BUSY is an application-wide
+     * admission refusal, not evidence about the selected endpoint; NATIVE_ERROR is a
+     * fast terminal response and has its own protocol-level history classification.
      */
     private fun recordWedge(server: AutoModeCandidate, key: String) {
         val wedges = wedgeTracker.record(key)
