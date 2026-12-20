@@ -65,6 +65,7 @@ class TunnelLossIdentityTest {
             "fun beginAttempt(",
             "fun endAttempt(expectedAttemptId: Long): Boolean",
             "override fun onSoftEtherStateChanged(state: String, assignedIp: String)",
+            "override fun onSoftEtherStateChanged(state: String, assignedIp: String)",
             "override fun updateState(",
             "fun rewindTeardownSequenceForTests()",
             "fun armTeardown(expectedAttemptId: Int, onResult: (TeardownCompletion) -> Unit): Long",
