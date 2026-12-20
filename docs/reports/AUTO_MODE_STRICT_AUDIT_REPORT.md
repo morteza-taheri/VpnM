@@ -725,3 +725,42 @@ Conclusion:
 - **N-17-A physical instrumentation: PASS.** This closes the previously outstanding device-validation item for the native terminal abort-latch invariant: an already-cancelled handle is rejected and the latch remains set when connect is attempted.
 - This result does not by itself close all of AM-015. The broader SoftEther native-slot forced-release concern remains a critical unresolved risk: a Kotlin lease can still be released on a soft bound without proof that a blocking native operation has exited. A3/A6 and N-17-A do not prove safe overlap of two native engine operations. The synchronous `getaddrinfo()` cancellation limitation also remains. AM-015 therefore remains **OPEN / NOT ACCEPTED** until those independent blockers are resolved and validated.
 
+
+
+## 2026-12-20 — AM-015 source re-audit: forced-release finding superseded
+
+A fresh read of the executable source at the current audit-branch HEAD contradicts the immediately preceding subsection's claim that CONNECTING/TEARDOWN soft bounds still force-release the process-wide native lease. That claim is stale and is superseded by this source re-audit. No source-code change was made in this pass.
+
+### Current registry behavior
+
+- `NativeLifetimeRegistry.tryAcquire()` refuses admission whenever `activeAttemptId != NO_ATTEMPT`; it contains no elapsed-time forced-release path.
+- `markDeadlineExpired()` only sets a diagnostic/reporting flag. `teardownHeldMs()` only reports age. Neither changes ownership.
+- The only lease-clearing operation for an identified attempt is `confirmTeardown(lease)`, which checks that the lease's attempt ID still matches the active owner before clearing it.
+- `confirmTeardownWithoutLease()` exists as an API, but the production SoftEther service/controller paths inspected in this pass do not call it. The service's pre-controller fallback uses the exact lease and is guarded by `!controllerCreated`, i.e. the controller/native work was never handed off.
+
+### Current native cleanup chain
+
+- `ConnectionController.connect()` registers a `NativeAttemptCoordinator.Flow` before `nativeCreate()`, marks the registry phase CONNECTING, and publishes the created handle into the flow. Its `finally` calls `flow.exit()` only after the flow's native calls have returned.
+- `NativeAttemptCoordinator.requestTeardown()` marks teardown terminal, requests socket shutdown (not free), and waits for the registered flow. A timeout returns `UNRESOLVED` without destroying the handle and without releasing the lease.
+- The flow's `exit()` path can claim cleanup only after the flow has made its last native call. Cleanup is also deferred while the socket-interrupt call is in progress.
+- `runCleanup()` releases the lease only after either (a) no native handle was ever published / no native resource remains, or (b) `destroyNative(handle)` returns successfully. A `Lost` handle state or a throwing destroy retains the lease.
+- `NativeHandleSlot` prevents a second cleanup claimant from destroying the same handle and reports an unconfirmed destroy as terminal `Lost`, not as an empty slot.
+
+Relevant source at this branch:
+- `SoftEtherClient/src/main/java/vn/unlimit/softether/NativeLifetimeRegistry.kt`
+- `SoftEtherClient/src/main/java/vn/unlimit/softether/controller/NativeAttemptCoordinator.kt`
+- `SoftEtherClient/src/main/java/vn/unlimit/softether/controller/NativeHandleSlot.kt`
+- `SoftEtherClient/src/main/java/vn/unlimit/softether/controller/ConnectionController.kt`
+- `SoftEtherClient/src/main/java/vn/unlimit/softether/SoftEtherVpnService.kt`
+
+### Revised assessment
+
+The specific **Kotlin process-wide lease forced-release defect is not present in the current source snapshot** and must not continue to be described as an active executable path. The preceding subsection's references to `forceReleaseIfTimedOutLocked()`, `forceReleaseIfConnectingStuckLocked()`, `forceReleaseStaleTeardown()`, and `abandonWedgedConnectingAttemptIfAny()` do not match the current source and are historical/stale descriptions.
+
+This source review is not, by itself, a final acceptance of AM-015. Remaining validation/limitations:
+- CI run #3170 (`50606843940`) for report commit `55fa350df46d23af03b2b9cbfa8bc390452b13f4` was still in progress at the time of this review; final result is pending.
+- N-17-A physical abort-latch instrumentation passed, and A3/A6 native stress evidence remains as recorded above. Those tests do not constitute a physical same-engine overlapping-session campaign.
+- The synchronous NAT-T `getaddrinfo()` resolver call remains non-cancellable while it is blocked; cancellation/deadline cannot be claimed to interrupt that resolver.
+- OpenVPN 3's reflection-loaded backend remains outside the available source tree and unverified.
+
+Accordingly, the prior forced-release blocker is reclassified as **SOURCE RE-AUDIT: NOT REPRODUCED IN CURRENT HEAD**. AM-015 remains **OPEN / NOT ACCEPTED** pending CI confirmation and closure/explicit acceptance of the remaining validation limitations. No change was made to `main` or the separate OpenVPN audit branch.
