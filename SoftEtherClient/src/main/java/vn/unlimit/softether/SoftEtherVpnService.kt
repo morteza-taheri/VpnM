@@ -1333,7 +1333,7 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
             // has been released. The first stop clears service fields before its
             // asynchronous destroy job completes, so those fields alone are insufficient.
             val reentrantOutcome = TeardownCompletion.reentrantOutcome(
-                nativeSlotAdmissible = NativeLifetimeRegistry.process.isAdmissible(),
+                teardownComplete = teardownComplete,
             )
             if (reentrantOutcome == TeardownCompletion.Outcome.NATIVE_UNRESOLVED) {
                 Log.w(TAG, "Re-entrant teardown while native lease is held; reporting unresolved")
