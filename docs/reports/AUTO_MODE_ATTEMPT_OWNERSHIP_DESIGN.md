@@ -319,3 +319,33 @@ The defaults intentionally keep numerous JVM test doubles source-compatible. Rep
 This migration is cross-cutting: controller, real adapter, watcher, service acceptance/event correlation, fake adapters, and race tests. It should be delivered in small reviewable checkpoints rather than a single broad signature rewrite. Current source evidence supports an estimate of roughly 2–4 focused engineering days to reach a test-ready implementation if CI and device access remain available; physical validation and any defects uncovered there are additional and cannot be time-guaranteed.
 
 **Verification:** this is a source/contract preflight and documentation-only checkpoint. No production code or tests were changed in this follow-up. No CI or physical result is claimed. AM-015 remains OPEN; Auto Mode remains NOT ACCEPTED.
+
+
+## Controller-key rollout and global-stop snapshot hardening (2026-12-20 follow-up)
+
+The first production checkpoint of the attempt-key migration is now present on `audit/auto-mode-strict-audit`:
+
+- `AutoModeController.ConnectionAdapter` has additive keyed overloads for watcher arm, connect, and outcome wait. Compatibility defaults preserve existing test-double source compatibility.
+- The controller owns a separate positive monotonic `Long` sequence and allocates a fresh key at all three actual dial sites: fast path, normal protocol dial, and native-slot recovery retry. The key is passed unchanged through arm, connect, and outcome wait.
+- `AndroidConnectionAdapter` records the active controller key, rejects a stale key before preparation, rechecks after suspending preparation, and checks again under `attemptIdentityLock` at the Main-thread launch boundary.
+- Key publication and watcher replacement are serialized together. A late attempt A cannot publish its watcher after B has already armed.
+- Global user stop and SoftEther recovery stop now invalidate the active key and capture the immutable protocol/owner-token teardown snapshot in the same `attemptIdentityLock` critical section. This closes the interleaving where an old stop invalidated A, B published a replacement owner, and the old stop then captured B's owner.
+- `AutoModeDisconnectSnapshotTest` now guards the global-stop and recovery-stop invalidation/snapshot ordering at source-contract level.
+
+### Explicitly not complete
+
+This checkpoint does **not** complete AM-015:
+
+1. `AttemptOwnershipLedger` remains an isolated state model and is not yet the runtime authority for engine ownership.
+2. The adapter still stores engine owner tokens in separate mutable fields and derives teardown scope from `currentProtocol`; it has not yet migrated to immutable per-engine owner records keyed by controller attempt.
+3. SoftEther and SSTP start dispatch do not yet provide an adapter-correlated service-side acceptance receipt. The return from Android's service-start API remains dispatch acceptance only. OpenVPN's owner-token return also needs to be evaluated against the actual service lifecycle before it can be treated as a receipt.
+4. The new keyed controller/adapter path has not yet completed its latest CI run, and no physical A/B race test has been performed. Existing source-contract tests are not runtime proof.
+
+### Verification state
+
+- Branch head at this checkpoint: `64b335744c6213211485aa249aade8f8471f0665`.
+- Branch comparison at checkpoint: 608 commits ahead of `main`, 0 behind.
+- Auto Mode instrumentation for the preceding production commit `cf44ed0d915db74585552ad10cbf6687b1548407` was still running when checked; the Android CI run for that commit was cancelled by the subsequent push.
+- Android CI for the test checkpoint `64b335744c6213211485aa249aade8f8471f0665` was queued/pending when checked. No success is claimed.
+
+**Status:** partial production migration committed; service acceptance, per-engine runtime ownership, race-test completion, and physical validation remain OPEN. AM-015 remains OPEN; Auto Mode remains NOT ACCEPTED.
