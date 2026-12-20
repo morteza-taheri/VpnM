@@ -870,28 +870,30 @@ class AndroidConnectionAdapter(
         lastMissingConfig = false
     }
 
-    override suspend fun awaitArmedTunnel(protocol: AutoModeProtocol, timeoutMs: Long): Boolean {
+    override suspend fun awaitArmedTunnel(protocol: AutoModeProtocol, timeoutMs: Long): Boolean =
+        awaitArmedTunnelResult(protocol, timeoutMs).tunnelUp
+
+    /**
+     * Verdicts are returned from this waiter's deferreds, not published through adapter-wide
+     * mutable flags. A replacement arm can therefore never rewrite an older wait's outcome.
+     */
+    private suspend fun awaitArmedTunnelResult(
+        protocol: AutoModeProtocol,
+        timeoutMs: Long,
+    ): ArmedTunnelWaitResult {
         if (armedAttemptId == null || pendingArm != protocol) {
-            // Not armed for this protocol (e.g. a test double or a caller that
-            // skipped the arm): fall back to arming now.
             armTunnelWatch(protocol)
         }
         val snapshot = synchronized(this) {
-            ArmedTunnelSnapshot(
-                attemptId = armedAttemptId,
-                tunnel = armedTunnel,
-                nativeBusy = armedNativeBusy,
-                attemptFailed = armedAttemptFailed,
-            )
+            ArmedTunnelSnapshot(armedAttemptId, armedTunnel, armedNativeBusy, armedAttemptFailed)
         }
         val attemptId = snapshot.attemptId
-        val deferred = snapshot.tunnel ?: return awaitTunnel(protocol, timeoutMs)
+        val deferred = snapshot.tunnel ?: return ArmedTunnelWaitResult(
+            awaitTunnel(protocol, timeoutMs), false, false,
+        )
         val busyDeferred = snapshot.nativeBusy
         val failedDeferred = snapshot.attemptFailed
-        return try {
-            // select needs to be raced rather than awaited in sequence: the refusal can
-            // arrive before, during or after the tunnel signal, and whichever happens
-            // first is the real outcome.
+        val tunnelUp = try {
             if (deferred.isCompleted) {
                 deferred.await()
             } else {
@@ -900,25 +902,10 @@ class AndroidConnectionAdapter(
                 if (busy == null || failed == null) {
                     withTimeoutOrNull(timeoutMs) { deferred.await() } ?: false
                 } else {
-                    // Stage 2F-F.28AL-AUTOCONNECT-BUG-FIX (BUG 2 / BUG 3): the
-                    // select races two deferreds, and NEITHER may ever complete
-                    // for a server that simply never comes up (the stack reports
-                    // DISCONNECTED/ERROR, which fires TunnelStateWatcher.onTunnelLost
-                    // — a callback that is NOT wired to `armedTunnel`). Without a
-                    // bound the select suspends forever and Auto Mode hangs: the
-                    // `skipRequested` check in runAutoMode is never reached, and a
-                    // user "Try next server" press does nothing.
-                    //
-                    // The timeout is the SAME user-configured per-attempt budget
-                    // (`attemptTimeoutMs`, PROJECT_SPECIFICATION.md §6.7 R5), so an
-                    // exhausted window yields `false` and the loop advances. This
-                    // is the coroutine-level half of the two-layer fix; the native
-                    // race is bounded separately via ConnectionConfig.connectTimeoutMs.
                     withTimeoutOrNull(timeoutMs) {
                         kotlinx.coroutines.selects.select<Boolean> {
                             deferred.onAwait { it }
                             busy.onAwait { false }
-                            // AUTOCONNECT-AUDIT D-4: a terminal failure is also an answer.
                             failed.onAwait { false }
                         }
                     } ?: false
@@ -926,14 +913,7 @@ class AndroidConnectionAdapter(
             }
         } finally {
             synchronized(this@AndroidConnectionAdapter) {
-                // A stale waiter may finish after a replacement arm. Its deferreds
-                // still describe the old attempt, so it must not publish verdict flags
-                // that the replacement's awaitArmedOutcome() will read.
                 if (armedAttemptOwnsVerdict(attemptId, armedAttemptId)) {
-                    // Capture verdicts before dropping the deferreds. A missing
-                    // completion remains a timeout; it is never promoted to failure.
-                    lastArmedFailure = failedDeferred?.isCompleted == true
-                    lastArmedBusyRefused = busyDeferred?.isCompleted == true
                     pendingArm = null
                     armedAttemptId = null
                     armedTunnel = null
@@ -943,6 +923,11 @@ class AndroidConnectionAdapter(
                 }
             }
         }
+        return ArmedTunnelWaitResult(
+            tunnelUp,
+            failedDeferred?.isCompleted == true,
+            busyDeferred?.isCompleted == true,
+        )
     }
 
     @Volatile
@@ -1036,7 +1021,8 @@ class AndroidConnectionAdapter(
         // per-attempt budget must not be spent on it. This is the exact defect the
         // old silent `return` in connectOpenVpn produced — a full timeout billed to a
         // server that was never contacted, reported as TIMED_OUT.
-        if (lastMissingConfig) {
+        val missingConfig = lastMissingConfig
+        if (missingConfig) {
             // This verdict returns before awaitArmedTunnel(), so release the
             // watcher arm that would otherwise survive into the next protocol.
             disarmArmedTunnelWatch()
@@ -1046,13 +1032,12 @@ class AndroidConnectionAdapter(
         // Race the normal tunnel/native verdict against loss of the validated
         // physical uplink. This is deliberately independent of the VPN tunnel
         // state: the VPN interface itself must not count as internet access.
-        val up = if (!GlobalVpnTracker.isAnyNetworkAvailable()) {
-            // No wait will be started on this path; do not leave the armed attempt behind.
+        val waitResult = if (!GlobalVpnTracker.isAnyNetworkAvailable()) {
             disarmArmedTunnelWatch()
-            false
+            ArmedTunnelWaitResult(false, false, false)
         } else {
             coroutineScope {
-                val attempt = async { awaitArmedTunnel(protocol, timeoutMs) }
+                val attempt = async { awaitArmedTunnelResult(protocol, timeoutMs) }
                 val networkLost = async {
                     while (GlobalVpnTracker.isAnyNetworkAvailable()) {
                         delay(NETWORK_AVAILABILITY_POLL_MS)
@@ -1060,9 +1045,9 @@ class AndroidConnectionAdapter(
                     true
                 }
                 try {
-                    select<Boolean> {
+                    select<ArmedTunnelWaitResult> {
                         attempt.onAwait { it }
-                        networkLost.onAwait { false }
+                        networkLost.onAwait { ArmedTunnelWaitResult(false, false, false) }
                     }
                 } finally {
                     if (!attempt.isCompleted) attempt.cancelAndJoin()
@@ -1071,9 +1056,9 @@ class AndroidConnectionAdapter(
             }
         }
         val outcome = resolveArmedAttemptOutcome(
-            tunnelUp = up,
-            terminalFailure = lastArmedFailure,
-            nativeBusyRefusal = lastArmedBusyRefused,
+            tunnelUp = waitResult.tunnelUp,
+            terminalFailure = waitResult.terminalFailure,
+            nativeBusyRefusal = waitResult.nativeBusyRefusal,
         )
         logClassification(protocol, outcome)
         return outcome
@@ -1186,6 +1171,12 @@ class AndroidConnectionAdapter(
         val tunnel: CompletableDeferred<Boolean>?,
         val nativeBusy: CompletableDeferred<Boolean>?,
         val attemptFailed: CompletableDeferred<Boolean>?,
+    )
+
+    private data class ArmedTunnelWaitResult(
+        val tunnelUp: Boolean,
+        val terminalFailure: Boolean,
+        val nativeBusyRefusal: Boolean,
     )
 
     /**
