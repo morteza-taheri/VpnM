@@ -937,3 +937,21 @@ The run uploaded the Pro APK, ARM64 Android 8+ Debug and Release APKs, SoftEther
 - No `pthread_cancel` or forced worker termination is used.
 
 **AM-015 remains OPEN / NOT ACCEPTED.** The bounded resolver migration, TCP EINTR deadline correction, atomic cancellation read, hermetic resolver/TCP instrumentation, and Android CI #3215 are now recorded as validated at the levels stated above. Remaining worker-starvation and exact-once cleanup limitations are not silently treated as closed. No changes were made to `main` or the separate OpenVPN audit branch.
+
+
+
+## Final verification checkpoint — 2026-12-20
+
+- Final Android CI: PASS on `d0bbc47a271d5862698450075a3f13fc8f0ef356`, run [50674697986](https://github.com/morteza-taheri/VpnM/actions/runs/50674697986).
+- Unit tests: 1,802 executed across 154 suites; 0 failures, 0 errors, 1 skipped.
+- Routing/SoftEther/SSTP unit-test task: PASS.
+- App + SoftEther instrumentation APK compilation: PASS.
+- Auto Mode emulator instrumentation: PASS on `b98ccbf484b9a44bcabab9c0cf95c988a2cb0f8c`, run [50672303105](https://github.com/morteza-taheri/VpnM/actions/runs/50672303105); the XML artifact confirms 2/2 dispatch-order tests passed. The intervening commits through `d0bbc47` contain no production Auto Mode source changes.
+- Branch synchronization: 0 commits behind `main` (616 ahead at this checkpoint).
+- ARM64 Android 8+ signed release APK artifact: `vpnm-pro-arm64-android8-release-apk`; SHA-256 `3303af3f6c547b22c2d32429b35bdc3d506ab3e8420a95e099061e278e88825f`.
+
+### Acceptance remains withheld
+
+The passing CI proves build and automated test health; it does not prove a real service admitted the exact controller attempt. SoftEther/SSTP still lack a controller-correlated positive service-side acceptance receipt, and adapter runtime ownership is not yet unified into immutable per-engine owner records. The successful emulator instrumentation is limited to two Main-looper dispatch-order tests. Physical VPN/TUN A/B validation on the target Redmi Note 10 has not been performed in this environment.
+
+**AM-015: OPEN. Auto Mode: NOT ACCEPTED.** Do not close this audit based on CI alone. Next acceptance evidence must include the service receipt/owner-record contract plus physical stop/restart race validation with Auto Connect and the VPNGate server DB.
