@@ -1318,23 +1318,18 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
                     "thread=${Thread.currentThread().name}, " +
                     "callers=${reentrantTeardownCallers()}",
             )
-            Log.d(TAG, "Already torn down, skipping re-entrant call")
+            Log.d(TAG, "Teardown already active or complete; skipping duplicate cleanup")
             // Still publish the terminal state so a teardown waiter armed by
             // disconnect() always completes instead of hanging on its timeout.
             sendConnectionStateBroadcast(if (disconnectByError) STATE_ERROR else STATE_DISCONNECTED)
-            // Stage 2F-F.28AA: publish NOOP_REENTRANT, not a success.
+            // Stage 2F-F.28AA: publish a distinct re-entrant outcome rather than
+            // fabricating a successful teardown. A repeated stop may arrive while the
+            // first call's asynchronous native cleanup is still running.
             //
-            // F.28Z: this path used to emit the same argument-less completion the real
-            // teardown emitted, so a waiter could read "teardown complete" from a call
-            // that released nothing and awaited nothing. Worse, it was the path taken by
-            // *every* stopVpn after a refused start, because a refused start never reaches
-            // `onSessionStart()` and so never clears the policy's stopping flag — which
-            // made the fabricated signal fire repeatedly during exactly the window where
-            // native ownership was still held.
-            //
-            // A re-entrant stop is NOOP only after the process-wide native lease
-            // has been released. The first stop clears service fields before its
-            // asynchronous destroy job completes, so those fields alone are insufficient.
+            // F.28Z: the old argument-less completion let a waiter mistake a request
+            // that released nothing for a completed teardown. NOOP_REENTRANT is now
+            // reserved for the case where the complete resource predicate is true;
+            // otherwise this request reports NATIVE_UNRESOLVED.
             val reentrantOutcome = TeardownCompletion.reentrantOutcome(
                 teardownComplete = teardownComplete,
             )
