@@ -22,7 +22,7 @@ def main() -> int:
     violations = []
     scanned = 0
     for path in source_root.rglob("*"):
-        if path.suffix.lower() not in {".c", ".h", ".cc", ".cpp", ".hpp"}:
+        if not path.is_file() or path.suffix.lower() not in {".c", ".h", ".cc", ".cpp", ".hpp"}:
             continue
         try:
             content = path.read_text(encoding="utf-8")
