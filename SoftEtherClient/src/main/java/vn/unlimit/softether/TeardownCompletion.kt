@@ -110,9 +110,20 @@ class TeardownCompletion private constructor(
             TeardownCompletion(0, sessionId, Outcome.FOREIGN_STACK_TERMINAL)
 
         /**
-         * Classify a re-entrant stop from the complete teardown predicate, including the
-         * process-wide native gate. Service fields are cleared before asynchronous native
-         * destruction finishes, so an empty controller/TUN snapshot alone is insufficient.
+         * The service clears its controller/job/TUN references before asynchronous native
+         * destruction completes. The native process lease must therefore participate in
+         * the completion predicate, not just the service's local fields.
+         */
+        fun isTeardownComplete(
+            controllerPresent: Boolean,
+            tunHeld: Boolean,
+            connectionJobPresent: Boolean,
+            nativeSlotAdmissible: Boolean,
+        ): Boolean =
+            !controllerPresent && !tunHeld && !connectionJobPresent && nativeSlotAdmissible
+
+        /**
+         * Classify a re-entrant stop from the complete teardown predicate.
          */
         fun reentrantOutcome(teardownComplete: Boolean): Outcome =
             if (teardownComplete) Outcome.NOOP_REENTRANT else Outcome.NATIVE_UNRESOLVED
