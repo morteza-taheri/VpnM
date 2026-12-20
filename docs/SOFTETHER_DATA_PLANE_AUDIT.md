@@ -64,11 +64,28 @@ The session packet adapter calls `NewBlock(packet, packet_size, s->UseCompress ?
 
 The current queue byte accounting increments `CurrentSendQueueSize` by `b->Size`, i.e. compressed bytes, while traffic statistics can use `SizeofData` for original payload bytes. This distinction must be preserved in any future queue instrumentation or tuning. Compression can reduce queued memory for compressible traffic but adds CPU cost; it should not be assumed to improve latency or throughput for already-compressed/encrypted payloads.
 
-## 4. MTU normalization observed in bridge code
+## 4. UDP acceleration readiness, keepalive, and transport fallback
+
+`UdpAccelIsSendReady()` does not mean merely that a UDP socket exists. It first requires an initialized accelerator and a known peer IP/port. When the caller requests the keepalive check, it also requires a recent receive timestamp and a continuous stable receive period. The source constants are:
+
+| Mode | Keepalive interval | Receive timeout | Stable receive period before considered ready |
+|---|---:|---:|---:|
+| Normal detection | randomized 1–3 s | 9 s | 10 s |
+| Fast detection | randomized 0.5–1 s | 2.1 s | 10 s |
+
+The intervals are randomized in the source. A missed receive timeout resets `FirstStableReceiveTick`; UDP acceleration is not considered ready again until the stable receive window is re-established. Fast detection therefore reacts much sooner to an inactive UDP path, but it does not shorten the 10-second stable qualification period.
+
+`Connection.c` shows an important resilience property: UDP acceleration is an alternate data path, not the only transport for an established session. When the accelerator is ready, queued packets are sent with `UdpAccelSendBlock()`. If it is not ready, the sender falls through to the R-UDP bulk path when that feature is enabled and its bulk tube is available; otherwise it writes through the ordinary TCP send FIFO. The receive loop separately polls the UDP accelerator and admits received UDP blocks only while its configured session path is active. Thus a failed UDP probe should normally mean loss of acceleration and fallback to the established stream path, not necessarily loss of the VPN session.
+
+There is also a receive-side fairness/drop condition: after UDP packet parsing, `Connection.c` frees a received block when the Cedar queue-budget balance is zero. This is a deliberate overload guard, but it means UDP packets can be discarded under global processing-budget pressure even when authentication and packet parsing succeeded. Any future telemetry should distinguish malformed/authentication-failed packets from valid packets dropped due to queue budget.
+
+`UdpAccel.c` V2 packet handling uses a 12-byte IV and 16-byte AEAD tag; packet encryption/decryption is performed with `CipherProcessAead()`. The V2 sender can add up to `UDP_ACCELERATION_MAX_PADDING_SIZE` (32 bytes) of random padding, bounded by the selected `max_size`, before AEAD sealing. Consequently, observed UDP datagram size can be larger than the encoded inner data plus fixed protocol headers, and packet-size measurements must include padding.
+
+## 5. MTU normalization observed in bridge code
 
 `NormalizeEthMtu()` only raises the bridge Ethernet MTU when the bridge backend reports that MTU changes are supported and the received/sent packet is larger than the current MTU. It does not lower MTU in response to fragmentation, ICMP feedback, or path-MTU discovery. This bridge helper is not a dynamic path-MTU controller for the Android UDP tunnel.
 
-## 5. Engineering decisions
+## 6. Engineering decisions
 
 1. Keep the upstream PPPoE-derived limits unchanged in this audit phase.
 2. Do not equate `UdpAccelCalcMss()` with the Android TUN MTU.
@@ -77,7 +94,7 @@ The current queue byte accounting increments `CurrentSendQueueSize` by `b->Size`
 5. Evaluate whether draining the entire selected queue on FIFO quota exhaustion is acceptable for an interactive VPN. Any alternative drop policy must preserve packet ordering and TCP backpressure semantics and must be stress-tested.
 6. Measure compression CPU time, compressed/uncompressed byte ratios, and latency under mixed workloads before changing compression defaults.
 
-## 6. Evidence files
+## 7. Evidence files
 
 All observations above are from the pinned upstream commit, principally:
 - `src/Mayaqua/TcpIp.h` — PPPoE MTU baseline;
