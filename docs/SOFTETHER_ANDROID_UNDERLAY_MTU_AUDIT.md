@@ -48,11 +48,16 @@ There is therefore a narrow selection/bind race:
 
 The reconnect path should eventually retire that transport, so this is not evidence of an unprotected socket escape. It is nevertheless an avoidable stale-underlay race and can cause a failed or short-lived connection during Wi-Fi/cellular handover.
 
-Candidate hardening, to be implemented only with tests:
-- serialize the selection snapshot and bind operation against `refreshPhysicalNetworkSelection()` using the same service lock; or
-- introduce a monotonically increasing underlay generation, capture (network, generation), protect+bind, then reject/close if the generation changed before the callback returns.
+**Implemented on `feature/softether-native-engine` (commit `a4f23ff`):** a small `PhysicalNetworkSocketBindingGate` now serializes the candidate-map/selected-network update with the full native socket protect+bind operation. Both `onCapabilitiesChanged()` and `onLost()` update the candidate map under the same lock. `protectAndBindSocket()` obtains the selected Network, calls `VpnService.protect(fd)`, and binds the duplicate descriptor while holding that lock. Missing network, invalid fd, protect rejection, or bind exception returns failure; there is no unbound fallback.
 
-A generation check is preferable if the lock must not be held across Android binder calls. The native caller must close the descriptor on callback failure; the existing patch does so. Add tests for selection changes before snapshot, between protect and bind, and immediately after bind. Also test loss of the selected network while an alternative validated network remains available.
+The lock is released before `setUnderlyingNetworks()` and controller reconnect callbacks, so native teardown/reconnect is not invoked while holding the socket-selection lock. The selected-network clear during callback unregister is also serialized through the same gate.
+
+Deterministic JVM tests were added in `PhysicalNetworkSocketBindingGateTest`:
+- a latch-controlled race test proves a selection update cannot interleave between protect and bind;
+- missing network, invalid fd and protect failure never invoke bind;
+- bind failure does not poison subsequent selection changes.
+
+The native caller still closes a descriptor when the JNI callback fails. This hardening prevents a stale selection from being swapped mid-bind; it cannot make an already-bound socket migrate if the physical network disappears immediately after bind. The controller's explicit transport reconnect remains responsible for creating replacement sockets.
 
 Do not claim that `setUnderlyingNetworks()` migrates existing sockets. It is metadata for Android's VPN underlay; the controller's explicit transport reconnect is what creates new bound sockets.
 
