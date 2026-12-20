@@ -279,6 +279,10 @@ class MainActivity : Activity() {
                 require(certificate.basicConstraints >= 0) {
                     "Selected certificate is not a CA certificate (basicConstraints)"
                 }
+                val keyUsage = certificate.keyUsage
+                require(keyUsage == null || (keyUsage.size > 5 && keyUsage[5])) {
+                    "Selected CA certificate does not permit certificate signing"
+                }
                 val now = System.currentTimeMillis()
                 require(certificate.notBefore.time <= now && certificate.notAfter.time > now) {
                     "Selected CA certificate is not currently valid"
