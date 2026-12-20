@@ -153,3 +153,47 @@ This is a **source-contract test**, not a runtime FD ownership proof. It does no
 - VpnM callback gate: `SoftEtherEngine/android/vpnm_socket_protector.c`.
 - Kotlin underlay gate: `SoftEtherClient/src/main/java/vn/unlimit/softether/network/PhysicalNetworkSocketBindingGate.kt`.
 - Existing JVM tests: `SoftEtherClient/src/test/java/vn/unlimit/softether/network/PhysicalNetworkSocketBindingGateTest.kt`.
+
+
+## 4.1. Loopback taxonomy from the pinned source
+
+A closer call-path review distinguishes three mechanisms that must not be conflated:
+
+### A. RUDP's `NewTcpPair()` is a real kernel TCP loopback pair
+
+In pinned `src/Mayaqua/Network.c`:
+
+1. `NewTcpPair()` calls `ListenAnyPortEx2(true, true)`.
+2. `ListenAnyPortEx2()` iterates candidate ports and calls `ListenEx(port, local_only)`.
+3. `ListenEx()` binds the listener to `127.0.0.1` when `local_only == true`. This is a listening socket, not an outbound socket and is not one of the four outbound protection hooks.
+4. `NewTcpPair()` then calls `Connect("127.0.0.1", a->LocalPort)`. That client-side socket converges on `ConnectEx*` / `BindConnectEx5` and the generic IPv4 outbound TCP hook.
+5. The accepted peer and client socket are connected to Mayaqua tubes for RUDP bulk transfer. `RUDPInitSock()` uses this pair in both client and server RUDP stack modes.
+
+Therefore LOOPBACK-01 must observe both the listener/accept side and the protected outbound client side. It must not be implemented as a test that merely opens an arbitrary localhost socket. Record callback count and descriptor identity for the client connect; separately verify listener creation and accept. A successful RUDP payload exchange is the end-to-end assertion.
+
+### B. `NewSocketPair()` / `ConnectInProc()` are not kernel loopback
+
+The same `Network.c` contains `NewSocketPair()`, which builds two `SOCK_INPROC` objects over a `TUBE` pair. `ConnectInProc()` queues one in-process socket to its listener. Although default endpoint metadata can contain 127.0.0.1, this path does not call OS `socket()`, `bind()`, or `connect()`. It must not invoke `VpnMProtectOutboundSocket()`, and it must not be counted as a loopback TCP callback in runtime metrics.
+
+Add a negative assertion to the runtime matrix: exercising the in-process socket pair must not increment the native outbound-protection callback counter.
+
+### C. Other localhost callsites have different reachability
+
+- `Client.c` contains `ConnectEx("localhost", CLIENT_NOTIFY_PORT, ...)` for client-notification IPC. The existence of this callsite is not proof that the Android client reaches it; its surrounding notification-service checks include platform-specific behavior. Keep LOOPBACK-02 conditional on a demonstrated Android caller and do not let it block the RUDP-specific test if the service is not part of the Android build.
+- `Command.c` contains localhost connects in `CheckNetwork()`, a diagnostic network-check routine. This is a separate diagnostic path, not evidence that the production Android tunnel startup always exercises command IPC. Test it only if the Android product exposes or invokes that routine.
+- The generic outbound hook is destination-agnostic at socket creation time: it runs before the eventual `connect()` destination is applied. The callback currently receives only the fd, not the destination. Consequently, it cannot safely decide to exempt loopback at that point. A destination-aware bypass would require a different hook location or a carefully designed pre-connect decision; do not infer destination from the hostname string at the existing callback.
+
+### Revised loopback acceptance detail
+
+For LOOPBACK-01, record these independently:
+
+- listener bind address is exactly 127.0.0.1 and listener creation does not call the outbound-protection callback;
+- client connect is protected and bound to the selected Android Network as currently implemented;
+- client connect reaches the local listener and `Accept()` completes;
+- RUDP's resulting bulk pair transfers data in both directions;
+- teardown closes both accepted/client sockets and leaves no worker or fd behind;
+- a separate `SOCK_INPROC`/tube test produces zero outbound-protection callback increments.
+
+Do not require a fixed callback count for the entire RUDP lifecycle until the test also accounts for listener wake-up and cancellation probes: `Disconnect()` may perform a localhost port-check to wake a listener on applicable Unix paths. Attribute callbacks by socket role and destination, not by a single aggregate count.
+
+The source review establishes call paths only. Whether Android's `Network.bindSocket()` preserves the expected loopback behavior, and whether the production RUDP configuration exercises this pair, remain runtime questions.
