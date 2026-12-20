@@ -379,3 +379,28 @@ Corrections committed:
 These are test-only corrections; no production behavior was changed. The new head still requires a fresh complete Android CI result. The failed run is retained as evidence and is not represented as a pass.
 
 **Status:** source-contract failures corrected and committed; fresh CI, service-side ownership receipts/records, and physical A/B race validation remain OPEN. AM-015 remains OPEN; Auto Mode remains NOT ACCEPTED.
+
+
+
+## Verified CI and instrumentation evidence (2026-12-20)
+
+Final Android CI on `d0bbc47a271d5862698450075a3f13fc8f0ef356` completed successfully:
+- Run: [50674697986](https://github.com/morteza-taheri/VpnM/actions/runs/50674697986)
+- Unit-test report artifact: 154 suites, 1,802 tests, 0 failures, 0 errors, 1 skipped.
+- Routing, SoftEther, and SSTP unit-test task passed.
+- App and SoftEther Android instrumentation test APK compilation passed.
+- Pro Debug APK, ARM64 Android 8+ Debug APK, signed ARM64 Android 8+ Release APK, and SoftEther instrumentation APK artifacts were uploaded.
+- The release ARM64 artifact SHA-256 is `3303af3f6c547b22c2d32429b35bdc3d506ab3e8420a95e099061e278e88825f` (artifact `vpnm-pro-arm64-android8-release-apk`).
+
+Separate Auto Mode emulator instrumentation run [50672303105](https://github.com/morteza-taheri/VpnM/actions/runs/50672303105) passed on `b98ccbf484b9a44bcabab9c0cf95c988a2cb0f8c`. Its uploaded XML report confirms exactly 2 tests, 0 failures, 0 errors, 0 skipped:
+- `teardownDispatchRunsAfterEarlierMainLooperConnectWork`
+- `rejectedMainLooperPostReleasesAdmissionGateWithoutDispatch`
+
+A compare of `b98ccbf` to `d0bbc47` confirms the intervening changes are test-only and documentation-only; no production Auto Mode source changed after that successful emulator instrumentation run. The two emulator tests are narrow dispatch-order checks and are not evidence of live VPN-engine race safety.
+
+**Remaining acceptance blockers (not waived by CI):**
+1. No service-side positive acceptance receipt is correlated back to the controller attempt for SoftEther/SSTP. Android service-start dispatch returning is not proof that the service admitted and initialized that exact session.
+2. Runtime ownership remains represented by adapter-level protocol/token scalars rather than immutable per-engine owner records keyed to the controller attempt. Existing service-side owner-token checks are useful fences, but do not complete the cross-layer ownership contract.
+3. No physical-device A/B race run has been supplied. Emulator dispatch tests do not substitute for Redmi Note 10 VPN/TUN lifecycle validation.
+
+**Disposition:** CI GREEN; emulator dispatch instrumentation GREEN (2 tests, earlier production-equivalent revision); physical validation BLOCKED pending device run; service receipt/owner-record design OPEN. AM-015 remains OPEN and Auto Mode remains NOT ACCEPTED.
