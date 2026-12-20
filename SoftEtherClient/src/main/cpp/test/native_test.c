@@ -4191,6 +4191,7 @@ native_test_result_t test_socket_protector_lifecycle_races(void) {
       }
     }
     if (!destroy_spawned) {
+      if (!worker_spawned) conn->additional_connecting = 0;
       pthread_mutex_lock(&gate.lock);
       gate.release = 1;
       pthread_cond_broadcast(&gate.cond);
