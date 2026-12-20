@@ -25,6 +25,10 @@ The isolated consumer APK targets Android API 36. Its manifest does not declare 
 
 The app can add a user-selected CA only through the separate explicit custom-CA flow. That flow keeps chain and hostname validation enabled, validates the selected certificate as a currently valid CA, and installs it before Session creation. A later policy change to include user-added CAs must be explicit, documented, and tested on API24 and API29; do not broaden trust silently.
 
+## What platform-root seeding does not inherit
+
+Copying `X509TrustManager.acceptedIssuers` into Cedar transfers the effective CA certificate set; it does not delegate the TLS handshake to Android's Conscrypt trust manager. It therefore does not automatically reproduce any additional Android policy that is not represented by those CA certificates, such as a future app-specific Network Security Configuration's domain rules, pin sets, debug overrides, or Certificate Transparency requirements. The current isolated consumer manifest declares no custom Network Security Configuration and no certificate pin set. Do not claim that OpenSSL verification is identical to Android HTTPS verification; the accepted guarantee is Cedar/OpenSSL chain validation against the harvested CA anchors plus the independently configured TLS hostname check. If CT, revocation, or app-specific trust policy becomes a product requirement, it needs a separate native implementation and dedicated tests.
+
 ## Required user-selectable policy
 
 The eventual settings UI must expose these modes with clear explanations:
