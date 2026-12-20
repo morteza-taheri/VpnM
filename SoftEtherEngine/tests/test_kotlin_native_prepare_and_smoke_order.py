@@ -170,6 +170,8 @@ class TlsVerificationContractTest(unittest.TestCase):
         self.assertIn("runCertificateRejectionProbe(installTrustAnchor = false)", source)
         self.assertIn("runCertificateRejectionProbe(installTrustAnchor = true)", source)
         self.assertIn("TLS verification should have rejected", source)
+        self.assertIn("expectedNativeError = if (installTrustAnchor) 149 else 85", source)
+        self.assertIn("assertEquals(", source)
         self.assertIn("assumeTrue", source)
         # The trust anchor is only installed for the hostname-mismatch case.
         self.assertIn("if (installTrustAnchor)", source)
