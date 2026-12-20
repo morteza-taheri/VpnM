@@ -2809,11 +2809,11 @@ static int softether_connect_parallel_race(softether_connection_t* conn,
     int detached_count = 0;
     for (int i = 0; i < num_transports; i++) {
         if (ctrl->created[i] == 0) continue;   // N-03: never created -> skip
-        while (ctrl->trampolines[i].exited == 0) {
+        while (__atomic_load_n(ctrl->trampolines[i].exited, __ATOMIC_ACQUIRE) == 0) {
             if (softether_tick_ms() >= join_deadline) break;
             usleep(10000);  // 10ms poll
         }
-        if (ctrl->trampolines[i].exited != 0) {
+        if (__atomic_load_n(ctrl->trampolines[i].exited, __ATOMIC_ACQUIRE) != 0) {
             pthread_join(ctrl->thread_ids[i], NULL);
         } else {
             LOGW("[RACE] transport thread %d did not exit within %u ms after race "
