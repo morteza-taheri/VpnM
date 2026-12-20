@@ -99,19 +99,30 @@ For each point, include:
 
 A 1280-byte TUN MTU is a useful IPv6-safe baseline but is not automatically fastest. Lower MTU can increase packet rate, CPU and per-packet overhead; higher MTU can reduce overhead but risks fragmentation/black holes on constrained underlays.
 
-## 6. Next implementation gates
+## 6. Socket-binding race hardening implemented
 
-Before changing production code:
-1. Add a deterministic test for the underlay-generation/bind race.
-2. Confirm the JNI callback is invoked for both IPv4/IPv6 ephemeral UDP and IPv4/IPv6 outbound TCP in the patched official source.
+The production service now uses `PhysicalNetworkSocketBindingGate` and one shared lock for native protect+bind and underlay candidate/selection updates.
+
+Both `onCapabilitiesChanged()` and `onLost()` now update the candidate map and call `selectPhysicalNetworkLocked()` inside the same critical section. This closes the small interval in which a network could become ineligible in the candidate map while still remaining selected for a new native socket. The service publishes `setUnderlyingNetworks()` metadata and invokes controller reconnect callbacks only after releasing the lock.
+
+A deterministic latch-based JVM race test covers selection changes during protect+bind. Additional tests cover no-network, invalid-fd, protect-failure and bind-failure paths. A Python structural regression test checks that production capability/loss callbacks preserve the atomic critical section and keep reconnect notification outside it.
+
+This lock-based design intentionally does not hold a lock across native teardown. It prevents mid-operation stale selection, but cannot migrate a socket if the physical network disappears immediately after a successful bind; explicit controller reconnect remains responsible for rebuilding transport sockets.
+
+The Android-only native socket-protector patch must continue to be checked for all four outbound socket classes (IPv4/IPv6 TCP and ephemeral UDP) and for fail-closed descriptor closure on callback failure.
+
+## 7. Remaining implementation and measurement gates
+
+1. Confirm CI executes the new JVM and Python regression tests successfully.
+2. Confirm the JNI callback is invoked for IPv4/IPv6 ephemeral UDP and IPv4/IPv6 outbound TCP in the patched official source.
 3. Confirm callback failure always closes the descriptor and never reaches connect/send.
-4. Add a testable MTU policy object with explicit bounds and no silent coercion, if the product later needs adaptive MTU.
-5. Keep TUN MTU and UDP MSS as separate configuration/telemetry values.
+4. Add a testable MTU policy object with explicit bounds and no silent coercion only if adaptive MTU becomes a product requirement.
+5. Keep TUN MTU, outer path MTU, UDP payload ceiling and TCP MSS clamp as separate configuration/telemetry values.
 6. Measure real PMTU and throughput on physical Android hardware before selecting a default.
 
-## 7. Decision
+## 8. Decision
 
-No production MTU or socket-binding behavior is changed in this audit. The current architecture has the correct high-level network-reconnect strategy and fail-closed socket protection. The outstanding correctness hardening is synchronization/generation around selected-network binding; the outstanding performance question is empirical MTU/PMTU behavior across real Wi-Fi and cellular paths.
+The underlay-selection race hardening is implemented but awaits CI confirmation. No TUN MTU, UDP MSS, datagram ceiling or compression/queue behavior has been changed. Empirical PMTU and throughput behavior across real Wi-Fi and cellular paths remains an open measurement task.
 
 ## 8. Where the calculated UDP MSS is actually applied
 
