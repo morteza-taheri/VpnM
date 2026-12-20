@@ -62,7 +62,7 @@ static const VpnmPacketPumpOps g_vpnm_packet_pump_ops =
 };
 '''
     source=once(source, '#ifdef UNIX_ANDROID\n\n\n// Prototypes', adapters + '\n\n// Prototypes', "production adapter functions")
-    source=once(source, 'BLOCK *pending = NULL;\n\t\tint pending_ofs = 0;', 'VpnmPacketPumpState packet_pump = { NULL, 0 };', "pending state declaration")
+    source=once(source, 'BLOCK *pending = NULL;\t// RX block partially written to the TUN\n\t\tint pending_ofs = 0;', 'VpnmPacketPumpState packet_pump = { NULL, 0 };', "pending state declaration")
     old='''				FreeBlock(pending);
 
 				pending = NULL;
