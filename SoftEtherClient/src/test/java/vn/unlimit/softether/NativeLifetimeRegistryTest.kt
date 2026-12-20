@@ -74,6 +74,50 @@ class NativeLifetimeRegistryTest {
     }
 
     @Test
+    fun serviceTeardownCompleteRequiresAllResourcesAndNativeSlotToBeReleased() {
+        assertFalse(
+            TeardownCompletion.isTeardownComplete(
+                controllerPresent = true,
+                tunHeld = false,
+                connectionJobPresent = false,
+                nativeSlotAdmissible = true,
+            ),
+        )
+        assertFalse(
+            TeardownCompletion.isTeardownComplete(
+                controllerPresent = false,
+                tunHeld = true,
+                connectionJobPresent = false,
+                nativeSlotAdmissible = true,
+            ),
+        )
+        assertFalse(
+            TeardownCompletion.isTeardownComplete(
+                controllerPresent = false,
+                tunHeld = false,
+                connectionJobPresent = true,
+                nativeSlotAdmissible = true,
+            ),
+        )
+        assertFalse(
+            TeardownCompletion.isTeardownComplete(
+                controllerPresent = false,
+                tunHeld = false,
+                connectionJobPresent = false,
+                nativeSlotAdmissible = false,
+            ),
+        )
+        assertTrue(
+            TeardownCompletion.isTeardownComplete(
+                controllerPresent = false,
+                tunHeld = false,
+                connectionJobPresent = false,
+                nativeSlotAdmissible = true,
+            ),
+        )
+    }
+
+    @Test
     fun reentrantTeardownIsUnresolvedUntilTheNativeLeaseIsReleased() {
         val registry = registry()
         val lease = registry.acquire()
