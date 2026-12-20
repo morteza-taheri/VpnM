@@ -372,21 +372,12 @@ class ConnectionController(
             Log.w(TAG, "Failed to get local IP", e)
         }
         
-        // Get hostname
-        var hostName = ""
-        try {
-            hostName = java.net.InetAddress.getLocalHost().hostName
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to get hostname", e)
-        }
-        
-        // Resolve server IP
-        var serverIp = "0.0.0.0"
-        try {
-            serverIp = java.net.InetAddress.getByName(config.serverHost).hostAddress ?: "0.0.0.0"
-        } catch (e: Exception) {
-            Log.w(TAG, "Failed to resolve server IP for ${config.serverHost}", e)
-        }
+        // These fields are optional reporting metadata. Never perform a system
+        // hostname lookup here: Android InetAddress resolution can block outside
+        // the native connect deadline and keep this registered connect flow alive.
+        // The actual endpoint is resolved by SoftEther's bounded native resolver.
+        val hostName = ""
+        val serverIp = vn.unlimit.softether.model.serverAddressForClientInfo(config.serverHost)
         
         Log.d(TAG, "Client IP: $clientIp, Server IP: $serverIp, Port: ${config.serverPort}")
         
