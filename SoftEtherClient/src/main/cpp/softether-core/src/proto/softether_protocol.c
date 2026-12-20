@@ -1115,6 +1115,7 @@ softether_connection_t* softether_create(void) {
     // additional[i].ssl pointer slots against the receive path).
     pthread_rwlock_init(&conn->ssl_lifetime_lock, NULL);
     // Protects NAT-T transport pointer lifetime against force-close versus teardown.
+    pthread_rwlock_init(&conn->nat_t_lifetime_lock, NULL);
 
     // Initialize multi-connection fields
     conn->num_additional = 0;
