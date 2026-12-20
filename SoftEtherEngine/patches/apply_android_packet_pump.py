@@ -96,7 +96,7 @@ static const VpnmPacketPumpOps g_vpnm_packet_pump_ops =
 					}
 				}
 
-				i = write(v->TunFd, ((UCHAR *)pending->Buf) + pending_ofs,
+				i = write(tun_fd, ((UCHAR *)pending->Buf) + pending_ofs,
 					pending->Size - pending_ofs);
 
 				if (i > 0)
