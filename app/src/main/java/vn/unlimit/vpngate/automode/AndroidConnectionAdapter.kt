@@ -226,6 +226,7 @@ class AndroidConnectionAdapter(
     }
 
     private val attemptIdentityLock = Any()
+    @Volatile private var activeControllerAttemptKey: Long? = null
 
     @Volatile
     private var currentProtocol: AutoModeProtocol? = null
@@ -282,7 +283,18 @@ class AndroidConnectionAdapter(
         else -> true
     }
 
-    override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol) {
+    override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol) =
+        connectInternal(candidate, protocol, null)
+
+    override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol, attemptKey: Long) {
+        if (activeControllerAttemptKey != attemptKey) {
+            log("[AUTO] Rejecting stale connect before preparation (attempt=$attemptKey)")
+            return
+        }
+        connectInternal(candidate, protocol, attemptKey)
+    }
+
+    private suspend fun connectInternal(candidate: AutoModeCandidate, protocol: AutoModeProtocol, attemptKey: Long?) {
         NotificationPolicy.applyNotificationPreferences(dataUtil, context)
         val conn = candidate.payload as? VPNGateConnection
             ?: throw IllegalArgumentException(
@@ -364,12 +376,20 @@ class AndroidConnectionAdapter(
             null
         }
 
+        if (attemptKey != null && activeControllerAttemptKey != attemptKey) {
+            log("[AUTO] Rejecting stale prepared connect (attempt=$attemptKey)")
+            return
+        }
         withContext(Dispatchers.Main) {
             // Publish protocol and its engine owner as one identity transition. Disconnect
             // callers may run on Dispatchers.Default while this Main-thread launch is in
             // progress; the same lock makes their snapshot either precede or follow the
             // complete service-start operation, never observe a new protocol with an old token.
             synchronized(attemptIdentityLock) {
+                if (attemptKey != null && activeControllerAttemptKey != attemptKey) {
+                    log("[AUTO] Rejecting stale connect at launch boundary (attempt=$attemptKey)")
+                    return@synchronized
+                }
                 currentProtocol = protocol
                 when (protocol) {
                     AutoModeProtocol.SOFTETHER_TCP -> connectSoftEther(
@@ -400,6 +420,7 @@ class AndroidConnectionAdapter(
          * terminal UI state. Idempotent per request via [teardownDispatched].
          */
         override fun requestDisconnect() {
+            synchronized(attemptIdentityLock) { activeControllerAttemptKey = null }
             // Freeze the complete owner identity before enqueueing: the active attempt may
             // change while this Runnable waits in the Main Looper queue.
             val snapshot = synchronized(attemptIdentityLock) {
@@ -837,6 +858,11 @@ class AndroidConnectionAdapter(
      * arm -> connect -> wait, closing the window in which a fast CONNECTED
      * arrives before anybody is listening.
      */
+    override fun armTunnelWatch(attemptKey: Long, protocol: AutoModeProtocol) {
+        synchronized(attemptIdentityLock) { activeControllerAttemptKey = attemptKey }
+        armTunnelWatch(protocol)
+    }
+
     @Synchronized
     override fun armTunnelWatch(protocol: AutoModeProtocol) {
         // Create every deferred before registration: beginAttempt may replay CONNECTED
@@ -953,6 +979,14 @@ class AndroidConnectionAdapter(
      * Defaults to the boolean projection of [awaitArmedTunnel] so an adapter that does not
      * model the refusal — every existing test double — behaves exactly as before.
      */
+    override suspend fun awaitArmedOutcome(
+        attemptKey: Long, protocol: AutoModeProtocol, timeoutMs: Long,
+    ): AutoModeController.AttemptOutcome {
+        if (activeControllerAttemptKey != attemptKey) return AutoModeController.AttemptOutcome.TIMED_OUT
+        val result = awaitArmedOutcome(protocol, timeoutMs)
+        return if (activeControllerAttemptKey == attemptKey) result else AutoModeController.AttemptOutcome.TIMED_OUT
+    }
+
     override suspend fun awaitArmedOutcome(
         protocol: AutoModeProtocol,
         timeoutMs: Long,

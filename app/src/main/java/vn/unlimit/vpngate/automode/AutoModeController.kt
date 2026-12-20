@@ -386,6 +386,12 @@ class AutoModeController(
          */
         fun armTunnelWatch(protocol: AutoModeProtocol) {}
 
+        /** Attempt-keyed entry points; legacy adapters retain compatible defaults. */
+        fun armTunnelWatch(attemptKey: Long, protocol: AutoModeProtocol) = armTunnelWatch(protocol)
+        suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol, attemptKey: Long) = connect(candidate, protocol)
+        suspend fun awaitArmedOutcome(attemptKey: Long, protocol: AutoModeProtocol, timeoutMs: Long): AttemptOutcome =
+            awaitArmedOutcome(protocol, timeoutMs)
+
         /**
          * Stage 2F-F.28 Fix D: wait for the tunnel armed by [armTunnelWatch].
          *
@@ -2471,6 +2477,12 @@ enum class AttemptOutcome {
      */
     private val runSequence = java.util.concurrent.atomic.AtomicLong(0L)
 
+    /** Independent identity space for every actual dial, including same-run retries. */
+    private val attemptKeySequence = java.util.concurrent.atomic.AtomicLong(0L)
+    private fun nextAttemptKey(): Long = attemptKeySequence.incrementAndGet().also {
+        check(it > 0L) { "Auto Mode attempt-key sequence exhausted" }
+    }
+
     private var connectedWatcher: kotlinx.coroutines.Job? = null
 
     /**
@@ -3478,7 +3490,8 @@ enum class AttemptOutcome {
                         origin = runOriginForThisRun,
                     )
                 )
-                adapter.armTunnelWatch(fastProtocol)
+                val fastAttemptKey = nextAttemptKey()
+                adapter.armTunnelWatch(fastAttemptKey, fastProtocol)
                 if (!isNetworkAvailable()) {
                     stopForNetworkLoss("before fast-path dial", runEpoch)
                     return
@@ -3494,13 +3507,13 @@ enum class AttemptOutcome {
                     val fastConnectCompleted = withTimeoutOrNull(
                         (fastDeadlineMs - System.currentTimeMillis()).coerceAtLeast(0L),
                     ) {
-                        adapter.connect(fastServer, fastProtocol)
+                        adapter.connect(fastServer, fastProtocol, fastAttemptKey)
                         true
                     } ?: false
                     ensureRunEpochCurrentOrCancel(runEpoch)
                     val fastRemainingMs = (fastDeadlineMs - System.currentTimeMillis()).coerceAtLeast(0L)
                     fastOutcome = if (fastConnectCompleted && fastRemainingMs > 0L) {
-                        adapter.awaitArmedOutcome(fastProtocol, fastRemainingMs).also {
+                        adapter.awaitArmedOutcome(fastAttemptKey, fastProtocol, fastRemainingMs).also {
                             ensureRunEpochCurrentOrCancel(runEpoch)
                         }
                     } else {
@@ -3940,7 +3953,8 @@ enum class AttemptOutcome {
                 // request. Previously the watcher was armed inside awaitTunnel(),
                 // i.e. after connect() had already been issued, so a fast
                 // CONNECTED could arrive with nobody listening and be lost.
-                adapter.armTunnelWatch(protocol)
+                val attemptKey = nextAttemptKey()
+                adapter.armTunnelWatch(attemptKey, protocol)
 
                 // The per-protocol budget starts at the actual dial boundary,
                 // not while publishing UI state or arming the watcher. Those
@@ -3972,7 +3986,7 @@ enum class AttemptOutcome {
                 var connectCompleted = false
                 try {
                     connectCompleted = withTimeoutOrNull(remainingProtocolBudgetMs()) {
-                        adapter.connect(server, protocol)
+                        adapter.connect(server, protocol, attemptKey)
                         true
                     } ?: false
                 } catch (e: VpnPermissionMissingException) {
@@ -4045,7 +4059,7 @@ enum class AttemptOutcome {
                 ensureRunEpochCurrentOrCancel(runEpoch)
                 val remainingAfterConnectMs = remainingProtocolBudgetMs()
                 val outcome = if (connectCompleted && remainingAfterConnectMs > 0L) {
-                    adapter.awaitArmedOutcome(protocol, remainingAfterConnectMs).also {
+                    adapter.awaitArmedOutcome(attemptKey, protocol, remainingAfterConnectMs).also {
                         ensureRunEpochCurrentOrCancel(runEpoch)
                     }
                 } else {
@@ -4346,11 +4360,12 @@ enum class AttemptOutcome {
                         stopForNetworkLoss("before native-slot recovery dial", runEpoch)
                         return
                     }
-                    adapter.armTunnelWatch(protocol)
+                    val retryAttemptKey = nextAttemptKey()
+                    adapter.armTunnelWatch(retryAttemptKey, protocol)
                     val retryConnectCompleted: Boolean
                     try {
                         retryConnectCompleted = withTimeoutOrNull(remainingProtocolBudgetMs()) {
-                            adapter.connect(server, protocol)
+                            adapter.connect(server, protocol, retryAttemptKey)
                             true
                         } ?: false
                     } catch (e: VpnPermissionMissingException) {
@@ -4382,7 +4397,7 @@ enum class AttemptOutcome {
                     val retryBudgetMs = remainingProtocolBudgetMs()
                     ensureRunEpochCurrentOrCancel(runEpoch)
                     val retryOutcome = if (retryConnectCompleted && retryBudgetMs > 0L) {
-                        adapter.awaitArmedOutcome(protocol, retryBudgetMs).also {
+                        adapter.awaitArmedOutcome(retryAttemptKey, protocol, retryBudgetMs).also {
                             ensureRunEpochCurrentOrCancel(runEpoch)
                         }
                     } else {
