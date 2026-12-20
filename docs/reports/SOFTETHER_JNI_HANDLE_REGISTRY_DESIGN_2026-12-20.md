@@ -182,6 +182,30 @@ Acceptance criteria: zero stale-token dereferences, zero active-count underflow,
 - Do not change protocol behavior, TLS identity, certificate verification, MTU, RUDP, or packet framing in this work.
 - Do not merge this work to `main` until host tests, Android builds, instrumentation, and physical-device regression pass.
 
-## 10. Current implementation status
+## 10. Implementation status (updated 2026-12-20)
 
-This commit records the design and complete JNI entry-point classification only. No C, Kotlin, CMake, or test source has been changed. No build, unit test, sanitizer run, instrumentation run, or physical-device test is claimed by this document.
+The first standalone C registry component has now been added:
+
+- API: `SoftEtherClient/src/main/cpp/softether-core/include/native_handle_registry.h`
+- Implementation: `SoftEtherClient/src/main/cpp/softether-core/src/lifecycle/native_handle_registry.c`
+- Host test: `SoftEtherClient/src/main/cpp/test/native_handle_registry_host_test.c`
+- CMake includes the implementation in `SOFTETHER_SOURCES`, so both the production native library and the test native library compile the same registry component.
+
+The component currently provides:
+- opaque 64-bit slot/generation tokens;
+- a fixed 256-slot registry;
+- LIVE / CLOSING / DRAINING / FREE internal states;
+- normal and interrupt-class pins;
+- active-call accounting and condition-variable drain;
+- one close owner, one destructor callback, and generation retirement;
+- no timeout-based forced release.
+
+**Important boundary:** JNI still passes raw pointers and has not yet been migrated to these tokens. The registry is compiled but not wired into JNI entry points. This is intentionally an intermediate, non-behavioral stage.
+
+Host validation performed against the standalone C component:
+- GCC C11 compile with `-Wall -Wextra -Werror -pthread`;
+- AddressSanitizer + UndefinedBehaviorSanitizer: PASS;
+- ThreadSanitizer: PASS;
+- 5 deterministic tests, including stale-generation rejection, active-call drain, duplicate-close ownership, invalid-token/table-capacity handling, and 10,000 register/acquire/release/close cycles.
+
+Not yet performed: Android ABI/CMake build, Android instrumentation, JNI integration tests, or physical-device tests. The host harness tests the registry in isolation; it does not prove that the JNI call sites use it correctly.
