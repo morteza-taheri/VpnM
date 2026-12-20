@@ -774,11 +774,9 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
         // teardown-in-progress, and is owned by the policy so it is testable.
         // See SoftEtherSessionPolicy.decideStart for the state matrix.
         //
-        // FIX-C: clear a Kotlin-side attempt that has been CONNECTING past any healthy
-        // window BEFORE the gate reads it. Without this, the gate below refuses every start
-        // with "an initial connection is still in flight" for as long as the wedged
-        // attempt's connectionJob is non-null — a refusal that is independent of the native
-        // slot gate, so releasing the native slot alone (FIX-B) cannot clear it.
+        // A CONNECTING/TEARDOWN refusal is reported as NATIVE_BUSY below. The old
+        // elapsed-time abandonment path is intentionally gone: a new session cannot
+        // replace a controller while its native flow may still be executing.
 
         val sessionResourcesLive =
             controller != null || tunOwnership.isHeld() || connectionJob != null
@@ -919,9 +917,8 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
         // Store session name for use in notifications
         currentSessionName = config.sessionName
 
-        // FIX-C: this attempt begins CONNECTING now. The stamp is cleared on a successful
-        // connect (onRunning, below) or on any teardown, so it only ever describes an
-        // attempt that is still trying to connect — never a live, connected session.
+        // Keep the controller/job references until the session is stopped; cancellation
+        // alone is not proof that its blocking JNI operation has returned.
         connectionJob = serviceScope.launch {
             // Stage 2F-F.28W: ownership of the native slot is handed to the
             // controller at construction. Until that succeeds this coroutine still
