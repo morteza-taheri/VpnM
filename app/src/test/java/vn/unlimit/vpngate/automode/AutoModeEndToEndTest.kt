@@ -235,7 +235,7 @@ class AutoModeEndToEndTest {
         val source = controllerSource.readText()
         val fastPath = source.indexOf("// BLOCK v1.0.75 (C3/D-5)")
         val connectingState = source.indexOf("setStateForRunOrCancel(", fastPath)
-        val watcherArm = source.indexOf("adapter.armTunnelWatch(fastProtocol)", connectingState)
+        val watcherArm = source.indexOf("adapter.armTunnelWatch(fastAttemptKey, fastProtocol)", connectingState)
         val networkGuard = source.indexOf("stopForNetworkLoss(\"before fast-path dial\", runEpoch)", watcherArm)
         val timeoutRead = source.indexOf("val fastTimeoutMs = attemptTimeoutMs()", networkGuard)
         val dialStart = source.indexOf("val fastStartedAt = System.currentTimeMillis()", timeoutRead)
