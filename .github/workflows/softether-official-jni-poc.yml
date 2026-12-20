@@ -1,4 +1,5 @@
 # Builds the isolated consumer APK with pinned official JNI runtime and verified VpnM teardown patch.
+# Includes a native NewTcpPair loopback accept/payload round-trip probe and fail-closed FD source guards.
 name: SoftEther official JNI library build-inclusion POC
 
 on:
