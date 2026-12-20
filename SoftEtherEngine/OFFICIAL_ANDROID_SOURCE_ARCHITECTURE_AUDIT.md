@@ -31,7 +31,7 @@ All source links below are pinned to the same commit, not floating `master` link
 | Android CMake entry point | [SoftEtherVPN-Android/CMakeLists.txt](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/SoftEtherVPN-Android/CMakeLists.txt) | `c2e57f1ca49cc76b987cb8360bfb73db42957701` |
 | Android virtual adapter | [VLanAndroid.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/VLanAndroid.c) | `15394f08e3e1d30abc1cd2e35d579b9472b674ae` |
 | Android virtual adapter API | [VLanAndroid.h](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/VLanAndroid.h) | `b6fc31e5eccbbee4482f4bef9638cec5906d8f45` |
-| Session implementation | [Session.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Session.c) | `(see pinned Git object in upstream)` |
+| Session implementation | [Session.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Session.c) | `e0bb58a6e0d4029c46d9cb4f5ffcd5f43224e7b9` |
 | Cedar build definition | [src/Cedar/CMakeLists.txt](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/CMakeLists.txt) | `0c91c4837af91adda9f7e5aa5502b7ce6e4210c4` |
 | Mayaqua build definition | [src/Mayaqua/CMakeLists.txt](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Mayaqua/CMakeLists.txt) | `e9a50290c77ee8bb38ff31153a92cd188f90b552` |
 
