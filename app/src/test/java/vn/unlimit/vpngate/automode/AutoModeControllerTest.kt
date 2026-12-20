@@ -3212,19 +3212,15 @@ val sstp = AutoModeCandidate(
     }
 
     /**
-     * T-NEW-9 (BUG-B): repeated NATIVE_BUSY on the SAME server records a wedge,
-     * and the run rotates to the next server.
+     * Repeated NATIVE_BUSY on one endpoint must remain neutral to server health.
      *
-     * "always-busy" is refused on both of its protocols inside one run. Before
-     * v1.0.32 no refusal path reached `recordWedge`, so such a server could never
-     * be excluded and was re-selected indefinitely — device evidence
-     * (DEVICE_VERIFY_AUTOCONNECT_FIX_REPORT.md §7): vpn131251792 was selected in
-     * four consecutive runs and no `excluded for this session` line was ever
-     * emitted. The slot here is reported released, which models the device case
-     * where the wait succeeds and the attempt still does not come up.
+     * Both protocols are refused because the process-wide native slot is occupied;
+     * the endpoint was never contacted. The controller may wait for the slot and
+     * continue its bounded candidate traversal, but it must not record a server
+     * wedge or exclude this endpoint on that evidence alone.
      */
     @Test
-    fun repeatedNativeBusyRecordsAWedgeAndRotates() = runBlocking {
+    fun repeatedNativeBusyDoesNotRecordAWedgeAndRotates() = runBlocking {
         adapter.scriptBusy("always-busy", false, false, false, false)
         val c = controller(
             servers = listOf(server("always-busy"), server("good")),
@@ -3239,10 +3235,10 @@ val sstp = AutoModeCandidate(
             s is AutoModeState.Connected,
         )
         assertEquals("good", (s as AutoModeState.Connected).hostname)
-        assertTrue(
-            "v1.0.32 BUG-B: the second refusal on the same server must record a wedge: " +
+        assertFalse(
+            "repeated process-wide NATIVE_BUSY refusals must not implicate the endpoint: " +
                 "${adapter.logs}",
-            adapter.logs.any { it.contains("NATIVE_BUSY x2") && it.contains("recording a wedge") },
+            adapter.logs.any { it.contains("recording a wedge") },
         )
         assertEquals(
             "each refused protocol is dialled once and retried once after the slot release, " +
@@ -3583,8 +3579,8 @@ val sstp = AutoModeCandidate(
      * costs the retry's own teardown (~6 s per failed protocol).
      *
      * This pins three things at once: the skip is logged, the refused protocol is
-     * dialled exactly ONCE (no retry), and the wedge accounting that runs before the
-     * skip is untouched — the second refusal still records the wedge.
+     * dialled exactly ONCE (no retry), and an unresolved teardown does not turn a
+     * process-wide admission refusal into a server-health strike.
      */
     @Test
     fun unresolvedTeardownSkipsThePostReleaseRetry() = runBlocking {
@@ -3625,9 +3621,9 @@ val sstp = AutoModeCandidate(
             ),
             adapter.connects.toList(),
         )
-        assertTrue(
-            "the wedge accounting before the skip must be preserved: ${adapter.logs}",
-            adapter.logs.any { it.contains("NATIVE_BUSY x2") && it.contains("recording a wedge") },
+        assertFalse(
+            "an unresolved process-wide refusal must not record a server wedge: ${adapter.logs}",
+            adapter.logs.any { it.contains("recording a wedge") },
         )
     }
 
