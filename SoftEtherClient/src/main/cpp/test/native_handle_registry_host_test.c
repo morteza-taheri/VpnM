@@ -4,6 +4,7 @@
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
+#include <time.h>
 
 struct fake_connection { int value; };
 typedef struct {
@@ -58,6 +59,19 @@ static void wait_for_flag(test_context_t *ctx, int *flag) {
     pthread_mutex_unlock(&ctx->lock);
 }
 
+static void wait_until_draining(se_handle_token_t token) {
+    struct timespec pause = {0, 1000000};
+    for (int attempt = 0; attempt < 2000; ++attempt) {
+        se_handle_lease_t probe;
+        se_handle_status_t status = se_handle_acquire(token, SE_HANDLE_ACCESS_INTERRUPT, &probe);
+        if (status == SE_HANDLE_NOT_LIVE) return;
+        assert(status == SE_HANDLE_OK);
+        assert(se_handle_release(&probe) == SE_HANDLE_OK);
+        nanosleep(&pause, NULL);
+    }
+    assert(!"close did not reach DRAINING within 2 seconds");
+}
+
 static void test_stale_generation_and_reuse(void) {
     struct fake_connection *a = calloc(1, sizeof(*a));
     se_handle_token_t old_token = 0;
@@ -96,6 +110,10 @@ static void test_close_drains_active_call(void) {
     ctx.allow_interrupt_return = 1;
     pthread_cond_broadcast(&ctx.cond);
     pthread_mutex_unlock(&ctx.lock);
+
+    /* Observe the admission gate close: this proves the slot reached DRAINING. */
+    wait_until_draining(ctx.token);
+    assert(se_handle_acquire(ctx.token, SE_HANDLE_ACCESS_INTERRUPT, &denied) == SE_HANDLE_NOT_LIVE);
 
     /* Destroy must still be waiting for the original active operation. */
     pthread_mutex_lock(&ctx.lock);
