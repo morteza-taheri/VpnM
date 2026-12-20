@@ -555,7 +555,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         const val TLS_MODE_CUSTOM_CA = "CUSTOM_CA"
         const val TLS_MODE_INSECURE = "INSECURE"
         const val CUSTOM_CA_FILE = "softether-custom-ca.der"
-        private const val MAX_CA_CERT_BYTES = 1_048_576
+        private const val MAX_CA_CERT_BYTES = 65_536
         private const val DEFAULT_PORT = 443
         private const val DEFAULT_MTU = 1400
         private const val NETWORK_WAIT_SECONDS = 15L
