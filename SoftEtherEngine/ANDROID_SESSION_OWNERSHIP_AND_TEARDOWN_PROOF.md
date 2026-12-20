@@ -34,7 +34,7 @@ The official Android session is a graph of separately owned resources:
 - SessionConnect invokes the adapter's pa->Free(s) callback at the end of a connection attempt when pa_inited is true (Session.c around line 684). VLanAndroidPaFree is currently empty and explicitly leaves tubes/IPC to VLanAndroidFree. StopSession waits for the Cedar client thread, so this callback has completed before VpnM proceeds to VLanAndroidFree.
 - SESSION.Account is a borrowed pointer. NewClientSessionEx clones option/auth/certificate material but assigns s->Account = account.
 - VLAN_ANDROID owns IPC, in-process SOCK, TUBE references and its two Android worker threads.
-- The TUN fd is borrowed from Android VpnService; Kotlin owns the ParcelFileDescriptor. JNI nativeSetTunFd currently forwards the raw VLAN_ANDROID pointer directly to VLanAndroidSetTunFd without taking g_lock.
+- The TUN fd is borrowed from Android VpnService; Kotlin owns the ParcelFileDescriptor. The pinned upstream baseline lacked JNI handle admission and synchronized TunFd publication; the current VpnM branch adds g_lock validation, checked non-blocking setup, bounded fail-closed stale drain, release/acquire publication, worker snapshots, and close-after-join ownership.
 - The main pump and IPv6 gate have independent lifetimes. StopSession does not join either Android bridge worker.
 
 ## 4. Direct source proof of the teardown dependency
@@ -119,19 +119,25 @@ However, ACTION_STOP and ACTION_REVOKE are handled on the Android service comman
 
 **Architecture implication:** VpnM should model the session as a serialized actor/state machine with one lifecycle owner and explicit commands (CONNECT, INTERRUPT, DISCONNECT, REVOKE), rather than assuming Android Service callbacks and the native worker execute on the same thread. The actor may accept an interrupt signal from another thread, but only the owner should perform final destroy/release after all native and adapter workers have joined. TUN close is a later phase, never an immediate side effect of ACTION_STOP.
 
-## 7.2 TUN descriptor publication is a separate synchronization problem
+## 7.2 TUN descriptor publication: upstream defect and current VpnM mitigation
 
-Pinned official se_jni.c implements nativeSetTunFd as a direct call to VLanAndroidSetTunFd((VLAN_ANDROID *)handle, fd); it does not take g_lock or verify that the handle still equals g_v. In pinned VLanAndroid.c, VLanAndroidSetTunFd drains the newly supplied fd and then writes v->TunFd = fd.
+The pinned upstream baseline implements nativeSetTunFd as a direct call to VLanAndroidSetTunFd((VLAN_ANDROID *)handle, fd), without taking g_lock or validating that the handle still equals g_v. The pinned VLanAndroid.c baseline drains the supplied fd and writes v->TunFd as a plain int while the already-started pump can read the same field. This is the original source-level race that motivated the VpnM patch; it must not be mistaken for the current patched branch behavior.
 
-The Android main pump is already started by VLanAndroidStart before nativeConnect returns. Its loop reads v->TunFd at several sites (around VLanAndroid.c lines 882, 903, 909 and 984): it checks whether the descriptor is negative, copies it into pollfd, calls read(v->TunFd), and writes through v->TunFd. The field is a plain int in VLAN_ANDROID, and the pinned source shows no common lock or atomic access around these reads and the setter write.
+The current VpnM patch changes the setter/pump contract:
 
-Therefore the first TUN attachment can race with the running pump's reads. This is not merely the handle-versus-disconnect issue: even if Kotlin serializes nativeSetTunFd against nativeDisconnect, the pump thread is an independent concurrent reader. Under the C memory model, unsynchronized concurrent read/write of this field is a data race. A narrow attach-vs-disconnect race is also possible for any caller that does not serialize the raw handle, because nativeSetTunFd does not validate g_v under g_lock.
+1. The JNI setter validates the descriptor with fcntl(F_GETFD), takes g_lock, and verifies that the adapter is still the published g_v.
+2. It rejects a negative descriptor or a second descriptor for the same VLAN_ANDROID instance. It checks F_GETFL and F_SETFL and requires O_NONBLOCK.
+3. Before publication it drains stale packets, retrying EINTR up to 16 consecutive times and stopping normally only on EAGAIN/EWOULDBLOCK. It may drop at most 512 queued packets; after that it probes once more. If another packet is present, attach fails closed and the descriptor is not published. EOF or other read failures also fail closed.
+4. Only after preparation does the setter publish TunFd with __atomic_store_n(..., __ATOMIC_RELEASE).
+5. The packet-pump worker obtains one __atomic_load_n(..., __ATOMIC_ACQUIRE) snapshot per outer pass and uses that local fd for poll/read/write. No concurrent plain TunFd reads remain in the pump.
+6. nativeDisconnect takes the same g_lock, removes g_v admission, stops the Session, and VLanAndroidFree joins the packet-pump and IPv6 workers before returning.
+7. Kotlin retains ownership of ParcelFileDescriptor and closes it only after nativeDisconnect/owner teardown confirms the native workers have joined.
 
-**Classification:** source-proven unsynchronized access pattern when the descriptor is attached after VLanAndroidStart; runtime impact and manifestation still require native instrumentation. The current VpnM Kotlin lifecycle implementation serializes attachTunFd and stopAndJoinWorkers through its lifecycle lock, which protects against those two JNI calls racing each other, but it does not by itself synchronize the native pump's reads of v->TunFd.
+The safety argument is the combination of handle admission under g_lock, release/acquire publication, a stable worker snapshot, worker join, and close-after-return. An atomic integer alone would not protect against close/reuse of a descriptor while a worker still uses it. The setter is intentionally one-shot for each VLAN_ANDROID instance; reconnect creates a new native adapter rather than replacing an in-use fd.
 
-**Fix direction to evaluate:** either (a) make TunFd an explicitly atomic descriptor field and use acquire/release loads/stores consistently at every read/write site, with a documented single-assignment/no-close-before-join contract; or (b) add a dedicated descriptor lock and take a stable fd snapshot under that lock at every pump use, while ensuring the fd cannot be closed/replaced until the pump has stopped using the snapshot. Do not mix atomic and non-atomic accesses. If future reconnects replace the fd while the pump is active, an atomic integer alone is not sufficient to prevent close/reuse of an fd number; use a stronger ownership/handoff barrier.
+**Drain-budget tradeoff:** if the queue remains continuously busy and a 513th stale packet is observed, that probe packet is consumed and the attach is rejected. The caller must tear down/retry. This is intentionally fail-closed but may cause attach failure under sustained traffic; device testing must measure whether that condition occurs in practice.
 
-The setter's stale-queue drain should remain before publication, so the pump cannot consume old queued packets before the drain completes. Test first attachment while the pump repeatedly checks/waits on TunFd, attachment during poll, and stop racing with attach. Add TEARDOWN-12 for these barriers before choosing the implementation.
+**Validation status:** source-contract tests and the Android API24/API29 arm64 CI build passed for commit 0317a1256c36a222898f4741cbb5e7ca8bc133e6 (workflow run 50672409651). The native host packet-pump harness passed its 10 deterministic cases. This does not yet constitute ThreadSanitizer coverage of the full JNI/FD path or physical proof of descriptor lifetime on Android. See ANDROID_PACKET_PUMP_NATIVE_TEST_HARNESS.md and ANDROID_TUN_PHYSICAL_ACCEPTANCE_PLAN.md.
 
 ## 8. Required deterministic tests
 
@@ -199,29 +205,35 @@ This is a useful local ownership invariant, but it does not prove the IPC queues
 
 There is also a scheduling property worth testing: the pump always polls IPv4 first and asks IPv6 for a block only when IPv4 returns NULL. If the IPv4 receive queue remains continuously non-empty, the IPv6 receive queue can be delayed indefinitely. This is a starvation candidate, not a demonstrated production failure. A deterministic test should keep both queues populated and measure bounded service for each family before any fairness change is considered.
 
-### 7.4 TUN FD attach/drain edge cases
+### 7.4 TUN FD attach/drain edge cases — current branch disposition
 
-The descriptor starts at `-1` in `VLanAndroidNew()`. `VLanAndroidStart()` creates the bridge pump before `nativeConnect()` returns; the Kotlin service calls `nativeSetTunFd(h, tun.fd)` later, after it has established/reused the Android interface and applied its configuration. The intended initial state is therefore that the pump repeatedly sees the not-yet-attached sentinel, then begins I/O after the setter publishes the descriptor. This confirms that the setter/pump synchronization issue in §7.2 is on the normal production path, not only an unusual reconnect path.
+The upstream baseline starts the Android bridge pump before nativeConnect returns, so TUN attachment happens after the worker exists. This made synchronized publication necessary on the normal production path.
 
-The setter's stale-packet drain has three additional edge cases:
+The current VpnM setter now addresses the source-observed gaps:
+- descriptor validity is checked before use;
+- F_GETFL and F_SETFL failures prevent publication;
+- O_NONBLOCK is required;
+- EINTR is retried up to 16 consecutive times;
+- EAGAIN/EWOULDBLOCK is the normal drain-complete condition;
+- the 512-packet drop budget is followed by a quiescence probe;
+- a further queued packet, EOF, or unexpected read error fails closed before the release-store.
 
-1. It stops after `ANDROID_TUN_STALE_DRAIN_MAX` (512) positive reads. If more than 512 packets were queued, it publishes the fd with older packets still queued. The cap bounds handover work, but the code/comment should not be described as guaranteeing a fully empty queue in that case.
-2. Any `read()` result less than or equal to zero ends the drain. That includes `EINTR` and errors other than `EAGAIN/EWOULDBLOCK`; those cases are not distinguished or retried. A signal during the drain can therefore end it early.
-3. The results of `fcntl(F_GETFL)` and `fcntl(F_SETFL)` are not checked. If either fails, the code still proceeds to drain and finally publishes the fd. This can leave the pump operating on a descriptor that was not successfully made non-blocking, potentially changing its shutdown/blocking behavior.
+The extra probe packet is consumed before attach rejection. This is an explicit fail-closed tradeoff, not a guarantee of zero packet loss during attach. Under a continuously busy descriptor the attach can be rejected; the service must unwind and retry rather than treating it as attached.
 
-These are source-observed robustness gaps, not evidence that they have occurred on a device. A safer future setter should validate the descriptor and non-blocking transition, retry `EINTR`, stop only on `EAGAIN/EWOULDBLOCK`, and make the bounded-drain policy explicit (either report residual backlog or reject/retry handover). Any such change must be coordinated with the pump's descriptor ownership and must not close an fd still in use.
+The source-contract test guards the publication ordering and stale-drain budget. CI run 50672409651 compiled the patched native code and packaged API24/API29 arm64 artifacts successfully. Remaining evidence gaps are physical attach under realistic packet load, Android TUN write packet-boundary behavior, a real attach-vs-stop race on device, and ThreadSanitizer coverage of the complete JNI/FD lifecycle.
 
-### 7.5 Additional deterministic packet-pump tests
+### 7.5 Additional deterministic packet-pump tests and disposition
 
-| ID | Scenario | Required assertion |
+| ID | Scenario | Current disposition |
 |---|---|---|
-| TEARDOWN-13 | IPv4 and IPv6 receive queues both remain populated | IPv6 receives bounded service; no unbounded starvation under sustained IPv4 traffic |
-| TEARDOWN-14 | TUN write returns EAGAIN after a partial progress sequence | The pending BLOCK remains owned exactly once, resumes at the correct offset, and is freed exactly once on completion or shutdown |
-| TEARDOWN-15 | More than 512 stale packets are queued before TUN attachment | The handover contract explicitly reports or handles residual packets; it does not claim a fully drained queue |
-| TEARDOWN-16 | TUN drain read is interrupted by EINTR | Drain retries and does not publish early solely because of the signal |
-| TEARDOWN-17 | F_GETFL/F_SETFL fails for the supplied descriptor | The setter fails closed or returns a surfaced error; the pump is not allowed to block unexpectedly |
-| TEARDOWN-18 | TUN fd is attached while the pump is in its pre-attach wait | Publication is synchronized; the pump observes a valid fd without a C data race |
+| PP-01..PP-10 | BLOCK ownership, IPv4/IPv6 dequeue characterization, short-write/EAGAIN/EINTR/fatal/detach/cleanup | Host-native harness implemented and passed; see ANDROID_PACKET_PUMP_NATIVE_TEST_HARNESS.md |
+| TEARDOWN-13 | IPv4 and IPv6 queues both populated | PP-08/PP-09 characterize finite scheduling cases; unbounded starvation under sustained load is not proven |
+| TEARDOWN-14 | Android TUN packet boundary under positive short write | Open; host fake-writer coverage is not Android TUN evidence |
+| TEARDOWN-15 | More than 512 stale packets before attach | Setter now fails closed after the additional quiescence probe; source contract and Android CI passed |
+| TEARDOWN-16 | Drain read interrupted by EINTR | Setter retries up to 16 consecutive EINTR results; source contract and Android CI passed |
+| TEARDOWN-17 | F_GETFL/F_SETFL failure | Setter fails closed before publication; source contract and Android CI passed |
+| TEARDOWN-18 | Attach while pump is in pre-attach wait | Release/acquire publication and per-pass fd snapshot are implemented; physical race test and full JNI TSAN remain open |
 
-For TEARDOWN-14, inject write outcomes through a test seam rather than relying on timing or a real TUN buffer filling at a convenient moment. Record BLOCK allocation/free identity and offsets. For TEARDOWN-13, instrument dequeue counts and assert a finite maximum service gap for both families. For TEARDOWN-15..18, use a fake descriptor/adapter harness where possible, then repeat the critical cases on Android instrumentation.
+For TEARDOWN-14, the required next test seam must use a real Android VpnService TUN descriptor and verify packet count, length, and boundaries while recording write return values and errno. Do not infer this behavior from desktop /dev/net/tun or the fake host adapter.
 
-**Decision:** preserve the existing single-pending-BLOCK ownership model until a deterministic test finds a defect. Do not combine fairness, partial-write, drain-policy and atomic-FD changes into one patch. First add native test seams and establish the exact Android TUN write semantics; then address each issue independently.
+**Decision:** the deterministic host packet-pump and Android compile/package milestone is closed. Physical TUN attach/disconnect, packet-boundary behavior, and full JNI/FD race instrumentation remain separate acceptance gates.
