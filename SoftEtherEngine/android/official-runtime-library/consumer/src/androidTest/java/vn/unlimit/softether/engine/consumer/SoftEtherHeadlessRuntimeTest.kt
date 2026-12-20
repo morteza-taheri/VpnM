@@ -197,6 +197,22 @@ class SoftEtherHeadlessRuntimeTest {
             SeNative.nativeCreateCedar()
             Log.i(TAG, "LIFECYCLE_CASE_6_NATIVE_INIT_PASS")
 
+            // Exercise the real NewTcpPair() implementation used by RUDPInitSock:
+            // listener bind, protected 127.0.0.1 connect, accept, and pair teardown.
+            // Unlike the port-1 probe below, this requires a live local listener.
+            val tcpPairBaseline = service.socketCallbackCount()
+            Log.i(TAG, "LIFECYCLE_CASE_6_TCP_PAIR_BEGIN")
+            assertTrue(
+                "Mayaqua NewTcpPair failed with the Android socket-protection callback installed",
+                protector.runNativeTcpPairProbe()
+            )
+            val tcpPairCallbacks = service.socketCallbackCount() - tcpPairBaseline
+            assertTrue(
+                "NewTcpPair's outbound loopback connect did not reach the JNI socket-protection callback",
+                tcpPairCallbacks > 0
+            )
+            Log.i(TAG, "LIFECYCLE_CASE_6_TCP_PAIR_PASS callbacks=$tcpPairCallbacks")
+
             // First exercise the exact Mayaqua BindConnectTimeoutIPv4 path
             // independently of Cedar Session scheduling. This distinguishes a
             // missing/bypassed Network.c hook from a Session that never dials.
