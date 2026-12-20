@@ -27,7 +27,6 @@ class NativePrepareOrderContractTest(unittest.TestCase):
         self.assertLess(prepare, start.index("operations.installSocketProtection()"))
         self.assertLess(prepare, start.index("operations.installDnsResolver()"))
         self.assertLess(prepare, start.index("operations.startNativeSession()"))
-        # Failure must release the lease cleanly without installing callbacks.
         failure = start[prepare:start.index("operations.installSocketProtection()")]
         self.assertIn("releaseLeaseAfterCleanFailure()", failure)
 
@@ -72,7 +71,9 @@ class NativePrepareOrderContractTest(unittest.TestCase):
         self.assertIn("filterIsInstance<X509TrustManager>()", seed)
         self.assertIn("trustManager.acceptedIssuers", seed)
         self.assertIn("check(anchors.isNotEmpty())", seed)
-        self.assertIn("check(nativeAddCaCert(der) == 1)", seed)
+        # Platform anchors go through the shared DER/CA validation and native insertion path.
+        self.assertIn("addCaAnchor(der, requireCurrentValidity = false)", seed)
+        self.assertIn("nativeAddCaCert(canonicalDer) == 1", source)
         self.assertIn("check(accepted == anchors.size)", seed)
         self.assertIn("does not assume that user-installed CAs are included", source)
         policy = (ROOT / "TLS_SECURITY_POLICY.md").read_text(encoding="utf-8")
@@ -86,7 +87,6 @@ class NativePrepareOrderContractTest(unittest.TestCase):
         self.assertIn('System.loadLibrary("vpnm_softether_official")', load)
         self.assertIn("catch (error: UnsatisfiedLinkError)", load)
         self.assertIn("IllegalStateException", load)
-        # The flag is only set after a successful load.
         self.assertLess(load.index("System.loadLibrary"), load.index("nativeLibraryLoaded = true"))
         prepare = source[source.index("fun prepareNativeRuntime(context: Context): Boolean"):]
         self.assertLess(prepare.index("loadNativeLibrary()"), prepare.index("ensureHamcoreInstalled(context)"))
@@ -100,7 +100,6 @@ class SmokeButtonContractTest(unittest.TestCase):
         self.assertIn("runButton = Button(this).apply", source)
         self.assertIn("form.addView(runButton)", source)
         self.assertLess(source.index("runButton = Button(this).apply"), source.index("form.addView(runButton)"))
-        # No anonymous Button may remain as the smoke-test button.
         self.assertNotIn('form.addView(Button(this).apply {\n            text = "Run offline JNI smoke test"', source)
 
     def test_smoke_test_has_concurrency_guard_and_always_restores_button(self):
@@ -181,7 +180,6 @@ class TlsVerificationContractTest(unittest.TestCase):
         self.assertIn('caBase64.isBlank()', source)
         self.assertIn("SeNative.nativeAddCaCert(caDer)", source)
         self.assertIn('== "true"', source)
-        # No trust-all shortcut is introduced anywhere in the runtime sources.
         for path in (ANDROID / "kotlin").rglob("*.kt"):
             text = path.read_text(encoding="utf-8")
             self.assertNotIn("X509TrustManager", text, str(path))
@@ -202,7 +200,6 @@ class TlsVerificationContractTest(unittest.TestCase):
         self.assertIn("expectedNativeError = if (installTrustAnchor) 149 else 85", source)
         self.assertIn("assertEquals(", source)
         self.assertIn("assumeTrue", source)
-        # The trust anchor is only installed for the hostname-mismatch case.
         self.assertIn("if (installTrustAnchor)", source)
 
     def test_service_uses_certificate_verification(self):
