@@ -105,16 +105,16 @@ static void* take_ssl_ctx_slot(void** slot) {
     return __sync_bool_compare_and_swap(slot, p, NULL) ? p : NULL;
 }
 
-// Atomically claim ownership of the shared NAT-T transport. Exactly one
-// concurrent caller receives the pointer and must destroy it; all others get
-// NULL. Prevents double-close (fdsan abort) and double-free when e.g. the
-// connect-thread error path and external teardown both run
-// softether_disconnect/softether_destroy on the same connection.
+// Claim NAT-T transport ownership while excluding force-close readers.
+// The write lock protects pointer publication/claim and the full duration of
+// force-close's get-fd + shutdown operation. CAS alone prevents duplicate
+// owners but cannot pin the object for a concurrent reader.
 static rudp_transport_t* take_nat_t_transport(softether_connection_t* conn) {
-    void* p = conn->nat_t_transport;
-    if (p == NULL) return NULL;
-    return __sync_bool_compare_and_swap((void**)&conn->nat_t_transport, p, NULL)
-        ? (rudp_transport_t*)p : NULL;
+    pthread_rwlock_wrlock(&conn->nat_t_lifetime_lock);
+    rudp_transport_t* tr = conn->nat_t_transport;
+    conn->nat_t_transport = NULL;
+    pthread_rwlock_unlock(&conn->nat_t_lifetime_lock);
+    return tr;
 }
 
 // Same ownership-claim pattern for the RUDP context.
@@ -1114,6 +1114,7 @@ softether_connection_t* softether_create(void) {
     // Initialize the SSL-context lifetime rwlock (protects conn->ssl and the
     // additional[i].ssl pointer slots against the receive path).
     pthread_rwlock_init(&conn->ssl_lifetime_lock, NULL);
+    // Protects NAT-T transport pointer lifetime against force-close versus teardown.
 
     // Initialize multi-connection fields
     conn->num_additional = 0;
@@ -1195,6 +1196,8 @@ void softether_destroy(softether_connection_t* conn) {
     pthread_mutex_destroy(&conn->write_mutex);
     pthread_mutex_destroy(&conn->connect_mutex);
     pthread_rwlock_destroy(&conn->ssl_lifetime_lock);
+    // force-close callers must have returned before softether_destroy().
+    pthread_rwlock_destroy(&conn->nat_t_lifetime_lock);
 
     // Destroy the per-link I/O mutexes (no thread can use them anymore:
     // disconnect ran above to join the receive/send paths, and the additional
@@ -1241,14 +1244,18 @@ void softether_force_close_socket(softether_connection_t* conn) {
         LOGD("Force-interrupted primary socket fd=%d", fd);
     }
 
-    // Interrupt NAT-T UDP socket if present
-    if (conn->nat_t_transport != NULL) {
-        int udp_fd = rudp_transport_get_fd(conn->nat_t_transport);
+    // Pin the transport until get-fd + shutdown complete. Disconnect claims
+    // ownership under the WRITE lock and destroys it only after releasing it.
+    pthread_rwlock_rdlock(&conn->nat_t_lifetime_lock);
+    rudp_transport_t* nat_tr = conn->nat_t_transport;
+    if (nat_tr != NULL) {
+        int udp_fd = rudp_transport_get_fd(nat_tr);
         if (udp_fd >= 0) {
             shutdown(udp_fd, SHUT_RDWR);
             LOGD("Force-interrupted NAT-T UDP fd=%d", udp_fd);
         }
     }
+    pthread_rwlock_unlock(&conn->nat_t_lifetime_lock);
 }
 
 // Get current state
@@ -1835,9 +1842,11 @@ static int softether_try_nat_t_connect(softether_connection_t* conn,
         return ERR_TCP_CONNECT;
     }
 
+    pthread_rwlock_wrlock(&conn->nat_t_lifetime_lock);
     conn->nat_t_transport = tr;
     conn->using_nat_t = 1;
     conn->socket_fd = rudp_transport_get_fd(tr);
+    pthread_rwlock_unlock(&conn->nat_t_lifetime_lock);
     return ERR_NONE;
 }
 
@@ -2870,8 +2879,10 @@ static int softether_connect_parallel_race(softether_connection_t* conn,
     conn->ssl_ctx = winner_ssl_ctx;
     conn->ssl = winner_ssl;
     if (winner_transport != NULL) {
+        pthread_rwlock_wrlock(&conn->nat_t_lifetime_lock);
         conn->nat_t_transport = winner_transport;
         conn->using_nat_t = 1;
+        pthread_rwlock_unlock(&conn->nat_t_lifetime_lock);
     }
 
     return 0;
