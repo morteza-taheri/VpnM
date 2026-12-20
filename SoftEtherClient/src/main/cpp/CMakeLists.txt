@@ -60,6 +60,7 @@ set(SOFTETHER_SOURCES
     softether-core/src/crypto/aes_wrapper.c
     softether-core/src/crypto/compress.c
     softether-core/src/socket/tcp_socket.c
+    softether-core/src/socket/softether_resolver.c
     softether-core/src/packet/packet_handler.c
     softether-core/src/net/dhcp_client.c
 )
@@ -151,8 +152,10 @@ set(TEST_SOURCES
 # instrumentation tests (which `System.loadLibrary("softether_test")`) working
 # while removing the library from release output.
 if(BUILD_TESTING)
-    # Create test shared library
+    # Create test shared library. Resolver injection is compiled only here;
+    # the production softether target always calls the platform getaddrinfo.
     add_library(softether_test SHARED ${TEST_SOURCES})
+    target_compile_definitions(softether_test PRIVATE SE_RESOLVER_TESTING=1)
 
     # Include directories for test library
     target_include_directories(softether_test PRIVATE
