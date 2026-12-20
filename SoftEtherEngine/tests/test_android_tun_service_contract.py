@@ -27,23 +27,26 @@ assert "builder.establish()" in start
 # The service owns the PFD; the native owner may borrow its FD only while the
 # ownership coordinator has pinned that exact session descriptor.
 assert "tunOwnership.withHandle(sessionId) { descriptor -> attach(descriptor.fd) }" in start
-assert "releaseServiceTun = {" in start
-assert "phase=owner_teardown" in start
-assert "SERVICE_TUN_CLOSE_BEGIN" in start and "SERVICE_TUN_CLOSE_RETURN" in start
-assert "SystemClock.elapsedRealtimeNanos()" in start
+assert 'releaseServiceTun = { releaseTunWithTrace(sessionId, "owner_teardown") }' in start
 
 failure = start[start.index("} catch (failure: Throwable) {"):]
-assert failure.index("owner?.stop()") < failure.index("tunOwnership.releaseIfOwnedOrAbsent(sessionId)"), (
+assert failure.index("owner?.stop()") < failure.index('releaseTunWithTrace(sessionId, "service_fallback")'), (
     "failed startup must stop/join native workers before releasing the service-owned TUN"
 )
 
 stop = service[service.index("private fun stopTunnel() {"):service.index("private fun unregisterPhysicalNetworkCallback()")]
-assert stop.index("current.stop()") < stop.index("tunOwnership.releaseIfOwnedOrAbsent(sessionId)"), (
+assert stop.index("current.stop()") < stop.index('releaseTunWithTrace(sessionId, "normal_stop")'), (
     "normal stop must confirm native teardown before closing the borrowed TUN descriptor"
 )
 assert "if (!stopped)" in stop and "FAILED_RETAINED" in stop
-assert "phase=normal_stop" in stop
-assert stop.index("SERVICE_TUN_CLOSE_BEGIN") < stop.index("releaseIfOwnedOrAbsent(sessionId)") < stop.index("SERVICE_TUN_CLOSE_RETURN")
+assert 'releaseTunWithTrace(sessionId, "normal_stop")' in stop
+
+# Actual close markers live in one helper so all release paths use identical
+# instrumentation. A missing descriptor is logged as SKIP, not as a second close.
+release = service[service.index("private fun releaseTunWithTrace("):service.index("private fun unregisterPhysicalNetworkCallback()")]
+assert release.index("SERVICE_TUN_CLOSE_BEGIN") < release.index("releaseIfOwnedOrAbsent(sessionId)") < release.index("SERVICE_TUN_CLOSE_RETURN")
+assert "SERVICE_TUN_CLOSE_SKIP" in release
+assert "SystemClock.elapsedRealtimeNanos()" in release
 
 attach_start = owner.index("fun attachOwnedTunFd(): Boolean")
 attach = owner[attach_start:owner.index("/** Negotiated interface addresses", attach_start)]
