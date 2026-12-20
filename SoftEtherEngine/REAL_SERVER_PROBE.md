@@ -20,7 +20,7 @@ The required success markers are `REAL_SERVER_AUTH_DHCP_PASS` and `REAL_SERVER_S
 - This is a protocol/session integration test, not final VPN acceptance.
 - The isolated probe Service acknowledges the socket callback; it does not call `VpnService.protect()` or bind a socket to a selected Android `Network`.
 - No Android TUN descriptor is established. The test does not prove user-traffic routing, leak prevention, DNS routing for tunneled apps, or throughput.
-- The real-server test sets `checkServerCert=true`. For a private test CA, pass its DER certificate through the `ca_der_base64` instrumentation argument; the test installs that trust anchor before connecting. Separate negative TLS probes verify rejection of an untrusted chain and, when a CA is supplied, a hostname mismatch. Never disable certificate verification to make a test server connect.
+- The real-server test always sets `checkServerCert=true` and supports two mutually exclusive trust sources: `custom-ca` (default), which injects a supplied DER CA; and `platform`, which deliberately supplies no custom CA and relies only on the effective Android default trust anchors harvested from `TrustManagerFactory`. The platform mode must use a server certificate chain trusted by the Android app's effective trust configuration and a hostname that matches the certificate SAN. Separate negative TLS probes verify rejection of an untrusted chain and, when a CA is supplied, a hostname mismatch. Never disable certificate verification to make a test server connect.
 - Use a disposable test hub and account. Never use a personal or production credential.
 
 ## Server requirements
@@ -32,7 +32,7 @@ Use a reachable SoftEther VPN Server with:
 - a dedicated password-authenticated test user in that hub;
 - IPv4 enabled and a working DHCP service for the hub (for example, SecureNAT DHCP or an explicitly configured external DHCP service).
 
-The `-HostName` value is the hostname placed in the SoftEther account. The test's injected DNS callback maps that name directly to `-ServerIPv4`; an external DNS record is not required. The physical underlay must be validated and must be able to reach that numeric IPv4 address and port. The IPv4 address must be reachable from the Android device on the selected TCP listener port. Supply the matching CA DER as `ca_der_base64` to the instrumentation runner when using a private CA; the hostname in the certificate must match `-HostName`.
+The `-HostName` value is the hostname placed in the SoftEther account and is also retained as TLS SNI and certificate identity. The test's injected DNS callback maps that name directly to `-ServerIPv4`; an external DNS record is not required. The physical underlay must be validated and must be able to reach that numeric IPv4 address and port. The IPv4 address must be reachable from the Android device on the selected TCP listener port. For `custom-ca`, supply the matching CA DER with `-CaCertificateDerPath`; the certificate SAN must match `-HostName`. For `platform`, omit `-CaCertificateDerPath` entirely. Supplying a custom CA in platform mode is rejected so it cannot hide a missing Android trust anchor.
 
 ## Run on a physical Android device
 
@@ -51,10 +51,24 @@ Connect and authorize one ARM64 Android device. Run from the repository root:
   -Port 5555 `
   -Hub VPNMTEST `
   -Username vpnm-probe `
+  -TlsTrustSource custom-ca `
   -CaCertificateDerPath .\certs\vpnm-test-ca.der
 ```
 
-Provide the test server CA certificate in DER format with `-CaCertificateDerPath`; the script passes it to instrumentation as `ca_der_base64` so TLS certificate and hostname verification remain enabled. The script prompts for the disposable account password without echoing it. It transfers the password over the ADB standard-input stream into the debuggable consumer app's private files directory, never as an `am instrument -e` argument, then deletes the hand-off file after the test (including failure cleanup). The test reads and deletes the file before native initialization. The script installs both APKs, runs only the real-server instrumentation test, and saves instrumentation output plus Logcat to `softether-real-server-api29-results.txt`.
+For a server whose certificate chain is trusted by Android's effective default trust manager, run the same probe without a custom CA:
+
+```powershell
+.\SoftEtherEngine\tools\run_real_server_probe.ps1 `
+  -Api 29 `
+  -HostName vpnm-public.example.com `
+  -ServerIPv4 203.0.113.10 `
+  -Port 5555 `
+  -Hub VPNMTEST `
+  -Username vpnm-probe `
+  -TlsTrustSource platform
+```
+
+The script passes the selected trust source to instrumentation. In `custom-ca` mode it passes `ca_der_base64`; in `platform` mode it refuses any custom CA and sends no CA argument. Both modes keep certificate-chain and hostname validation enabled. The script prompts for the disposable account password without echoing it. It transfers the password over the ADB standard-input stream into the debuggable consumer app's private files directory, never as an `am instrument -e` argument, then deletes the hand-off file after the test (including failure cleanup). The test reads and deletes the file before native initialization. The script installs both APKs, runs only the real-server instrumentation test, and saves instrumentation output plus Logcat to `softether-real-server-api29-results.txt`.
 
 Use `-Api 24` for the API 24 build. The device must meet the selected package's minimum API and use `arm64-v8a`.
 
