@@ -78,9 +78,13 @@ class AutoConnectAttemptClassificationTest {
             "src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt",
         ).readText().replace("\r\n", "\n")
 
-        val guard = source.indexOf("if (lastMissingConfig)")
-        val wait = source.indexOf("awaitArmedTunnel(protocol, timeoutMs)")
-        assertTrue("the missing-config guard must exist", guard >= 0)
+        // Snapshot the volatile flag once before branching. The local snapshot
+        // prevents a concurrent attempt from changing this waiter's verdict.
+        val snapshot = source.indexOf("val missingConfig = lastMissingConfig")
+        val guard = source.indexOf("if (missingConfig)", snapshot)
+        val wait = source.indexOf("awaitArmedTunnelResult(protocol, timeoutMs)")
+        assertTrue("the missing-config flag must be snapshotted", snapshot >= 0)
+        assertTrue("the snapshot guard must exist", guard > snapshot)
         assertTrue("the guard must precede the armed wait", wait > guard)
 
         // The old silent return must be gone: the block now sets the flag.
