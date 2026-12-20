@@ -828,3 +828,29 @@ Replaced that file's old expectations with tests for the current contract:
 Commit: `3a97f7f074f42c49c5f6455b06ac7a3f4fb3eef5`.
 
 A fresh CI run is required for this commit. No successful CI result is claimed yet; native instrumentation compilation and physical device validation remain pending.
+
+
+### Native follow-up: make shared race flags atomic on both sides (2026-12-20)
+
+A further C concurrency review found that several flags were written with atomic built-ins but polled using ordinary volatile reads. `volatile` does not make cross-thread access atomic and does not remove a C data race. The following readers now use acquire loads to pair with the existing atomic publication/writes:
+
+- All 11 direct `race_control.cancel_flag` checks in the transport workers.
+- The RUDP connect wait loop's `cancel_flag` check.
+- The NAT-T connect wait loop's `cancel_flag` check.
+- The bounded-join poll of each transport trampoline's `exited` publication flag.
+- Both parent-side reads of `winner_published` before consuming `winner_index`.
+
+The existing publishers remain atomic: cancellation and thread exit use the existing `__sync_lock_test_and_set`; winner arbitration/publication uses compare-and-swap. The parent now observes the publication flags with `__atomic_load_n(..., __ATOMIC_ACQUIRE)` before consuming the associated state.
+
+Commits:
+- Transport-worker cancellation reads: `a77e548071a4a4b981d898a7e143b0621677be04`
+- RUDP cancellation read: `13d62d3cc0286df18a1837a2b1c6726f53fcebae`
+- NAT-T cancellation read: `f57248854f6eccf4fc785aa3d673d766d030b8af`
+- Transport thread exit publication read: `0d41f56e0532e35b0cdd257d43c72c45fdab862e`
+- Winner publication reads: `67d4d618831267d2fe903248ac6ef3fbeb66bba6`
+
+Validation status:
+- Android CI #3122 (`50582615626`) passed completely for commit `3a97f7f074f42c49c5f6455b06ac7a3f4fb3eef5`, including unit tests, SoftEther/Routing/SSTP tests, instrumentation-test compilation, and signed ARM64 release APK build. This validates the stale-test migration and all earlier source changes in that commit.
+- CI #3127 (`50584533461`) for `0d41f56` was cancelled while subsequent commits were pushed. It is not validation evidence for the atomic-read changes.
+- A fresh complete CI run is still required for the latest head `67d4d618831267d2fe903248ac6ef3fbeb66bba6`.
+- No physical-device validation is claimed. AM-015 remains **OPEN / NOT ACCEPTED**.
