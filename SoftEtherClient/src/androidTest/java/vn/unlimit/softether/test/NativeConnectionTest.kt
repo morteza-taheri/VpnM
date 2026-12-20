@@ -151,6 +151,7 @@ class NativeConnectionTest {
     // struct field conn->connect_mutex; no server, no live tunnel.
     private external fun nativeTestSoftetherConnectWithHubTakesLock(): NativeTestResult
     private external fun nativeTestReconnectNoInfoReturns(): NativeTestResult
+    private external fun nativeTestAbortLatchBeforeConnect(): NativeTestResult
 
     @After
     fun tearDown() {
@@ -801,6 +802,23 @@ class NativeConnectionTest {
             result.success
         )
         Log.d(TAG, "N-16-B reconnect no-info passed: ${result.errorMessage}")
+    }
+
+
+    /**
+     * Test 42: N-17-A — cancellation set before JNI connect entry must not be
+     * cleared by the connect function. Hermetic; no server or network is used.
+     */
+    @Test
+    fun test42NativeAbortLatchBeforeConnect() {
+        Log.d(TAG, "Running testNativeAbortLatchBeforeConnect")
+
+        val result = nativeTestAbortLatchBeforeConnect()
+        assertTrue(
+            "N-17-A abort latch failed: ${result.errorMessage} (code: ${result.errorCode})",
+            result.success
+        )
+        Log.d(TAG, "N-17-A abort latch passed: ${result.errorMessage}")
     }
 
 }
