@@ -153,11 +153,11 @@ typedef struct softether_connection {
     void* ssl_ctx;
     void* ssl;
     softether_state_t state;
-    // Set by softether_force_close_socket() from another thread to abort an
-    // in-progress softether_connect_with_hub(). connect resets it on entry and
-    // checks it inside the TCP connect poll and between transport stages, so a
-    // user cancel unwinds a hanging connect promptly instead of waiting for the
-    // whole multi-stage timeout budget.
+    // Terminal cancellation latch for this native handle. softether_create()
+    // starts it at zero via calloc(); softether_force_close_socket() sets it
+    // atomically, and connect paths never clear it on entry. A cancelled handle
+    // is not reused for a fresh attempt: Kotlin creates a new native handle for
+    // reconnect. Readers use acquire loads, including the cancellable TCP poll.
     volatile int abort_connect;
     uint32_t session_id;
     uint32_t sequence_num;
