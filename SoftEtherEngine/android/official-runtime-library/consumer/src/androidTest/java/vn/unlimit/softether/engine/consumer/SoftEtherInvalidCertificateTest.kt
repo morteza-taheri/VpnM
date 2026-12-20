@@ -226,7 +226,7 @@ class SoftEtherInvalidCertificateTest {
             // trusted-chain hostname mismatch to 149. Do not accept generic
             // connection failure or status-text keyword matches as TLS proof.
             val expectedNativeError = if (installTrustAnchor) 149 else 85
-            val nativeErrorCode = Regex("""\\((\\d+)\\)""")
+            val nativeErrorCode = Regex("""\((\d+)\)""")
                 .findAll(statusText)
                 .lastOrNull()
                 ?.groupValues
