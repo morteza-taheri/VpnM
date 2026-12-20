@@ -243,7 +243,7 @@ static int try_connect_addr(softether_socket_t* sock, struct addrinfo* ai,
             // Slice the wait so a cancel is noticed within ~200 ms.
             int waited = 0;
             for (;;) {
-                if (*cancel_flag) {
+                if (__atomic_load_n(cancel_flag, __ATOMIC_ACQUIRE)) {
                     LOGE("Connection aborted by cancel flag");
                     errno = ECANCELED;
                     return -1;
@@ -268,7 +268,7 @@ static int try_connect_addr(softether_socket_t* sock, struct addrinfo* ai,
             }
             // Re-check after the wait so an abort that landed in the final
             // slice is honoured before we treat the fd as connected.
-            if (result > 0 && *cancel_flag) {
+            if (result > 0 && __atomic_load_n(cancel_flag, __ATOMIC_ACQUIRE)) {
                 LOGE("Connection aborted by cancel flag");
                 errno = ECANCELED;
                 return -1;
