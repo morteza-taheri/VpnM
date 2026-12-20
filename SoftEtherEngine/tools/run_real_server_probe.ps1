@@ -11,9 +11,9 @@ param(
     [Parameter(Mandatory = $true)]
     [string]$Username,
     [Security.SecureString]$Password,
-    [Parameter(Mandatory = $true)]
-    [ValidateScript({ Test-Path -LiteralPath $_ -PathType Leaf })]
-    [string]$CaCertificateDerPath,
+    [ValidateSet("custom-ca", "platform")]
+    [string]$TlsTrustSource = "custom-ca",
+    [string]$CaCertificateDerPath = "",
     [string]$BundleRoot = (Get-Location).Path,
     [string]$Serial = ""
 )
@@ -73,10 +73,18 @@ try {
     if ($ServerIPv4 -notmatch '^(\d{1,3}\.){3}\d{1,3}$') {
         throw "ServerIPv4 must be a numeric IPv4 address used by the test DNS callback."
     }
-    $caDerBytes = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $CaCertificateDerPath).Path)
-    if ($caDerBytes.Length -eq 0) { throw "CA certificate DER file is empty." }
-    $caDerBase64 = [Convert]::ToBase64String($caDerBytes)
-    [Array]::Clear($caDerBytes, 0, $caDerBytes.Length)
+    if ($TlsTrustSource -eq "custom-ca") {
+        if ([string]::IsNullOrWhiteSpace($CaCertificateDerPath) -or
+            -not (Test-Path -LiteralPath $CaCertificateDerPath -PathType Leaf)) {
+            throw "-CaCertificateDerPath is required for -TlsTrustSource custom-ca."
+        }
+        $caDerBytes = [IO.File]::ReadAllBytes((Resolve-Path -LiteralPath $CaCertificateDerPath).Path)
+        if ($caDerBytes.Length -eq 0) { throw "CA certificate DER file is empty." }
+        $caDerBase64 = [Convert]::ToBase64String($caDerBytes)
+        [Array]::Clear($caDerBytes, 0, $caDerBytes.Length)
+    } elseif (-not [string]::IsNullOrWhiteSpace($CaCertificateDerPath)) {
+        throw "Do not pass -CaCertificateDerPath in platform mode; it would mask platform trust-store behavior."
+    }
 
     if (-not $Password) {
         $Password = Read-Host -AsSecureString -Prompt "Disposable SoftEther test-account password"
@@ -146,9 +154,12 @@ try {
         "-e", "hub", $Hub,
         "-e", "username", $Username,
         "-e", "password_file", $secretFileName,
-        "-e", "ca_der_base64", $caDerBase64,
+        "-e", "tls_trust_source", $TlsTrustSource,
         $runner
     )
+    if ($TlsTrustSource -eq "custom-ca") {
+        $testArgs = @($testArgs[0..($testArgs.Count - 2)]) + @("-e", "ca_der_base64", $caDerBase64, $runner)
+    }
     if ($Serial) { $output = & adb -s $Serial @testArgs 2>&1 }
     else { $output = & adb @testArgs 2>&1 }
     $exitCode = $LASTEXITCODE
