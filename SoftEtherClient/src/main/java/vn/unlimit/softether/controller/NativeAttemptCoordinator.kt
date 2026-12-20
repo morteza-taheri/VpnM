@@ -153,6 +153,9 @@ internal class NativeAttemptCoordinator(
         /** True once an interrupt for this handle has been claimed under [lock]. */
         private var interruptClaimed = false
 
+        /** Cleanup cannot start while the socket-interrupt call still uses this handle. */
+        private var interruptInProgress = false
+
         /**
          * Publish the handle returned by `nativeCreate`.
          *
@@ -165,13 +168,14 @@ internal class NativeAttemptCoordinator(
                 this.handle = handle
                 claimInterruptHandleLocked()
             }
-            if (interrupt != 0L) interruptHandle(interrupt)
+            if (interrupt != 0L) performInterrupt(this, interrupt)
         }
 
         /** Caller must hold [lock]. Returns a nonzero handle at most once per flow. */
         internal fun claimInterruptHandleLocked(): Long {
             if (!teardownRequested || handle == 0L || interruptClaimed) return 0L
             interruptClaimed = true
+            interruptInProgress = true
             return handle
         }
 
@@ -192,7 +196,7 @@ internal class NativeAttemptCoordinator(
                 if (activeFlow === this) activeFlow = null
                 // Ownership is only taken when teardown is already pending. Otherwise the
                 // connection is live and the eventual teardown will clean it up.
-                teardownRequested && claimCleanupLocked(FLOW_EXIT)
+                teardownRequested && !interruptInProgress && claimCleanupLocked(FLOW_EXIT)
             }
             if (ownsCleanup) runCleanup()
         }
@@ -233,7 +237,7 @@ internal class NativeAttemptCoordinator(
 
         // Unblock before waiting. `interruptNative` only shuts the socket down; it never
         // frees anything, so it is safe while the connect is mid-TLS.
-        if (interrupt != 0L) interruptHandle(interrupt)
+        if (interrupt != 0L) performInterrupt(requireNotNull(flow), interrupt)
 
         if (flow != null && !flow.awaitExit(timeoutMs)) {
             onUnresolved(
@@ -256,13 +260,24 @@ internal class NativeAttemptCoordinator(
         return if (cleanupConfirmed) TeardownOutcome.CONFIRMED else TeardownOutcome.UNRESOLVED
     }
 
-    /** Interrupt a published handle outside [lock]; never destroys or releases it. */
-    private fun interruptHandle(handle: Long) {
+    /**
+     * Interrupt outside [lock], then allow cleanup to proceed. If the flow exits while
+     * interruptNative is running, its exit path defers cleanup until this call returns.
+     */
+    private fun performInterrupt(flow: Flow, handle: Long) {
         try {
             interruptNative(handle)
         } catch (e: Exception) {
             onUnresolved("socket interrupt failed for handle $handle: ${e.message}")
         }
+
+        val ownsCleanup = synchronized(lock) {
+            flow.interruptInProgress = false
+            flow.exited.count == 0L &&
+                teardownRequested &&
+                claimCleanupLocked(FLOW_EXIT)
+        }
+        if (ownsCleanup) runCleanup()
     }
 
     /**
