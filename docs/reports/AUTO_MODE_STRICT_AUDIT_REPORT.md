@@ -776,3 +776,30 @@ CI:
 - Earlier run #3103 (run ID `50580820972`) was cancelled and is not evidence.
 
 The race fix is source- and deterministic-unit-test-backed once CI passes, but does not prove the real native `softether_force_close_socket` implementation reliably unblocks `nativeCreate`/connect on Android. Device validation remains required. AM-015 remains **OPEN / NOT ACCEPTED** pending CI, native/device validation, and source verification of the OpenVPN 3 reflection-loaded implementation.
+
+
+### Native follow-up: preserve cancellation across the JNI entry boundary
+
+The Native source review found a narrow but consequential race after the late-handle fix: `softether_force_close_socket()` sets `conn->abort_connect`, but `softether_connect_with_hub_nolock()` used to reset it to zero on entry. A stop arriving after Kotlin's final cancellation check but immediately before the JNI connect body could therefore be erased, allowing a terminal attempt to continue dialing.
+
+The flag is now a one-way cancellation latch for the lifetime of a native connection handle:
+
+- `softether_create()` initializes the flag to zero through its zero-initialized allocation.
+- `softether_force_close_socket()` publishes cancellation with an atomic release-store.
+- The connect entry checks the flag with an acquire-load and returns `ERR_TIMEOUT` before transport work if cancellation already won.
+- The old entry-time reset was removed. A cancellation arriving after the entry check remains visible to the existing connect-stage checks and the cancellable TCP poll.
+- The cancellable TCP poll now reads its flag atomically as well.
+
+A hermetic Native instrumentation regression test was added: `test_connect_abort_latched_before_entry` sets the flag before calling the public connect entry, then asserts `ERR_TIMEOUT` and that the flag remains set. It requires no VPNGate server or network. Android instrumentation wrapper/test: `NativeConnectionTest.test42NativeAbortLatchBeforeConnect`.
+
+Commits:
+- Native connect/force-close latch: `86213a30dfeb6e772972d1c511eae7d13f42905e`
+- Atomic cancellable TCP poll reads: `93b1c09d17883707e33f8f650917eb9dc8d1329a`
+- Native test helper: `677da29f401cedfea703d795b921cd2e7137c85a`
+- Native test declaration: `f1b7ccf80c3c1dd1e73bea3cb16356667d8b342f`
+- JNI test bridge: `c35c2c117b8eaa9e57847d5fa23c1f234f34f3c2`
+- Android instrumentation assertion: `116fe8831283f89843eec01925a825365b96b7f4`
+
+Compatibility note: cancellation is now terminal for a given native connection handle. The app's reconnect path creates a fresh native handle, which starts with a clear flag. A cancelled handle must not be reused for a fresh connect; this is consistent with the Kotlin lifecycle coordinator's terminal destroyed state.
+
+No CI pass is claimed for this native change yet. The earlier Android CI run #3105 targets the Kotlin coordinator/tests before the native latch patch; the current branch head requires its own complete CI result. Device validation of real socket interruption is still required.
