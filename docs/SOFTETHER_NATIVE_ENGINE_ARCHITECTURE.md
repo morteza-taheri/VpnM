@@ -1256,3 +1256,75 @@ Pinned VpnM source references:
 - [apply_android_socket_protector.py — native TCP and ephemeral UDP hook placement](https://github.com/morteza-taheri/VpnM/blob/feature/softether-native-engine/SoftEtherEngine/patches/apply_android_socket_protector.py)
 
 **Evidence boundary:** the inspected files prove that this implementation exists in the feature branch. They do not prove it is race-free under physical network transitions, that all socket call sites are covered, or that a real Wi-Fi/cellular handover succeeds on the target device. Those remain audit and device-test items.
+
+
+### 25.22 Socket-protection coverage audit: official-engine adapter versus current production client
+
+This section separates three pieces that are easy to conflate: (1) the VpnM production SoftEtherClient implementation, (2) the Android socket-protection patch applied to a disposable official upstream checkout, and (3) the isolated Kotlin/JNI callback adapter used by the official-engine POC.
+
+**A. What the official-core patch actually hooks**
+
+SoftEtherEngine/patches/apply_android_socket_protector.py patches the pinned Mayaqua Network.c at four socket-creation sites:
+
+- outbound IPv4 TCP socket creation, before optional local bind and connect();
+- outbound IPv6 TCP socket creation in the serial-connect worker, before bind/connect;
+- NewUDP4(port == 0), after socket creation and before address setup/bind;
+- NewUDP6(port == 0), with the same ephemeral-port restriction.
+
+Each hook calls VpnMProtectOutboundSocket(fd). A callback failure closes the newly created descriptor and aborts socket construction/connection. This is fail-closed behavior: it does not intentionally fall back to an unprotected socket.
+
+The patch explicitly does not hook TCP/UDP listeners, raw sockets, the IPv6 capability probe, or UDP sockets created with an explicit nonzero local port. It also disables the Android NetBIOS reverse-name fallback and replaces the Android forward resolver path with the VpnM DNS callback gate. These exclusions are intentional, but they make call-site coverage—not just callback correctness—a required part of acceptance.
+
+**B. Callback lifetime and JNI behavior**
+
+The C callback gate admits one registered callback, tracks in-flight calls, and rejects calls when no callback is installed or clearing has begun. VpnMClearSocketProtectCallback() first closes admission, waits for admitted callbacks to return, and only then releases the callback/context. The JNI adapter keeps the Android service alive with a global reference, attaches native worker threads to the JVM when needed, invokes protectAndBindSocket(fd), clears Java exceptions, and maps every exception or unsuccessful result to failure.
+
+This lifetime barrier protects the callback object; it does not stop Cedar/Mayaqua workers. The caller must stop and join every worker capable of creating sockets before nativeClear(). Calling clear too early or clearing from inside the callback would violate the documented contract. A mutex/condition-variable failure is deliberately fail-closed and can retain the registration rather than free a context that might still be in use.
+
+**C. Critical production-integration distinction**
+
+The Kotlin OfficialSoftEtherSocketProtector class explicitly says it is isolated from the production SoftEtherClient module until the official engine lifecycle is implemented. Its source provides install/clear methods and loopback probes, but the inspected production SoftEtherVpnService does not itself call this class's nativeInstall() or nativeClear().
+
+The production service does expose protectAndBindSocket(fd): it calls VpnService.protect(fd), then binds a duplicate descriptor to selectedPhysicalNetwork, and fails if no validated physical network exists or binding fails. However, the existence of this method does not prove that the official-core global callback is installed in the production process. Separately, the current production SoftEtherClient has a per-handle setSocketProtector(handle, protector) API for its own additional-connection path; that is not the same mechanism as the official-core process-global VpnMInstallSocketProtectCallback() gate.
+
+Therefore section 25.21 must not be interpreted as proof that the official Cedar/Mayaqua engine is already integrated into the production VPN service. The evidence supports:
+- production service has Android underlay selection and a protectAndBindSocket(fd) method;
+- production SoftEtherClient has its own per-handle additional-socket protector;
+- official Cedar/Mayaqua has a separate patched callback gate and isolated Kotlin/JNI adapter;
+- production installation/teardown wiring between these components remains unproven and is not complete in the inspected source.
+
+**D. Coverage conclusion by socket class**
+
+| Socket class | Patch evidence | Current conclusion |
+|---|---|---|
+| Outbound IPv4 TCP | Hook before bind/connect | Covered at this exact patched creation site |
+| Outbound IPv6 TCP worker | Hook before bind/connect | Covered at this exact patched creation site |
+| Ephemeral IPv4 UDP | Hook when local port is zero | Covered at this exact patched creation site |
+| Ephemeral IPv6 UDP | Hook when local port is zero | Covered at this exact patched creation site |
+| Explicit nonzero-port UDP | Excluded by patch condition | Not covered by this hook |
+| TCP/UDP listeners | Explicitly excluded | Not applicable to ordinary client dial path; audit any feature that creates them |
+| Raw sockets / IPv6 capability probe | Explicitly excluded | Must remain unreachable or separately justified for Android client |
+| DNS | Separate Android resolver callback gate | Requires its own install-before-workers and clear-after-workers proof |
+| Production current SoftEtherClient sockets | Separate per-handle mechanism | Do not infer official-core callback coverage from it |
+
+The exact source anchors in the patch script make the patch fail if expected upstream code shape changes, which is useful protection against silently patching the wrong code. It does not prove there are no other socket creation paths in future upstream revisions or in optional features. Any upstream update must rerun the patch and enumerate all socket constructors/callers again.
+
+**E. Required next implementation and test gates**
+
+Before claiming production socket protection for the official engine:
+1. Add an explicit owner that installs both socket-protection and DNS callbacks before the first Cedar/Mayaqua worker can resolve or create a socket.
+2. Make callback ownership part of the same native-session lifetime owner that stops and joins all workers; clear callbacks only after worker shutdown is proven.
+3. Wire the owner to the production service only when the official engine is actually selected, without altering the current production backend as an accidental side effect.
+4. Test initial control TCP, additional TCP channels, UDP acceleration, NAT-T, IPv4 and IPv6, DNS, callback failure, selected-Network loss, and teardown while callbacks are in flight.
+5. Add assertions/diagnostics that identify socket family/type/local-port class and callback outcome without logging credentials or sensitive packet data.
+6. Verify all socket-producing paths in the pinned source and all enabled Android build features, not only the four patched constructors.
+
+**Decision:** keep this as an isolated, fail-closed official-core integration primitive. Do not mark the official engine production-ready or claim complete socket coverage until the production owner/wiring and full call-site audit are implemented and tested.
+
+Source references:
+- [VpnM socket patch](https://github.com/morteza-taheri/VpnM/blob/feature/softether-native-engine/SoftEtherEngine/patches/apply_android_socket_protector.py)
+- [C callback gate](https://github.com/morteza-taheri/VpnM/blob/feature/softether-native-engine/SoftEtherEngine/android/vpnm_socket_protector.c)
+- [JNI adapter and lifecycle contract](https://github.com/morteza-taheri/VpnM/blob/feature/softether-native-engine/SoftEtherEngine/android/vpnm_socket_protector_jni.c)
+- [Kotlin isolated adapter](https://github.com/morteza-taheri/VpnM/blob/feature/softether-native-engine/SoftEtherEngine/android/kotlin/OfficialSoftEtherSocketProtector.kt)
+- [Production service callback](https://github.com/morteza-taheri/VpnM/blob/feature/softether-native-engine/SoftEtherClient/src/main/java/vn/unlimit/softether/SoftEtherVpnService.kt)
+- [Production client per-handle protector](https://github.com/morteza-taheri/VpnM/blob/feature/softether-native-engine/SoftEtherClient/src/main/java/vn/unlimit/softether/client/SoftEtherClient.kt)
