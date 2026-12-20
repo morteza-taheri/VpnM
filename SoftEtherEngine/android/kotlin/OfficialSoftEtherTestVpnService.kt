@@ -442,7 +442,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
             val released = tunOwnership.releaseIfOwnedOrAbsent(sessionId)
             Log.i(
                 TAG,
-                "SERVICE_TUN_CLOSE_SKIP session=$sessionId released=$released " +
+                "SERVICE_TUN_CLOSE_SKIP session=$sessionId ownershipReleased=$released " +
                     "elapsedRealtimeNanos=${SystemClock.elapsedRealtimeNanos()} " +
                     "phase=$phase reason=no_owned_descriptor"
             )
@@ -457,7 +457,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         val released = tunOwnership.releaseIfOwnedOrAbsent(sessionId)
         Log.i(
             TAG,
-            "SERVICE_TUN_CLOSE_RETURN session=$sessionId fd=$fdBeforeClose released=$released " +
+            "SERVICE_TUN_CLOSE_RETURN session=$sessionId fd=$fdBeforeClose ownershipReleased=$released " +
                 "elapsedRealtimeNanos=${SystemClock.elapsedRealtimeNanos()} phase=$phase"
         )
         return released
