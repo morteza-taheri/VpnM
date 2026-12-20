@@ -1,0 +1,109 @@
+# SoftEther Android Underlay, Socket Binding and MTU Audit
+
+**Status:** source audit; no runtime behavior changed  
+**VpnM branch snapshot inspected:** `5cd715989cbffd62f0297c2b8d2b92acca141bdd`  
+**Official SoftEther source:** `5be682bda753b65a24b9ee87edf336a105a9a87a`
+
+## 1. Android underlay selection in the production SoftEtherClient service
+
+`SoftEtherVpnService` registers a `ConnectivityManager.NetworkCallback` for internet-capable, non-VPN networks. It further requires:
+- `NET_CAPABILITY_INTERNET`
+- `NET_CAPABILITY_NOT_VPN`
+- `NET_CAPABILITY_VALIDATED`
+- Wi-Fi, cellular, or Ethernet transport
+
+The selector intentionally keeps the current selected network while it remains eligible, avoiding Wi-Fi/cellular flapping. Initial selection preference is Wi-Fi, then Ethernet, then cellular. The chosen network is published through `setUnderlyingNetworks()`.
+
+On a change from one non-null physical network to another, the service calls `ConnectionController.onUnderlyingNetworkChanged()`. That method does not try to migrate established native sockets; it calls `triggerReconnect()` when the tunnel is connected and not cancelled. When all physical networks disappear, the service reports network unavailable but does not immediately destroy the controller. A later return causes a transport rebuild.
+
+This is the right broad model: connected sockets are network-bound resources and should be recreated on a new underlay, not assumed to migrate.
+
+## 2. Native socket protection and binding
+
+The Android-only upstream patch `SoftEtherEngine/patches/apply_android_socket_protector.py` modifies the pinned Mayaqua socket creation path:
+
+- outbound IPv4 TCP: protect before local bind/connect;
+- outbound IPv6 TCP: protect before local bind/connect;
+- ephemeral IPv4 UDP (`port == 0)): protect before use;
+- ephemeral IPv6 UDP (`port == 0)): protect before use.
+
+Listeners, raw sockets and the IPv6 capability probe are intentionally excluded. The JNI callback reaches `SoftEtherVpnService.protectAndBindSocket(fd)`, which:
+1. calls `VpnService.protect(fd)`;
+2. obtains the currently selected physical `Network`;
+3. duplicates the descriptor only for the duration of the bind operation;
+4. calls `Network.bindSocket()`;
+5. returns success/failure to native code.
+
+Failure is fail-closed: the patch closes a newly created socket when the callback fails; it does not permit an unprotected/process-default route fallback. This ordering prevents an outbound socket from being routed into its own VPN TUN.
+
+## 3. Concurrency issue to close before calling network switching race-free
+
+The selected network field is volatile, and selection updates are serialized by the service monitor (`refreshPhysicalNetworkSelection()` is synchronized). However, `protectAndBindSocket()` currently does not use that same monitor.
+
+There is therefore a narrow selection/bind race:
+1. the native callback protects a newly created descriptor;
+2. it reads the currently selected network;
+3. a network callback changes the selection and starts transport reconnect;
+4. the native callback may still bind the descriptor to the old network.
+
+The reconnect path should eventually retire that transport, so this is not evidence of an unprotected socket escape. It is nevertheless an avoidable stale-underlay race and can cause a failed or short-lived connection during Wi-Fi/cellular handover.
+
+Candidate hardening, to be implemented only with tests:
+- serialize the selection snapshot and bind operation against `refreshPhysicalNetworkSelection()` using the same service lock; or
+- introduce a monotonically increasing underlay generation, capture (network, generation), protect+bind, then reject/close if the generation changed before the callback returns.
+
+A generation check is preferable if the lock must not be held across Android binder calls. The native caller must close the descriptor on callback failure; the existing patch does so. Add tests for selection changes before snapshot, between protect and bind, and immediately after bind. Also test loss of the selected network while an alternative validated network remains available.
+
+Do not claim that `setUnderlyingNetworks()` migrates existing sockets. It is metadata for Android's VPN underlay; the controller's explicit transport reconnect is what creates new bound sockets.
+
+## 4. MTU: separate the TUN MTU from SoftEther's UDP MSS calculation
+
+The current production `ConnectionConfig` default is `mtu = 1500`; `SoftEtherVpnService.buildTun()` passes it directly to `VpnService.Builder.setMtu(config.mtu)`. The isolated official-engine test service independently accepts an MTU extra (default `DEFAULT_MTU`) and also passes it to `Builder.setMtu()`. The test service validates the supplied value in the range 576..9000.
+
+These values are not automatically the same as the outer path MTU or the UDP acceleration payload/MSS.
+
+The pinned upstream `UdpAccelCalcMss()` starts from `MTU_FOR_PPPOE = 1500 - 46 = 1454`, then subtracts outer IP (20 bytes for IPv4 or 40 for IPv6), UDP (8), UDP accelerator framing, and inner Ethernet/IPv4/TCP headers. In V2, the actual framing is 12-byte IV + 16-byte AEAD tag; the existing calculation subtracts the V1 IV size (20 bytes) in both IV-related positions. That is 40 bytes of V1 IV overhead versus 28 bytes of V2 IV+tag overhead, so the current V2 calculation is 12 bytes more conservative than the corresponding exact V2 framing calculation, not 12 bytes too permissive.
+
+The MSS calculation is based on a conservative PPPoE baseline, not a live Android path-MTU measurement. It does not read `ConnectionConfig.mtu` or the current physical Network MTU. Consequently:
+- lowering the TUN MTU does not directly update `UdpAccelCalcMss()`;
+- raising the TUN MTU does not prove that the underlay can carry larger UDP datagrams;
+- the conservative TCP MSS does not protect arbitrary large UDP or other non-TCP inner packets from outer fragmentation/loss.
+
+Do not replace the 1454 baseline with 1500 or derive a new value from the TUN MTU without packet-capture and end-to-end evidence.
+
+## 5. Initial MTU experiment matrix
+
+Use controlled, reversible tests on the same server and network, recording negotiated protocol, outer IPv4/IPv6, loss, retransmissions, CPU, throughput, latency and reconnect behavior.
+
+Suggested TUN MTU test points:
+- 1280: IPv6 minimum-link-MTU baseline; useful for constrained paths.
+- 1360: conservative mobile/tunnel candidate.
+- 1400 and 1420: intermediate candidates.
+- 1454: PPPoE reference value used by upstream calculations.
+- 1500: current production default / Ethernet baseline.
+
+These are test points, not a recommendation to change the default. Keep the same server and traffic workload while changing only one variable. Test TCP-heavy traffic and large UDP/QUIC separately; a TCP MSS improvement can coexist with UDP fragmentation problems.
+
+For each point, include:
+- IPv4-only and IPv6-only where available;
+- SoftEther TCP transport and UDP acceleration separately;
+- Wi-Fi and cellular;
+- stable path and forced network handover;
+- large transfers, latency-sensitive traffic, and a sustained UDP flow;
+- PMTU black-hole detection (large packets fail while smaller packets succeed).
+
+A 1280-byte TUN MTU is a useful IPv6-safe baseline but is not automatically fastest. Lower MTU can increase packet rate, CPU and per-packet overhead; higher MTU can reduce overhead but risks fragmentation/black holes on constrained underlays.
+
+## 6. Next implementation gates
+
+Before changing production code:
+1. Add a deterministic test for the underlay-generation/bind race.
+2. Confirm the JNI callback is invoked for both IPv4/IPv6 ephemeral UDP and IPv4/IPv6 outbound TCP in the patched official source.
+3. Confirm callback failure always closes the descriptor and never reaches connect/send.
+4. Add a testable MTU policy object with explicit bounds and no silent coercion, if the product later needs adaptive MTU.
+5. Keep TUN MTU and UDP MSS as separate configuration/telemetry values.
+6. Measure real PMTU and throughput on physical Android hardware before selecting a default.
+
+## 7. Decision
+
+No production MTU or socket-binding behavior is changed in this audit. The current architecture has the correct high-level network-reconnect strategy and fail-closed socket protection. The outstanding correctness hardening is synchronization/generation around selected-network binding; the outstanding performance question is empirical MTU/PMTU behavior across real Wi-Fi and cellular paths.
