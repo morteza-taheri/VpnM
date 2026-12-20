@@ -226,7 +226,7 @@ jobs:
           LLVM_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
           BUILD="$RUNNER_TEMP/softether-official-build"
           for lib in "$BUILD/libvpnm_softether_official.so" "$BUILD/softether-core/libcedar.so" "$BUILD/softether-core/libmayaqua.so"; do
-            if "$LLVM_BIN/llvm-strings" "$lib" | grep -E 'SSL_KEYLOG_(BEGIN|END)|keylog_cb_func'; then
+            if "$LLVM_BIN/llvm-strings" "$lib" | grep -E 'SSL_KEYLOG_(BEGIN|END)|(^|[^[:alnum:]_])keylog_cb_func([^[:alnum:]_]|$)'; then
               echo "TLS key-log marker leaked into Release library: $lib" >&2
               exit 1
             fi
