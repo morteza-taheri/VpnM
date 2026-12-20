@@ -7,6 +7,7 @@ Production boundary: this policy does not authorize merging the native engine in
 
 - The real-server instrumentation probe builds its account CFG with `checkServerCert = true`.
 - The probe accepts a DER-encoded CA trust anchor through `ca_der_base64` and installs it with `SeNative.nativeAddCaCert()` before connecting.
+- The pinned Android JNI default CFG sets `AddDefaultCA=false`. VpnM now has `SeNative.seedPlatformCaAnchors()`, which imports the effective Android `X509TrustManager.acceptedIssuers` into Cedar; the real-server and negative-certificate instrumentation probes call it after Cedar initialization and before session creation. The probes assert that `AddDefaultCA` remains false.
 - Negative instrumentation tests cover rejection of an untrusted certificate chain and, when a trusted CA is supplied, hostname mismatch.
 - The isolated consumer TUN test app now exposes three TLS modes: standard validation (default), additional user-selected CA (chain and hostname validation remain enabled), and explicitly confirmed insecure mode. The test service rejects insecure mode unless the confirmation extra is present.
 - The native facade exposes `nativeAddCaCert(der)`. The consumer imports an X.509 CA certificate, verifies its CA basic constraints and validity period, normalizes it to DER, stores it app-privately, then the test service installs it inside the account-CFG provider after Cedar initialization and before `sessionOwner.start()` invokes native connect.
@@ -46,6 +47,7 @@ The eventual settings UI must expose these modes with clear explanations:
 
 - Keep the TLS policy scoped to the SoftEther profile/session; do not change OpenVPN, SSTP, or global Android trust behavior.
 - Ensure CA installation occurs only after Cedar is initialized and before the target connection begins. Review the actual native lifecycle ordering before wiring the UI.
+- Platform-root seeding and custom/user-selected CA installation must both complete before `nativeConnect()`: each new SoftEther Session clones Cedar's current CA list, so adding a CA after session creation does not update that Session. The current seeding helper is exercised by instrumentation probes; the generic consumer service/session-owner path and production VpnM service still need explicit lifecycle wiring and physical acceptance.
 - Do not pass private keys or passwords through instrumentation arguments or logs. A public CA certificate is not a secret, but should still be validated as input.
 - Persist user intent safely, but require a fresh explicit confirmation before starting any session with validation disabled.
 - A TLS failure in secure mode must remain a failure. No retry with validation disabled.
@@ -115,4 +117,4 @@ invented password is injected for anonymous servers.
 
 Passing CI, authentication, DHCP, or a TUN traffic probe does not by itself establish production readiness. Full acceptance still requires validated TLS policy, correct TUN attachment and ownership, bidirectional routed traffic, DNS behavior, socket protection/network binding, reconnect handling, and complete native teardown on physical devices.
 
-This document is a design/acceptance contract. The three TLS modes described under “Consumer test-app implementation status” refer only to the isolated consumer/test APK. They do not establish production VpnM integration, Android system trust-store coverage, physical-device acceptance, or production readiness.
+This document is a design/acceptance contract. The three TLS modes described under “Consumer test-app implementation status” refer only to the isolated consumer/test APK. The platform-root helper is currently called by the real-server and negative-certificate instrumentation probes, not yet by every generic consumer session path or the production VpnM service. This does not establish production VpnM integration, complete user-CA policy, physical-device acceptance, or production readiness.
