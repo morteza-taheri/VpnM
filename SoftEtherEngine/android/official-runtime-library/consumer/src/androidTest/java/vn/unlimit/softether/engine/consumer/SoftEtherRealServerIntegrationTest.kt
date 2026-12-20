@@ -44,7 +44,8 @@ import java.util.concurrent.atomic.AtomicInteger
  *   hub        virtual hub name
  *   username   test account username
  *   password   disposable test account password
- *   ca_der_base64  Base64 DER of the trust anchor for the test server certificate
+ *   tls_trust_source  custom-ca (default) or platform; platform tests Android's effective default roots
+ *   ca_der_base64  Base64 DER trust anchor, required only for custom-ca mode
  */
 @RunWith(AndroidJUnit4::class)
 class SoftEtherRealServerIntegrationTest {
@@ -167,21 +168,40 @@ class SoftEtherRealServerIntegrationTest {
             Log.i(TAG, "REAL_SERVER_PLATFORM_CA_SEEDED accepted=${platformCaSeed.accepted} total=${platformCaSeed.total}")
             Log.i(TAG, "REAL_SERVER_NATIVE_RUNTIME_READY endpoint=$hostname:$port hub=$hubName")
 
-            // TLS peer and hostname verification stay enabled. The acceptance
-            // server uses a private certificate, so its DER trust anchor is
-            // supplied as Base64 and installed through the official CA list.
-            val caBase64 = required("ca_der_base64")
-            val caDer = try {
-                Base64.decode(caBase64, Base64.DEFAULT)
-            } catch (error: IllegalArgumentException) {
-                throw AssertionError("Instrumentation argument 'ca_der_base64' is not valid Base64", error)
-            }
-            assertTrue("ca_der_base64 did not decode to a DER certificate", caDer.isNotEmpty())
+            // Both modes keep peer-chain and hostname verification enabled.
+            // custom-ca validates an explicit trust anchor; platform mode relies
+            // only on Android's effective default roots.
+            val trustSource = args.getString("tls_trust_source")
+                ?.trim()
+                ?.lowercase()
+                ?.ifEmpty { "custom-ca" }
+                ?: "custom-ca"
             assertTrue(
-                "Official runtime rejected the trusted CA certificate",
-                SeNative.nativeAddCaCert(caDer) == 1
+                "tls_trust_source must be 'custom-ca' or 'platform'",
+                trustSource == "custom-ca" || trustSource == "platform"
             )
-            Log.i(TAG, "REAL_SERVER_CA_INSTALLED bytes=${caDer.size}")
+            val caBase64 = args.getString("ca_der_base64").orEmpty()
+            if (trustSource == "custom-ca") {
+                assertTrue("ca_der_base64 is required for custom-ca trust mode", caBase64.isNotBlank())
+                val caDer = try {
+                    Base64.decode(caBase64, Base64.DEFAULT)
+                } catch (error: IllegalArgumentException) {
+                    throw AssertionError("Instrumentation argument 'ca_der_base64' is not valid Base64", error)
+                }
+                assertTrue("ca_der_base64 did not decode to a DER certificate", caDer.isNotEmpty())
+                assertTrue(
+                    "Official runtime rejected the trusted CA certificate",
+                    SeNative.nativeAddCaCert(caDer) == 1
+                )
+                Log.i(TAG, "REAL_SERVER_CUSTOM_CA_INSTALLED bytes=${caDer.size}")
+                caDer.fill(0)
+            } else {
+                assertTrue(
+                    "platform trust mode must not receive a custom CA that could mask missing platform roots",
+                    caBase64.isBlank()
+                )
+            }
+            Log.i(TAG, "REAL_SERVER_TLS_TRUST_SOURCE source=$trustSource checkServerCert=true")
 
             val cfg = SeNative.buildPasswordAccountCfg(
                 accountName = "VpnM real-server integration",
