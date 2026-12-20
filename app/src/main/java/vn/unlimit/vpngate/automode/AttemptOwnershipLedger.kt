@@ -1,29 +1,36 @@
 package vn.unlimit.vpngate.automode
 
 /**
- * Small, synchronized ownership model for one Auto Mode adapter.
+ * Synchronized ownership model for one Auto Mode adapter.
  *
  * The three identities are deliberately independent:
  * - activeAttemptKey authorizes new preparation/launch work;
- * - armedAttemptKey owns the current state watcher/waiter;
- * - engineAttemptKey identifies the service session that actually owns the VPN.
+ * - armedAttemptKey owns the single shared state watcher/waiter;
+ * - engine owners identify accepted service sessions independently per engine.
  *
- * In particular, making B active does not imply that B already owns the engine:
- * a late cleanup for A must still be allowed to release A until B is admitted.
+ * Engine ownership is a map, not one scalar: a stale SoftEther service and a
+ * replacement OpenVPN service can coexist during a teardown race. A single
+ * engineAttemptKey would erase that distinction and make cross-engine cleanup
+ * impossible to model safely.
  *
- * This class is the concurrency-safe state primitive. Callers must still perform
- * service-side owner-token compare-and-stop checks when dispatching teardown.
+ * Service-side owner-token compare-before-stop checks remain authoritative.
  */
 internal class AttemptOwnershipLedger {
+    enum class EngineSlot {
+        SOFTETHER,
+        SSTP,
+        OPENVPN,
+    }
+
     data class Snapshot(
         val activeAttemptKey: Long?,
         val armedAttemptKey: Long?,
-        val engineAttemptKey: Long?,
+        val engineOwners: Map<EngineSlot, Long>,
     )
 
     private var activeAttemptKey: Long? = null
     private var armedAttemptKey: Long? = null
-    private var engineAttemptKey: Long? = null
+    private val engineOwners = mutableMapOf<EngineSlot, Long>()
 
     @Synchronized
     fun beginAttempt(attemptKey: Long): Boolean {
@@ -33,10 +40,8 @@ internal class AttemptOwnershipLedger {
     }
 
     @Synchronized
-    fun isActive(attemptKey: Long): Boolean =
-        activeAttemptKey == attemptKey
+    fun isActive(attemptKey: Long): Boolean = activeAttemptKey == attemptKey
 
-    /** Arms a watcher only while this attempt is still authorized to run. */
     @Synchronized
     fun armWatcher(attemptKey: Long): Boolean {
         if (activeAttemptKey != attemptKey) return false
@@ -44,15 +49,14 @@ internal class AttemptOwnershipLedger {
         return true
     }
 
-    /** Claims the engine only after the service has accepted this attempt. */
+    /** Claim only after the matching service has accepted the session owner token. */
     @Synchronized
-    fun claimEngine(attemptKey: Long): Boolean {
+    fun claimEngine(slot: EngineSlot, attemptKey: Long): Boolean {
         if (activeAttemptKey != attemptKey) return false
-        engineAttemptKey = attemptKey
+        engineOwners[slot] = attemptKey
         return true
     }
 
-    /** A stale waiter may never disarm the replacement attempt's watcher. */
     @Synchronized
     fun disarmWatcher(attemptKey: Long): Boolean {
         if (armedAttemptKey != attemptKey) return false
@@ -60,20 +64,18 @@ internal class AttemptOwnershipLedger {
         return true
     }
 
-    /** Engine ownership is independent of which attempt is currently active. */
     @Synchronized
-    fun ownsEngine(attemptKey: Long): Boolean =
-        engineAttemptKey == attemptKey
+    fun ownsEngine(slot: EngineSlot, attemptKey: Long): Boolean =
+        engineOwners[slot] == attemptKey
 
-    /** Clear ownership only after teardown of this exact engine owner is confirmed. */
+    /** Clear only after teardown of this exact engine owner has been confirmed. */
     @Synchronized
-    fun completeEngineTeardown(attemptKey: Long): Boolean {
-        if (engineAttemptKey != attemptKey) return false
-        engineAttemptKey = null
+    fun completeEngineTeardown(slot: EngineSlot, attemptKey: Long): Boolean {
+        if (engineOwners[slot] != attemptKey) return false
+        engineOwners.remove(slot)
         return true
     }
 
-    /** Invalidate preparation/launch rights without disturbing a newer attempt. */
     @Synchronized
     fun invalidateAttempt(attemptKey: Long): Boolean {
         if (activeAttemptKey != attemptKey) return false
@@ -83,8 +85,7 @@ internal class AttemptOwnershipLedger {
 
     /**
      * Global user stop invalidates active preparation and the watcher, but keeps
-     * the engine owner in the returned snapshot so the caller can stop that exact
-     * service session using its existing service-side owner-token guard.
+     * all engine owners in the returned snapshot for owner-checked teardown.
      */
     @Synchronized
     fun invalidateAllForGlobalStop(): Snapshot {
@@ -100,6 +101,6 @@ internal class AttemptOwnershipLedger {
     private fun snapshotLocked() = Snapshot(
         activeAttemptKey = activeAttemptKey,
         armedAttemptKey = armedAttemptKey,
-        engineAttemptKey = engineAttemptKey,
+        engineOwners = engineOwners.toMap(),
     )
 }

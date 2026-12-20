@@ -6,16 +6,20 @@ import org.junit.Assert.assertTrue
 import org.junit.Test
 
 class AttemptOwnershipLedgerTest {
+    private val softEther = AttemptOwnershipLedger.EngineSlot.SOFTETHER
+    private val sstp = AttemptOwnershipLedger.EngineSlot.SSTP
+    private val openVpn = AttemptOwnershipLedger.EngineSlot.OPENVPN
+
     @Test
     fun `old preparation cannot launch after a newer attempt becomes active`() {
         val ledger = AttemptOwnershipLedger()
-        assertTrue(ledger.beginAttempt(1L))
-        assertTrue(ledger.beginAttempt(2L))
+        ledger.beginAttempt(1L)
+        ledger.beginAttempt(2L)
 
         assertFalse(ledger.isActive(1L))
         assertTrue(ledger.isActive(2L))
-        assertFalse(ledger.claimEngine(1L))
-        assertTrue(ledger.claimEngine(2L))
+        assertFalse(ledger.claimEngine(openVpn, 1L))
+        assertTrue(ledger.claimEngine(openVpn, 2L))
     }
 
     @Test
@@ -35,26 +39,44 @@ class AttemptOwnershipLedgerTest {
     fun `A engine remains teardown eligible while B is active but not admitted`() {
         val ledger = AttemptOwnershipLedger()
         ledger.beginAttempt(1L)
-        assertTrue(ledger.claimEngine(1L))
+        assertTrue(ledger.claimEngine(softEther, 1L))
         ledger.beginAttempt(2L)
 
         assertTrue(ledger.isActive(2L))
-        assertTrue(ledger.ownsEngine(1L))
-        assertFalse(ledger.ownsEngine(2L))
-        assertTrue(ledger.completeEngineTeardown(1L))
-        assertFalse(ledger.ownsEngine(1L))
+        assertTrue(ledger.ownsEngine(softEther, 1L))
+        assertFalse(ledger.ownsEngine(softEther, 2L))
+        assertTrue(ledger.completeEngineTeardown(softEther, 1L))
+        assertFalse(ledger.ownsEngine(softEther, 1L))
     }
 
     @Test
     fun `late cleanup from A cannot clear engine after B replaces it`() {
         val ledger = AttemptOwnershipLedger()
         ledger.beginAttempt(1L)
-        assertTrue(ledger.claimEngine(1L))
+        assertTrue(ledger.claimEngine(openVpn, 1L))
         ledger.beginAttempt(2L)
-        assertTrue(ledger.claimEngine(2L))
+        assertTrue(ledger.claimEngine(openVpn, 2L))
 
-        assertFalse(ledger.completeEngineTeardown(1L))
-        assertTrue(ledger.ownsEngine(2L))
+        assertFalse(ledger.completeEngineTeardown(openVpn, 1L))
+        assertTrue(ledger.ownsEngine(openVpn, 2L))
+    }
+
+    @Test
+    fun `different engine services can retain distinct attempt owners concurrently`() {
+        val ledger = AttemptOwnershipLedger()
+        ledger.beginAttempt(1L)
+        assertTrue(ledger.claimEngine(softEther, 1L))
+        ledger.beginAttempt(2L)
+        assertTrue(ledger.claimEngine(openVpn, 2L))
+
+        assertTrue(ledger.ownsEngine(softEther, 1L))
+        assertTrue(ledger.ownsEngine(openVpn, 2L))
+        assertEquals(
+            mapOf(softEther to 1L, openVpn to 2L),
+            ledger.snapshot().engineOwners,
+        )
+        assertFalse(ledger.completeEngineTeardown(softEther, 2L))
+        assertTrue(ledger.ownsEngine(softEther, 1L))
     }
 
     @Test
@@ -69,19 +91,22 @@ class AttemptOwnershipLedgerTest {
     }
 
     @Test
-    fun `global stop invalidates active and watcher but preserves engine teardown target`() {
+    fun `global stop invalidates active and watcher but preserves every engine owner`() {
         val ledger = AttemptOwnershipLedger()
         ledger.beginAttempt(7L)
         ledger.armWatcher(7L)
-        ledger.claimEngine(7L)
+        ledger.claimEngine(softEther, 7L)
+        ledger.beginAttempt(8L)
+        ledger.claimEngine(openVpn, 8L)
+        ledger.armWatcher(8L)
 
         val before = ledger.invalidateAllForGlobalStop()
 
-        assertEquals(7L, before.activeAttemptKey)
-        assertEquals(7L, before.armedAttemptKey)
-        assertEquals(7L, before.engineAttemptKey)
+        assertEquals(8L, before.activeAttemptKey)
+        assertEquals(8L, before.armedAttemptKey)
+        assertEquals(mapOf(softEther to 7L, openVpn to 8L), before.engineOwners)
         assertEquals(
-            AttemptOwnershipLedger.Snapshot(null, null, 7L),
+            AttemptOwnershipLedger.Snapshot(null, null, mapOf(softEther to 7L, openVpn to 8L)),
             ledger.snapshot(),
         )
     }
@@ -90,15 +115,15 @@ class AttemptOwnershipLedgerTest {
     fun `watcher and engine owners can differ during replacement window`() {
         val ledger = AttemptOwnershipLedger()
         ledger.beginAttempt(10L)
-        ledger.claimEngine(10L)
+        ledger.claimEngine(sstp, 10L)
         ledger.beginAttempt(11L)
         ledger.armWatcher(11L)
 
         assertEquals(
-            AttemptOwnershipLedger.Snapshot(11L, 11L, 10L),
+            AttemptOwnershipLedger.Snapshot(11L, 11L, mapOf(sstp to 10L)),
             ledger.snapshot(),
         )
-        assertTrue(ledger.ownsEngine(10L))
-        assertFalse(ledger.ownsEngine(11L))
+        assertTrue(ledger.ownsEngine(sstp, 10L))
+        assertFalse(ledger.ownsEngine(sstp, 11L))
     }
 }
