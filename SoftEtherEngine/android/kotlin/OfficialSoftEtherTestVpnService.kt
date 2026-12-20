@@ -228,21 +228,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
                 withServiceTunFd = { attach ->
                     tunOwnership.withHandle(sessionId) { descriptor -> attach(descriptor.fd) } ?: false
                 },
-                releaseServiceTun = {
-                    val fdBeforeClose = tunOwnership.withHandle(sessionId) { it.fd } ?: -1
-                    Log.i(
-                        TAG,
-                        "SERVICE_TUN_CLOSE_BEGIN session=$sessionId fd=$fdBeforeClose " +
-                            "elapsedRealtimeNanos=${SystemClock.elapsedRealtimeNanos()} phase=owner_teardown"
-                    )
-                    tunOwnership.releaseIfOwnedOrAbsent(sessionId).also { released ->
-                        Log.i(
-                            TAG,
-                            "SERVICE_TUN_CLOSE_RETURN session=$sessionId fd=$fdBeforeClose released=$released " +
-                                "elapsedRealtimeNanos=${SystemClock.elapsedRealtimeNanos()} phase=owner_teardown"
-                        )
-                    }
-                }
+                releaseServiceTun = { releaseTunWithTrace(sessionId, "owner_teardown") }
             )
             // Publish first, then re-check the service gate. If stop wins before
             // publication it is observed here; if it wins after publication its
@@ -330,19 +316,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
                 owner = null
                 val sessionId = activeSessionId
                 if (sessionId != TunOwnershipCoordinator.NO_SESSION) {
-                    val fdBeforeClose = tunOwnership.withHandle(sessionId) { it.fd } ?: -1
-                    Log.i(
-                        TAG,
-                        "SERVICE_TUN_CLOSE_BEGIN session=$sessionId fd=$fdBeforeClose " +
-                            "elapsedRealtimeNanos=${SystemClock.elapsedRealtimeNanos()} phase=service_fallback"
-                    )
-                    tunOwnership.releaseIfOwnedOrAbsent(sessionId).also { released ->
-                        Log.i(
-                            TAG,
-                            "SERVICE_TUN_CLOSE_RETURN session=$sessionId fd=$fdBeforeClose released=$released " +
-                                "elapsedRealtimeNanos=${SystemClock.elapsedRealtimeNanos()} phase=service_fallback"
-                        )
-                    }
+                    releaseTunWithTrace(sessionId, "service_fallback")
                 }
                 activeSessionId = TunOwnershipCoordinator.NO_SESSION
                 unregisterPhysicalNetworkCallback()
@@ -448,25 +422,45 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         owner = null
         val sessionId = activeSessionId
         if (sessionId != TunOwnershipCoordinator.NO_SESSION) {
-            val fdBeforeClose = tunOwnership.withHandle(sessionId) { it.fd } ?: -1
-            Log.i(
-                TAG,
-                "SERVICE_TUN_CLOSE_BEGIN session=$sessionId fd=$fdBeforeClose " +
-                    "elapsedRealtimeNanos=${SystemClock.elapsedRealtimeNanos()} phase=normal_stop"
-            )
-            tunOwnership.releaseIfOwnedOrAbsent(sessionId).also { released ->
-                Log.i(
-                    TAG,
-                    "SERVICE_TUN_CLOSE_RETURN session=$sessionId fd=$fdBeforeClose released=$released " +
-                        "elapsedRealtimeNanos=${SystemClock.elapsedRealtimeNanos()} phase=normal_stop"
-                )
-            }
+            releaseTunWithTrace(sessionId, "normal_stop")
         }
         activeSessionId = TunOwnershipCoordinator.NO_SESSION
         unregisterPhysicalNetworkCallback()
         serviceStatus = "STOPPED"
         stopForeground(STOP_FOREGROUND_REMOVE)
         stopSelf()
+    }
+
+    /**
+     * Trace the exact session-scoped descriptor release boundary. If the owner
+     * already released it, record a skip instead of presenting an idempotent
+     * no-op as a second physical close.
+     */
+    private fun releaseTunWithTrace(sessionId: Int, phase: String): Boolean {
+        val fdBeforeClose = tunOwnership.withHandle(sessionId) { it.fd }
+        if (fdBeforeClose == null) {
+            val released = tunOwnership.releaseIfOwnedOrAbsent(sessionId)
+            Log.i(
+                TAG,
+                "SERVICE_TUN_CLOSE_SKIP session=$sessionId released=$released " +
+                    "elapsedRealtimeNanos=${SystemClock.elapsedRealtimeNanos()} " +
+                    "phase=$phase reason=no_owned_descriptor"
+            )
+            return released
+        }
+
+        Log.i(
+            TAG,
+            "SERVICE_TUN_CLOSE_BEGIN session=$sessionId fd=$fdBeforeClose " +
+                "elapsedRealtimeNanos=${SystemClock.elapsedRealtimeNanos()} phase=$phase"
+        )
+        val released = tunOwnership.releaseIfOwnedOrAbsent(sessionId)
+        Log.i(
+            TAG,
+            "SERVICE_TUN_CLOSE_RETURN session=$sessionId fd=$fdBeforeClose released=$released " +
+                "elapsedRealtimeNanos=${SystemClock.elapsedRealtimeNanos()} phase=$phase"
+        )
+        return released
     }
 
     private fun unregisterPhysicalNetworkCallback() {
