@@ -90,7 +90,7 @@ class NativePrepareOrderContractTest(unittest.TestCase):
             "canonicalDer.contentEquals(der)",
             "certificate.basicConstraints >= 0",
             "certificate.keyUsage",
-            "requireCurrentValidity = true",
+            "validateUserSelectedCa = true",
             "nativeAddCaCert(canonicalDer) == 1",
             "canonicalDer.fill(0)",
         ):
