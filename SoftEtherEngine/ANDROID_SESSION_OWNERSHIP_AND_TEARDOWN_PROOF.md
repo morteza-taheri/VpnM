@@ -30,8 +30,8 @@ The official Android session is a graph of separately owned resources:
 - Process owns the Mayaqua/Cedar runtime, JNI globals, g_v and g_lock.
 - JNI owns VLAN_ANDROID and calls VLanAndroidFree.
 - JNI owns the parsed ACCOUNT and calls CiFreeAccount.
-- SESSION owns its PACKET_ADAPTER wrapper; CleanupSession calls FreePacketAdapter.
-- PACKET_ADAPTER.Param is a borrowed pointer to VLAN_ANDROID. VLanAndroidPaFree is empty and explicitly leaves tubes/IPC to VLanAndroidFree.
+- SESSION owns its PACKET_ADAPTER wrapper; CleanupSession calls FreePacketAdapter, which only frees the wrapper.
+- SessionConnect invokes the adapter's pa->Free(s) callback at the end of a connection attempt when pa_inited is true (Session.c around line 684). VLanAndroidPaFree is currently empty and explicitly leaves tubes/IPC to VLanAndroidFree. StopSession waits for the Cedar client thread, so this callback has completed before VpnM proceeds to VLanAndroidFree.
 - SESSION.Account is a borrowed pointer. NewClientSessionEx clones option/auth/certificate material but assigns s->Account = account.
 - VLAN_ANDROID owns IPC, in-process SOCK, TUBE references and its two Android worker threads.
 - The TUN fd is borrowed from Android VpnService; Kotlin owns the ParcelFileDescriptor.
@@ -46,7 +46,7 @@ In pinned VLanAndroid.c:
 - VLanAndroidThread snapshots s = v->Session at line 543.
 - The main worker reads s->ConnectSucceed at line 557 and then reads s->ForceStopFlag, s->ClientStatus, s->Halt and s->RetryFlag.
 - The same s is used in the IPv6 wait and main data loop around lines 757-824.
-- These workers do not take a SESSION reference before storing/using the pointer.
+- These workers do not take a SESSION reference before storing/using the pointer. The packet-adapter Free callback is a separate path: SessionConnect invokes it on the Cedar client thread, and the Android implementation is empty in this pin.
 
 ### 4.2 StopSession is not a bridge-worker join
 
