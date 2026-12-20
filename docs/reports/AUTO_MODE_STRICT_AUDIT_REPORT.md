@@ -787,3 +787,37 @@ The workflow skipped optional steps for the Pro Release AAB, per-ABI APKs, relea
 Run URL: https://github.com/morteza-taheri/VpnM/actions/runs/50606843940
 
 This CI result validates the workflow build and test stages listed above for its checked-out commit. It does not retroactively run against the later documentation-only commit `97434706dc0b1c295076d01a5c2dc2031d85f450`, nor does it replace device-level same-engine overlap validation or remove the synchronous NAT-T `getaddrinfo()` cancellation limitation. AM-015 remains **OPEN / NOT ACCEPTED** pending explicit review of the remaining limitations.
+
+
+## 2026-12-20 — Expanded DNS cancellation audit (all SoftEther core resolver paths)
+
+The DNS limitation is broader than the NAT-T relay resolver alone. A source scan of every C/H file under `SoftEtherClient/src/main/cpp/softether-core` found the following blocking resolver paths:
+
+1. **NAT-T relay lookup** — `src/proto/softether_nat_t.c:nat_t_resolve_relay()` calls `getaddrinfo()` synchronously for the primary relay and, on a completed primary lookup failure, the ALT relay. `nat_t_connect_internal()` starts one monotonic total budget before lookup and checks cancellation/deadline immediately after each resolver call. This correctly prevents DNS time from resetting the remaining UDP rendezvous budget, but cannot interrupt an in-flight resolver.
+2. **Initial server-host bookkeeping lookup** — `src/proto/softether_protocol.c` calls `resolve_hostname()` before entering the transport-selection / TCP connect path. Failure returns `ERR_TCP_CONNECT`; no cancellation/deadline is passed to this lookup.
+3. **TCP connect lookup** — `src/socket/tcp_socket.c:socket_connect_timeout_cancel()` calls `getaddrinfo()` before iterating addresses and before its non-blocking connect/poll cancellation loop. Its API comment accurately describes cancellation during the connect phase, but the DNS phase is outside that cancellation polling.
+4. **IPv4/IPv6 fallback lookup** — after a failed TCP connect, `softether_protocol.c` calls `resolve_hostname_family()` synchronously to obtain the alternate family. This helper also calls `getaddrinfo()` without a deadline or cancellation parameter.
+
+The exported `resolve_hostname_family()` helper has no other call sites in the SoftEther core scan. The initial `resolve_hostname()` result is used for address-family bookkeeping, while the actual TCP connect path resolves the original hostname again in `socket_connect_timeout_cancel()`; this creates a second blocking lookup opportunity for hostname-based servers.
+
+### Safety versus liveness impact
+
+These synchronous lookups execute within the registered native connect flow. If cancellation arrives while one is blocked, the native flow has not returned; the coordinator therefore continues to retain its native lifetime lease and does not admit a replacement attempt. This is fail-closed for native memory/handle ownership, but it is **not prompt cancellation**: teardown, Auto Mode progression, and slot reuse can remain delayed until the platform resolver returns. Do not describe the current DNS behavior as bounded by the configured connect/NAT-T timeout.
+
+### Remediation assessment — design only, no production code changed
+
+A direct `pthread_cancel(getaddrinfo)` or forced thread termination is not an acceptable fix: libc resolver cancellation safety and cleanup of resolver-owned `addrinfo` memory are not established, and killing a thread inside libc could corrupt process state.
+
+The viable direction is a shared, bounded asynchronous resolver adapter used by all four paths:
+- Run blocking `getaddrinfo()` only on resolver workers whose input is copied into worker-owned memory. Resolver workers must never retain a connection pointer, JNI local/global reference, or caller-owned cancellation pointer.
+- Give the caller a monotonic deadline and cancellation polling/wakeup. On timeout/cancel, the connect call may return while the isolated resolver worker finishes later; the worker owns and frees any late `addrinfo` result.
+- Bound the number of outstanding resolver workers globally. A resolver that never returns may consume a worker slot indefinitely, so new requests must fail closed when the cap is reached; never create unbounded detached threads.
+- Transfer successful `addrinfo` ownership to the caller exactly once; use explicit request refcounts/locking to cover completion-versus-timeout races.
+- Preserve address ordering, IPv4/IPv6 fallback semantics, NAT-T primary-to-ALT behavior, and the existing VPN underlay socket-protection rules.
+- Add deterministic native tests with an injectable resolver: delayed success, resolver failure, caller cancellation while blocked, deadline expiry, late completion after caller return, resolver-worker cap exhaustion, concurrent callers, and exact-once `freeaddrinfo`/request cleanup. Tests must prove the caller returns within its budget while a blocked worker has no access to the connection or cancellation storage.
+
+This is a non-trivial cross-cutting change, not a safe one-line timeout patch. No production source was changed in this pass because the current test suite has no deterministic resolver-blocking harness; implementing the worker lifecycle without those tests would introduce an unverified detached-thread/resource-ownership risk.
+
+### Revised AM-015 DNS status
+
+The DNS issue is classified as a **confirmed liveness/cancellation limitation**, not evidence of unsafe native handle destruction. The process-wide lease currently protects safety by remaining held while the synchronous native call is blocked. AM-015 remains **OPEN / NOT ACCEPTED** until bounded caller cancellation is implemented and tested, or the project explicitly accepts/documented the potentially unbounded DNS cancellation latency as a product limitation.
