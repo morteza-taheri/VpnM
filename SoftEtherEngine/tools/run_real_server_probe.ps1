@@ -1,4 +1,6 @@
 param(
+    [ValidateSet("real-server", "negative-tls")]
+    [string]$Probe = "real-server",
     [ValidateSet(24, 29)]
     [int]$Api = 29,
     [Parameter(Mandatory = $true)]
@@ -85,6 +87,9 @@ try {
     } elseif (-not [string]::IsNullOrWhiteSpace($CaCertificateDerPath)) {
         throw "Do not pass -CaCertificateDerPath in platform mode; it would mask platform trust-store behavior."
     }
+    if ($Probe -eq "negative-tls" -and $TlsTrustSource -ne "custom-ca") {
+        throw "The negative TLS probe requires -TlsTrustSource custom-ca and a private CA certificate."
+    }
 
     if (-not $Password) {
         $Password = Read-Host -AsSecureString -Prompt "Disposable SoftEther test-account password"
@@ -125,8 +130,22 @@ try {
 
     $package = "vn.unlimit.softether.engine.consumer.api$Api"
     $runner = "$package.test/androidx.test.runner.AndroidJUnitRunner"
-    $testClass = "vn.unlimit.softether.engine.consumer.SoftEtherRealServerIntegrationTest#authenticatesAndObtainsIpv4ConfigurationFromRealServer"
-    $logFile = Join-Path $BundleRoot "softether-real-server-api$Api-results.txt"
+    if ($Probe -eq "negative-tls") {
+        $testClass = "vn.unlimit.softether.engine.consumer.SoftEtherInvalidCertificateTest"
+        $expectedTestResult = "OK (2 tests)"
+        $requiredMarkers = @(
+            "INVALID_CERT_REJECTED_PASS trust_anchor=false",
+            "INVALID_CERT_REJECTED_PASS trust_anchor=true",
+            "INVALID_CERT_SESSION_TEARDOWN_PASS trust_anchor=false",
+            "INVALID_CERT_SESSION_TEARDOWN_PASS trust_anchor=true"
+        )
+        $logFile = Join-Path $BundleRoot "softether-negative-tls-api$Api-results.txt"
+    } else {
+        $testClass = "vn.unlimit.softether.engine.consumer.SoftEtherRealServerIntegrationTest#authenticatesAndObtainsIpv4ConfigurationFromRealServer"
+        $expectedTestResult = "OK (1 test)"
+        $requiredMarkers = @("REAL_SERVER_AUTH_DHCP_PASS", "REAL_SERVER_SESSION_TEARDOWN_PASS")
+        $logFile = Join-Path $BundleRoot "softether-real-server-api$Api-results.txt"
+    }
 
     Write-Host "Device: $Serial | Android API $sdk | ABI $abi"
     Write-Host "Target: $HostName ($ServerIPv4):$Port | Hub: $Hub | User: $Username"
@@ -144,7 +163,8 @@ try {
     Write-Host "Transferring the disposable password through adb stdin into app-private storage..."
     Send-SecretToAppPrivateFile -PackageName $package -FileName $secretFileName -Secret $plainPassword
 
-    Write-Host "Running real SoftEther authentication + IPv4 DHCP integration test..."
+    if ($Probe -eq "negative-tls") { Write-Host "Running both negative TLS rejection probes..." }
+    else { Write-Host "Running real SoftEther authentication + IPv4 DHCP integration test..." }
     $testArgs = @(
         "shell", "am", "instrument", "-w",
         "-e", "class", $testClass,
@@ -175,15 +195,22 @@ try {
 
     $instrumentationText = [string]::Join([Environment]::NewLine, $output)
     $logcatText = [string]::Join([Environment]::NewLine, $logcat)
+    $missingMarkers = @($requiredMarkers | Where-Object { -not $logcatText.Contains($_) })
     if ($exitCode -ne 0 -or
-        $instrumentationText -notmatch "OK \(1 test\)" -or
-        $logcatText -notmatch "REAL_SERVER_AUTH_DHCP_PASS" -or
-        $logcatText -notmatch "REAL_SERVER_SESSION_TEARDOWN_PASS") {
-        Write-Host "FAIL: real-server integration did not reach every required PASS marker." -ForegroundColor Red
+        $instrumentationText -notmatch [regex]::Escape($expectedTestResult) -or
+        $missingMarkers.Count -gt 0) {
+        Write-Host "FAIL: $Probe did not reach every required PASS marker." -ForegroundColor Red
+        if ($missingMarkers.Count -gt 0) {
+            Write-Host ("Missing Logcat markers: " + ($missingMarkers -join ", "))
+        }
         Write-Host "Full instrumentation output and logcat: $logFile"
         $scriptExitCode = 1
     } else {
-        Write-Host "PASS: real SoftEther authentication, IPv4 configuration and native teardown." -ForegroundColor Green
+        if ($Probe -eq "negative-tls") {
+            Write-Host "PASS: untrusted-chain and trusted-but-wrong-hostname certificates were both rejected and torn down." -ForegroundColor Green
+        } else {
+            Write-Host "PASS: real SoftEther authentication, IPv4 configuration and native teardown." -ForegroundColor Green
+        }
         Write-Host "Result log: $logFile"
     }
 }
