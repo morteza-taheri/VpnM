@@ -6,8 +6,11 @@ import vn.unlimit.softether.engine.OfficialAccountCfgInput
 import vn.unlimit.softether.engine.OfficialSoftEtherAccountCfgFactory
 import vn.unlimit.softether.engine.OfficialSoftEtherCfgNativeApi
 import vn.unlimit.softether.engine.OfficialSoftEtherCfgSecretChecks
+import java.io.ByteArrayInputStream
 import java.io.File
 import java.security.KeyStore
+import java.security.cert.CertificateFactory
+import java.security.cert.X509Certificate
 import javax.net.ssl.TrustManagerFactory
 import javax.net.ssl.X509TrustManager
 
@@ -124,8 +127,58 @@ object SeNative {
     /** Official SoftEther core version, available only while Cedar is initialized. */
     external fun nativeGetCoreVersion(): String
 
-    /** Adds a DER X.509 trust anchor to the initialized Cedar runtime. */
-    external fun nativeAddCaCert(der: ByteArray): Int
+    /** Low-level JNI insertion is private; callers must use the validated CA facade. */
+    private external fun nativeAddCaCert(der: ByteArray): Int
+
+    /**
+     * Validates and installs one explicitly selected DER CA trust anchor.
+     * Rejects non-CA certificates, unusable key usage, non-canonical/trailing
+     * DER, oversized input and (for user-selected anchors) certificates outside
+     * their validity interval before passing any bytes to native Cedar.
+     */
+    fun addValidatedCaAnchor(der: ByteArray) {
+        addCaAnchor(der, requireCurrentValidity = true)
+    }
+
+    private fun addCaAnchor(der: ByteArray, requireCurrentValidity: Boolean) {
+        require(der.isNotEmpty() && der.size <= 65_536) {
+            "CA certificate DER must be between 1 and 65536 bytes"
+        }
+        val input = ByteArrayInputStream(der)
+        val certificate = try {
+            CertificateFactory.getInstance("X.509")
+                .generateCertificate(input) as? X509Certificate
+        } catch (failure: Exception) {
+            throw IllegalArgumentException("Selected trust anchor is not a valid DER X.509 certificate", failure)
+        } ?: throw IllegalArgumentException("Selected trust anchor is not an X.509 certificate")
+        require(input.available() == 0) {
+            "CA certificate DER contains trailing data or more than one certificate"
+        }
+        val canonicalDer = certificate.encoded
+        try {
+            require(canonicalDer.contentEquals(der)) {
+                "CA certificate input is not canonical DER"
+            }
+            require(certificate.basicConstraints >= 0) {
+                "Selected certificate is not a CA certificate (basicConstraints)"
+            }
+            val keyUsage = certificate.keyUsage
+            require(keyUsage == null || (keyUsage.size > 5 && keyUsage[5])) {
+                "Selected CA certificate does not permit certificate signing"
+            }
+            if (requireCurrentValidity) {
+                val now = System.currentTimeMillis()
+                require(certificate.notBefore.time <= now && certificate.notAfter.time > now) {
+                    "Selected CA certificate is not currently valid"
+                }
+            }
+            check(nativeAddCaCert(canonicalDer) == 1) {
+                "Cedar rejected the validated CA trust anchor"
+            }
+        } finally {
+            canonicalDer.fill(0)
+        }
+    }
 
     /**
      * Copies the Android platform's effective default trust anchors into Cedar.
@@ -153,8 +206,18 @@ object SeNative {
             check(der.isNotEmpty() && der.size <= 65_536) {
                 "Android trust anchor " + (index + 1) + " has an invalid DER size"
             }
-            check(nativeAddCaCert(der) == 1) {
-                "Cedar rejected Android platform trust anchor " + (index + 1) + " of " + anchors.size
+            try {
+                // acceptedIssuers is the effective platform trust set. Do not
+                // apply the user-import validity window to platform anchors:
+                // the platform trust manager owns that policy.
+                addCaAnchor(der, requireCurrentValidity = false)
+            } catch (failure: Throwable) {
+                throw IllegalStateException(
+                    "Cedar rejected Android platform trust anchor " + (index + 1) + " of " + anchors.size,
+                    failure
+                )
+            } finally {
+                der.fill(0)
             }
             accepted++
         }
