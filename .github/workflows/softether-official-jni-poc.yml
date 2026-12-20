@@ -129,6 +129,7 @@ jobs:
         run: |
           python3 ../vpnm/SoftEtherEngine/patches/apply_android_api24_compat.py
           python3 ../vpnm/SoftEtherEngine/patches/apply_android_tls_keylog_disable.py --upstream .
+          python3 ../vpnm/SoftEtherEngine/tests/verify_android_tls_keylog_absent.py --upstream .
           python3 ../vpnm/SoftEtherEngine/patches/apply_android_socket_protector.py --upstream . --vpnm-root ../vpnm
           python3 ../vpnm/SoftEtherEngine/patches/apply_android_session_teardown.py --upstream .
           python3 ../vpnm/SoftEtherEngine/patches/apply_android_tun_fd_validation.py --upstream .
@@ -219,6 +220,17 @@ jobs:
 
       - name: Build official Cedar, Mayaqua and VpnM JNI bridge
         run: cmake --build "$RUNNER_TEMP/softether-official-build" --target vpnm_softether_official --parallel 2
+
+      - name: Verify Release native libraries contain no TLS key-log markers
+        run: |
+          LLVM_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          BUILD="$RUNNER_TEMP/softether-official-build"
+          for lib in "$BUILD/libvpnm_softether_official.so" "$BUILD/softether-core/libcedar.so" "$BUILD/softether-core/libmayaqua.so"; do
+            if "$LLVM_BIN/llvm-strings" "$lib" | grep -E 'SSL_KEYLOG_(BEGIN|END)|keylog_cb_func'; then
+              echo "TLS key-log marker leaked into Release library: $lib" >&2
+              exit 1
+            fi
+          done
 
       - name: Strip native debug sections and verify runtime exports remain
         run: |
