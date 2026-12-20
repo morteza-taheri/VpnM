@@ -36,6 +36,8 @@ The function uses V1 IV-size deductions even when the negotiated accelerator ver
 
 The calculated MSS is also not a universal Android TUN MTU setting. It is an estimate for the inner TCP payload in the UDP-accelerated path. Keep it separate from the MTU configured on VpnService's TUN interface.
 
+The pinned `src/Cedar/Hub.c` path consumes `UdpAccelMss`: when TCP MSS adjustment is enabled, it takes the minimum of the hub-level target, the session-level adjustment, and the UDP-acceleration MSS (or the R-UDP MSS when UDP acceleration is not established), then applies `AdjustTcpMssL2()`. Thus the calculated value participates in TCP MSS clamping; it is not merely diagnostic metadata. The exact applicability depends on the packet path and whether the Hub option has disabled TCP MSS adjustment.
+
 ## 2. Cedar queue limits and backpressure
 
 In `src/Cedar/Cedar.h`, normal-build defaults include:
