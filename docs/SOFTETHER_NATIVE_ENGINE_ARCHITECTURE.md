@@ -804,3 +804,56 @@ The upstream code-search index may point to a newer default-branch commit; these
 
 **Scope correction:** the socket matrix in §25.13 describes outbound network transports used by the Android VPN client. It intentionally excludes local ioctl-control descriptors and server-side Ethernet bridge/raw packet facilities. This distinction avoids both false positives (“every socket must be protected”) and false negatives (“an unhooked local ioctl descriptor leaks VPN traffic”).
 
+
+
+### 25.15 UDP path liveness, endpoint changes, and the separate R-UDP recovery feature
+
+A further trace of the pinned `UdpAccel.c`, `Protocol.c`, `Connection.c`, and `Session.c` separates three mechanisms that must not be conflated.
+
+**A. UDP Acceleration liveness and endpoint candidate probing**
+
+- `UdpAccelIsSendReady(a, true)` requires the accelerator to be initialized, a nonzero peer port and peer IP, and a recent receive timestamp. The peer must also have remained continuously responsive for `UDP_ACCELERATION_REQUIRE_CONTINUOUS`. The timeout uses the normal or fast-detect constant depending on the negotiated fast-detect option.
+- `Connection.c` updates `IsUsingUdpAcceleration` from this readiness check. This is a receive/liveness-based state, not merely “the UDP socket was created”.
+- `UdpAccelPoll` schedules peer keepalives. When the NAT-T-observed client mapping changes, it causes a keepalive to be sent again.
+- When the current peer endpoint has not replied recently, `UdpAccelSend` sends keepalives to alternative endpoint candidates derived from the control-plane-reported peer endpoint and NAT-T-observed endpoint. It stops probing once the readiness check succeeds.
+- NAT-T query retry timing is bounded/backed off using the failure counter. After a mapping has been learned, the code uses a randomized interval for subsequent queries.
+- A non-ignored UDP receive/send socket error sets `FatalError`. This is an error signal in the accelerator; it is not, by itself, proof that Cedar has transparently recreated the UDP socket or restored acceleration.
+
+**B. What happens when the NAT mapping or network changes**
+
+The pinned implementation records a changed NAT-T-observed address/port and marks the mapping as changed; the poller then sends a fresh keepalive. It also retains multiple candidate peer destinations and probes them. This is endpoint-reconciliation behavior on the existing accelerator socket.
+
+This source trace does **not** establish that every Android Wi-Fi/mobile handover is automatically rebound to the new Android `Network`, nor that a stale UDP socket is recreated after the underlying network changes. The Android adapter must explicitly test and define socket/network rebinding and reconnection behavior. Do not describe NAT-T mapping refresh as equivalent to Android network migration support.
+
+**C. “UDP recovery” is a separate R-UDP session capability**
+
+The `support_udp_recovery` / `enable_udp_recovery` negotiation in `Protocol.c` is gated on the first connection being an R-UDP socket (`IsRUDPSocket`). It is not the same feature as the normal TCP-session UDP Acceleration path described above.
+
+For an R-UDP session:
+- If UDP recovery is not enabled, a disconnection causes the session to fail; additional-connection attempts are also suppressed.
+- If enabled, the session is allowed to use its additional-connection/reconnect machinery, subject to the normal limits and retry counters.
+- This is session/connection recovery behavior. It must not be represented as “UDP Acceleration silently falls back to TCP” without tracing and proving that separate path.
+
+The ordinary SoftEther client session in this Android design starts from a TCP control connection and may add UDP Acceleration. Therefore the R-UDP recovery negotiation should not be assumed to govern that ordinary client path.
+
+**D. Relay terminology and scope**
+
+VPN Azure relay is another distinct mechanism. In the pinned `AzureClient.c`, the Azure relay handler receives a relay request, opens a separate TCP connection to the Azure server endpoint, starts TLS, checks the relay certificate digest against the configured Azure certificate hash, and injects the accepted reverse socket into the server-side accept path. This is a server-side VPN Azure relay flow, not the client's UDP Acceleration peer socket and not the NAT-T UDP/5004 service.
+
+The inspected `UdpAccel.c` contains `UseSuperRelayQuery` / `UseUdpIpQuery` flags, but the corresponding branch in `UdpAccelPoll` is empty in this pinned revision. This inspection therefore does not establish an active Android client Super Relay data path. Do not claim that Super Relay is a guaranteed UDP fallback or that it is active in the Android client build based only on those flags.
+
+**Android integration consequences**
+
+1. Report separate states for: UDP Acceleration negotiated/enabled, UDP peer path currently ready/in use, and TCP/session connectivity.
+2. On readiness loss, keep the control/session state distinct from data-path state; do not immediately label the entire VPN disconnected solely because UDP readiness became false.
+3. Do not invent an automatic UDP-to-TCP fallback guarantee. Confirm the actual packet-routing behavior in the pinned Cedar code and test it before relying on it.
+4. Add Android physical tests for Wi-Fi-to-mobile handover, mobile-to-Wi-Fi handover, NAT public-port change, UDP peer silence/loss, and recovery after the underlying Android Network changes.
+5. Keep VPN Azure relay, NAT Traversal, normal UDP Acceleration, and R-UDP session recovery as separate diagnostic categories.
+
+Pinned-source references:
+- [UdpAccel.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/UdpAccel.c)
+- [Protocol.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Protocol.c)
+- [Connection.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Connection.c)
+- [Session.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Session.c)
+- [AzureClient.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/AzureClient.c)
+
