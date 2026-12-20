@@ -250,6 +250,7 @@ typedef struct softether_connection {
     // SAME context, but different links are independent). io_mutex is a strict
     // leaf lock: it is never held while acquiring write_mutex / connect_mutex /
     // ssl_lifetime_lock, keeping a single global order:
+    // NAT-T lifetime lock is independent and never nested with SSL/I/O locks.
     //   receive path : ssl_lifetime(R) -> io
     //   send path    : write_mutex     -> io
     //   teardown     : ssl_lifetime(W) -> write_mutex -> io(primary + all slots)
