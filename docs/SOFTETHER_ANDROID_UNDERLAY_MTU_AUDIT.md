@@ -122,3 +122,21 @@ For the pinned constants, using `MTU_FOR_PPPOE = 1454`:
 - IPv6 outer UDP V2 framing: exact arithmetic gives 1301 bytes; current legacy-V1-overhead arithmetic gives 1289 bytes.
 
 These are arithmetic results from the source constants and header sizes, not measured goodput or a recommendation to change upstream. They assume the same inner Ethernet + IPv4 + TCP header budget used by the existing function. The conservative current value should remain until an upstream-compatible test demonstrates that changing it improves throughput without fragmentation or regressions.
+
+## 9. UDP datagram ceiling is also fixed from the same PPPoE assumption
+
+`NewUdpAccel()` separately initializes `MaxUdpPacketSize` from `MTU_FOR_PPPOE`, subtracting the outer IP header (20 bytes for IPv4, 40 for IPv6) and UDP header (8 bytes). This is the maximum UDP payload size passed to `UdpAccelSendBlock()`; it is not derived from Android's TUN MTU or a measured path MTU.
+
+With the pinned constant (1454):
+- IPv4 outer transport: maximum UDP payload budget = 1426 bytes.
+- IPv6 outer transport: maximum UDP payload budget = 1406 bytes.
+
+The packet builder adds the SoftEther UDP framing and optional padding within that budget. If the real path MTU is lower than the PPPoE-derived 1454-byte outer packet assumption, the OS may fragment IPv4 packets or drop/black-hole oversized IPv6 packets depending on path behavior and ICMPv6 Packet Too Big delivery. This is another reason to test constrained mobile paths and not treat the TUN MTU or the TCP MSS clamp as proof that all UDP datagrams fit.
+
+The correct adaptive design, if needed later, must distinguish:
+- Android TUN MTU (inner interface packet size);
+- outer physical path MTU (underlay packet size);
+- UDP payload ceiling (outer path MTU minus outer IP/UDP headers);
+- TCP MSS clamp (inner TCP payload size after all encapsulation overhead).
+
+These four values are related but are not interchangeable.
