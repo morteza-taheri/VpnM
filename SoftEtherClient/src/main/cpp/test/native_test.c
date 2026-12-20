@@ -4122,7 +4122,7 @@ native_test_result_t test_connect_abort_latched_before_entry(void) {
 typedef struct {
   pthread_mutex_t mutex;
   pthread_cond_t condition;
-  int mode; /* 0=real lookup, 1=fail, 2=block then real lookup */
+  int mode; /* 0=real lookup, 1=fail, 2=block then real lookup, 3=block then fail */
   int entered;
   int release;
 } resolver_test_fixture_t;
@@ -4163,11 +4163,11 @@ static int resolver_test_backend(const char *node, const char *service,
   mode = fixture->mode;
   fixture->entered++;
   pthread_cond_broadcast(&fixture->condition);
-  while (mode == 2 && !fixture->release) {
+  while ((mode == 2 || mode == 3) && !fixture->release) {
     pthread_cond_wait(&fixture->condition, &fixture->mutex);
   }
   pthread_mutex_unlock(&fixture->mutex);
-  if (mode == 1) return EAI_NONAME;
+  if (mode == 1 || mode == 3) return EAI_NONAME;
   return getaddrinfo(node, service, hints, result);
 }
 
@@ -4387,6 +4387,7 @@ native_test_result_t test_bounded_resolver_lifecycle(void) {
     pthread_t tcp_thread;
     memset(&tcp_caller, 0, sizeof(tcp_caller));
     tcp_caller.socket = tcp_socket;
+    fixture.mode = 3;
     fixture.entered = 0;
     fixture.release = 0;
     if (tcp_socket == NULL ||
