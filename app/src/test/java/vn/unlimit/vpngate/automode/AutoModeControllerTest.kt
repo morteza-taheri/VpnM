@@ -53,6 +53,8 @@ class AutoModeControllerTest {
         val nonAutomatable = mutableSetOf<AutoModeProtocol>()
         /** Every connect() the controller actually invoked, with its protocol. */
         val connects = java.util.concurrent.CopyOnWriteArrayList<Pair<String?, AutoModeProtocol>>()
+        /** Keyed controller-to-adapter trace: each dial must use one fresh key end-to-end. */
+        val keyedDialEvents = java.util.concurrent.CopyOnWriteArrayList<Triple<String, Long, AutoModeProtocol>>()
         /**
          * A-5: optional shared ordered trace. When attached, every log line is
          * mirrored here; a test that also funnels `onStateChange` into the same
@@ -136,6 +138,11 @@ class AutoModeControllerTest {
             slotWaitTimeouts += timeoutMs
             if (slotWaitDelayMs > 0) kotlinx.coroutines.delay(slotWaitDelayMs)
             return nativeSlotReleases
+        }
+
+        override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol, attemptKey: Long) {
+            keyedDialEvents += Triple("connect", attemptKey, protocol)
+            connect(candidate, protocol)
         }
 
         override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol) {
@@ -226,6 +233,19 @@ class AutoModeControllerTest {
          * so every pre-existing test keeps its old behaviour: `true` becomes
          * TUNNEL_UP and `false` becomes TIMED_OUT.
          */
+        override fun armTunnelWatch(attemptKey: Long, protocol: AutoModeProtocol) {
+            keyedDialEvents += Triple("arm", attemptKey, protocol)
+        }
+
+        override suspend fun awaitArmedOutcome(
+            attemptKey: Long,
+            protocol: AutoModeProtocol,
+            timeoutMs: Long,
+        ): AutoModeController.AttemptOutcome {
+            keyedDialEvents += Triple("await", attemptKey, protocol)
+            return awaitArmedOutcome(protocol, timeoutMs)
+        }
+
         override suspend fun awaitArmedOutcome(
             protocol: AutoModeProtocol,
             timeoutMs: Long,
@@ -389,6 +409,34 @@ class AutoModeControllerTest {
         openVpnTcpPort = 0, openVpnUdpPort = 0,
         l2tpSupported = false, sstpSupported = false,
     )
+
+    @Test
+    fun nativeBusyRetryGetsFreshAttemptKeyAndKeepsKeyAcrossArmConnectWait() = runBlocking {
+        val candidate = server("keyed-retry")
+        adapter.scriptBusy(candidate.hostname, false)
+        val c = controller(servers = listOf(candidate), timeout = 500)
+
+        c.start()
+        c.awaitTerminal()
+
+        val events = adapter.keyedDialEvents.toList()
+        assertEquals(
+            "both the refused first dial and its recovery retry must traverse arm/connect/wait",
+            listOf("arm", "connect", "await", "arm", "connect", "await"),
+            events.map { it.first },
+        )
+        val firstKey = events[0].second
+        val retryKey = events[3].second
+        assertTrue("attempt keys must be positive", firstKey > 0L && retryKey > 0L)
+        assertTrue("a retry is a new attempt, not a reuse of the refused key", firstKey != retryKey)
+        assertEquals(listOf(firstKey, firstKey, firstKey, retryKey, retryKey, retryKey), events.map { it.second })
+        assertEquals(
+            listOf(AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_UDP,
+                AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_UDP,
+                AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_UDP),
+            events.map { it.third },
+        )
+    }
 
     private val serverFactoryIp = java.util.concurrent.atomic.AtomicInteger(1)
 
