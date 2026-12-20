@@ -87,6 +87,12 @@ internal class TeardownObservationEpoch {
     fun isCurrent(token: Long): Boolean = sequence.get() == token
 }
 
+/** A missing completion signal is unresolved, never permission to start another engine. */
+internal fun teardownOutcomeOrUnresolved(
+    result: TeardownCompletion?,
+): TeardownCompletion.Outcome =
+    result?.outcome ?: TeardownCompletion.Outcome.NATIVE_UNRESOLVED
+
 internal data class AutoModeDisconnectSnapshot(
     val protocol: AutoModeProtocol,
     val softEtherOwnerToken: String?,
@@ -236,11 +242,8 @@ class AndroidConnectionAdapter(
      * will be refused". Keeping the enum — rather than a boolean — leaves the exact
      * reason available for diagnostics without re-deriving it.
      *
-     * `null` means no teardown has run yet, or the last one timed out
-     * (`withTimeoutOrNull` returned null, which the code below already treats as "not
-     * confirmed, never completed"). Both are reported as *resolved* by
-     * [lastTeardownWasResolved] so that the retry-skip only ever engages on the one
-     * outcome that actually refuses a new attempt.
+     * `null` means no teardown has run yet. A timeout is recorded explicitly as
+     * `NATIVE_UNRESOLVED`; absence of a completion signal must never authorize retry.
      */
     @Volatile
     private var lastTeardownOutcome: TeardownCompletion.Outcome? = null
@@ -788,7 +791,7 @@ class AndroidConnectionAdapter(
                         sstpSessionOwnerToken, openVpnSessionOwnerToken,
                     )
                 ) {
-                    lastTeardownOutcome = result?.outcome
+                    lastTeardownOutcome = teardownOutcomeOrUnresolved(result)
                     if (result?.nativeCleanupConfirmed == true) {
                         softEtherSessionOwnerToken = null
                     }
@@ -805,9 +808,8 @@ class AndroidConnectionAdapter(
      * state for a session that had nothing left to release (every observed instance was
      * followed by a real `NATIVE_CONFIRMED` within ~1 s), and
      * `FOREIGN_STACK_TERMINAL` asserts nothing about native cleanup — neither refuses a
-     * start, so neither may suppress a retry. A timeout is left on the old path too:
-     * the state is unknown, and this fix only narrows the one state the device
-     * evidence actually covers.
+     * start, so neither may suppress a retry. A timeout is explicitly converted to
+     * `NATIVE_UNRESOLVED` because no terminal cleanup signal was received.
      */
     override fun lastTeardownWasResolved(): Boolean =
         lastTeardownOutcome != TeardownCompletion.Outcome.NATIVE_UNRESOLVED &&

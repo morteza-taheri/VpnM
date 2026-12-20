@@ -223,6 +223,20 @@ class AutoModeDisconnectScopeTest {
     }
 
     @Test
+    fun missingSoftEtherCompletionIsUnresolvedAndCannotAuthorizeRetry() {
+        assertEquals(
+            TeardownCompletion.Outcome.NATIVE_UNRESOLVED,
+            teardownOutcomeOrUnresolved(null),
+        )
+        assertEquals(
+            TeardownCompletion.Outcome.NATIVE_UNRESOLVED,
+            teardownOutcomeOrUnresolved(
+                TeardownCompletion(TeardownCompletion.Outcome.NATIVE_UNRESOLVED),
+            ),
+        )
+    }
+
+    @Test
     fun newerDisconnectObservationRejectsLateCompletionFromOlderOne() {
         val epoch = TeardownObservationEpoch()
         val first = epoch.begin()
