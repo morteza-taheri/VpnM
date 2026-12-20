@@ -110,12 +110,12 @@ class TeardownCompletion private constructor(
             TeardownCompletion(0, sessionId, Outcome.FOREIGN_STACK_TERMINAL)
 
         /**
-         * Classify a re-entrant stop from the authoritative process-wide native gate.
-         * Service fields are cleared before asynchronous native destruction finishes,
-         * so an empty controller/TUN snapshot alone cannot prove teardown completion.
+         * Classify a re-entrant stop from the complete teardown predicate, including the
+         * process-wide native gate. Service fields are cleared before asynchronous native
+         * destruction finishes, so an empty controller/TUN snapshot alone is insufficient.
          */
-        fun reentrantOutcome(nativeSlotAdmissible: Boolean): Outcome =
-            if (nativeSlotAdmissible) Outcome.NOOP_REENTRANT else Outcome.NATIVE_UNRESOLVED
+        fun reentrantOutcome(teardownComplete: Boolean): Outcome =
+            if (teardownComplete) Outcome.NOOP_REENTRANT else Outcome.NATIVE_UNRESOLVED
 
         /** True when [attemptId] belongs to the filtered SoftEther teardown sequence. */
         fun isSequenced(result: TeardownCompletion): Boolean =
