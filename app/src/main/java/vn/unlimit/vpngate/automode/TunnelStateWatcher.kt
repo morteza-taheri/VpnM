@@ -473,7 +473,6 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
         }
 
     @Synchronized
-    @Synchronized
     override fun onSoftEtherStateChanged(state: String, assignedIp: String) {
         // BLOCK v1.0.81 (review finding #3): one read of the volatile, used for
         // every decision below.
