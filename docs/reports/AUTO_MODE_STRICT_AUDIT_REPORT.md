@@ -955,3 +955,18 @@ The run uploaded the Pro APK, ARM64 Android 8+ Debug and Release APKs, SoftEther
 The passing CI proves build and automated test health; it does not prove a real service admitted the exact controller attempt. SoftEther/SSTP still lack a controller-correlated positive service-side acceptance receipt, and adapter runtime ownership is not yet unified into immutable per-engine owner records. The successful emulator instrumentation is limited to two Main-looper dispatch-order tests. Physical VPN/TUN A/B validation on the target Redmi Note 10 has not been performed in this environment.
 
 **AM-015: OPEN. Auto Mode: NOT ACCEPTED.** Do not close this audit based on CI alone. Next acceptance evidence must include the service receipt/owner-record contract plus physical stop/restart race validation with Auto Connect and the VPNGate server DB.
+
+
+## AM-015 tracked acceptance blocker (2026-12-20)
+
+GitHub issue [#27 — Complete service-correlated Auto Mode attempt ownership](https://github.com/morteza-taheri/VpnM/issues/27) is now the canonical open tracker for the remaining acceptance work.
+
+A targeted source review of `AndroidConnectionAdapter.kt` confirms:
+- The controller attempt key fences preparation, watcher arm, and the final Main-thread launch boundary.
+- SoftEther and SSTP owner tokens are generated in the adapter and stored after `startForegroundCompatible(...)` returns. This confirms Android accepted the start dispatch, not that the service accepted and initialized the exact session.
+- The owner tokens remain separate mutable fields (`softEtherSessionOwnerToken`, `sstpSessionOwnerToken`, `openVpnSessionOwnerToken`); teardown snapshots are immutable, but they are not immutable per-engine owner records keyed to the controller attempt.
+- `AttemptOwnershipLedger` remains an isolated model; production adapter ownership and teardown do not use it as their runtime authority.
+
+The issue records seven completion gates: service-correlated acceptance receipts for all three engines; immutable per-engine owner records; service-side compare-before-stop; runtime ledger integration; deterministic late-dispatch/late-receipt/teardown race tests; fresh CI/instrumentation; and physical A/B race evidence.
+
+**Disposition remains unchanged:** latest recorded CI is GREEN, but AM-015 is OPEN and Auto Mode is NOT ACCEPTED. The issue is intentionally not closed, and no production-readiness claim is made.
