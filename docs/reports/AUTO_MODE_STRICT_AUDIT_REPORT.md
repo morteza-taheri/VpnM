@@ -955,3 +955,24 @@ A focused review of the native RUDP lifecycle found a remaining race in `softeth
 Status: **OPEN — not patched in this pass.** A safe remediation needs a lifetime synchronization mechanism around both transport publication/claim and force-close's pointer use (for example, a dedicated connection-level mutex with a documented lock order). Merely making the pointer load atomic would not pin the object and would not fix the use-after-free. The regression test should specifically assert that force-close and destroy can overlap repeatedly without invalid pointer access, fd reuse corruption, or sanitizer/fdsan failures.
 
 Validation: the latest CI run #3141 is still in progress for head `0a4658bb9c207001f4d406b116b174635f31d1e9`; this newly documented finding has not been remediated or tested. AM-015 remains **OPEN / NOT ACCEPTED**.
+
+
+### NAT-T transport lifetime synchronization remediation (2026-12-20)
+
+The previously documented force-close versus transport-destruction use-after-free risk has been addressed in the native connection lifecycle:
+
+- Added `nat_t_lifetime_lock` to `softether_connection_t` and initialize/destroy it with the connection context.
+- `softether_force_close_socket()` now holds the lock in READ mode across the shared-pointer read, `rudp_transport_get_fd()`, and `shutdown()`. The transport therefore cannot be claimed and destroyed during that use.
+- `take_nat_t_transport()` now takes the WRITE lock, removes the shared pointer, and returns exclusive destruction ownership. The actual `rudp_transport_destroy()` remains outside the lock, avoiding holding the connection lock while joining the worker.
+- Both ordinary NAT-T publication and parallel-race winner publication take the WRITE lock, so readers cannot observe a partially published transport.
+- The lock is independent of the SSL lifetime / per-link I/O lock hierarchy and is not nested with those locks in the audited paths.
+
+The existing A3/A6 native stress tests exercise concurrent force-close and disconnect against a real allocated RUDP transport. They still need to be run on the current build; source-level presence is not evidence that the tests executed. Also, the public lifecycle contract remains that all force-close callers must have returned before `softether_destroy()` destroys the connection-level lock itself. This patch protects force-close versus disconnect/transport claim; it does not make arbitrary use of a connection pointer concurrent with final object destruction safe.
+
+Commits:
+- `b26fe3c2def6e26036c9add290bb20577809cc7e` — pin transport during force-close.
+- `5ffb0f77c67a4630a21b05c637e152f02284cc50` — add lifetime lock to connection structure.
+- `a4199b3608830af3ea84701a8ddff13d183262cb` — initialize lifetime lock.
+- `90afd0a74c436b80aaec295844d2b6fd62811e9f` — document independent lock ordering.
+
+Validation: CI #3141 succeeded for the earlier head `0a4658bb9c207001f4d406b116b174635f31d1e9`, before this remediation. CI runs #3143–#3145 were cancelled as follow-up commits arrived. A fresh full CI run for the final code/report head is required. No native stress-test execution or physical Android validation is claimed. AM-015 remains **OPEN / NOT ACCEPTED**.
