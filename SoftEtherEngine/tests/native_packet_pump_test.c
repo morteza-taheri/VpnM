@@ -54,8 +54,10 @@ static int test_ipv6_on_ipv4_gap(void){Fake f={0};VpnmPacketPumpState s={0};Bloc
 static int test_zero_write_is_fatal_then_detach(void){Fake f={0};VpnmPacketPumpState s={0};Block a=mk(23,2);f.q4[0]=&a;f.n4=1;f.results[0]=0;
  CHECK(VpnmPacketPumpDrain(&s,&ops,&f,8,1)==VPNM_PACKET_PUMP_FATAL);CHECK(s.pending==&a&&a.frees==0);
  CHECK(VpnmPacketPumpDrain(&s,&ops,&f,-1,1)==VPNM_PACKET_PUMP_DETACHED);CHECK(a.frees==1&&s.pending==NULL);return 0;}
-\nint main(void){
+
+int main(void){
  CHECK(test_full_ipv4()==0);CHECK(test_ipv6_and_preference()==0);CHECK(test_zero()==0);
- CHECK(test_short_eagain_resume()==0);CHECK(test_eintr()==0);CHECK(test_fatal_then_detach()==0);CHECK(test_exit_cleanup_contract()==0);\n CHECK(test_ipv4_preference_burst()==0);CHECK(test_ipv6_on_ipv4_gap()==0);CHECK(test_zero_write_is_fatal_then_detach()==0);
+ CHECK(test_short_eagain_resume()==0);CHECK(test_eintr()==0);CHECK(test_fatal_then_detach()==0);CHECK(test_exit_cleanup_contract()==0);
+ CHECK(test_ipv4_preference_burst()==0);CHECK(test_ipv6_on_ipv4_gap()==0);CHECK(test_zero_write_is_fatal_then_detach()==0);
  puts("packet-pump native harness: 10/10 PASS");return 0;
 }
