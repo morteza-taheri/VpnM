@@ -1328,3 +1328,56 @@ Source references:
 - [Kotlin isolated adapter](https://github.com/morteza-taheri/VpnM/blob/feature/softether-native-engine/SoftEtherEngine/android/kotlin/OfficialSoftEtherSocketProtector.kt)
 - [Production service callback](https://github.com/morteza-taheri/VpnM/blob/feature/softether-native-engine/SoftEtherClient/src/main/java/vn/unlimit/softether/SoftEtherVpnService.kt)
 - [Production client per-handle protector](https://github.com/morteza-taheri/VpnM/blob/feature/softether-native-engine/SoftEtherClient/src/main/java/vn/unlimit/softether/client/SoftEtherClient.kt)
+
+
+### 25.23 MTU, packet sizing, and the L3 TUN boundary
+
+This audit is pinned to SoftEther upstream commit 5be682bda753b65a24b9ee87edf336a105a9a87a. It distinguishes the Android TUN MTU from native read-buffer size, SoftEther's Ethernet-oriented packet model, and the separate UDP-acceleration packet budget.
+
+**A. Android TUN bridge does not define the interface MTU**
+
+In src/Cedar/VLanAndroid.h, ANDROID_TUN_READ_BUF is 2048 bytes. In VLanAndroid.c the pump reads at most that many bytes per read() into a temporary buffer and dispatches IPv4 packets to IPCSendIPv4() and IPv6 packets to IPCIPv6Send(). This is a read-buffer limit, not a call to set the Android interface MTU and not evidence that the tunnel MTU is 2048.
+
+The reverse direction obtains IP blocks from IPCRecvIPv4()/IPCIPv6Recv() and writes them to the TUN descriptor. A partial write is retained with an offset and resumed; EAGAIN/EWOULDBLOCK pauses that block rather than discarding it. This is flow-control behavior, not IP fragmentation or MTU negotiation.
+
+The bridge has fairness limits (128 packets or 128 KiB per outbound drain batch) so an outbound TUN burst does not indefinitely starve hub-to-device processing. Those are scheduling budgets, not packet-size limits.
+
+**B. Android Builder MTU and core packet handling are separate responsibilities**
+
+The isolated OfficialSoftEtherTestVpnService reads an MTU extra, validates 576..9000, and applies it with VpnService.Builder.setMtu(mtu). It then adds negotiated IPv4/IPv6 addresses and default routes. This is evidence for the test service only; it is not proof that the production VpnM service or future official-engine integration has selected a safe MTU policy.
+
+The official VLanAndroid pump does not derive a TUN MTU from ANDROID_TUN_READ_BUF and the inspected bridge code does not perform an Android-side path-MTU negotiation. Therefore the application must choose a TUN MTU compatible with the expected underlay and ensure oversized packets are handled by the OS/IP stack and the native bridge without truncation.
+
+**C. UDP acceleration has its own payload budget**
+
+UdpAccelCalcMss() starts from MTU_FOR_PPPOE and subtracts the outer IP header (IPv4 or IPv6), UDP header, UDP-acceleration metadata, optional encryption IV/verification fields, and the encapsulated Ethernet/IP/TCP overhead. This is an acceleration-specific conservative calculation; it is not the Android TUN MTU and should not be copied as a universal interface MTU.
+
+Connection.c calculates UdpAccelMss lazily after UDP acceleration is in use. UDP receive blocks are also rejected if they exceed MAX_PACKET_SIZE. The code therefore has separate constraints for the outer UDP datagram and the inner packet/data path.
+
+The UDP acceleration packet budget should be evaluated separately for IPv4 and IPv6 outer transport, encrypted and plaintext modes where supported, and the actual negotiated protocol version. Do not infer the effective MTU solely from the default constant or from one test result.
+
+**D. MSS and fragmentation findings**
+
+The inspected Android bridge routes complete IP packets into the IPC L3 machinery. The audited call sites do not show an Android TUN-specific TCP MSS clamp, nor do they show a general-purpose fragmentation/reassembly layer in VLanAndroid.c. That is not proof that the full IP stack never fragments: fragmentation/PMTU behavior may be performed by Android's IP stack, the remote hub/router, or other core code. A full claim requires tracing the complete IPC IPv4/IPv6 paths and observing packet behavior.
+
+The UDP MSS calculation is an explicit overhead budget for the acceleration encapsulation. It must not be confused with clamping TCP MSS in inner client traffic. No evidence in this audit establishes a universal inner TCP MSS clamp for the Android TUN path.
+
+**E. Required validation before selecting a production MTU**
+
+1. Trace IPv4 and IPv6 packet-size validation in IPCSendIPv4()/IPCIPv6Send() and their receive paths, including oversized and malformed packet handling.
+2. Inspect Android VpnService MTU policy in the production service and the planned official-engine owner; keep the two paths distinct until integrated.
+3. Test several MTU candidates over Wi-Fi and cellular, with TCP, UDP, DNS, IPv4, and IPv6; include large downloads/uploads and PMTU-sensitive traffic.
+4. Capture whether IPv4 fragmentation, IPv6 Packet Too Big, and TCP retransmission/black-hole symptoms occur. Do not assume IPv6 routers fragment packets in transit.
+5. Exercise UDP acceleration separately from TCP-only mode and compare packet loss, throughput, latency, CPU, and battery.
+6. Ensure the TUN pump handles a packet larger than its current temporary read buffer safely. If Android can deliver such packets under a selected MTU, a single 2048-byte read buffer is insufficient unless the OS guarantees segmentation or the bridge explicitly supports a multi-read packet framing model. Verify the actual TUN read semantics before changing this buffer.
+7. Do not tune MTU upward based only on throughput; a value that works on Wi-Fi may black-hole packets on cellular or encapsulated paths.
+
+**Decision:** keep MTU as an explicit Android service configuration and treat UDP acceleration's MSS budget as an independent transport calculation. The 2048-byte TUN buffer is not an MTU. No production MTU change is justified by source inspection alone; physical multi-network tests and packet-level evidence are required.
+
+Source references:
+- [Pinned upstream VLanAndroid.h](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/VLanAndroid.h)
+- [Pinned upstream VLanAndroid.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/VLanAndroid.c)
+- [Pinned upstream IPC.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/IPC.c)
+- [Pinned upstream UdpAccel.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/UdpAccel.c)
+- [Pinned upstream Connection.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Connection.c)
+- [Isolated Android test service](https://github.com/morteza-taheri/VpnM/blob/feature/softether-native-engine/SoftEtherEngine/android/kotlin/OfficialSoftEtherTestVpnService.kt)
