@@ -110,10 +110,10 @@ static void* take_ssl_ctx_slot(void** slot) {
 // force-close's get-fd + shutdown operation. CAS alone prevents duplicate
 // owners but cannot pin the object for a concurrent reader.
 static rudp_transport_t* take_nat_t_transport(softether_connection_t* conn) {
-    pthread_rwlock_wrlock(&conn->nat_t_lifetime_lock);
+    pthread_rwlock_wrlock(&conn->primary_transport_lifetime_lock);
     rudp_transport_t* tr = conn->nat_t_transport;
     conn->nat_t_transport = NULL;
-    pthread_rwlock_unlock(&conn->nat_t_lifetime_lock);
+    pthread_rwlock_unlock(&conn->primary_transport_lifetime_lock);
     return tr;
 }
 
@@ -1115,7 +1115,7 @@ softether_connection_t* softether_create(void) {
     // additional[i].ssl pointer slots against the receive path).
     pthread_rwlock_init(&conn->ssl_lifetime_lock, NULL);
     // Protects NAT-T transport pointer lifetime against force-close versus teardown.
-    pthread_rwlock_init(&conn->nat_t_lifetime_lock, NULL);
+    pthread_rwlock_init(&conn->primary_transport_lifetime_lock, NULL);
 
     // Initialize multi-connection fields
     conn->num_additional = 0;
@@ -1198,7 +1198,7 @@ void softether_destroy(softether_connection_t* conn) {
     pthread_mutex_destroy(&conn->connect_mutex);
     pthread_rwlock_destroy(&conn->ssl_lifetime_lock);
     // force-close callers must have returned before softether_destroy().
-    pthread_rwlock_destroy(&conn->nat_t_lifetime_lock);
+    pthread_rwlock_destroy(&conn->primary_transport_lifetime_lock);
 
     // Destroy the per-link I/O mutexes (no thread can use them anymore:
     // disconnect ran above to join the receive/send paths, and the additional
@@ -1234,7 +1234,7 @@ void softether_force_close_socket(softether_connection_t* conn) {
     // Disconnect closes socket_fd and removes the transport in one WRITE
     // critical section; this READ section prevents fd reuse and object free
     // until every shutdown below has completed.
-    pthread_rwlock_rdlock(&conn->nat_t_lifetime_lock);
+    pthread_rwlock_rdlock(&conn->primary_transport_lifetime_lock);
     int fd = conn->socket_fd;
     if (fd >= 0) {
         shutdown(fd, SHUT_RDWR);
@@ -1251,7 +1251,7 @@ void softether_force_close_socket(softether_connection_t* conn) {
             LOGD("Force-interrupted NAT-T app fd=%d", nat_fd);
         }
     }
-    pthread_rwlock_unlock(&conn->nat_t_lifetime_lock);
+    pthread_rwlock_unlock(&conn->primary_transport_lifetime_lock);
 }
 
 // Get current state
@@ -1838,11 +1838,11 @@ static int softether_try_nat_t_connect(softether_connection_t* conn,
         return ERR_TCP_CONNECT;
     }
 
-    pthread_rwlock_wrlock(&conn->nat_t_lifetime_lock);
+    pthread_rwlock_wrlock(&conn->primary_transport_lifetime_lock);
     conn->nat_t_transport = tr;
     conn->using_nat_t = 1;
     conn->socket_fd = rudp_transport_get_fd(tr);
-    pthread_rwlock_unlock(&conn->nat_t_lifetime_lock);
+    pthread_rwlock_unlock(&conn->primary_transport_lifetime_lock);
     return ERR_NONE;
 }
 
@@ -2871,13 +2871,13 @@ static int softether_connect_parallel_race(softether_connection_t* conn,
 
     // Promote winner to conn
     LOGD("Parallel race: %s won (fd=%d)", transport_name(winner_type), winner_fd);
-    pthread_rwlock_wrlock(&conn->nat_t_lifetime_lock);
+    pthread_rwlock_wrlock(&conn->primary_transport_lifetime_lock);
     conn->socket_fd = winner_fd;
     if (winner_transport != NULL) {
         conn->nat_t_transport = winner_transport;
         conn->using_nat_t = 1;
     }
-    pthread_rwlock_unlock(&conn->nat_t_lifetime_lock);
+    pthread_rwlock_unlock(&conn->primary_transport_lifetime_lock);
     conn->ssl_ctx = winner_ssl_ctx;
     conn->ssl = winner_ssl;
 
@@ -3059,9 +3059,9 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
             }
 
             if (tcp_ok) {
-                pthread_rwlock_wrlock(&conn->nat_t_lifetime_lock);
+                pthread_rwlock_wrlock(&conn->primary_transport_lifetime_lock);
                 conn->socket_fd = sock->fd;
-                pthread_rwlock_unlock(&conn->nat_t_lifetime_lock);
+                pthread_rwlock_unlock(&conn->primary_transport_lifetime_lock);
                 sock->fd = -1;
 
                 // Sync server bookkeeping to the actually-connected address
@@ -3137,11 +3137,11 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
             result = perform_tls_handshake(conn, connect_host);
             if (result != ERR_NONE) {
                 LOGE("TLS handshake failed over TCP");
-                pthread_rwlock_wrlock(&conn->nat_t_lifetime_lock);
+                pthread_rwlock_wrlock(&conn->primary_transport_lifetime_lock);
                 int failed_fd = conn->socket_fd;
                 conn->socket_fd = -1;
                 if (failed_fd >= 0) close(failed_fd);
-                pthread_rwlock_unlock(&conn->nat_t_lifetime_lock);
+                pthread_rwlock_unlock(&conn->primary_transport_lifetime_lock);
             }
         } else {
             result = ERR_TCP_CONNECT;
@@ -3530,7 +3530,7 @@ void softether_disconnect(softether_connection_t* conn) {
     // Atomically retire the app-facing fd and claim the NAT-T transport.
     // Force-close holds the matching READ lock through shutdown(), so neither
     // the fd nor the transport can be closed/freed or reused under that reader.
-    pthread_rwlock_wrlock(&conn->nat_t_lifetime_lock);
+    pthread_rwlock_wrlock(&conn->primary_transport_lifetime_lock);
     if (conn->socket_fd >= 0) {
         LOGD("Closing primary socket fd");
         int saved_fd = conn->socket_fd;
@@ -3540,7 +3540,7 @@ void softether_disconnect(softether_connection_t* conn) {
     }
     nat_tr_to_destroy = conn->nat_t_transport;
     conn->nat_t_transport = NULL;
-    pthread_rwlock_unlock(&conn->nat_t_lifetime_lock);
+    pthread_rwlock_unlock(&conn->primary_transport_lifetime_lock);
 
     // Serialize SSL-context teardown against every in-flight I/O site:
     //
