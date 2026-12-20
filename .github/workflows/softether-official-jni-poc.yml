@@ -128,6 +128,7 @@ jobs:
         working-directory: official-softether
         run: |
           python3 ../vpnm/SoftEtherEngine/patches/apply_android_api24_compat.py
+          python3 ../vpnm/SoftEtherEngine/patches/apply_android_tls_keylog_disable.py --upstream .
           python3 ../vpnm/SoftEtherEngine/patches/apply_android_socket_protector.py --upstream . --vpnm-root ../vpnm
           python3 ../vpnm/SoftEtherEngine/patches/apply_android_session_teardown.py --upstream .
           python3 ../vpnm/SoftEtherEngine/patches/apply_android_tun_fd_validation.py --upstream .
