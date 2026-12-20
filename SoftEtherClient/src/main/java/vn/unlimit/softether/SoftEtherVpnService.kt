@@ -1031,10 +1031,9 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
                 // marking the new session running before it has connected.
                 if (sessionPolicy.isCurrentSession(session)) {
                     sessionPolicy.onRunning()
-                    // FIX-C: this attempt is no longer CONNECTING — it is connected. Clear
-                    // the CONNECTING stamp so this live session (whose connectionJob stays
-                    // non-null for its whole life) can never be mistaken for a wedged
-                    // CONNECTING attempt by a later startVpn().
+                    // A live session remains the owner of its controller/job. There is no
+                    // elapsed-time abandonment path: only confirmed native teardown makes
+                    // the process-wide slot available to a later start.
                     // Stage 2F-F.28N: the success log belongs INSIDE the
                     // current-session branch, and additionally requires that
                     // teardown has not begun.
@@ -1351,8 +1350,9 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
         // Cancel the connection coroutine so it won't interfere
         connectionJob?.cancel()
         connectionJob = null
-        // FIX-C: this attempt is no longer CONNECTING — clear the stamp alongside the job so
-        // a torn-down attempt can never be read as wedged by a later startVpn().
+        // Logical job cancellation does not release the native slot. The controller's
+        // coordinator retains ownership until its connect flow exits and native cleanup
+        // is confirmed.
 
         // Move UI-facing cleanup (notification, foreground) to happen
         // immediately on the main thread so the user sees "disconnected"
