@@ -4113,3 +4113,263 @@ native_test_result_t test_connect_abort_latched_before_entry(void) {
                    message, get_test_timestamp_ms() - start_time);
   return result;
 }
+
+
+/* AM-015: deterministic bounded-resolver lifecycle tests. The injected backend
+ * blocks only on test-owned synchronization and never receives a connection
+ * pointer or the caller's cancellation flag.
+ */
+typedef struct {
+  pthread_mutex_t mutex;
+  pthread_cond_t condition;
+  int mode; /* 0=real lookup, 1=fail, 2=block then real lookup */
+  int entered;
+  int release;
+} resolver_test_fixture_t;
+
+typedef struct {
+  volatile int cancel;
+  int timeout_ms;
+  int result_code;
+  long elapsed_ms;
+  struct addrinfo *result;
+} resolver_test_caller_t;
+
+static int resolver_test_backend(const char *node, const char *service,
+                                 const struct addrinfo *hints,
+                                 struct addrinfo **result, void *context) {
+  resolver_test_fixture_t *fixture = (resolver_test_fixture_t *)context;
+  int mode;
+  pthread_mutex_lock(&fixture->mutex);
+  mode = fixture->mode;
+  fixture->entered++;
+  pthread_cond_broadcast(&fixture->condition);
+  while (mode == 2 && !fixture->release) {
+    pthread_cond_wait(&fixture->condition, &fixture->mutex);
+  }
+  pthread_mutex_unlock(&fixture->mutex);
+  if (mode == 1) return EAI_NONAME;
+  return getaddrinfo(node, service, hints, result);
+}
+
+static void *resolver_test_caller_main(void *opaque) {
+  resolver_test_caller_t *caller = (resolver_test_caller_t *)opaque;
+  struct addrinfo hints;
+  long start = get_test_timestamp_ms();
+  memset(&hints, 0, sizeof(hints));
+  hints.ai_family = AF_UNSPEC;
+  hints.ai_socktype = SOCK_STREAM;
+  caller->result_code = se_resolve_addrinfo("127.0.0.1", "80", &hints,
+                                             caller->timeout_ms,
+                                             &caller->cancel, &caller->result);
+  caller->elapsed_ms = get_test_timestamp_ms() - start;
+  return NULL;
+}
+
+static int resolver_test_wait_entered(resolver_test_fixture_t *fixture,
+                                      int expected, int timeout_ms) {
+  struct timespec deadline;
+  clock_gettime(CLOCK_MONOTONIC, &deadline);
+  deadline.tv_sec += timeout_ms / 1000;
+  deadline.tv_nsec += (long)(timeout_ms % 1000) * 1000000L;
+  if (deadline.tv_nsec >= 1000000000L) {
+    deadline.tv_sec++;
+    deadline.tv_nsec -= 1000000000L;
+  }
+  pthread_mutex_lock(&fixture->mutex);
+  while (fixture->entered < expected) {
+    int rc = pthread_cond_timedwait(&fixture->condition, &fixture->mutex,
+                                    &deadline);
+    if (rc == ETIMEDOUT) {
+      pthread_mutex_unlock(&fixture->mutex);
+      return -1;
+    }
+    if (rc != 0) {
+      pthread_mutex_unlock(&fixture->mutex);
+      return -1;
+    }
+  }
+  pthread_mutex_unlock(&fixture->mutex);
+  return 0;
+}
+
+static void resolver_test_release_workers(resolver_test_fixture_t *fixture) {
+  pthread_mutex_lock(&fixture->mutex);
+  fixture->release = 1;
+  pthread_cond_broadcast(&fixture->condition);
+  pthread_mutex_unlock(&fixture->mutex);
+}
+
+static int resolver_test_wait_idle(int timeout_ms) {
+  int elapsed;
+  struct timespec pause = {0, 10000000L};
+  for (elapsed = 0; elapsed < timeout_ms; elapsed += 10) {
+    if (se_resolver_test_outstanding() == 0) return 0;
+    nanosleep(&pause, NULL);
+  }
+  return se_resolver_test_outstanding() == 0 ? 0 : -1;
+}
+
+native_test_result_t test_bounded_resolver_lifecycle(void) {
+  native_test_result_t result;
+  resolver_test_fixture_t fixture;
+  struct addrinfo hints;
+  struct addrinfo *resolved = NULL;
+  resolver_test_caller_t callers[2];
+  pthread_t threads[2];
+  int capacity, rc, i;
+  const char *failure = NULL;
+  long start = get_test_timestamp_ms();
+
+  memset(&fixture, 0, sizeof(fixture));
+  memset(&hints, 0, sizeof(hints));
+  hints.ai_family = AF_UNSPEC;
+  hints.ai_socktype = SOCK_STREAM;
+  if (pthread_mutex_init(&fixture.mutex, NULL) != 0) {
+    failure = "resolver fixture mutex init failed";
+    goto done;
+  }
+  {
+    pthread_condattr_t attr;
+    if (pthread_condattr_init(&attr) != 0 ||
+        pthread_condattr_setclock(&attr, CLOCK_MONOTONIC) != 0 ||
+        pthread_cond_init(&fixture.condition, &attr) != 0) {
+      pthread_condattr_destroy(&attr);
+      pthread_mutex_destroy(&fixture.mutex);
+      failure = "resolver fixture monotonic condition init failed";
+      goto done;
+    }
+    pthread_condattr_destroy(&attr);
+  }
+
+  capacity = se_resolver_test_worker_capacity();
+  if (capacity < 2) {
+    failure = "resolver worker pool did not initialize its configured capacity";
+    goto cleanup_fixture;
+  }
+  if (se_resolver_test_set_backend(resolver_test_backend, &fixture) != 0) {
+    failure = "could not install isolated resolver test backend";
+    goto cleanup_fixture;
+  }
+
+  /* Immediate successful resolution transfers addrinfo ownership to caller. */
+  fixture.mode = 0;
+  rc = se_resolve_addrinfo("127.0.0.1", "80", &hints, 1000, NULL, &resolved);
+  if (rc != SE_RESOLVE_OK || resolved == NULL) {
+    failure = "immediate resolver success/ownership transfer failed";
+    goto reset_backend;
+  }
+  freeaddrinfo(resolved);
+  resolved = NULL;
+  if (resolver_test_wait_idle(1000) != 0) {
+    failure = "worker did not return to idle after successful lookup";
+    goto reset_backend;
+  }
+
+  /* Resolver errors must be reported without leaking a result. */
+  fixture.mode = 1;
+  rc = se_resolve_addrinfo("invalid.invalid", "80", &hints, 1000, NULL, &resolved);
+  if (rc != SE_RESOLVE_ERROR || resolved != NULL) {
+    failure = "resolver failure was not propagated cleanly";
+    goto reset_backend;
+  }
+  if (resolver_test_wait_idle(1000) != 0) {
+    failure = "worker did not return to idle after failed lookup";
+    goto reset_backend;
+  }
+
+  /* Occupy every worker. Callers must time out promptly; a third request must
+   * fail closed instead of creating an unbounded detached resolver thread.
+   */
+  fixture.mode = 2;
+  fixture.entered = 0;
+  fixture.release = 0;
+  memset(callers, 0, sizeof(callers));
+  for (i = 0; i < capacity; i++) {
+    callers[i].timeout_ms = 180;
+    if (pthread_create(&threads[i], NULL, resolver_test_caller_main, &callers[i]) != 0) {
+      failure = "could not start concurrent resolver caller";
+      resolver_test_release_workers(&fixture);
+      for (int j = 0; j < i; j++) pthread_join(threads[j], NULL);
+      goto reset_backend;
+    }
+  }
+  if (resolver_test_wait_entered(&fixture, capacity, 1500) != 0) {
+    failure = "not all bounded resolver workers entered the blocked backend";
+    resolver_test_release_workers(&fixture);
+    for (i = 0; i < capacity; i++) pthread_join(threads[i], NULL);
+    goto reset_backend;
+  }
+  rc = se_resolve_addrinfo("127.0.0.1", "80", &hints, 100, NULL, &resolved);
+  if (rc != SE_RESOLVE_BUSY || resolved != NULL) {
+    failure = "worker-cap exhaustion did not fail closed";
+    resolver_test_release_workers(&fixture);
+    for (i = 0; i < capacity; i++) pthread_join(threads[i], NULL);
+    goto reset_backend;
+  }
+  for (i = 0; i < capacity; i++) {
+    pthread_join(threads[i], NULL);
+    if (callers[i].result_code != SE_RESOLVE_TIMEOUT ||
+        callers[i].elapsed_ms >= 700 || callers[i].result != NULL) {
+      failure = "caller did not return promptly on resolver deadline";
+    }
+  }
+  if (se_resolver_test_outstanding() != capacity) {
+    failure = "timed-out callers did not leave blocked workers isolated and accounted";
+  }
+  resolver_test_release_workers(&fixture);
+  if (resolver_test_wait_idle(2000) != 0) {
+    failure = "late resolver completions did not drain worker capacity";
+  }
+  if (failure != NULL) goto reset_backend;
+
+  /* Cancellation while libc/backend work is blocked must release the caller
+   * promptly, while the worker remains accounted until its late completion.
+   */
+  fixture.entered = 0;
+  fixture.release = 0;
+  memset(&callers[0], 0, sizeof(callers[0]));
+  callers[0].timeout_ms = 2000;
+  if (pthread_create(&threads[0], NULL, resolver_test_caller_main, &callers[0]) != 0) {
+    failure = "could not start cancellation resolver caller";
+    goto reset_backend;
+  }
+  if (resolver_test_wait_entered(&fixture, 1, 1000) != 0) {
+    failure = "cancellation backend did not start";
+    resolver_test_release_workers(&fixture);
+    pthread_join(threads[0], NULL);
+    goto reset_backend;
+  }
+  callers[0].cancel = 1;
+  pthread_join(threads[0], NULL);
+  if (callers[0].result_code != SE_RESOLVE_CANCELLED ||
+      callers[0].elapsed_ms >= 500 || callers[0].result != NULL) {
+    failure = "caller cancellation was not prompt while resolver remained blocked";
+  }
+  if (se_resolver_test_outstanding() != 1) {
+    failure = "cancelled caller did not leave the resolver worker safely isolated";
+  }
+  resolver_test_release_workers(&fixture);
+  if (resolver_test_wait_idle(2000) != 0) {
+    failure = "cancelled late resolver worker failed to drain";
+  }
+
+reset_backend:
+  if (resolved != NULL) freeaddrinfo(resolved);
+  if (se_resolver_test_wait_idle(2000) != 0) {
+    /* A blocked test worker must never outlive its stack-owned fixture. */
+    resolver_test_release_workers(&fixture);
+    (void)resolver_test_wait_idle(2000);
+  }
+  if (se_resolver_test_set_backend(NULL, NULL) != 0 && failure == NULL) {
+    failure = "resolver backend could not be reset after all workers completed";
+  }
+cleanup_fixture:
+  pthread_cond_destroy(&fixture.condition);
+  pthread_mutex_destroy(&fixture.mutex);
+done:
+  test_result_init(&result, failure == NULL, failure ? -1 : 0,
+                   failure ? failure : "bounded resolver lifecycle passed: success, failure, deadline, cancellation, late completion, concurrency and worker cap",
+                   get_test_timestamp_ms() - start);
+  return result;
+}
