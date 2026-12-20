@@ -20,8 +20,12 @@ extern "C" {
 // byte-stream fd. The caller treats that fd like an already-connected TCP
 // socket (TLS handshake etc.).
 //
-// Ownership: the caller must close the fd returned by rudp_transport_get_fd()
-// and then destroy the transport via rudp_transport_destroy().
+// Ownership: after a successful connect, the transport retains ownership of
+// both socket-pair ends, including the app-facing fd returned by
+// rudp_transport_get_fd(). The caller may use shutdown() to interrupt I/O,
+// but must NOT close that fd directly. rudp_transport_destroy() joins the
+// worker and closes both ends exactly once. On connect failure, the transport
+// closes any partially-created descriptors before returning.
 
 #define RUDP_T_SHA1_SIZE            20
 
