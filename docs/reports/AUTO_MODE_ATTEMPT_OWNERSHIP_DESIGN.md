@@ -170,3 +170,27 @@ For commit `5a6430835a8215addc7c872e46fcd1860aa10b64`:
 7. Add deterministic controller/adapter A/B tests before changing callback-source correlation. Then separately carry immutable service owner identity through SoftEther, SSTP, and OpenVPN state events.
 
 **Acceptance remains unchanged:** Auto Mode is NOT ACCEPTED; AM-015 remains OPEN. The two successful workflows validate the current code's build/tests, not runtime race elimination.
+
+
+## Per-engine teardown snapshot audit (2026-12-20 follow-up)
+
+A deeper review of `AndroidConnectionAdapter` found a further integration constraint that must be resolved before implementing `disconnectAttempt(key)`:
+
+- `AutoModeDisconnectSnapshot` currently contains one `protocol` plus three optional service owner-token fields.
+- `captureAutoModeDisconnectSnapshot()` requires one current protocol, and `disconnectTargetsFor(protocol)` selects exactly one engine family.
+- `disconnect()`, `requestDisconnect()`, and `skipCurrent()` build snapshots from the single `currentProtocol` field. Their service dispatch is consequently protocol-scoped, not a general multi-engine owner-map teardown.
+- The adapter does retain separate SoftEther, SSTP and OpenVPN token fields, but the snapshot/dispatch policy chooses only the token associated with its one protocol.
+- `requestDisconnect()` is an explicit global user action and must remain a global/current-session operation. `requestRecoveryTeardown()` is intentionally SoftEther-only. Neither should be mechanically replaced by attempt-scoped cleanup.
+- The current service dispatch already passes expected owner tokens to the individual services; that compare-before-teardown authorization must remain unchanged.
+
+Therefore the production integration needs a per-slot immutable record, not just the existing ledger's `Map<EngineSlot, attemptKey>`. For each slot the adapter must retain at least: attempt key, protocol variant, service owner token, and enough teardown metadata to select the correct service command. An attempt cleanup must snapshot all slots whose recorded attempt key matches the requested key, then dispatch each independently with its captured expected owner token. A delayed cleanup must never re-read a mutable global owner to choose its target.
+
+The implementation must also handle accepted-start semantics carefully: a slot is claimed only after the engine start path returns a nonblank owner token (or an equivalent accepted-session identity). A refused/native-busy start or OpenVPN missing-config result must not claim a slot. If service start throws after a token is allocated, the failure path must retire only that exact token after confirming whether the service accepted it.
+
+### CI environment result for documentation checkpoint
+
+Commit `842fa0f74d6201e1ec0d896dcc6d344a78efaace` triggered Android CI run [50664867160](https://github.com/morteza-taheri/VpnM/actions/runs/50664867160), which failed before unit-test execution. The job log shows Gradle could not resolve the settings plugin `org.gradle.toolchains.foojay-resolver-convention:1.0.0` from the configured plugin repositories; the subsequent Gradle probes failed at the same settings-plugin resolution point. The Android SDK platform diagnostic also found a malformed `android-37.2/source.properties` in the runner image, but the immediate build blocker was the unresolved Foojay plugin.
+
+This is an infrastructure/dependency-resolution failure, not evidence of a Kotlin test regression. It is also **not a passing CI result**. Re-run Android CI after the next code checkpoint or once repository/plugin resolution is healthy; do not infer test success from the earlier successful run on parent commit `5a6430835a8215addc7c872e46fcd1860aa10b64`.
+
+**Updated acceptance:** attempt-scoped runtime ownership remains unimplemented; Auto Mode remains NOT ACCEPTED and AM-015 remains OPEN.
