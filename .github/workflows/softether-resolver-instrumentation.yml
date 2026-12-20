@@ -51,7 +51,7 @@ jobs:
         run: |
           set -euo pipefail
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager --install "platform-tools" "build-tools;37.0.0" "ndk;28.2.13676358" "emulator" "system-images;android-30;google_apis;x86_64"
+          sdkmanager --install "platform-tools" "build-tools;37.0.0" "cmake;3.22.1" "ndk;28.2.13676358" "emulator" "system-images;android-30;google_apis;x86_64"
           sdkmanager --list | awk '/^[[:space:]]*platforms;android-37/ { print $1 }' | sort -u > /tmp/android37-packages.txt
           if [[ ! -s /tmp/android37-packages.txt ]]; then
             echo "::error::Android 37 platform package is unavailable"
