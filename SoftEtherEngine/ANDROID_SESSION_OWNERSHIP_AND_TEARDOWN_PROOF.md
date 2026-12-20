@@ -112,6 +112,14 @@ JNI uses one static CEDAR pointer, one g_v and one g_lock. nativeInit and native
 
 nativeConnect publishes g_v only after it has created the adapter, started the Cedar session, taken the extra session reference and started the Android bridge worker. The single Kotlin worker reduces concurrent calls in the sample, but the JNI entry point is not independently safe for concurrent nativeConnect callers. VpnM's process-wide connect admission remains necessary.
 
+### 7.1 Official Kotlin worker and stop-thread boundary
+
+Pinned VpnEngine.kt starts one dedicated worker thread for workerMain() when a connection is admitted. The normal connect, status/configuration polling and steady-state monitoring are performed from this worker. Its finally block disconnects any remaining native handle before closing the retained TUN descriptor. This establishes a useful ownership rule: the TUN descriptor must outlive the native bridge reader, and cleanup belongs to one worker exit path.
+
+However, ACTION_STOP and ACTION_REVOKE are handled on the Android service command thread. They set stopRequested/generation and call SeNative.disconnectOnce(), which can enter nativeDisconnect from that command thread while workerMain is polling or sleeping. Thus the sample is not a literal single-thread-only JNI model: it relies on the native g_lock serialization and the Kotlin disconnectOnce monitor for the relevant shared state. WorkerMain also has direct nativeDisconnect paths, so the exact lock/handle contract must be preserved during any refactor.
+
+**Architecture implication:** VpnM should model the session as a serialized actor/state machine with one lifecycle owner and explicit commands (CONNECT, INTERRUPT, DISCONNECT, REVOKE), rather than assuming Android Service callbacks and the native worker execute on the same thread. The actor may accept an interrupt signal from another thread, but only the owner should perform final destroy/release after all native and adapter workers have joined. TUN close is a later phase, never an immediate side effect of ACTION_STOP.
+
 ## 8. Required deterministic tests
 
 | ID | Scenario | Required assertion |
