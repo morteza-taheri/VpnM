@@ -6,7 +6,7 @@ This document defines the first native test-harness increment for the official S
 
 The target is the production logic in `src/Cedar/VLanAndroid.c`, primarily `VLanAndroidThread` and the TUN descriptor handover in `VLanAndroidSetTunFd`. The current Python source-contract tests are useful guards, but they do not execute the C packet-pump state machine, exercise BLOCK ownership, or detect C data races.
 
-**No production code is changed by this document. No native harness has yet been implemented or executed.** The next patch must make the tested code path shared with production rather than merely copying its algorithm into a test.
+**Implementation status (2026-12-20):** the first shared helper and host C harness are now present. `VLanAndroidPacketPump.h` contains the production state machine; `apply_android_packet_pump.py` copies that exact header into the pinned upstream `src/Cedar` tree and replaces the production IPC-to-TUN loop with calls to it. The host test includes the same header directly. This removes the risk of testing a separately reimplemented algorithm. CI execution and successful upstream application are still acceptance gates; do not treat the extraction as accepted until both pass.
 
 ## 1. Source-derived state machine
 
