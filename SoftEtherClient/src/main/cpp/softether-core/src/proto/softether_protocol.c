@@ -2762,7 +2762,7 @@ static int softether_connect_parallel_race(softether_connection_t* conn,
     // worker's release-store on winner_published is the acquire point here.
     transport_result_t* winner = NULL;
     while (softether_tick_ms() < ctrl->race_deadline_ms) {
-        if (ctrl->winner_published == 1) {
+        if (__atomic_load_n(&ctrl->winner_published, __ATOMIC_ACQUIRE) == 1) {
             __sync_synchronize();   // acquire the payload written before publication
             int wi = ctrl->winner_index;
             if (wi >= 0 && wi < num_transports) {
@@ -2782,7 +2782,7 @@ static int softether_connect_parallel_race(softether_connection_t* conn,
      */
     __sync_bool_compare_and_swap(&ctrl->winner_published, 0, -1);
     __sync_synchronize();
-    if (winner == NULL && ctrl->winner_published == 1) {
+    if (winner == NULL && __atomic_load_n(&ctrl->winner_published, __ATOMIC_ACQUIRE) == 1) {
         int wi = ctrl->winner_index;
         if (wi >= 0 && wi < num_transports) {
             winner = &threads[wi].result;
