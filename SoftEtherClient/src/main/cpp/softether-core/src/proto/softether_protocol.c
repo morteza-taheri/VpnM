@@ -3609,10 +3609,9 @@ void softether_disconnect(softether_connection_t* conn) {
     // stale ssl_context_t* for this connection.
     pthread_rwlock_unlock(&conn->ssl_lifetime_lock);
 
-    // Destroy the NAT-T + RUDP transport if the connection used the fallback.
-    // (The app-facing fd above was closed first; destroy then stops the worker.)
-    // CAS-claim so a concurrent disconnect/destroy cannot double-close the
-    // transport fds (fdsan abort) or double-free the object.
+    // Destroy the NAT-T + RUDP transport claimed atomically with primary-fd
+    // retirement above. The connection lock is no longer held while joining
+    // the worker or closing the transport's remaining descriptors.
     {
         if (nat_tr_to_destroy != NULL) {
             LOGD("Destroying NAT-T transport");
