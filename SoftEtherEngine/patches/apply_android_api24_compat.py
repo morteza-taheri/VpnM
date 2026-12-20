@@ -54,7 +54,92 @@ replace_once(
     "Android iconv initialization guard end",
 )
 
-android_decoder_end = "\treturn o;\n}\n#endif\t// __ANDROID__"
+android_decoder_original = "#ifdef\t__ANDROID__\nUINT AndroidUtf8ToWide(wchar_t *dst, UINT size, char *src)\n{\n\tUINT i = 0, o = 0;\n\t// Validate arguments\n\tif (src == NULL)\n\t{\n\t\treturn 0;\n\t}\n\twhile (src[i] != 0 && (dst == NULL || o + 1 < size))\n\t{\n\t\tUCHAR b;\n\t\twchar_t c;\n\t\tUINT cp, extra, j;\n\n\t\tb = (UCHAR)src[i];\n\n\t\tif (b < 0x80)\n\t\t{\n\t\t\tif (dst != NULL)\n\t\t\t{\n\t\t\t\tdst[o] = b;\n\t\t\t}\n\t\t\to++;\n\t\t\ti++;\n\t\t\tcontinue;\n\t\t}\n\n\t\tif ((b & 0xE0) == 0xC0)\n\t\t{\n\t\t\tcp = b & 0x1F;\n\t\t\textra = 1;\n\t\t}\n\t\telse if ((b & 0xF0) == 0xE0)\n\t\t{\n\t\t\tcp = b & 0x0F;\n\t\t\textra = 2;\n\t\t}\n\t\telse if ((b & 0xF8) == 0xF0)\n\t\t{\n\t\t\tcp = b & 0x07;\n\t\t\textra = 3;\n\t\t}\n\t\telse\n\t\t{\n\t\t\tif (dst != NULL)\n\t\t\t{\n\t\t\t\tdst[o] = 0xFFFD;\n\t\t\t}\n\t\t\to++;\n\t\t\ti++;\n\t\t\tcontinue;\n\t\t}\n\n\t\tfor (j = 1;j <= extra;j++)\n\t\t{\n\t\t\tUCHAR cc;\n\t\t\tcc = (UCHAR)src[i + j];\n\t\t\tif ((cc & 0xC0) != 0x80)\n\t\t\t{\n\t\t\t\tbreak;\n\t\t\t}\n\t\t\tcp = (cp << 6) | (cc & 0x3F);\n\t\t}\n\n\t\tif (j <= extra)\n\t\t{\n\t\t\tif (dst != NULL)\n\t\t\t{\n\t\t\t\tdst[o] = 0xFFFD;\n\t\t\t}\n\t\t\to++;\n\t\t\ti++;\n\t\t\tcontinue;\n\t\t}\n\n\t\tif (dst != NULL)\n\t\t{\n\t\t\tdst[o] = (wchar_t)cp;\n\t\t}\n\t\to++;\n\t\ti += extra + 1;\n\t}\n\tif (dst != NULL)\n\t{\n\t\tdst[o] = 0;\n\t}\n\treturn o;\n}\n#endif\t// __ANDROID__"
+android_decoder = r"""UINT AndroidUtf8ToWide(wchar_t *dst, UINT size, char *src)
+{
+	UINT i = 0, o = 0;
+
+	if (src == NULL)
+	{
+		return 0;
+	}
+
+	while (src[i] != 0)
+	{
+		UCHAR b0 = (UCHAR)src[i];
+		UINT cp = 0xFFFD;
+		UINT consumed = 1;
+
+		if (b0 < 0x80)
+		{
+			cp = b0;
+		}
+		else if (b0 >= 0xC2 && b0 <= 0xDF &&
+			src[i + 1] != 0 &&
+			(((UCHAR)src[i + 1] & 0xC0) == 0x80))
+		{
+			cp = ((UINT)(b0 & 0x1F) << 6) |
+				((UINT)((UCHAR)src[i + 1] & 0x3F));
+			consumed = 2;
+		}
+		else if (b0 >= 0xE0 && b0 <= 0xEF &&
+			src[i + 1] != 0 && src[i + 2] != 0)
+		{
+			UCHAR b1 = (UCHAR)src[i + 1];
+			UCHAR b2 = (UCHAR)src[i + 2];
+
+			if ((b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 &&
+				!(b0 == 0xE0 && b1 < 0xA0) &&
+				!(b0 == 0xED && b1 >= 0xA0))
+			{
+				cp = ((UINT)(b0 & 0x0F) << 12) |
+					((UINT)(b1 & 0x3F) << 6) |
+					((UINT)(b2 & 0x3F));
+				consumed = 3;
+			}
+		}
+		else if (b0 >= 0xF0 && b0 <= 0xF4 &&
+			src[i + 1] != 0 && src[i + 2] != 0 && src[i + 3] != 0)
+		{
+			UCHAR b1 = (UCHAR)src[i + 1];
+			UCHAR b2 = (UCHAR)src[i + 2];
+			UCHAR b3 = (UCHAR)src[i + 3];
+
+			if ((b1 & 0xC0) == 0x80 && (b2 & 0xC0) == 0x80 &&
+				(b3 & 0xC0) == 0x80 &&
+				!(b0 == 0xF0 && b1 < 0x90) &&
+				!(b0 == 0xF4 && b1 > 0x8F))
+			{
+				cp = ((UINT)(b0 & 0x07) << 18) |
+					((UINT)(b1 & 0x3F) << 12) |
+					((UINT)(b2 & 0x3F) << 6) |
+					((UINT)(b3 & 0x3F));
+				consumed = 4;
+			}
+		}
+
+		// size includes the terminating NUL. A NULL destination is the
+		// size-query path used by UnixCalcStrToUni and is intentionally unbounded.
+		if (dst != NULL)
+		{
+			if (size == 0 || o >= size - 1)
+			{
+				break;
+			}
+			dst[o] = (wchar_t)cp;
+		}
+
+		o++;
+		i += consumed;
+	}
+
+	if (dst != NULL && size > 0)
+	{
+		dst[o] = 0;
+	}
+
+	return o;
+}"""
 android_encoder = r"""
 // Convert Android's UTF-32 wchar_t values to UTF-8 without Bionic iconv().
 // Bionic only exposes iconv() from API 28, while VpnM supports API 24.
@@ -145,10 +230,17 @@ static UINT AndroidWideToUtf8(char *dst, UINT size, wchar_t *src)
 	return o;
 }
 """
+android_decoder_block = "#ifdef\\t__ANDROID__\\n" + android_decoder + "\\n#endif\\t// __ANDROID__"
 replace_once(
     c,
-    android_decoder_end,
-    "\treturn o;\n}\n" + android_encoder + "\n#endif\t// __ANDROID__",
+    android_decoder_original,
+    android_decoder_block,
+    "Android UTF-8 decoder",
+)
+replace_once(
+    c,
+    android_decoder_block,
+    android_decoder_block + "\\n" + android_encoder + "\\n",
     "Android UTF-8 encoder insertion point",
 )
 
