@@ -132,3 +132,23 @@ Prefer host-native tests for the C gate, Android instrumentation for JNI and Bin
 ## 6. Decision
 
 The current callback lifetime and underlay-selection design is directionally sound and fail-closed. It is not yet production-accepted because exhaustive upstream socket-site coverage and runtime race tests have not been demonstrated. Keep the engine isolated from the production Gradle graph until SOCK-01 through SOCK-12 have adequate executable coverage and the API29/physical test suite passes.
+
+
+## 7. Additional upstream socket-site inventory finding
+
+A targeted scan of the pinned official `src/Mayaqua/Network.c` (20,265 lines) found the following direct socket creation families:
+
+| Source location / function | Classification | Android handling |
+|---|---|---|
+| `NewUDP4` / `NewUDP6` | UDP sockets; port 0 is used for ephemeral client sockets, nonzero ports are server/listener-style binds | Patcher hooks only `port == 0`, intentionally. |
+| `BindConnectTimeoutIPv4` | Outbound IPv4 TCP | Patcher inserts a protect callback before bind/connect. |
+| `BindConnectThreadForIPv6` | Outbound IPv6 TCP | Patcher inserts a protect callback before bind/connect. |
+| `IsIPv6Supported` | Capability probe socket, immediately closed without network traffic | Correctly excluded. |
+| IPv4/IPv6 listen functions | Server/listener sockets | Correctly excluded from outbound protection. |
+| `NewTcpPair` -> `Connect("127.0.0.1", localPort)` | Internal loopback TCP pair used by `RUDPInitSock` | **Needs explicit review:** the generic outbound TCP hook may also protect/bind this loopback connection. |
+
+The last row is a non-obvious special case. In the pinned upstream, `RUDPInitSock()` creates a local TCP pair through `NewTcpPair()`; `NewTcpPair()` connects to `127.0.0.1`. That connection is an internal local transport primitive, not an Internet-bound underlay socket. Because the protection hook is placed in the shared outbound TCP connector, the current Android patch may also call `VpnService.protect` and `Network.bindSocket` for this loopback socket.
+
+Do not assume this is harmless. Verify on Android that binding a loopback connection to the selected physical Network succeeds and preserves local loopback semantics. If it causes failure or needless coupling to the physical Network, make the hook destination-aware and explicitly bypass loopback destinations while keeping all non-loopback outbound TCP fail-closed. Add a regression test proving that the bypass is limited to loopback and cannot be used to bypass protection for a non-loopback destination.
+
+This scan is scoped to `Network.c`; it is not yet a whole-repository proof. Other upstream files may create sockets directly or use platform wrappers. The complete audit must search the pinned source tree for direct `socket()`, `ConnectSocket()`, `connect()`, UDP constructors, and any OS-specific socket factory, then classify each callsite and its reachability from the Android client.
