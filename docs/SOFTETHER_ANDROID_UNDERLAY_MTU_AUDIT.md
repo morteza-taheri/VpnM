@@ -1,7 +1,7 @@
 # SoftEther Android Underlay, Socket Binding and MTU Audit
 
-**Status:** source audit; no runtime behavior changed  
-**VpnM branch snapshot inspected:** `5cd715989cbffd62f0297c2b8d2b92acca141bdd`  
+**Status:** production underlay-selection hardening implemented; TUN MTU, UDP MSS and compression behavior unchanged  
+**VpnM branch snapshot inspected:** `b5b8514a05de72f371627fc6fe214fc15f72e2a7`  
 **Official SoftEther source:** `5be682bda753b65a24b9ee87edf336a105a9a87a`
 
 ## 1. Android underlay selection in the production SoftEtherClient service
@@ -36,30 +36,13 @@ Listeners, raw sockets and the IPv6 capability probe are intentionally excluded.
 
 Failure is fail-closed: the patch closes a newly created socket when the callback fails; it does not permit an unprotected/process-default route fallback. This ordering prevents an outbound socket from being routed into its own VPN TUN.
 
-## 3. Concurrency issue to close before calling network switching race-free
+## 3. Original race and current acceptance boundary
 
-The selected network field is volatile, and selection updates are serialized by the service monitor (`refreshPhysicalNetworkSelection()` is synchronized). However, `protectAndBindSocket()` currently does not use that same monitor.
+The original service updated the candidate-network map under a monitor, then selected/published the next Network in a separate critical section. Meanwhile, native socket protection read the selected Network without synchronizing with that candidate update. A network could therefore become ineligible while still being selected for a newly created socket.
 
-There is therefore a narrow selection/bind race:
-1. the native callback protects a newly created descriptor;
-2. it reads the currently selected network;
-3. a network callback changes the selection and starts transport reconnect;
-4. the native callback may still bind the descriptor to the old network.
+The production service now updates candidate eligibility and selection atomically, and the socket-binding gate captures a \`(Network, generation)\` snapshot. Android Binder protection/binding occurs outside the selection lock; after binding, the gate verifies that both generation and selected Network still match. If selection changed during the Binder operations, it returns failure and the native socket-creation patch closes the descriptor before connect/send.
 
-The reconnect path should eventually retire that transport, so this is not evidence of an unprotected socket escape. It is nevertheless an avoidable stale-underlay race and can cause a failed or short-lived connection during Wi-Fi/cellular handover.
-
-**Implemented on `feature/softether-native-engine` (commit `a4f23ff`):** a small `PhysicalNetworkSocketBindingGate` now serializes the candidate-map/selected-network update with the full native socket protect+bind operation. Both `onCapabilitiesChanged()` and `onLost()` update the candidate map under the same lock. `protectAndBindSocket()` obtains the selected Network, calls `VpnService.protect(fd)`, and binds the duplicate descriptor while holding that lock. Missing network, invalid fd, protect rejection, or bind exception returns failure; there is no unbound fallback.
-
-The lock is released before `setUnderlyingNetworks()` and controller reconnect callbacks, so native teardown/reconnect is not invoked while holding the socket-selection lock. The selected-network clear during callback unregister is also serialized through the same gate.
-
-Deterministic JVM tests were added in `PhysicalNetworkSocketBindingGateTest`:
-- a latch-controlled race test proves a selection update cannot interleave between protect and bind;
-- missing network, invalid fd and protect failure never invoke bind;
-- bind failure does not poison subsequent selection changes.
-
-The native caller still closes a descriptor when the JNI callback fails. This hardening prevents a stale selection from being swapped mid-bind; it cannot make an already-bound socket migrate if the physical network disappears immediately after bind. The controller's explicit transport reconnect remains responsible for creating replacement sockets.
-
-Do not claim that `setUnderlyingNetworks()` migrates existing sockets. It is metadata for Android's VPN underlay; the controller's explicit transport reconnect is what creates new bound sockets.
+The detailed final gate behavior and regression coverage are in section 6. This is a generation-checked stale-socket rejection, not a promise that an already-bound socket migrates or that a network cannot disappear immediately after the final check. The controller's explicit transport reconnect remains responsible for creating replacement sockets.
 
 ## 4. MTU: separate the TUN MTU from SoftEther's UDP MSS calculation
 
@@ -122,9 +105,9 @@ The Android-only native socket-protector patch must continue to be checked for a
 
 ## 8. Decision
 
-The underlay-selection race hardening is implemented with a generation-checked snapshot and awaits CI confirmation. No TUN MTU, UDP MSS, datagram ceiling or compression/queue behavior has been changed. Empirical PMTU and throughput behavior across real Wi-Fi and cellular paths remains an open measurement task.
+The production underlay selector and socket gate now use atomic candidate/selection updates plus generation-checked protect-and-bind. The Python regression test passed in the dedicated SoftEther CI run; the full Android `SoftEtherClient` unit-test/build result is still pending. No TUN MTU, UDP MSS, datagram ceiling or compression/queue behavior has been changed. Empirical PMTU and throughput behavior across real Wi-Fi and cellular paths remains an open measurement task.
 
-## 8. Where the calculated UDP MSS is actually applied
+## 9. Where the calculated UDP MSS is actually applied
 
 The MSS value is not just diagnostic metadata. In the pinned upstream:
 - `ConnectionReceive()` computes `s->UdpAccelMss` once when it is still zero.
@@ -139,7 +122,7 @@ For the pinned constants, using `MTU_FOR_PPPOE = 1454`:
 
 These are arithmetic results from the source constants and header sizes, not measured goodput or a recommendation to change upstream. They assume the same inner Ethernet + IPv4 + TCP header budget used by the existing function. The conservative current value should remain until an upstream-compatible test demonstrates that changing it improves throughput without fragmentation or regressions.
 
-## 9. UDP datagram ceiling is also fixed from the same PPPoE assumption
+## 10. UDP datagram ceiling is also fixed from the same PPPoE assumption
 
 `NewUdpAccel()` separately initializes `MaxUdpPacketSize` from `MTU_FOR_PPPOE`, subtracting the outer IP header (20 bytes for IPv4, 40 for IPv6) and UDP header (8 bytes). This is the maximum UDP payload size passed to `UdpAccelSendBlock()`; it is not derived from Android's TUN MTU or a measured path MTU.
 
