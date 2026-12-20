@@ -821,3 +821,23 @@ This is a non-trivial cross-cutting change, not a safe one-line timeout patch. N
 ### Revised AM-015 DNS status
 
 The DNS issue is classified as a **confirmed liveness/cancellation limitation**, not evidence of unsafe native handle destruction. The process-wide lease currently protects safety by remaining held while the synchronous native call is blocked. AM-015 remains **OPEN / NOT ACCEPTED** until bounded caller cancellation is implemented and tested, or the project explicitly accepts/documented the potentially unbounded DNS cancellation latency as a product limitation.
+
+### Resolver remediation — native test integration re-audit (2026-12-20)
+
+A follow-up inspection of the actual native test/build integration confirms that deterministic resolver tests can be added without introducing a separate test framework:
+
+- `SoftEtherClient/src/main/cpp/CMakeLists.txt` defines `SOFTETHER_SOURCES` once and includes those production sources in both `softether` and the guarded `softether_test` target. A resolver adapter added to this list will therefore be compiled in both libraries; test-only injection must be enabled only for `softether_test` with a target-private compile definition.
+- `BUILD_TESTING` defaults to OFF. The test library is included only in the explicitly enabled debug/androidTest configurations, so a test-only resolver hook must not leak into the production `softether` library or release APK.
+- The existing hermetic instrumentation pattern is already established: C helpers in `test/native_test.c`, declarations in `test/native_test.h`, JNI wrappers in `test/test_jni_bridge.c`, and instance-method declarations/tests in `src/androidTest/.../NativeConnectionTest.kt`. Tests 31–42 demonstrate that these tests run without a VPNGate server.
+- The current suite does not yet contain a resolver-blocking fixture, but it has all the integration points needed to add one. Therefore the earlier statement that the suite lacks a deterministic resolver-blocking harness is refined: the harness does not exist yet; it can be built using the existing hermetic test path.
+
+Implementation is now explicitly staged to avoid wiring an untested detached-worker lifecycle into connection code:
+
+1. Add the bounded resolver adapter and a test-only injectable backend. The production target must expose only the real libc resolver; the test target alone may replace it.
+2. Add hermetic instrumentation covering success, resolver failure, cancellation while the backend is blocked, deadline expiry, late completion after caller return, global worker-cap exhaustion, concurrent callers, and ownership cleanup.
+3. Run Android CI and inspect the native test logs/results. Do not wire production call sites unless the adapter lifecycle tests pass.
+4. Only then migrate the four audited call paths, preserving the existing timeout budget and address-selection semantics, and add call-site regression coverage.
+
+The worker cap must account for resolver calls that remain blocked after their callers return; those workers continue consuming capacity until libc returns. Test teardown must release every injected blocked worker and wait for the active-worker count to reach zero before resetting or freeing test fixture state. No `pthread_cancel` or forced worker termination is permitted.
+
+This integration re-audit changes no production behavior and does not close the DNS finding. AM-015 remains **OPEN / NOT ACCEPTED**.
