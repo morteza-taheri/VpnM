@@ -31,7 +31,7 @@ typedef unsigned int UINT;
 static void expect(const char *input, const uint32_t *expected, UINT expected_count)
 {
     wchar_t wide[32];
-    UINT count = AndroidUtf8ToWide(wide, 32, (char *)input);
+    UINT count = AndroidUtf8ToWide(wide, sizeof(wide), (char *)input);
     assert(count == expected_count);
     for (UINT i = 0; i < count; ++i)
         assert((uint32_t)wide[i] == expected[i]);
@@ -66,9 +66,12 @@ int main(void)
     expect(out_of_range, four_replacements, 4);
     expect(truncated, two_replacements, 2);
 
-    assert(AndroidUtf8ToWide(tiny, 2, "AB") == 1);
+    assert(AndroidUtf8ToWide(tiny, sizeof(tiny), "AB") == 1);
     assert(tiny[0] == L'A' && tiny[1] == 0);
-    assert(AndroidUtf8ToWide(one, 1, "A") == 0);
+    /* size is bytes, not wchar_t elements: one wchar slot cannot hold data plus NUL. */
+    assert(AndroidUtf8ToWide(tiny, sizeof(wchar_t), "A") == 0);
+    assert(tiny[0] == 0);
+    assert(AndroidUtf8ToWide(one, sizeof(one), "A") == 0);
     assert(one[0] == 0);
 
     /* NULL destination is the unbounded size-query path used by SoftEther. */
@@ -77,7 +80,7 @@ int main(void)
     /* A non-NULL zero-capacity destination is not treated as an unbounded buffer. */
     assert(AndroidUtf8ToWide(zero_capacity, 0, "A") == 0);
     assert(zero_capacity[0] == 0x5555);
-    assert(AndroidUtf8ToWide(tiny, 2, NULL) == 0);
+    assert(AndroidUtf8ToWide(tiny, sizeof(tiny), NULL) == 0);
 
     puts("AndroidUtf8ToWide validation and boundary tests passed");
     return 0;
