@@ -161,7 +161,9 @@ class TlsVerificationContractTest(unittest.TestCase):
                   "SoftEtherRealServerIntegrationTest.kt").read_text(encoding="utf-8")
         self.assertNotIn("checkServerCert = false", source)
         self.assertIn("checkServerCert = true", source)
-        self.assertIn('required("ca_der_base64")', source)
+        self.assertIn('args.getString("tls_trust_source")', source)
+        self.assertIn('trustSource == "custom-ca" || trustSource == "platform"', source)
+        self.assertIn('caBase64.isBlank()', source)
         self.assertIn("SeNative.nativeAddCaCert(caDer)", source)
         self.assertIn('== "true"', source)
         # No trust-all shortcut is introduced anywhere in the runtime sources.
