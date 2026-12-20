@@ -30,8 +30,16 @@ jobs:
         include:
           - api: 24
             triplet: arm64-android
+            diagnostic: false
+            artifact_suffix: ""
           - api: 29
             triplet: arm64-android-api29
+            diagnostic: false
+            artifact_suffix: ""
+          - api: 29
+            triplet: arm64-android-api29
+            diagnostic: true
+            artifact_suffix: "-diagnostics"
     steps:
       - name: Checkout VpnM POC sources
         uses: actions/checkout@v7
@@ -96,6 +104,9 @@ jobs:
       - name: Test direct destination IP and independent TLS hostname contract
         working-directory: vpnm
         run: python3 SoftEtherEngine/tests/test_android_destination_hostname_separation.py
+      - name: Test native cleanup diagnostics patch is observation-only
+        working-directory: vpnm
+        run: python3 SoftEtherEngine/tests/test_android_native_cleanup_diagnostics_patch.py
       - name: Test VPN Gate API and SSL-VPN TCP correlation
         working-directory: vpnm
         run: python3 SoftEtherEngine/tests/test_vpngate_server_discovery.py
@@ -126,6 +137,7 @@ jobs:
           python3 ../vpnm/SoftEtherEngine/patches/apply_android_crypto_provider_diagnostics.py
           python3 ../vpnm/SoftEtherEngine/patches/apply_android_dhcp_fix.py --upstream .
           python3 ../vpnm/SoftEtherEngine/patches/apply_android_dhcp_diagnostics.py --upstream .
+          python3 ../vpnm/SoftEtherEngine/patches/apply_android_native_cleanup_diagnostics.py --upstream .
 
       - name: Set up JDK 25
         uses: actions/setup-java@v5
@@ -197,6 +209,7 @@ jobs:
             -DCMAKE_ANDROID_NDK="$ANDROID_NDK_HOME" \
             -DANDROID_ABI=arm64-v8a \
             -DANDROID_PLATFORM=android-${{ matrix.api }} \
+            -DVPNM_NATIVE_CLEANUP_DIAGNOSTICS=${{ matrix.diagnostic }} \
             -DANDROID_STL=none
 
       - name: Build official Cedar, Mayaqua and VpnM JNI bridge
@@ -259,6 +272,19 @@ jobs:
             grep -F "$symbol" "$RUNNER_TEMP/official-jni-symbols.txt"
           done
 
+      - name: Verify native cleanup diagnostics flag is build-gated
+        run: |
+          LLVM_BIN="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          LIB="$RUNNER_TEMP/softether-official-build/libvpnm_softether_official.so"
+          if [ "${{ matrix.diagnostic }}" = "true" ]; then
+            "$LLVM_BIN/llvm-strings" "$LIB" | grep -F "NATIVE_RELEASE_BEGIN"
+          else
+            if "$LLVM_BIN/llvm-strings" "$LIB" | grep -F "NATIVE_RELEASE_BEGIN"; then
+              echo "Diagnostics leaked into a normal build" >&2
+              exit 1
+            fi
+          fi
+
       - name: Stage isolated native runtime libraries
         run: |
           mkdir -p "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a"
@@ -319,7 +345,7 @@ jobs:
       - name: Upload standalone AAR, consumer APK and native libraries
         uses: actions/upload-artifact@v4
         with:
-          name: softether-official-runtime-api${{ matrix.api }}-arm64
+          name: softether-official-runtime-api${{ matrix.api }}-arm64${{ matrix.artifact_suffix }}
           path: |
             vpnm/SoftEtherEngine/android/official-runtime-library/official-runtime/build/outputs/aar/*.aar
             vpnm/SoftEtherEngine/android/official-runtime-library/consumer/build/outputs/apk/debug/*.apk

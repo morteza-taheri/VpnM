@@ -27,6 +27,14 @@ set(SKIP_CPU_FEATURES ON CACHE BOOL "Use the portable Android CPU path" FORCE)
 add_definitions(-DUNIX -DOS_UNIX -DUNIX_LINUX -DUNIX_ANDROID)
 add_definitions(-D_REENTRANT -DREENTRANT -D_THREAD_SAFE -D_THREADSAFE -DTHREAD_SAFE -DTHREADSAFE -D_FILE_OFFSET_BITS=64)
 add_definitions(-DSKIP_CPU_FEATURES -DSKIP_OQS_PROVIDER)
+
+# Observation-only staged cleanup diagnostics. Disabled in normal builds;
+# enable explicitly for a diagnostic APK (no teardown/JNI behavior changes).
+option(VPNM_NATIVE_CLEANUP_DIAGNOSTICS "Enable staged native cleanup diagnostics" OFF)
+if(VPNM_NATIVE_CLEANUP_DIAGNOSTICS)
+  add_compile_definitions(VPNM_NATIVE_CLEANUP_DIAGNOSTICS=1)
+  message(STATUS "VpnM native cleanup diagnostics: ENABLED")
+endif()
 if(CMAKE_SIZEOF_VOID_P EQUAL 8)
   add_definitions(-DCPU_64)
 endif()
