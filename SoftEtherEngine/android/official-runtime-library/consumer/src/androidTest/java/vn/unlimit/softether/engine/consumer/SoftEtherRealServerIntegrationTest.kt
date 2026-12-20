@@ -189,9 +189,12 @@ class SoftEtherRealServerIntegrationTest {
                     throw AssertionError("Instrumentation argument 'ca_der_base64' is not valid Base64", error)
                 }
                 assertTrue("ca_der_base64 did not decode to a DER certificate", caDer.isNotEmpty())
-                SeNative.addValidatedCaAnchor(caDer)
-                Log.i(TAG, "REAL_SERVER_CUSTOM_CA_INSTALLED bytes=${caDer.size}")
-                caDer.fill(0)
+                try {
+                    SeNative.addValidatedCaAnchor(caDer)
+                    Log.i(TAG, "REAL_SERVER_CUSTOM_CA_INSTALLED bytes=${caDer.size}")
+                } finally {
+                    caDer.fill(0)
+                }
             } else {
                 assertTrue(
                     "platform trust mode must not receive a custom CA that could mask missing platform roots",
