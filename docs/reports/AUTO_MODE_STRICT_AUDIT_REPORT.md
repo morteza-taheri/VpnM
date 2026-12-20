@@ -764,3 +764,26 @@ This source review is not, by itself, a final acceptance of AM-015. Remaining va
 - OpenVPN 3's reflection-loaded backend remains outside the available source tree and unverified.
 
 Accordingly, the prior forced-release blocker is reclassified as **SOURCE RE-AUDIT: NOT REPRODUCED IN CURRENT HEAD**. AM-015 remains **OPEN / NOT ACCEPTED** pending CI confirmation and closure/explicit acceptance of the remaining validation limitations. No change was made to `main` or the separate OpenVPN audit branch.
+
+
+## 2026-12-20 — CI #3170 final result
+
+GitHub Actions run #3170 (`50606843940`) has completed with overall conclusion **SUCCESS** on the audit branch's preceding source/report commit (`55fa350df46d23af03b2b9cbfa8bc390452b13f4`).
+
+Verified completed steps include:
+- Patched Hev 2.20.0 native build verification — success.
+- OpenSSL headers build — success.
+- Unit tests — success.
+- Routing, SoftEther, and SSTP unit tests — success.
+- App Android instrumentation test compilation — success.
+- SoftEther Android instrumentation test compilation — success.
+- SoftEther instrumentation APK collection and upload — success.
+- Pro Debug APK assembly/upload and ARM64 Android 8+ Debug APK build/upload — success.
+- Pro Release APK assembly, signed ARM64-compatible Pro APK build, and upload — success.
+- Unit-test report upload — success.
+
+The workflow skipped optional steps for the Pro Release AAB, per-ABI APKs, release notes, and GitHub Release publication; these skips are not failures.
+
+Run URL: https://github.com/morteza-taheri/VpnM/actions/runs/50606843940
+
+This CI result validates the workflow build and test stages listed above for its checked-out commit. It does not retroactively run against the later documentation-only commit `97434706dc0b1c295076d01a5c2dc2031d85f450`, nor does it replace device-level same-engine overlap validation or remove the synchronous NAT-T `getaddrinfo()` cancellation limitation. AM-015 remains **OPEN / NOT ACCEPTED** pending explicit review of the remaining limitations.
