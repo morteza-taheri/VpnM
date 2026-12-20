@@ -257,3 +257,23 @@ The immediate integration blocker is the current adapter contract:
 The existing `AttemptOwnershipLedgerTest` covers the ledger's isolated state transitions, not the integration contract above. No runtime guarantee is inferred from those tests.
 
 **Status:** architecture integration remains pending; AM-015 remains OPEN; Auto Mode remains NOT ACCEPTED.
+
+
+## Controller-to-watcher identity audit (2026-12-20 follow-up)
+
+A targeted review of the live controller and adapter call sites narrows the identity gap further:
+
+- Both the fast path and normal protocol path call `armTunnelWatch(protocol)`, then `connect(candidate, protocol)`, then `awaitArmedOutcome(protocol, timeout)`. The native-slot recovery retry repeats the same protocol-only sequence.
+- The adapter's `armTunnelWatch` independently calls `TunnelStateWatcher.beginAttempt(protocol, ...)` and stores the returned watcher-local integer in `armedAttemptId`. This integer is not supplied by the controller and is not the `AttemptOwnershipLedger` key.
+- The controller's history token (`historyToken(runSequence.incrementAndGet(), ...)`) is created for history/ranking correlation, not passed to the adapter as a connection-attempt identity. It must not be silently repurposed as an ownership key.
+- The adapter's `connect` performs potentially lengthy protocol-specific preparation before entering `Dispatchers.Main`; there is no controller attempt key to revalidate immediately before the final service launch. Thus the current API cannot prove that a late preparation/dispatch still belongs to the attempt whose watcher was armed.
+- `awaitArmedOutcome` selects the currently stored watcher by protocol and adapter-local id. Its deferred snapshot protects against some replacement races, but it cannot establish correspondence to a controller attempt that was never passed across the boundary.
+- The controller has three actual dial entry points to migrate: fast-path dial, ordinary server/protocol dial, and native-slot recovery retry. A retry is a new dial and must receive a fresh key, even though it shares the original protocol deadline.
+
+### Safe migration constraint
+
+Do not change only the adapter implementation or simply expose `TunnelStateWatcher`'s integer as the ledger key. The next code change must introduce a controller-generated positive monotonic key and an attempt-scoped adapter contract with compatibility defaults for existing test doubles. The key must be created immediately before each dial, including the native-slot retry, and passed unchanged through watcher arm, connect, outcome wait, and cleanup. The Android adapter must reject stale keys after asynchronous preparation and before service dispatch. Existing global user-stop and terminal recovery operations remain separate scopes.
+
+Before editing the contract, enumerate and update every fake/test adapter and every direct call site. Add deterministic tests that hold attempt A in preparation, start B, then release A and prove A cannot dispatch or overwrite B's watcher/owner. Also test cancellation between preparation and Main dispatch, because this is the exact point where a key check must be serialized with launch.
+
+**Verification:** this is a source audit and documentation-only checkpoint. No production code was changed in this follow-up, and no new CI or device result is claimed. AM-015 remains OPEN; Auto Mode remains NOT ACCEPTED.
