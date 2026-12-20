@@ -198,6 +198,9 @@ class OfficialSoftEtherTestVpnService : VpnService() {
                     cfg.also {
                         if (tlsMode == TLS_MODE_CUSTOM_CA) {
                             val caFile = File(filesDir, CUSTOM_CA_FILE)
+                            require(caFile.isFile && caFile.length() in 1..MAX_CA_CERT_BYTES.toLong()) {
+                                "Custom CA certificate file must be between 1 byte and $MAX_CA_CERT_BYTES bytes"
+                            }
                             val caDer = caFile.readBytes()
                             require(caDer.isNotEmpty() && caDer.size <= MAX_CA_CERT_BYTES) {
                                 "Custom CA certificate must be between 1 byte and $MAX_CA_CERT_BYTES bytes"
