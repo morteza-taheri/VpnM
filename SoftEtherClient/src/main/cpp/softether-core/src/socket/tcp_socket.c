@@ -331,7 +331,11 @@ int socket_connect_timeout_cancel(softether_socket_t* sock, const char* host, in
                 connected = 1;
                 break;
             }
-            if (errno == ECANCELED) goto connect_done;
+            if (cancel_flag != NULL &&
+                __atomic_load_n(cancel_flag, __ATOMIC_ACQUIRE)) {
+                errno = ECANCELED;
+                goto connect_done;
+            }
         }
     }
 
