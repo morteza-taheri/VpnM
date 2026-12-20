@@ -1219,7 +1219,11 @@ int rudp_transport_connect(rudp_transport_t* t, const rudp_transport_config_t* c
         }
     }
     if (rt_set_nonblocking(udp_fd) != 0) {
-        if (cfg->udp_fd < 0) close(udp_fd);
+        // cfg->udp_fd is transferred to this transport when selected above.
+        // Close it on setup failure too; otherwise the NAT-T rendezvous socket
+        // leaks because t->udp_fd has not been assigned yet and destroy() cannot
+        // see it. Locally-created sockets follow the same single-owner cleanup.
+        close(udp_fd);
         t->error_code = RUDP_T_ERR_UNKNOWN;
         return -1;
     }
