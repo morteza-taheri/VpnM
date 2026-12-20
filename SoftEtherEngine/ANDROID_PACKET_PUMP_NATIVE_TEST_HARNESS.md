@@ -8,7 +8,11 @@ The target is the production logic in `src/Cedar/VLanAndroid.c`, primarily `VLan
 
 **Implementation status (2026-12-20):** the first shared helper and host C harness are now present. `VLanAndroidPacketPump.h` contains the production state machine; `apply_android_packet_pump.py` copies that exact header into the pinned upstream `src/Cedar` tree and replaces the production IPC-to-TUN loop with calls to it. The host test includes the same header directly. This removes the risk of testing a separately reimplemented algorithm. The production-shared host harness, upstream patch application, and all three Android native build/package matrix jobs passed in workflow run `50671124179`. Real-device TUN semantics and physical disconnect/FD-close tests remain acceptance gates.
 
-\n\n**CI evidence:** workflow run `50671124179` on commit `14a52b130578888c089b822032c92df664b27520` completed the production-shared host packet-pump test step successfully in all three matrix jobs. The upstream patch-application step also passed in the API 24, API 29 and API 29 diagnostics jobs. All three Android build jobs subsequently completed successfully, including Cedar/Mayaqua/JNI compilation and AAR/consumer APK packaging. This still does not exercise a live Android VpnService TUN descriptor.\n\n## 1. Source-derived state machine
+
+
+**CI evidence:** workflow run `50671124179` on commit `14a52b130578888c089b822032c92df664b27520` completed the production-shared host packet-pump test step successfully in all three matrix jobs. The upstream patch-application step also passed in the API 24, API 29 and API 29 diagnostics jobs. All three Android build jobs subsequently completed successfully, including Cedar/Mayaqua/JNI compilation and AAR/consumer APK packaging. This still does not exercise a live Android VpnService TUN descriptor.
+
+## 1. Source-derived state machine
 
 The pump currently maintains:
 
