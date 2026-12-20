@@ -161,11 +161,26 @@ static void test_invalid_tokens_and_capacity(void) {
     }
 }
 
+
+static void test_ten_thousand_lifecycle_cycles(void) {
+    for (int i = 0; i < 10000; ++i) {
+        void *connection = calloc(1, sizeof(struct fake_connection));
+        assert(connection != NULL);
+        se_handle_token_t token = 0;
+        assert(se_handle_register(connection, &token) == SE_HANDLE_OK);
+        se_handle_lease_t lease;
+        assert(se_handle_acquire(token, SE_HANDLE_ACCESS_NORMAL, &lease) == SE_HANDLE_OK);
+        assert(se_handle_release(&lease) == SE_HANDLE_OK);
+        assert(se_handle_close(token, NULL, destroy_free_only, NULL) == SE_HANDLE_OK);
+    }
+}
+
 int main(void) {
     test_stale_generation_and_reuse();
     test_close_drains_active_call();
     test_duplicate_close_has_one_owner();
     test_invalid_tokens_and_capacity();
-    puts("native_handle_registry: PASS (4 tests)");
+    test_ten_thousand_lifecycle_cycles();
+    puts("native_handle_registry: PASS (5 tests; 10000 lifecycle cycles)");
     return 0;
 }
