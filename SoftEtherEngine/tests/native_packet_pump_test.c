@@ -37,8 +37,8 @@ static int test_eintr(void){Fake f={0};VpnmPacketPumpState s={0};Block a=mk(5,3)
 static int test_fatal_then_detach(void){Fake f={0};VpnmPacketPumpState s={0};Block a=mk(6,3);f.q4[0]=&a;f.n4=1;f.results[0]=-1;f.errors[0]=EIO;
  CHECK(VpnmPacketPumpDrain(&s,&ops,&f,5,1)==VPNM_PACKET_PUMP_FATAL);CHECK(s.pending==&a&&a.frees==0);
  CHECK(VpnmPacketPumpDrain(&s,&ops,&f,-1,1)==VPNM_PACKET_PUMP_DETACHED);CHECK(a.frees==1&&s.pending==NULL&&s.offset==0);return 0;}
-static int test_exit_cleanup_contract(void){Fake f={0};VpnmPacketPumpState s={0};Block a=mk(7,3);f.q4[0]=&a;f.n4=1;f.results[0]=-1;f.errors[0]=EIO;
- CHECK(VpnmPacketPumpDrain(&s,&ops,&f,5,1)==VPNM_PACKET_PUMP_FATAL);rel(&f,s.pending);s.pending=NULL;s.offset=0;CHECK(a.frees==1);return 0;}
+static int test_exit_cleanup_contract(void){Fake f={0};VpnmPacketPumpState s={0};Block a=mk(7,3);s.pending=&a;s.offset=1;
+ CHECK(VpnmPacketPumpDrain(&s,&ops,&f,-1,1)==VPNM_PACKET_PUMP_DETACHED);CHECK(a.frees==1&&s.pending==NULL&&s.offset==0);return 0;}
 int main(void){
  CHECK(test_full_ipv4()==0);CHECK(test_ipv6_and_preference()==0);CHECK(test_zero()==0);
  CHECK(test_short_eagain_resume()==0);CHECK(test_eintr()==0);CHECK(test_fatal_then_detach()==0);CHECK(test_exit_cleanup_contract()==0);
