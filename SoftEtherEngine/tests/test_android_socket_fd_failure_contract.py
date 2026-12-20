@@ -6,14 +6,12 @@ closure at runtime. They guard the exact patch templates and the ordering that
 prevents a rejected descriptor from reaching bind/connect.
 """
 from pathlib import Path
-import re
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 PATCHER = (
     ROOT / "SoftEtherEngine/patches/apply_android_socket_protector.py"
 ).read_text(encoding="utf-8")
-
 
 class AndroidSocketFdFailureContractTest(unittest.TestCase):
     def _function(self, name: str, next_name: str) -> str:
