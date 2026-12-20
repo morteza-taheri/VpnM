@@ -75,7 +75,7 @@ class NativePrepareOrderContractTest(unittest.TestCase):
         self.assertIn("addCaAnchor(der, requireCurrentValidity = false)", seed)
         self.assertIn("nativeAddCaCert(canonicalDer) == 1", source)
         self.assertIn("check(accepted == anchors.size)", seed)
-        self.assertIn("does not assume that user-installed CAs are included", source)
+        self.assertIn("assume that user-installed CAs are included by the platform policy", source)
         policy = (ROOT / "TLS_SECURITY_POLICY.md").read_text(encoding="utf-8")
         self.assertIn("user-added CAs are not implicitly trusted", policy)
         self.assertIn("targets Android API 36", policy)
@@ -201,7 +201,7 @@ class TlsVerificationContractTest(unittest.TestCase):
         self.assertIn('args.getString("tls_trust_source")', source)
         self.assertIn('trustSource == "custom-ca" || trustSource == "platform"', source)
         self.assertIn('caBase64.isBlank()', source)
-        self.assertIn("SeNative.nativeAddCaCert(caDer)", source)
+        self.assertIn("SeNative.addValidatedCaAnchor(caDer)", source)
         self.assertIn('== "true"', source)
         for path in (ANDROID / "kotlin").rglob("*.kt"):
             text = path.read_text(encoding="utf-8")
