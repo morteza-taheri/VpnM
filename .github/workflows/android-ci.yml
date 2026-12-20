@@ -291,14 +291,13 @@ jobs:
         run: |
           cd SoftEtherClient/src/main/cpp && ./build-openssl-android.sh --headers-only
 
+      - name: Split-routing and SoftEther unit tests
+        # Run sibling-module tests before the broad app suite, so an unrelated
+        # app-level failure cannot skip the native socket-binding regression.
+        run: ./gradlew :routingCore:test :SoftEtherClient:testDebugUnitTest
+
       - name: Unit tests
         run: ./gradlew :app:testProDebugUnitTest
-
-      - name: Split-routing and SoftEther unit tests
-        # The app test task does not execute tests belonging to sibling Gradle
-        # modules. Run the pure routing-core suite and SoftEther's JVM tests
-        # explicitly so CIDR planner regressions cannot remain invisible.
-        run: ./gradlew :routingCore:test :SoftEtherClient:testDebugUnitTest
 
       - name: Compile SoftEther Android instrumentation tests
         # Build the Android test APK so test-only JNI code and Kotlin test
