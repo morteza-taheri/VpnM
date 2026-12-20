@@ -152,3 +152,64 @@ The last row is a non-obvious special case. In the pinned upstream, `RUDPInitSoc
 Do not assume this is harmless. Verify on Android that binding a loopback connection to the selected physical Network succeeds and preserves local loopback semantics. If it causes failure or needless coupling to the physical Network, make the hook destination-aware and explicitly bypass loopback destinations while keeping all non-loopback outbound TCP fail-closed. Add a regression test proving that the bypass is limited to loopback and cannot be used to bypass protection for a non-loopback destination.
 
 This scan is scoped to `Network.c`; it is not yet a whole-repository proof. Other upstream files may create sockets directly or use platform wrappers. The complete audit must search the pinned source tree for direct `socket()`, `ConnectSocket()`, `connect()`, UDP constructors, and any OS-specific socket factory, then classify each callsite and its reachability from the Android client.
+
+
+## 8. Expanded pinned-tree socket inventory (82 Cedar/Mayaqua C files)
+
+A second pass fetched and scanned all 82 `.c` files under the pinned upstream `src/Cedar/` and `src/Mayaqua/` trees. The Android JNI bridge was inspected separately. The scan looked for direct `socket()`, `connect()`, `WSASocket()`, `NewUDP*`, `ConnectEx*`, `BindConnectTimeoutIPv*`, and `Connect()` callsites.
+
+### 8.1 Direct OS socket creation
+
+Within the 82 C files, direct socket creation is centralized in `src/Mayaqua/Network.c` for the ordinary client TCP/UDP paths. Additional direct socket creation found in:
+- `src/Cedar/BridgeUnix.c`: packet/raw sockets, bridge interface sockets, and local-domain sockets; Unix Ethernet bridge/server functionality, not the Android VPN client path.
+- `src/Cedar/VLanUnix.c`: Unix VLan helper sockets; platform-specific and not the Android VLan implementation.
+- `src/Mayaqua/Network.c`: IPv4/IPv6 UDP constructors, outbound TCP constructors, IPv4/IPv6 TCP listeners, and the IPv6 capability probe.
+
+No additional direct `socket()` or `connect()` syscall sites were found in the other scanned Cedar/Mayaqua C files. This is a pinned-source inventory, not a claim about C++ or future upstream revisions.
+
+### 8.2 Outbound TCP funnel
+
+The Android-relevant outbound TCP paths converge on the two serial connection workers in `Network.c`:
+- IPv4: `BindConnectThreadForIPv4` -> `BindConnectTimeoutIPv4` -> `socket(AF_INET, SOCK_STREAM, ...)` -> `connect_timeout()`.
+- IPv6: `BindConnectThreadForIPv6` -> `socket(AF_INET6, SOCK_STREAM, ...)` -> `connect_timeout()`.
+- Public helpers `Connect`, `ConnectEx*`, and the Cedar protocol connection helpers eventually route through `BindConnectEx5` and these workers for ordinary TCP.
+
+The Android patch inserts the callback immediately after socket creation and before optional local bind/connect. This correctly covers the common direct TCP route, including the IPv4 helper `ConnectTimeoutIPv4` used by the JNI loopback probe.
+
+Important local-only destinations also use this generic TCP funnel:
+- `NewTcpPair` -> `Connect("127.0.0.1", ...)`, used by RUDP's internal local TCP pair.
+- `Client.c` notification IPC uses `ConnectEx("localhost", CLIENT_NOTIFY_PORT, ...)`.
+- `Command.c` includes local `Connect("localhost", port)` calls.
+
+These are not Internet-bound underlay sockets. The current patch intentionally does not distinguish them from remote TCP: the callback protects and binds them too. This remains a compatibility risk to test on Android. Do not introduce a broad localhost bypass; if a bypass proves necessary, compare parsed destination addresses and permit only IPv4 127/8 and IPv6 ::1, with a regression test that non-loopback sockets remain fail-closed.
+
+### 8.3 UDP funnel and a local-address selection hazard
+
+Ordinary UDP constructors converge on `NewUDP4` / `NewUDP6`. The current Android hook covers `port == 0` ephemeral datagram sockets. Confirmed client call paths include:
+- `NewUDP(0)` in `Proto_IKE.c` and `Proto_IkePacket.c`;
+- `NewUDP(0)` in `Connection.c`;
+- `NewRUDPClientNatT` -> `NewUDP4ForSpecificIp(..., 0)`;
+- `NewRUDPClientDirect` in the ordinary client path passes `local_port == 0`, then `NewRUDP` -> `NewUDP4ForSpecificIp(..., 0)`.
+
+The random fixed-port constructor `NewUDPEx2RandMachineAndExePath` is used by the `server_mode == true` RUDP setup; it is a server/listener path, not the ordinary Android client path. The direct-client RUDP callsites inspected pass local port zero. Raw special-port sockets (ICMP/TCP/UDP raw protocols) are intentionally not covered by the ephemeral datagram hook and are not assumed to be available to an unprivileged Android app.
+
+**New issue discovered:** `NewUDP4ForSpecificIp(target_ip, 0)` first calls `GetBestLocalIpForTarget()`, then creates a UDP socket bound to that OS-selected local IP. The Android patch invokes `VpnMProtectOutboundSocket()` after the underlying fd is created but before `NewUDP4` performs its `bind()`. The callback therefore binds the fd to the selected Android `Network`, after which Mayaqua may try to bind it to a local IP chosen from the system routing table.
+
+On devices with simultaneous Wi-Fi and cellular connectivity, the system's best-route local IP may not belong to the Network selected by VpnM. This can make the subsequent explicit `bind()` fail, or couple the socket to the wrong interface despite successful `Network.bindSocket()`.
+
+Before production acceptance, test this exact path with Wi-Fi and cellular both available while selecting each underlay in turn. A likely Android-specific correction is to avoid Mayaqua's preselected local-address bind for ephemeral client UDP sockets (e.g. use wildcard local IP on Android and let `Network.bindSocket()` select the underlay), while preserving non-Android behavior. Do not apply that change until the dual-network test confirms the failure mode and the intended Android routing contract.
+
+### 8.4 UDP listeners and raw sockets
+
+The `port != 0` UDP constructors include server/listener sockets (for example `Server.c` DNS/ICMP-related setup) and random-port RUDP server sockets. These are deliberately excluded by the current patch. Raw sockets created through `MAKE_SPECIAL_PORT(...)` are also excluded. The Android client module must not accidentally enable server-only code paths that expect privileged raw sockets.
+
+### 8.5 Remaining coverage limits
+
+The inventory is strong evidence that the main client TCP and UDP constructors are centralized, but these checks are still required:
+- Android build-time callgraph / linker-symbol review to establish which Cedar modules and optional server code are actually linked into the consumer APK.
+- Runtime instrumentation that observes callback counts for TCP4, TCP6, UDP4, UDP6, direct RUDP, NAT-T RUDP, and the two local loopback classes.
+- Wi-Fi/cellular selection tests for `NewUDP4ForSpecificIp` with both networks simultaneously available.
+- Verify that all callback failures close the descriptor exactly once and no `connect`, `sendto`, or data write occurs after failure.
+- Re-run the scan against the exact upstream pin whenever the pin changes.
+
+Updated decision: ordinary outbound TCP and ephemeral UDP have a credible centralized hook path in the pinned source. Production acceptance is still blocked by loopback compatibility, Android UDP local-address selection, Android-linked callgraph proof, and runtime multi-network tests.
