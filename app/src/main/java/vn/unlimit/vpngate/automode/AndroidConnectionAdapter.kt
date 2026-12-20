@@ -1340,13 +1340,20 @@ class AndroidConnectionAdapter(
         SoftEtherVpnService.notificationTargetActivity =
             vn.unlimit.vpngate.activities.MainActivity::class.java
         val ownerToken = java.util.UUID.randomUUID().toString()
-        softEtherSessionOwnerToken = ownerToken
         val intent = Intent(context, SoftEtherVpnService::class.java).apply {
             action = SoftEtherVpnService.ACTION_CONNECT
             putExtra(SoftEtherVpnService.EXTRA_CONFIG, config)
             putExtra(SoftEtherVpnService.EXTRA_SESSION_OWNER_TOKEN, ownerToken)
         }
-        startForegroundCompatible(intent, SoftEtherVpnService::class.java)
+        // The token is provisional until Android accepts the start dispatch. Never
+        // leave a failed dispatch published as the adapter's current service owner.
+        try {
+            startForegroundCompatible(intent, SoftEtherVpnService::class.java)
+            softEtherSessionOwnerToken = ownerToken
+        } catch (failure: Throwable) {
+            if (softEtherSessionOwnerToken == ownerToken) softEtherSessionOwnerToken = null
+            throw failure
+        }
         GlobalVpnTracker.reportConnecting("SoftEther", conn.hostName, conn.ip)
 
         dataUtil.setBooleanSetting(DataUtil.LAST_CONNECT_USE_UDP, !useTcp)
@@ -1483,11 +1490,18 @@ class AndroidConnectionAdapter(
             vn.unlimit.vpngate.activities.MainActivity::class.java
         NotificationPolicy.applyNotificationPreferences(dataUtil, context)
         val ownerToken = java.util.UUID.randomUUID().toString()
-        sstpSessionOwnerToken = ownerToken
         val intent = Intent(context, SstpVpnService::class.java).setAction(ACTION_VPN_CONNECT).apply {
             putExtra(SstpVpnService.EXTRA_SESSION_OWNER_TOKEN, ownerToken)
         }
-        startForegroundCompatible(intent, SstpVpnService::class.java)
+        // As with SoftEther, publish only after the start command has been
+        // accepted by Android; a thrown dispatch must not leave a phantom owner.
+        try {
+            startForegroundCompatible(intent, SstpVpnService::class.java)
+            sstpSessionOwnerToken = ownerToken
+        } catch (failure: Throwable) {
+            if (sstpSessionOwnerToken == ownerToken) sstpSessionOwnerToken = null
+            throw failure
+        }
         GlobalVpnTracker.reportConnecting("SSTP", conn.hostName, conn.ip)
         dataUtil.setStringSetting(DataUtil.LAST_CONNECT_METHOD, "sstp")
         dataUtil.lastVPNConnection = conn
