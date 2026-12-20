@@ -708,3 +708,38 @@ No native mutual-exclusion guarantee across separate connection objects was foun
 AM-015 remains **OPEN / NOT ACCEPTED**. Before claiming closure, the next change must reconcile the registry and service recovery policy with the coordinator's actual-flow-exit ownership rule. In particular, a timeout or age threshold must not make a new native attempt admissible while the old JNI flow may still be executing. Any change must update the deterministic registry/service tests and be validated by CI. Do not claim physical-device race safety without a device test.
 
 No code change was made during this follow-up review. The separate OpenVPN 3 reflection-loaded implementation remains unavailable for source verification. No change was made to `main` or to the separate OpenVPN audit branch.
+
+
+## 2026-12-20 — AM-015: remove timeout-based native-slot release
+
+### Code changes
+
+The prior source review established that the Kotlin registry's 30 s CONNECTING and 90 s TEARDOWN soft bounds could admit a replacement while the earlier JNI operation might still be executing. The service also abandoned the Kotlin-side controller/job after the CONNECTING bound without a native completion signal.
+
+Those unsafe recovery paths have now been removed on `audit/auto-mode-strict-audit`:
+
+- `NativeLifetimeRegistry.tryAcquire()` now refuses every acquisition while an attempt is active. No elapsed-time condition releases a lease.
+- The force-release API, both force-release branches, their constants, and the `ReleaseOutcome` bookkeeping were removed. The monotonic timestamp remains only for TEARDOWN-age diagnostics.
+- `SoftEtherVpnService` no longer abandons a CONNECTING controller/job based on age and no longer invokes a TEARDOWN force-release helper.
+- A service-level refusal while CONNECTING or TEARDOWN now emits the existing `NATIVE_BUSY` signal, so Auto Mode can distinguish local native ownership from a server that was actually dialled.
+- The old soft-bound tests were replaced by deterministic tests proving that even 24 hours in TEARDOWN and seven days in CONNECTING do not reopen admission; only confirmed teardown does.
+
+Commits:
+- Registry: `0322a28576ffe038bfee16b142eb04ed653fb58d`
+- Registry tests: `17c1750113f518f8f714a25ef343f850f4c62331`
+- Service admission/recovery: `871c2c44c3d12795e878de30dcd2dd8b0209e936`
+- Service comment cleanup: `79ef47ade08b3222e168aea904a9bc31b4425d67` and `9677139bbddf26aca9c7103ffb9a98c1b6097939`
+
+### CI
+
+- Run #3100 (`50580668207`) for the service code commit was **cancelled**; it is not validation evidence.
+- Run #3102 (`50580765616`) for current HEAD `9677139bbddf26aca9c7103ffb9a98c1b6097939` is **pending** at the time of this report update.
+- No passing CI result is claimed for these changes yet.
+
+### Remaining source-level issue and acceptance boundary
+
+A follow-up review of `NativeAttemptCoordinator.Flow.publishHandle()` found a race that needs its own deterministic regression test: if teardown begins while `nativeCreate()` is still running and the flow has not published a handle, `requestTeardown()` sees handle 0 and cannot interrupt it. When `nativeCreate()` later returns, `publishHandle()` currently only stores the handle; it does not observe the already-published teardown request or trigger the socket-interrupt path. The controller can therefore continue toward the connect call after teardown was requested. This is now a specific follow-up target; it has not been fixed or tested in this pass.
+
+The new fail-closed registry prevents a second native attempt from overlapping the unresolved first attempt, but it can intentionally leave SoftEther unavailable until that first flow exits. A reliable late-handle interruption path is needed to improve recovery without weakening ownership.
+
+AM-015 remains **OPEN / NOT ACCEPTED**. OpenVPN 3's reflection-loaded implementation is still unavailable for source verification, and no physical-device race campaign has been performed. No changes were made to `main` or the separate OpenVPN audit branch.
