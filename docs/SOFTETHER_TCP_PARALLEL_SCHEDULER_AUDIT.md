@@ -34,11 +34,13 @@ The scheduler then chooses:
 - For R-UDP, the selected socket instead has the greatest `LastRecvTime`.
 - `ts_hp`: the last eligible send socket encountered, used for the QoS high-priority queue.
 
-For non-QoS sessions, `ts_hp` is set equal to `ts`. The two session queues are then assigned as follows:
+For non-QoS sessions, `ts_hp` is set equal to `ts`. With QoS and at least two eligible sockets, the final socket in the snapshot is reserved as `ts_hp`, and the ordinary-traffic candidate is selected from the other eligible sockets. With only one eligible socket, both queues use it.
+
+The two session queues are assigned as follows:
 - `SendBlocks2` (QoS high priority) is assigned to `ts_hp`.
 - `SendBlocks` (ordinary traffic) is assigned to `ts`.
 
-The selected queue is drained into the selected socket's `SendFifo` as a batch. After scheduling, the function iterates over all sockets and attempts to drain each socket's existing `SendFifo`.
+For the ordinary TCP path, the selected queue is drained into the selected socket's `SendFifo` as a batch. After scheduling, the function iterates over all sockets and attempts to drain each socket's existing `SendFifo`.
 
 This is **not equal round-robin striping** and does not split each packet over every socket. It is a delay-counter-based choice for the next queue batch, while already-buffered FIFOs on other sockets continue to drain. With QoS and multiple eligible sockets, ordinary and high-priority traffic can be directed to different sockets.
 
@@ -64,15 +66,22 @@ Observed drop sites:
 
 These are materially different failure modes and should not be collapsed into a single generic “packet loss” counter.
 
-### 5. UDP acceleration and R-UDP are separate paths
+### 5. UDP acceleration and R-UDP are separate paths—with a shared quota gate
 
-When UDP acceleration is ready, queued blocks are passed to `UdpAccelSendBlock()` rather than the TCP socket FIFO. R-UDP bulk may use a dedicated `BulkSendTube`. Neither path should be described as ordinary TCP multi-socket striping. Diagnostics must tag the actual data path.
+When UDP acceleration is ready, queued blocks are passed to `UdpAccelSendBlock()` rather than the TCP socket FIFO. R-UDP bulk may use a dedicated `BulkSendTube`. Neither path should be described as ordinary TCP multi-socket striping.
+
+**Additional source-level finding:** in the current `ConnectionSend()` implementation, the per-socket `SendFifo->size` quota check occurs *before* the code branches into UDP acceleration, R-UDP bulk, or ordinary TCP FIFO handling. Therefore, even when UDP acceleration is ready and the data would be sent through `UdpAccelSendBlock()`, a full TCP `SendFifo` on the selected `tss` can cause the session queue to be drained and dropped before the UDP branch is reached.
+
+This creates a cross-transport coupling: TCP socket FIFO occupancy can gate (and potentially discard) data destined for the UDP accelerator. It may be intentional as a global backlog guard, but the source does not establish that intent. It must not be “fixed” by moving the check without examining memory bounds, queue ownership, and all transport modes.
+
+The same ordering means the quota is also evaluated before the R-UDP bulk branch. Diagnostics must record the active egress mode at the moment the quota branch drops a queue.
 
 ## Implications
 
 - Raising `MaxConnection` does not guarantee a proportional increase in throughput. Server policy can clamp the negotiated value; the client may still be establishing additional sockets; and the scheduler does not perform equal striping.
 - `LateCount` is a coarse local send-backpressure signal, not RTT, congestion-window, loss rate, or end-to-end latency.
 - A socket selected for a queue batch can have a large FIFO already; the quota check then discards the entire selected queue for that scheduling pass. The current algorithm does not first select a different socket based on available FIFO headroom.
+- Because the quota check precedes the UDP acceleration and R-UDP bulk branches, TCP FIFO occupancy may gate non-TCP egress. This is a high-priority instrumentation target, not yet a justified behavior change.
 - Under saturation, increasing queue limits could increase memory and latency without fixing the bottleneck. Do not tune limits before measuring queue occupancy, age, drop reason, and per-socket send progress.
 - TCP stream reliability does not prevent these application-level queue drops: once SoftEther discards a block before writing it to a socket, TCP cannot retransmit that block.
 
@@ -84,7 +93,7 @@ Before changing scheduling or backpressure, add bounded, low-overhead counters a
 |---|---|---|
 | Send-ingress drop packets/bytes | Session packet ingestion, buffer cap / block-all branch | reason, priority queue, transport |
 | Send-queue-full drop packets/bytes | queue item limit branch | `SendBlocks` vs `SendBlocks2`, transport |
-| SendFifo quota batch drops | `ConnectionSend()` quota branch | selected socket ID/direction, queued blocks/bytes, quota |
+| SendFifo quota batch drops | `ConnectionSend()` quota branch | selected socket ID/direction, queued blocks/bytes, quota, actual egress mode (TCP / UDP acceleration / R-UDP bulk) |
 | Receive-queue drop packets/bytes | `InsertReceivedBlockToQueue()` | TCP/UDP path, queue occupancy at drop |
 | Per-socket backpressure | `SOCK_LATER` / FIFO drain | socket ID, direction, LateCount, FIFO bytes |
 | Connection state | admission, connect success/failure, removal | requested max, negotiated max, in-progress, established, direction |
