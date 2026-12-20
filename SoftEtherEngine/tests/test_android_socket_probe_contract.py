@@ -39,6 +39,11 @@ assert '127.0.0.1:1' in test
 
 jni = jni_path.read_text(encoding="utf-8")
 assert "Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpLoopbackProbe" in jni
+assert "Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpPairProbe" in jni
+tcp_pair_probe = jni[jni.index("Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpPairProbe"):]
+assert "NewTcpPair(&left, &right)" in tcp_pair_probe
+assert "Disconnect(left);" in tcp_pair_probe and "Disconnect(right);" in tcp_pair_probe
+assert "ReleaseSock(left);" in tcp_pair_probe and "ReleaseSock(right);" in tcp_pair_probe
 assert "Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcp6LoopbackProbe" in jni
 tcp6_probe = jni[jni.index("Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcp6LoopbackProbe"):]
 assert "socket(AF_INET6, SOCK_STREAM, IPPROTO_TCP)" in tcp6_probe
@@ -51,6 +56,8 @@ assert "return JNI_TRUE;" in udp_probe
 kotlin_protector = (ROOT / "SoftEtherEngine/android/kotlin/OfficialSoftEtherSocketProtector.kt").read_text(encoding="utf-8")
 assert "nativeRunTcp6LoopbackProbe()" in kotlin_protector
 assert "nativeRunUdpLoopbackProbe(ipv6: Boolean)" in kotlin_protector
+assert "runNativeTcpPairProbe()" in test
+assert "LIFECYCLE_CASE_6_TCP_PAIR_PASS" in test
 assert "runNativeTcp6LoopbackProbe()" in test
 assert "runNativeUdpLoopbackProbe(false)" in test and "runNativeUdpLoopbackProbe(true)" in test
 patcher = socket_patcher_path.read_text(encoding="utf-8")
