@@ -994,3 +994,12 @@ Current source review confirms every post-construction assignment to `conn->sock
 Latest code changes include commits `4669aeb3` (coordinate descriptor close and transport claim), `002595d1` (guard TCP publication/rollback), `c1323ed5` (name the lock for its full scope), `1ce012ab` (header update), `af99a212` (test setup), and `1bb2714d` (make EBADF fail A3/A6). These are source changes only; no native stress execution is claimed.
 
 CI correction: CI #3141 completed **successfully** for its older head `0a4658bb9c207001f4d406b116b174635f31d1e9`; it predates all lifetime-lock changes. Runs #3143–#3146 were cancelled as successive commits arrived. A fresh run for the final code and report head is required. AM-015 remains **OPEN / NOT ACCEPTED**.
+
+
+### Final descriptor-ownership correction (2026-12-20)
+
+Reviewing the revised disconnect sequence exposed one more ownership detail: for NAT-T, `conn->socket_fd` is the transport's app-facing FD, and `rudp_transport_destroy()` also closes that FD. Disconnect must wake SSL I/O early without closing the same descriptor twice. It now shuts down the app-facing FD while holding the primary transport WRITE lock, clears the connection's shared FD/pointer, and leaves the actual close to the transport destructor after SSL teardown. For ordinary TCP, disconnect still closes the saved FD directly. This avoids both double-close and the possibility that a second close acts on a descriptor number reused by another thread.
+
+Commit: `63654f43fc899b4ad94f895be4c09c2eaa3d19e3`; header lock-scope clarification: `08cab0705bfc992a2483c5b4e862cbffe9d8a772`.
+
+All source-level changes are now committed, but compilation/CI and execution of A3/A6 remain pending. The newest CI must match the final report head; prior successful CI #3141 predates this entire lock/descriptor change set. AM-015 remains **OPEN / NOT ACCEPTED**.
