@@ -1006,3 +1006,18 @@ All source-level changes are now committed, but compilation/CI and execution of 
 
 
 Final source-comment synchronization: commit `6702b2154ad4a6898e50cccf1c35ef10ec01beeb` clarifies that TCP closes immediately while NAT-T shuts down under the lifetime lock and leaves final FD close to the transport destructor. The matching CI run is #3160 (run ID `50591709025`); it was pending when this report update was prepared. A new CI run will be required for this report-only commit. No test execution or acceptance is implied.
+
+### RUDP app-facing descriptor ownership contract (2026-12-20)
+
+A final API-contract cross-check found that `rudp_transport.h` still documented the older ownership rule: callers were told to close the app-facing descriptor before destroying the transport. That no longer matches the corrected implementation and disconnect sequence:
+
+- The transport owns both socket-pair descriptors after successful connect.
+- Connection teardown may call `shutdown()` to interrupt TLS I/O, but must not call `close()` on the app-facing descriptor.
+- `rudp_transport_destroy()` joins the worker and performs the one final close of both socket-pair ends.
+- A failed `rudp_transport_connect()` closes partially created descriptors before returning.
+
+Remediation: updated the public header comments to state the single-owner contract and explicitly prohibit caller-side `close()` of the app-facing FD. This is documentation-only; runtime behavior is unchanged.
+
+Commit: `7732ac13cc6e2b9aae75addcc8199d5891831263`.
+
+Validation: CI #3161 attempt 1 failed before unit-test execution because Gradle could not resolve `org.gradle.toolchains.foojay-resolver-convention:1.0.0` from the configured plugin repositories. The failed Job was re-run (attempt 2) on the same source head; it was queued when this note was prepared. The new header/report commits require CI validation on their final head. No A3/A6 native test execution or Android device validation is claimed. AM-015 remains **OPEN / NOT ACCEPTED**.
