@@ -1289,8 +1289,12 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
         //
         // The decision now belongs to the policy and is driven by whether
         // resources are actually still present, not by a possibly stale latch.
+        // A service-level controller/TUN snapshot can look empty while the
+        // previous controller is still finishing native cleanup on its IO job.
+        // The process lease is the authoritative admission/lifetime signal.
         val teardownComplete =
-            controller == null && !tunOwnership.isHeld() && connectionJob == null
+            controller == null && !tunOwnership.isHeld() && connectionJob == null &&
+                    NativeLifetimeRegistry.process.isAdmissible()
         if (!sessionPolicy.beginTeardown(resourcesLive = !teardownComplete)) {
             if (teardownComplete && NativeLifetimeRegistry.process.isAdmissible()) {
                 clearSessionOwnerIfCurrent(tearingDownOwner)
@@ -1332,7 +1336,9 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
                 TeardownCompletion.of(
                     attemptId = teardownAttemptId,
                     sessionId = tearingDown,
-                    outcome = TeardownCompletion.Outcome.NOOP_REENTRANT,
+                    outcome = TeardownCompletion.reentrantOutcome(
+                        nativeSlotAdmissible = NativeLifetimeRegistry.process.isAdmissible(),
+                    ),
                 ),
             )
             return
