@@ -791,3 +791,16 @@ This is separate from the UDP socket hook:
 
 This matrix is deliberately scoped to the normal Android client integration. It is not a claim that every socket in the complete upstream repository or every optional SoftEther feature is protected.
 
+
+
+### 25.14 Direct socket call-site review beyond Mayaqua/Network.c
+
+A targeted pinned-revision review of the direct UDP socket creation hits found two additional Cedar files. They must be classified by purpose rather than mechanically passed through the VPN socket protector:
+
+- `src/Cedar/VLanUnix.c`: `UnixCreateTapDeviceEx` creates an `AF_INET/SOCK_DGRAM` descriptor only to issue local interface-control `ioctl` operations (for example setting a TAP MAC address and interface flags), then closes it. This is a local configuration/control descriptor, not a remote UDP transport socket. The Android VPN implementation uses its Android VpnService/TUN adapter path rather than this Unix TAP setup; do not route this descriptor through the outbound network protector.
+- `src/Cedar/BridgeUnix.c`: direct `PF_PACKET/SOCK_RAW` sockets and interface-enumeration sockets belong to Ethernet bridge / raw packet capture functionality. These are server/bridge facilities, not the normal Android VPN client data path. They are not covered by the client socket hook and must remain disabled/unreachable in the Android client configuration; if bridge mode is ever enabled in an Android build, it requires a separate privileged packet-capture design and explicit audit.
+
+The upstream code-search index may point to a newer default-branch commit; these conclusions above were checked against the project's exact pinned revision, not inferred from current default-branch excerpts.
+
+**Scope correction:** the socket matrix in §25.13 describes outbound network transports used by the Android VPN client. It intentionally excludes local ioctl-control descriptors and server-side Ethernet bridge/raw packet facilities. This distinction avoids both false positives (“every socket must be protected”) and false negatives (“an unhooked local ioctl descriptor leaks VPN traffic”).
+
