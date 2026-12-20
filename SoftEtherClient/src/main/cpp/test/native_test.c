@@ -4364,7 +4364,7 @@ native_test_result_t test_bounded_resolver_lifecycle(void) {
     pthread_join(threads[0], NULL);
     goto reset_backend;
   }
-  callers[0].cancel = 1;
+  __atomic_store_n(&callers[0].cancel, 1, __ATOMIC_RELEASE);
   pthread_join(threads[0], NULL);
   if (callers[0].result_code != SE_RESOLVE_CANCELLED ||
       callers[0].elapsed_ms >= 500 || callers[0].result != NULL) {
@@ -4399,7 +4399,7 @@ native_test_result_t test_bounded_resolver_lifecycle(void) {
         failure = "TCP call-site did not enter the injected blocking resolver";
         resolver_test_release_workers(&fixture);
       } else {
-        tcp_caller.cancel = 1;
+        __atomic_store_n(&tcp_caller.cancel, 1, __ATOMIC_RELEASE);
       }
       pthread_join(tcp_thread, NULL);
       if (tcp_caller.result_code == 0 ||
@@ -4433,7 +4433,7 @@ cleanup_fixture:
   pthread_mutex_destroy(&fixture.mutex);
 done:
   test_result_init(&result, failure == NULL, failure ? -1 : 0,
-                   failure ? failure : "bounded resolver lifecycle passed: success, failure, deadline, cancellation, late completion, concurrency and worker cap",
+                   failure ? failure : "bounded resolver lifecycle passed: success, failure, deadline, cancellation, late completion, worker cap and TCP DNS cancellation integration",
                    get_test_timestamp_ms() - start);
   return result;
 }
