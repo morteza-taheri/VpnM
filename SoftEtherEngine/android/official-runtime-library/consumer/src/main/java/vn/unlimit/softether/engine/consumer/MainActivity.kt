@@ -307,7 +307,7 @@ class MainActivity : Activity() {
             } finally {
                 bytes.fill(0)
             }
-            status.text = "Trusted CA installed for the next test session. TLS chain and hostname validation remain enabled."
+            status.text = "CA validated and saved. Choose Trust selected CA for the next session; TLS chain and hostname validation remain enabled."
             Log.i(TAG, "A user-selected CA certificate was validated and stored in app-private storage")
         } catch (failure: Throwable) {
             status.text = "CA certificate rejected: ${failure.message ?: failure.javaClass.simpleName}"
