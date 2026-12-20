@@ -42,6 +42,9 @@ assert "Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_native
 assert "Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpPairProbe" in jni
 tcp_pair_probe = jni[jni.index("Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpPairProbe"):]
 assert "NewTcpPair(&left, &right)" in tcp_pair_probe
+assert "SendAll(left, outbound, sizeof(outbound), false)" in tcp_pair_probe
+assert "RecvAll(right, inbound, sizeof(inbound), false)" in tcp_pair_probe
+assert "memcmp(outbound, inbound, sizeof(outbound)) == 0" in tcp_pair_probe
 assert "Disconnect(left);" in tcp_pair_probe and "Disconnect(right);" in tcp_pair_probe
 assert "ReleaseSock(left);" in tcp_pair_probe and "ReleaseSock(right);" in tcp_pair_probe
 assert "Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcp6LoopbackProbe" in jni
