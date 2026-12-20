@@ -1453,3 +1453,60 @@ Source references:
 - [Pinned upstream Protocol.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Protocol.c)
 - [Pinned upstream UdpAccel.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/UdpAccel.c)
 - [Android TLS security policy](https://github.com/morteza-taheri/VpnM/blob/feature/softether-native-engine/SoftEtherEngine/TLS_SECURITY_POLICY.md)
+
+
+### 25.25 TLS negotiation policy, identity verification, and key-log audit
+
+Pinned upstream: 5be682bda753b65a24b9ee87edf336a105a9a87a. Primary source: src/Mayaqua/Network.c and src/Mayaqua/Network.h.
+
+**A. The client does not set an explicit TLS min/max in the inspected path**
+
+- NewSSLCtx() creates an SSL_CTX with SSLv23_method(), then selects SSLv23_client_method() for client mode. In modern OpenSSL these compatibility names select a version-negotiating method; the name does not mean SSLv2/SSLv3 is enabled.
+- NewSSLCtx() explicitly disables SSLv3 when the corresponding OpenSSL option exists. The inspected client path does not call SSL_CTX_set_min_proto_version(), SSL_CTX_set_max_proto_version(), or set protocol-disable options for TLS 1.0/1.1/1.2. The per-version Tls_Disable flags in StartSSLEx3() are applied only in server mode.
+- Consequently, this pinned code path does not establish a fixed client TLS minimum or maximum. Effective protocol availability depends on the OpenSSL version/build defaults and security policy. Do not claim TLS 1.2 minimum or TLS 1.3 only without inspecting the exact Android OpenSSL build and observing a handshake.
+- TIMEOUT_SSL_CONNECT is 15 seconds when no explicit SSL timeout is supplied. This is a handshake timeout, not a steady-state throughput control.
+
+**B. Cipher configuration is conditional and has a TLS 1.3 distinction**
+
+- Network.h defines DEFAULT_CIPHER_LIST as ECDHE+AESGCM:ECDHE+CHACHA20:DHE+AESGCM:DHE+CHACHA20:ECDHE+AES256:DHE+AES256:RSA+AES.
+- StartSSLEx3() applies SSL_set_cipher_list() only when sock->WaitToUseCipher is non-null. If that requested list is rejected, it retries with DEFAULT_CIPHER_LIST. If WaitToUseCipher is null, this function does not explicitly apply that list.
+- SSL_set_cipher_list() configures the pre-TLS-1.3 cipher list; TLS 1.3 cipher suites use a separate OpenSSL API, SSL_set_ciphersuites(), which is not called in the inspected client handshake path. Do not describe DEFAULT_CIPHER_LIST as a complete TLS 1.3 cipher policy.
+- For OpenSSL 3.x, StartSSLEx3() first configures classical groups X25519:P-256:P-384:P-521, then attempts hybrid post-quantum groups X25519MLKEM768:SecP256r1MLKEM768:SecP384r1MLKEM1024: followed by classical fallbacks. If unavailable, it logs that classical groups remain in use. The Android official-runtime CMake currently forces OQS_ENABLE=OFF; native availability still depends on the packaged OpenSSL version (the CMake comment says OpenSSL >=3.5 may provide algorithms natively).
+- The Android official-runtime CMake uses find_package(OpenSSL CONFIG REQUIRED), but the inspected triplet alone does not pin an OpenSSL version. The actual resolved package version and runtime artifact must be recorded before making claims about TLS 1.3 or PQ support.
+
+**C. Client certificate trust and hostname verification are separate gates**
+
+- Session.c creates SSL_VERIFY_OPTION for an account only when CheckServerCert is true. It sets VerifyPeer=true and VerifyHostname=true, carries AddDefaultCA and user/server certificate material, and clones Cedar's trusted CA list.
+- StartSSLEx3() in client mode adds platform default trust paths only when AddDefaultCA is true (the non-Windows path uses SSL_CTX_set_default_verify_paths), adds configured CA certificates to the X509 store, enables partial-chain validation, and calls X509_VERIFY_PARAM_set1_host() when VerifyHostname and a non-empty SNI hostname are present.
+- The same SNI hostname is passed to SSL_set_tlsext_host_name(). The TCP destination can be independently resolved by the VpnM Android DNS override while this DNS hostname remains the TLS identity; this preserves the intended separation of destination IP from certificate identity.
+- After SSL_connect(), the code checks SSL_get_verify_result(). A saved certificate match that is currently date-valid can override a verification error; this is a certificate-equality exception and must be documented/tested distinctly from CA validation. Do not call it SPKI pinning.
+- Android system trust-store integration is not proven merely by SSL_CTX_set_default_verify_paths(); the actual OpenSSL build and Android CA path configuration must be tested. The isolated POC's explicit DER CA injection is a separate, controlled trust path.
+
+**D. Security-sensitive TLS key logging requires an explicit release audit**
+
+- NewSSLCtx() unconditionally registers keylog_cb_func using SSL_CTX_set_keylog_callback().
+- keylog_cb_func() passes the OpenSSL key-log line to Debug(). These lines can contain TLS traffic secrets sufficient for decryption when combined with a packet capture.
+- Whether those values reach user-accessible logs depends on the Debug implementation, build flags, and runtime logging configuration. Nevertheless, registration is unconditional in this source path and is a security-sensitive diagnostic surface.
+- Before any production integration, prove that release builds cannot emit TLS key material to logcat, files, crash reports, or exported diagnostics. Prefer compiling the callback out of release builds or making it an explicit developer-only build option; do not rely solely on obscurity or log filtering. Add a regression test that verifies no key-log callback output is possible in the production configuration.
+
+**E. Performance policy: separate handshake from data-plane tuning**
+
+- Cipher/group selection and certificate verification primarily affect handshake CPU, compatibility, and setup latency; they should not be casually changed to tune bulk throughput.
+- Measure handshake duration and negotiated TLS version/cipher/group (where exposed) separately from steady-state tunnel throughput, packet latency, CPU, and battery.
+- Keep secure certificate and hostname validation enabled during performance tests. Never trade away peer authentication to improve connection speed.
+- Record the actual negotiated protocol, cipher, group (where exposed), certificate verification result, and OpenSSL version in sanitized diagnostics. Never record secrets, private keys, passwords, or TLS key-log lines.
+
+**Required next checks**
+1. Identify and pin the exact OpenSSL package version used by each Android ABI/API build; inspect the final shared-library dependencies and compile-time version macros.
+2. Trace the Android client account CFG and ensure CheckServerCert=true remains the default in every real/TUN path.
+3. Add a native/source-contract test for TLS key-log callback exclusion from release builds.
+4. Add interoperability tests for TLS 1.2 and TLS 1.3 where the chosen OpenSSL build supports them; record actual negotiated values rather than inferring them from source.
+5. Test hostname mismatch, untrusted chain, custom CA, saved-certificate behavior, and destination-IP override independently.
+6. Measure handshake time and steady-state transfer separately over Wi-Fi and cellular.
+
+Source references:
+- [Pinned upstream Network.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Mayaqua/Network.c)
+- [Pinned upstream Network.h](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Mayaqua/Network.h)
+- [Pinned upstream Session.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Session.c)
+- [VpnM Android official-runtime CMake](https://github.com/morteza-taheri/VpnM/blob/feature/softether-native-engine/SoftEtherEngine/android/official-runtime/CMakeLists.txt)
+- [VpnM TLS security policy](https://github.com/morteza-taheri/VpnM/blob/feature/softether-native-engine/SoftEtherEngine/TLS_SECURITY_POLICY.md)
