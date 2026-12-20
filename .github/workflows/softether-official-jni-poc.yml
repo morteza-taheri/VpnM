@@ -52,6 +52,12 @@ jobs:
         working-directory: vpnm
         run: python3 SoftEtherEngine/tests/test_android_connect_cancellation_patch.py
 
+      - name: Run production-shared native packet-pump tests
+        working-directory: vpnm
+        run: |
+          cc -std=c11 -Wall -Wextra -Werror -fsanitize=address,undefined -fno-omit-frame-pointer -I SoftEtherEngine/android/official-runtime-library/consumer/src/main/cpp SoftEtherEngine/tests/native_packet_pump_test.c -o "$RUNNER_TEMP/native-packet-pump-test"
+          "$RUNNER_TEMP/native-packet-pump-test"
+
       - name: Test Android UTF-8 conversion boundaries
         working-directory: vpnm
         run: |
