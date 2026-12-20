@@ -11,6 +11,7 @@
 #include <poll.h>
 #include <pthread.h>
 #include <stdio.h>
+#include <stdatomic.h>
 #include <stdlib.h>
 #include <string.h>
 #include <sys/socket.h>
@@ -4020,5 +4021,197 @@ native_test_result_t test_reconnect_no_info_returns(void) {
 }
 
 
+// N-17 — socket-protector registration and teardown ordering. Hermetic: no
+// server is needed. These cases exercise the real connection mutex, setter,
+// callback pointer and destroy/join path used by production.
+typedef struct {
+  pthread_mutex_t lock;
+  pthread_cond_t cond;
+  int entered;
+  int release;
+} protector_gate_t;
+typedef struct {
+  softether_connection_t* conn;
+  int (*fn)(void*, int);
+  void* ctx;
+  atomic_int done;
+  int result;
+} protector_setter_args_t;
+typedef struct { softether_connection_t* conn; } protector_worker_args_t;
+typedef struct {
+  softether_connection_t* conn;
+  atomic_int started;
+  atomic_int done;
+} protector_destroy_args_t;
 
+static int protector_marker_a(void* ctx, int fd) { return (ctx && fd >= 0) ? 0 : -1; }
+static int protector_marker_b(void* ctx, int fd) { return (ctx && fd >= 0) ? 0 : -1; }
+static int protector_blocking_callback(void* opaque, int fd) {
+  protector_gate_t* gate = (protector_gate_t*)opaque;
+  if (gate == NULL || fd < 0) return -1;
+  pthread_mutex_lock(&gate->lock);
+  gate->entered = 1;
+  pthread_cond_broadcast(&gate->cond);
+  while (!gate->release) pthread_cond_wait(&gate->cond, &gate->lock);
+  pthread_mutex_unlock(&gate->lock);
+  return 0;
+}
+static void* protector_setter_thread(void* opaque) {
+  protector_setter_args_t* args = (protector_setter_args_t*)opaque;
+  args->result = softether_set_socket_protector(args->conn, args->fn, args->ctx);
+  atomic_store(&args->done, 1);
+  return NULL;
+}
+static void* protector_callback_thread(void* opaque) {
+  protector_worker_args_t* args = (protector_worker_args_t*)opaque;
+  (void)args->conn->protect_socket_fn(args->conn->protect_socket_ctx, 42);
+  return NULL;
+}
+static void* protector_destroy_thread(void* opaque) {
+  protector_destroy_args_t* args = (protector_destroy_args_t*)opaque;
+  atomic_store(&args->started, 1);
+  softether_destroy(args->conn);
+  atomic_store(&args->done, 1);
+  return NULL;
+}
+static void protector_sleep_ms(long ms) {
+  struct timespec ts = {ms / 1000, (ms % 1000) * 1000000L};
+  nanosleep(&ts, NULL);
+}
+static int protector_wait_entered(protector_gate_t* gate, long timeout_ms) {
+  struct timespec deadline;
+  clock_gettime(CLOCK_REALTIME, &deadline);
+  deadline.tv_sec += timeout_ms / 1000;
+  deadline.tv_nsec += (timeout_ms % 1000) * 1000000L;
+  if (deadline.tv_nsec >= 1000000000L) {
+    deadline.tv_sec++;
+    deadline.tv_nsec -= 1000000000L;
+  }
+  pthread_mutex_lock(&gate->lock);
+  int rc = 0;
+  while (!gate->entered && rc == 0)
+    rc = pthread_cond_timedwait(&gate->cond, &gate->lock, &deadline);
+  int entered = gate->entered;
+  pthread_mutex_unlock(&gate->lock);
+  return entered;
+}
+
+native_test_result_t test_socket_protector_lifecycle_races(void) {
+  long start_time = get_test_timestamp_ms();
+  native_test_result_t result;
+  int setter_order_pass = 0, setter_pair_pass = 0, destroy_wait_pass = 0;
+
+  // N-17-A: a setter queued behind connect_mutex must see CONNECTING and reject.
+  {
+    softether_connection_t* conn = softether_create();
+    if (conn == NULL) {
+      test_result_init(&result, false, ERR_UNKNOWN, "N-17 create failed (ordering)", 0);
+      return result;
+    }
+    protector_setter_args_t args = {0};
+    args.conn = conn; args.fn = protector_marker_a; args.ctx = conn;
+    atomic_init(&args.done, 0);
+    pthread_mutex_lock(&conn->connect_mutex);
+    pthread_t setter;
+    int spawned = pthread_create(&setter, NULL, protector_setter_thread, &args) == 0;
+    if (spawned) {
+      protector_sleep_ms(40);
+      int blocked = !atomic_load(&args.done);
+      conn->state = STATE_CONNECTING;
+      pthread_mutex_unlock(&conn->connect_mutex);
+      pthread_join(setter, NULL);
+      setter_order_pass = blocked && args.result == -1 &&
+          conn->protect_socket_fn == NULL && conn->protect_socket_ctx == NULL;
+    } else {
+      pthread_mutex_unlock(&conn->connect_mutex);
+    }
+    pthread_mutex_lock(&conn->connect_mutex);
+    conn->state = STATE_DISCONNECTED;
+    pthread_mutex_unlock(&conn->connect_mutex);
+    softether_destroy(conn);
+  }
+
+  // N-17-B: simultaneous setters must leave a matched callback/context pair.
+  {
+    softether_connection_t* conn = softether_create();
+    if (conn == NULL) {
+      test_result_init(&result, false, ERR_UNKNOWN, "N-17 create failed (pair)", 0);
+      return result;
+    }
+    protector_setter_args_t a = {0}, b = {0};
+    a.conn = conn; a.fn = protector_marker_a; a.ctx = &a;
+    b.conn = conn; b.fn = protector_marker_b; b.ctx = &b;
+    atomic_init(&a.done, 0); atomic_init(&b.done, 0);
+    pthread_t ta, tb;
+    int sa = pthread_create(&ta, NULL, protector_setter_thread, &a) == 0;
+    int sb = pthread_create(&tb, NULL, protector_setter_thread, &b) == 0;
+    if (sa) pthread_join(ta, NULL);
+    if (sb) pthread_join(tb, NULL);
+    int pair_a = conn->protect_socket_fn == protector_marker_a && conn->protect_socket_ctx == &a;
+    int pair_b = conn->protect_socket_fn == protector_marker_b && conn->protect_socket_ctx == &b;
+    setter_pair_pass = sa && sb && a.result == 0 && b.result == 0 && (pair_a || pair_b);
+    softether_destroy(conn);
+  }
+
+  // N-17-C: core destroy must not return while a callback worker is active.
+  {
+    softether_connection_t* conn = softether_create();
+    if (conn == NULL) {
+      test_result_init(&result, false, ERR_UNKNOWN, "N-17 create failed (destroy)", 0);
+      return result;
+    }
+    protector_gate_t gate;
+    memset(&gate, 0, sizeof(gate));
+    pthread_mutex_init(&gate.lock, NULL);
+    pthread_cond_init(&gate.cond, NULL);
+    int registered = softether_set_socket_protector(conn, protector_blocking_callback, &gate) == 0;
+    protector_worker_args_t worker_args = {conn};
+    conn->additional_connecting = 1;
+    int worker_spawned = registered && pthread_create(&conn->additional_thread, NULL,
+        protector_callback_thread, &worker_args) == 0;
+    int entered = worker_spawned && protector_wait_entered(&gate, 2000);
+
+    protector_destroy_args_t destroy_args = {0};
+    destroy_args.conn = conn;
+    atomic_init(&destroy_args.started, 0); atomic_init(&destroy_args.done, 0);
+    pthread_t destroyer;
+    int destroy_spawned = 0;
+    if (entered) {
+      destroy_spawned = pthread_create(&destroyer, NULL, protector_destroy_thread, &destroy_args) == 0;
+      if (destroy_spawned) {
+        while (!atomic_load(&destroy_args.started)) protector_sleep_ms(1);
+        protector_sleep_ms(50);
+        int held = !atomic_load(&destroy_args.done);
+        pthread_mutex_lock(&gate.lock);
+        gate.release = 1;
+        pthread_cond_broadcast(&gate.cond);
+        pthread_mutex_unlock(&gate.lock);
+        pthread_join(destroyer, NULL);
+        destroy_wait_pass = held && atomic_load(&destroy_args.done);
+      }
+    }
+    if (!destroy_spawned) {
+      pthread_mutex_lock(&gate.lock);
+      gate.release = 1;
+      pthread_cond_broadcast(&gate.cond);
+      pthread_mutex_unlock(&gate.lock);
+      if (worker_spawned) {
+        pthread_join(conn->additional_thread, NULL);
+        conn->additional_connecting = 0;
+      }
+      softether_destroy(conn);
+    }
+    pthread_cond_destroy(&gate.cond);
+    pthread_mutex_destroy(&gate.lock);
+  }
+
+  int pass = setter_order_pass && setter_pair_pass && destroy_wait_pass;
+  char message[256];
+  snprintf(message, sizeof(message),
+      "N-17 socket protector races: setter-vs-connect=%d, concurrent-pair=%d, destroy-waits=%d",
+      setter_order_pass, setter_pair_pass, destroy_wait_pass);
+  test_result_init(&result, pass, pass ? ERR_NONE : ERR_UNKNOWN, message,
+                   get_test_timestamp_ms() - start_time);
+  return result;
+}
 
