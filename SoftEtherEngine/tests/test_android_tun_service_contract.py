@@ -46,6 +46,7 @@ assert 'releaseTunWithTrace(sessionId, "normal_stop")' in stop
 release = service[service.index("private fun releaseTunWithTrace("):service.index("private fun unregisterPhysicalNetworkCallback()")]
 assert release.index("releaseIfOwnedOrAbsent(sessionId)") < release.index("SERVICE_TUN_CLOSE_SKIP") < release.index("SERVICE_TUN_CLOSE_BEGIN") < release.rindex("releaseIfOwnedOrAbsent(sessionId)") < release.index("SERVICE_TUN_CLOSE_RETURN")
 assert "SERVICE_TUN_CLOSE_SKIP" in release
+assert "ownershipReleased=$released" in release
 assert "SystemClock.elapsedRealtimeNanos()" in release
 
 attach_start = owner.index("fun attachOwnedTunFd(): Boolean")
