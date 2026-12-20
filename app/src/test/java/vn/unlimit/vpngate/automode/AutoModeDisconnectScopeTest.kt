@@ -222,4 +222,15 @@ class AutoModeDisconnectScopeTest {
         )
     }
 
+    @Test
+    fun newerDisconnectObservationRejectsLateCompletionFromOlderOne() {
+        val epoch = TeardownObservationEpoch()
+        val first = epoch.begin()
+        assertEquals(true, epoch.isCurrent(first))
+
+        val second = epoch.begin()
+        assertEquals(false, epoch.isCurrent(first))
+        assertEquals(true, epoch.isCurrent(second))
+    }
+
 }

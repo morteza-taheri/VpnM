@@ -81,6 +81,12 @@ internal fun postAutoModeTeardown(
  * Immutable identity for one queued Auto Mode disconnect. Owner tokens are captured together
  * with the protocol so a later attempt cannot retarget an already-enqueued teardown.
  */
+internal class TeardownObservationEpoch {
+    private val sequence = java.util.concurrent.atomic.AtomicLong(0L)
+    fun begin(): Long = sequence.incrementAndGet()
+    fun isCurrent(token: Long): Boolean = sequence.get() == token
+}
+
 internal data class AutoModeDisconnectSnapshot(
     val protocol: AutoModeProtocol,
     val softEtherOwnerToken: String?,
@@ -242,6 +248,9 @@ class AndroidConnectionAdapter(
     /** False when OpenVPN/SSTP did not publish terminal completion for this exact owner. */
     @Volatile
     private var lastNonSoftEtherTeardownConfirmed: Boolean = true
+
+    /** Each disconnect observation supersedes older, potentially late completions. */
+    private val teardownObservationEpoch = TeardownObservationEpoch()
 
     /**
      * Stage 2F-F.2 (Q-7): L2TP/IPsec is the one protocol this adapter cannot
@@ -625,7 +634,17 @@ class AndroidConnectionAdapter(
                 )
             } ?: return
             val protocol = snapshot.protocol
-            lastNonSoftEtherTeardownConfirmed = true
+            val observationToken = synchronized(attemptIdentityLock) {
+                val token = teardownObservationEpoch.begin()
+                if (AutoModeDisconnectTarget.SOFTETHER in disconnectTargetsFor(protocol)) {
+                    lastNonSoftEtherTeardownConfirmed = true
+                    lastTeardownOutcome = TeardownCompletion.Outcome.NATIVE_UNRESOLVED
+                } else {
+                    lastNonSoftEtherTeardownConfirmed = false
+                    lastTeardownOutcome = null
+                }
+                token
+            }
             val expectedOwnerToken = snapshot.softEtherOwnerToken
             val expectedSstpOwnerToken = snapshot.sstpOwnerToken
             val expectedOpenVpnOwnerToken = snapshot.openVpnOwnerToken
@@ -640,19 +659,21 @@ class AndroidConnectionAdapter(
             // synchronous stop path; do not manufacture a SoftEther teardown just to
             // wait for its unrelated NOOP callback.
             if (AutoModeDisconnectTarget.SOFTETHER !in disconnectTargetsFor(protocol)) {
-                lastNonSoftEtherTeardownConfirmed = awaitNonSoftEtherTeardown(snapshot)
-                if (!lastNonSoftEtherTeardownConfirmed) {
-                    log("[AUTO] Engine teardown NOT confirmed for ${protocol.id}; next protocol is blocked")
-                }
+                val confirmed = awaitNonSoftEtherTeardown(snapshot)
                 synchronized(attemptIdentityLock) {
-                    if (disconnectSnapshotStillOwnsCurrentAttempt(
+                    if (teardownObservationEpoch.isCurrent(observationToken) &&
+                        disconnectSnapshotStillOwnsCurrentAttempt(
                             snapshot, currentProtocol, softEtherSessionOwnerToken,
                             sstpSessionOwnerToken, openVpnSessionOwnerToken,
                         )
                     ) {
+                        lastNonSoftEtherTeardownConfirmed = confirmed
                         lastTeardownOutcome = null
                         currentProtocol = null
                     }
+                }
+                if (!confirmed) {
+                    log("[AUTO] Engine teardown NOT confirmed for ${protocol.id}; next protocol is blocked")
                 }
                 return
             }
@@ -668,7 +689,8 @@ class AndroidConnectionAdapter(
             ) {
                 log("[AUTO] SoftEther teardown skipped: this attempt no longer owns the service")
                 synchronized(attemptIdentityLock) {
-                    if (disconnectSnapshotStillOwnsCurrentAttempt(
+                    if (teardownObservationEpoch.isCurrent(observationToken) &&
+                        disconnectSnapshotStillOwnsCurrentAttempt(
                             snapshot, currentProtocol, softEtherSessionOwnerToken,
                             sstpSessionOwnerToken, openVpnSessionOwnerToken,
                         )
@@ -760,7 +782,8 @@ class AndroidConnectionAdapter(
             // completed" — and is treated as resolved below, i.e. it never changes the
             // pre-v1.0.35 retry behaviour.
             synchronized(attemptIdentityLock) {
-                if (disconnectSnapshotStillOwnsCurrentAttempt(
+                if (teardownObservationEpoch.isCurrent(observationToken) &&
+                    disconnectSnapshotStillOwnsCurrentAttempt(
                         snapshot, currentProtocol, softEtherSessionOwnerToken,
                         sstpSessionOwnerToken, openVpnSessionOwnerToken,
                     )
