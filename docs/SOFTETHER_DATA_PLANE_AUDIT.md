@@ -220,3 +220,14 @@ The ordinary send-path fallback described above applies when UDP is not qualifie
 - Thus a transient loss of UDP readiness normally falls back to TCP, but a hard UDP socket error can still terminate the whole SoftEther session. This distinction matters for Android network handover, where an old-network UDP socket may become unusable after Wi-Fi/mobile transitions.
 
 A required Android acceptance test is to force an underlay handover while UDP acceleration is active and observe whether Mayaqua's bound UDP socket remains valid, is recreated/rebound, or triggers `FatalError`. Do not claim seamless UDP-to-TCP recovery for hard socket errors until that test passes. The TCP control/data socket and UDP accelerator socket may have different lifetimes across Android `Network` changes.
+
+
+### UDP socket-error classification detail (important for Android handover)
+
+The fatal-error path is narrower than a blanket statement that any network error disconnects the session:
+
+- `SendToEx()` / `SendTo6Ex()` classify common datagram errors such as `ECONNREFUSED`, `ECONNRESET`, `EMSGSIZE`, `ENOBUFS`, `ENOMEM`, `EINTR`, `ENETUNREACH`, `EHOSTUNREACH`, `EADDRNOTAVAIL` and `EINVAL` as ignorable (`IgnoreSendErr=true`). `UdpAccelSend()` does not set `FatalError` for these classified failures. Unclassified send errors can set it immediately.
+- `RecvFrom()` / `RecvFrom6()` similarly classify a set of common errors as ignorable. In `UdpAccelPoll()`, more than `MAX_NUM_IGNORE_ERRORS=1024` ignored receive errors in a single polling drain also becomes fatal; unclassified receive errors are fatal immediately.
+- `SOCK_LATER` is a no-data/nonblocking condition, not a fatal socket error.
+
+So the correct engineering conclusion is: SoftEther tolerates many expected UDP network errors and falls back to TCP while UDP readiness is lost, but it does not guarantee survival of every socket invalidation or unclassified Android underlay error. Test the actual errno/error distribution during Android Wi-Fi/mobile handover before changing error policy. Do not broadly convert all errors to ignorable: that could hide a permanently broken descriptor and cause silent stalls.
