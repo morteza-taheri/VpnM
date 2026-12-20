@@ -273,6 +273,52 @@ Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpLo
     return JNI_TRUE;
 }
 
+
+/*
+ * Exercises the complete official NewTcpPair() path. This creates a real
+ * loopback listener, protects/binds the outbound 127.0.0.1 client socket via
+ * the patched Connect() funnel, accepts the peer, and releases both sockets.
+ * No external endpoint is contacted.
+ */
+JNIEXPORT jboolean JNICALL
+Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpPairProbe(
+    JNIEnv *env, jobject thiz)
+{
+    SOCK *left = NULL;
+    SOCK *right = NULL;
+    bool ok;
+
+    (void)env;
+    (void)thiz;
+
+    ok = NewTcpPair(&left, &right);
+    if (!ok)
+    {
+        return JNI_FALSE;
+    }
+
+    if (left == NULL || right == NULL)
+    {
+        if (left != NULL)
+        {
+            Disconnect(left);
+            ReleaseSock(left);
+        }
+        if (right != NULL)
+        {
+            Disconnect(right);
+            ReleaseSock(right);
+        }
+        return JNI_FALSE;
+    }
+
+    Disconnect(left);
+    Disconnect(right);
+    ReleaseSock(left);
+    ReleaseSock(right);
+    return JNI_TRUE;
+}
+
 /*
  * Deterministic AF_INET6 stream-socket probe for the Android socket callback.
  * The production IPv6 connector callsite is independently guarded by the
