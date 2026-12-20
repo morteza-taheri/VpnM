@@ -1,6 +1,7 @@
 #include "softether_jni.h"
 #include "softether_protocol.h"
 #include "softether_crypto.h"
+#include "native_handle_registry.h"
 #include <android/log.h>
 #include <string.h>
 #include <stdlib.h>
@@ -131,6 +132,46 @@ static void jni_socket_protector_release(JNIEnv* env, jni_socket_protector_t* p)
     free(p);
 }
 
+
+// Registry-backed opaque JNI handles. The cleanup attribute guarantees one
+// release on every C return path after a successful acquire.
+static void se_handle_auto_release(se_handle_lease_t* lease) {
+    if (lease != NULL && lease->active) {
+        se_handle_status_t status = se_handle_release(lease);
+        if (status != SE_HANDLE_OK) {
+            LOGE("native handle lease release failed: %d", (int)status);
+        }
+    }
+}
+
+static int se_handle_acquire_for_jni(jlong raw, se_handle_access_t access,
+                                     se_handle_lease_t* lease) {
+    if (raw == 0) return 0;
+    return se_handle_acquire((se_handle_token_t)(uint64_t)raw, access, lease) == SE_HANDLE_OK;
+}
+
+typedef struct {
+    JNIEnv* env;
+} se_jni_close_context_t;
+
+static void se_jni_close_interrupt(void* connection, void* context) {
+    (void)context;
+    if (connection != NULL) softether_force_close_socket((softether_connection_t*)connection);
+}
+
+static void se_jni_close_destroy(void* connection, void* context) {
+    se_jni_close_context_t* close_context = (se_jni_close_context_t*)context;
+    softether_connection_t* conn = (softether_connection_t*)connection;
+    if (conn == NULL) return;
+
+    jni_socket_protector_t* protector = (jni_socket_protector_t*)conn->protect_socket_ctx;
+    softether_clear_socket_protector(conn);
+    softether_destroy(conn);
+    if (close_context != NULL && close_context->env != NULL) {
+        jni_socket_protector_release(close_context->env, protector);
+    }
+}
+
 JNIEXPORT jint JNICALL JNI_OnLoad(JavaVM* vm, void* reserved) {
     (void)reserved;
     g_vm = vm;
@@ -151,34 +192,30 @@ JNIEXPORT jlong JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeC
         return 0;
     }
     
-    return (jlong)conn;
+    se_handle_token_t token = 0;
+    if (se_handle_register(conn, &token) != SE_HANDLE_OK) {
+        LOGE("nativeCreate: handle registry full/unavailable");
+        softether_destroy(conn);
+        return 0;
+    }
+    return (jlong)token;
 }
 
 JNIEXPORT void JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeDestroy(
     JNIEnv *env, jobject thiz, jlong handle) {
     LOGD("nativeDestroy called");
-    
-    if (handle == 0) {
-        LOGE("Invalid handle");
-        return;
+    if (handle == 0) return;
+    se_jni_close_context_t close_context = { .env = env };
+    se_handle_status_t status = se_handle_close(
+        (se_handle_token_t)(uint64_t)handle,
+        se_jni_close_interrupt,
+        se_jni_close_destroy,
+        &close_context);
+    if (status != SE_HANDLE_OK) {
+        LOGW("nativeDestroy: registry close returned %d", (int)status);
+    } else {
+        LOGD("nativeDestroy completed");
     }
-    
-    softether_connection_t* conn = (softether_connection_t*)handle;
-    
-    // Get state before destroying for logging
-    softether_state_t state = softether_get_state(conn);
-    LOGD("Destroying connection in state: %s", softether_state_string(state));
-
-    // v1.0.51: detach the socket protector BEFORE the connection is freed, but
-    // only release the host ref AFTER softether_destroy() has joined the
-    // background additional-connect thread — otherwise that thread could still
-    // be inside the upcall when the struct goes away.
-    jni_socket_protector_t* protector = (jni_socket_protector_t*)conn->protect_socket_ctx;
-    softether_clear_socket_protector(conn);
-
-    softether_destroy(conn);
-    jni_socket_protector_release(env, protector);
-    LOGD("nativeDestroy completed");
 }
 
 // v1.0.51 (ADDITIONAL-CONNECT-PROTECT): register the host VpnService instance
@@ -198,7 +235,12 @@ Java_vn_unlimit_softether_client_SoftEtherClient_nativeSetSocketProtector(
         return JNI_FALSE;
     }
 
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeSetSocketProtector: invalid or closing native handle");
+        return (jboolean)0;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
 
     jni_socket_protector_t* p = (jni_socket_protector_t*)conn->protect_socket_ctx;
     if (p == NULL) {
@@ -261,7 +303,12 @@ JNIEXPORT jint JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeCo
         return ERR_UNKNOWN;
     }
     
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeConnect: invalid or closing native handle");
+        return (jint)0;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
     int result = softether_connect(conn, host_str, port, username_str, password_str);
     
     (*env)->ReleaseStringUTFChars(env, host, host_str);
@@ -319,7 +366,12 @@ JNIEXPORT jint JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeCo
         return ERR_UNKNOWN;
     }
     
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeConnectWithHub: invalid or closing native handle");
+        return (jint)0;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
 
     // N-16: connect_mutex is now held by softether_connect_with_hub itself;
     // see softether_protocol.c. The lock used to live here, which left
@@ -354,7 +406,12 @@ JNIEXPORT void JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeSe
         LOGE("Invalid handle");
         return;
     }
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeSetAuthType: invalid or closing native handle");
+        return;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
     softether_set_auth_type(conn, (int)authType);
     LOGD("Auth type set to %d via JNI", (int)authType);
 }
@@ -368,7 +425,12 @@ JNIEXPORT void JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeDi
         return;
     }
     
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeDisconnect: invalid or closing native handle");
+        return;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
     
     // Check if connection is in a state that can be disconnected
     softether_state_t state = softether_get_state(conn);
@@ -389,7 +451,12 @@ JNIEXPORT jint JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeGe
         return STATE_DISCONNECTED;
     }
 
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeGetState: invalid or closing native handle");
+        return (jint)0;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
     return (jint)softether_get_state(conn);
 }
 
@@ -424,7 +491,12 @@ JNIEXPORT jint JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeSe
         return -1;
     }
     
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeSend: invalid or closing native handle");
+        return (jint)0;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
     int result = softether_send(conn, (const uint8_t*)data_bytes, (size_t)length);
     
     (*env)->ReleaseByteArrayElements(env, data, data_bytes, JNI_ABORT);
@@ -461,7 +533,12 @@ JNIEXPORT jint JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeSe
         return -1;
     }
 
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeSendSlice: invalid or closing native handle");
+        return (jint)0;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
     int result = softether_send(conn, (const uint8_t*)data_bytes + offset, (size_t)length);
 
     (*env)->ReleaseByteArrayElements(env, data, data_bytes, JNI_ABORT);
@@ -500,7 +577,12 @@ JNIEXPORT jint JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeRe
         return -1;
     }
     
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeReceive: invalid or closing native handle");
+        return (jint)0;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
     int result = softether_receive(conn, (uint8_t*)buffer_bytes, (size_t)maxLength);
     
     if (result > 0) {
@@ -518,7 +600,12 @@ JNIEXPORT jint JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeGe
         LOGE("Invalid handle for getSocketFd");
         return -1;
     }
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeGetSocketFd: invalid or closing native handle");
+        return (jint)0;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
     return conn->socket_fd;
 }
 
@@ -583,7 +670,12 @@ JNIEXPORT jint JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeRe
     }
     event_elems[0] = 0;
 
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeReceiveBatch: invalid or closing native handle");
+        return (jint)0;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
     uint32_t count = 0;
     softether_rx_event_t rx_event = SOFTETHER_RX_ERROR;
     int result = softether_receive_batch(conn, (uint8_t*)buffer_bytes, (uint32_t)maxLength,
@@ -608,7 +700,12 @@ JNIEXPORT void JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeSe
         LOGE("Invalid handle for setMaxConnection");
         return;
     }
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeSetMaxConnection: invalid or closing native handle");
+        return;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
     if (maxConnections < 1) maxConnections = 1;
     if (maxConnections > MAX_SE_CONNECTIONS) maxConnections = MAX_SE_CONNECTIONS;
     conn->max_connection = maxConnections;
@@ -623,7 +720,12 @@ JNIEXPORT void JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeSe
         LOGE("Invalid handle for setHalfConnection");
         return;
     }
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeSetHalfConnection: invalid or closing native handle");
+        return;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
     conn->half_connection = halfConnection ? 1 : 0;
     LOGD("Set half_connection to %d", conn->half_connection);
 }
@@ -631,14 +733,24 @@ JNIEXPORT void JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeSe
 JNIEXPORT jint JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeGetNumConnections(
     JNIEnv *env, jobject thiz, jlong handle) {
     if (handle == 0) return 0;
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeGetNumConnections: invalid or closing native handle");
+        return (jint)0;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
     return (jint)softether_get_num_connections(conn);
 }
 
 JNIEXPORT jintArray JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeGetAllSocketFds(
     JNIEnv *env, jobject thiz, jlong handle) {
     if (handle == 0) return NULL;
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeGetAllSocketFds: invalid or closing native handle");
+        return NULL;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
 
     int fds[MAX_SE_CONNECTIONS + 1];
     int count = softether_get_active_socket_fds(conn, fds, MAX_SE_CONNECTIONS + 1);
@@ -667,7 +779,12 @@ JNIEXPORT jintArray JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nat
 JNIEXPORT jlongArray JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeGetStats(
     JNIEnv *env, jobject thiz, jlong handle) {
     if (handle == 0) return NULL;
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeGetStats: invalid or closing native handle");
+        return NULL;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
 
     softether_stats_t st;
     softether_get_stats(conn, &st);
@@ -699,7 +816,12 @@ JNIEXPORT jlongArray JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_na
 JNIEXPORT jint JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeGetRudpSocketFd(
     JNIEnv *env, jobject thiz, jlong handle) {
     if (handle == 0) return -1;
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeGetRudpSocketFd: invalid or closing native handle");
+        return (jint)0;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
 
     // N-02 / N-12 discipline, applied to RUDP (BLOCK v1.0.78).
     //
@@ -726,7 +848,12 @@ JNIEXPORT jint JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeGe
 JNIEXPORT jint JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeGetNatTUdpSocketFd(
     JNIEnv *env, jobject thiz, jlong handle) {
     if (handle == 0) return -1;
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeGetNatTUdpSocketFd: invalid or closing native handle");
+        return (jint)0;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
     // N-02 / N-12: snapshot the NAT-T transport and its fd under connect_mutex.
     // softether_disconnect() (which nulls / destroys conn->nat_t_transport)
     // runs serialized by connect_mutex, so taking it here guarantees the
@@ -751,7 +878,12 @@ JNIEXPORT void JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeSe
         return;
     }
     
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeSetOption: invalid or closing native handle");
+        return;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
     
     switch (option) {
         case 1: // OPTION_TIMEOUT
@@ -796,7 +928,12 @@ JNIEXPORT jintArray JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nat
         return NULL;
     }
 
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeDoDhcp: invalid or closing native handle");
+        return NULL;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
     dhcp_result_t result;
     memset(&result, 0, sizeof(result));
 
@@ -835,8 +972,9 @@ JNIEXPORT jintArray JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nat
 JNIEXPORT void JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeForceCloseSocket(
     JNIEnv *env, jobject thiz, jlong handle) {
     if (handle == 0) return;
-    softether_connection_t* conn = (softether_connection_t*)handle;
-    softether_force_close_socket(conn);
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_INTERRUPT, &lease)) return;
+    softether_force_close_socket((softether_connection_t*)lease.connection);
 }
 
 // Set a stable client MAC before connect (local-bridge ARP stability).
@@ -854,7 +992,12 @@ JNIEXPORT void JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeSe
 
     jbyte* m = (*env)->GetByteArrayElements(env, mac, NULL);
     if (m == NULL) return;
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeSetClientMac: invalid or closing native handle");
+        return;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
     softether_set_client_mac(conn, (const uint8_t*)m);
     (*env)->ReleaseByteArrayElements(env, mac, m, JNI_ABORT);
 }
@@ -863,7 +1006,12 @@ JNIEXPORT void JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeSe
 JNIEXPORT jbyteArray JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeGetClientMac(
     JNIEnv *env, jobject thiz, jlong handle) {
     if (handle == 0) return NULL;
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeGetClientMac: invalid or closing native handle");
+        return NULL;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
     jbyteArray arr = (*env)->NewByteArray(env, 6);
     if (arr == NULL) return NULL;
     (*env)->SetByteArrayRegion(env, arr, 0, 6, (jbyte*)conn->client_mac);
@@ -888,7 +1036,12 @@ JNIEXPORT jint JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_nativeSe
 
     jbyte* buf = (*env)->GetByteArrayElements(env, data, NULL);
     if (buf == NULL) return -1;
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeSendRaw: invalid or closing native handle");
+        return (jint)0;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
     int ret = softether_send_raw(conn, (const uint8_t*)buf, (size_t)length);
     (*env)->ReleaseByteArrayElements(env, data, buf, JNI_ABORT);
     return ret;
@@ -908,7 +1061,12 @@ JNIEXPORT jbyteArray JNICALL Java_vn_unlimit_softether_client_SoftEtherClient_na
         return NULL;
     }
 
-    softether_connection_t* conn = (softether_connection_t*)handle;
+    se_handle_lease_t lease __attribute__((cleanup(se_handle_auto_release))) = {0};
+    if (!se_handle_acquire_for_jni(handle, SE_HANDLE_ACCESS_NORMAL, &lease)) {
+        LOGW("Java_vn_unlimit_softether_client_SoftEtherClient_nativeGetPeerFingerprint: invalid or closing native handle");
+        return NULL;
+    }
+    softether_connection_t* conn = (softether_connection_t*)lease.connection;
     /*
      * SEC-F9: acquire the connection's SSL lifetime lock BEFORE reading
      * conn->ssl, and hold it across the fingerprint call. Teardown takes this
