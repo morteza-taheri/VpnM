@@ -3,7 +3,7 @@
 - Repository: `morteza-taheri/VpnM`
 - Audit branch: `audit/auto-mode-strict-audit`
 - Baseline: `edae9b9472c39d46c07a843f656eb69a1072def8` (`main`, 2026-12-11)
-- Status: IN PROGRESS — static review and multiple race/network remediations committed; broader audit and CI validation remain open.
+- Status: IN PROGRESS — resolver cancellation remediation and Android CI validation are committed; broader Auto Mode audit and AM-015 acceptance remain open.
 - Production branch: untouched.
 
 ## Scope
@@ -893,3 +893,47 @@ The optional AAB, per-ABI APK, release-note, and GitHub Release publication step
 - The earlier synchronous-DNS finding is superseded for the three migrated files: they no longer call `getaddrinfo()` directly. The worker-starvation limitation remains an explicit liveness constraint.
 
 **AM-015 remains OPEN / NOT ACCEPTED.** Production migration now passes Android CI, but final acceptance still requires review/validation of the remaining worker-starvation and call-site integration limitations. No physical-device test is requested at this stage. No changes were made to `main` or the separate OpenVPN branch.
+
+
+## 2026-12-20 — Resolver cancellation follow-up and Android CI #3215
+
+### Code changes after the previous report entry
+
+- TCP non-blocking connect polling now uses an absolute monotonic deadline across interrupted `poll()` calls. An `EINTR` no longer consumes a nominal slice or extends the overall timeout; cancellation is checked around the poll operation and the remaining wait is recalculated from the deadline.
+- Added a hermetic TCP call-site integration case to the bounded-resolver instrumentation path. It invokes `socket_connect_timeout_cancel()` while the injected resolver backend is blocked, requests cancellation, and verifies prompt caller return, `ECANCELED`, no premature worker release, and eventual worker drain after the test releases the backend.
+- Resolver cancellation reads now use `__atomic_load_n(..., __ATOMIC_ACQUIRE)`, matching the atomic stores used by cancellation writers and avoiding a plain non-atomic read of the shared flag.
+
+### Instrumentation result
+
+Resolver instrumentation workflow run #8 (`50623485055`) checked out `d4621dfb99bfbeaec45ff6fb3bcbcfd840267681` and completed successfully: **1 test, 0 failures, 0 errors, 0 skipped**. The test `boundedResolverWorkerLifecycle()` includes the blocked-resolver TCP cancellation integration path described above.
+
+Run URL: https://github.com/morteza-taheri/VpnM/actions/runs/50623485055
+
+### Android CI result
+
+Android CI run #3215 (`50623485024`) checked out the exact same commit and completed with overall conclusion **SUCCESS**. The `build-pro` job completed successfully, including:
+- Unit tests.
+- Routing, SoftEther, and SSTP unit tests.
+- App and SoftEther Android instrumentation-test compilation.
+- SoftEther instrumentation APK collection and upload.
+- Pro Debug APK assembly and upload, including the ARM64-compatible Android 8+ Debug APK.
+- Pro Release APK assembly, signed ARM64-compatible Pro APK build, and upload.
+- Unit-test report upload.
+
+The workflow skipped the optional Pro Release AAB, per-ABI release APKs, release-note generation, and GitHub Release publication steps. These were workflow-condition skips, not failures.
+
+Run URL: https://github.com/morteza-taheri/VpnM/actions/runs/50623485024
+
+### Artifacts
+
+The run uploaded the Pro APK, ARM64 Android 8+ Debug and Release APKs, SoftEther instrumentation APKs, and unit-test reports. The signed ARM64-compatible Pro Release APK artifact is `vpnm-pro-arm64-android8-release-apk` (artifact ID `17365339601`); the workflow reports it uploaded successfully. Artifact SHA-256 reported by GitHub: `d7dcc6b064bfa33954efb131d2200921e5ecec082084b518703a7094988696fd`.
+
+### Remaining limitations and acceptance
+
+- Resolver worker cap remains two. A libc `getaddrinfo()` call that does not return can continue occupying a worker after its caller has timed out or cancelled; if both workers remain occupied, subsequent requests fail closed with `SE_RESOLVE_BUSY`. The caller-side wait is bounded; the underlying libc call is not forcibly interrupted.
+- Exact-once `freeaddrinfo()` cleanup is not independently measured with a dedicated free-counter assertion.
+- No physical end-to-end test has yet forced DNS blocking through the same SoftEther engine and all migrated production call sites. No physical-device test is claimed by this CI.
+- Static source scans are not runtime validation.
+- No `pthread_cancel` or forced worker termination is used.
+
+**AM-015 remains OPEN / NOT ACCEPTED.** The bounded resolver migration, TCP EINTR deadline correction, atomic cancellation read, hermetic resolver/TCP instrumentation, and Android CI #3215 are now recorded as validated at the levels stated above. Remaining worker-starvation and exact-once cleanup limitations are not silently treated as closed. No changes were made to `main` or the separate OpenVPN audit branch.
