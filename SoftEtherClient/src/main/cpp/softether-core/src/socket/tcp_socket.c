@@ -10,6 +10,7 @@
 #include <arpa/inet.h>
 #include <poll.h>
 #include <sys/time.h>
+#include <time.h>
 #include <netinet/tcp.h>
 #include <android/log.h>
 
