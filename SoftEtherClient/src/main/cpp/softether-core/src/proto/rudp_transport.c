@@ -1285,7 +1285,7 @@ int rudp_transport_connect(rudp_transport_t* t, const rudp_transport_config_t* c
     pthread_mutex_lock(&t->lock);
     while (!t->result_ready) {
         // Check cancel flag (parallel race: another transport won)
-        if (cancel_flag && *cancel_flag) {
+        if (cancel_flag && __atomic_load_n(cancel_flag, __ATOMIC_ACQUIRE)) {
             LOGD("rudp_transport: cancelled by parallel race");
             pthread_mutex_unlock(&t->lock);
             t->error_code = RUDP_T_ERR_TIMEOUT;
