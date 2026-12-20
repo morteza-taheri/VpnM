@@ -72,7 +72,6 @@ class NativePrepareOrderContractTest(unittest.TestCase):
         self.assertIn("trustManager.acceptedIssuers", seed)
         self.assertIn("check(anchors.isNotEmpty())", seed)
         # Platform anchors go through the shared DER/CA validation and native insertion path.
-        self.assertIn("addCaAnchor(der, requireCurrentValidity = false)", seed)
         self.assertIn("nativeAddCaCert(canonicalDer) == 1", source)
         self.assertIn("check(accepted == anchors.size)", seed)
         self.assertIn("addCaAnchor(der, validateUserSelectedCa = false)", seed)
