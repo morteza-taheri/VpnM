@@ -1045,3 +1045,76 @@ Expose distinct internal milestones rather than one coarse “connected” boole
 The precise public UI can simplify these states, but diagnostics should preserve them. In particular, never display “Connected” solely because TCP/TLS succeeded, and never display “UDP active” solely because UDP acceleration was negotiated.
 
 **Evidence boundary:** official documentation describes product capabilities and logical architecture. Exact behavior for this Android build must be verified against pinned upstream revision `5be682bda753b65a24b9ee87edf336a105a9a87a`, the Android patches, and runtime instrumentation. The older manual's legacy TLS/cipher text must not override the pinned build's actual TLS configuration.
+
+
+### 25.19 Android L3 TUN bridge: packet direction, scheduling, and backpressure
+
+A focused review of the pinned upstream `src/Cedar/VLanAndroid.c` and `.h` adds the following source-level details. These findings describe the Android adapter in upstream revision `5be682bda753b65a24b9ee87edf336a105a9a87a`; they must not be generalized to other SoftEther builds without checking their source.
+
+**A. The Android TUN is an L3 boundary; the SoftEther session remains Ethernet-oriented**
+
+The Android adapter does not pass raw TUN IP packets directly as the SoftEther session's wire payload. It dispatches packets read from TUN by IP version:
+- IPv4 packets enter `IPCSendIPv4()`.
+- IPv6 packets enter `IPCIPv6Send()`.
+- Non-IPv4/IPv6 input is ignored.
+
+The IPC/L2 machinery then performs the Ethernet-side work required by the Virtual Hub, including ARP and IPv6 Neighbor Discovery/Router Advertisement handling. In the reverse direction, the adapter obtains IPv4 packets from `IPCRecvIPv4()`, then IPv6 packets from `IPCIPv6Recv()`, and writes those IP packets to the TUN descriptor. This is the explicit L2/L3 adaptation boundary; the TUN is not an Ethernet TAP.
+
+**B. One native pump owns both directions**
+
+The adapter's worker loop:
+1. processes IPC L3 events (including ARP/DHCP/IPv6 control work);
+2. reads outbound IP packets from the non-blocking TUN descriptor when needed;
+3. passes IPv4/IPv6 packets into the corresponding IPC send path;
+4. drains inbound IPC receive queues and writes packets to TUN;
+5. retains a partially written inbound block and its byte offset when the TUN reports `EAGAIN`/`EWOULDBLOCK`, resuming it on a later pass.
+
+This means the VpnM integration must not run a second Kotlin packet pump against the same TUN FD. The native adapter is the data-path owner once the descriptor is attached. A TUN write that would block is backpressure, not an immediate packet-loss condition: the pending block is retained. Other fatal descriptor errors end the pump.
+
+**C. Bounded batching is deliberate**
+
+The pinned header defines:
+- `ANDROID_TUN_READ_BUF = 2048` bytes;
+- `ANDROID_TUN_DRAIN_PKTS = 128` packets;
+- `ANDROID_TUN_DRAIN_BYTES = 128 * 1024` bytes;
+- `ANDROID_GETNEXT_TIMEOUT_MS = 10` milliseconds.
+
+During a long outbound burst, after either the packet or byte batch threshold is reached, the adapter explicitly processes the hub-side IPC queues so that return traffic can continue flowing. It does not simply consume outbound TUN traffic indefinitely. The TUN is polled with a 10 ms timeout when no outbound packet is already buffered; the descriptor is non-blocking.
+
+These are implementation constants of this pinned Android adapter, not protocol-wide MTU values or guarantees. In particular, the 2048-byte read buffer is not evidence that the configured Android TUN MTU is 2048. The actual Builder MTU and maximum packet behavior must be audited separately in the VpnM service and tested with IPv4/IPv6 and fragmentation/PMTU scenarios.
+
+**D. Reusing a TUN across reconnects has explicit stale-queue handling**
+
+When a TUN FD is assigned, `VLanAndroidSetTunFd()` sets it non-blocking and drains up to `ANDROID_TUN_STALE_DRAIN_MAX = 512` queued packets before publishing it to the reader thread. The source comment explains the reason: if Java retains the same VPN interface while the SoftEther session is redialled, packets queued while no session was reading belong to the previous session and may arrive before the new inner ARP state is ready. The adapter therefore drops this bounded stale burst at handover.
+
+This is an important reconnect semantic: preserving the same TUN interface does not mean preserving every packet queued during the session gap. VpnM should document this as a deliberate bounded loss boundary, not promise lossless reconnect. The native worker must not read from the FD until the stale drain and FD publication are complete.
+
+**E. DHCP and IPv6 configuration can dominate perceived connect time**
+
+The same adapter performs L3 configuration through the SoftEther IPC machinery rather than relying on Android to obtain an address from the physical underlay:
+- IPv4 configuration uses the hub-side DHCP exchange unless static configuration or a validated cached lease is supplied.
+- Cached IPv4 data is tied to the same inner MAC address because the hub's DHCP lease table is keyed by client MAC. A cache for a different inner MAC must not be reused.
+- DHCP lease maintenance is scheduled from the granted lease duration, using approximately one third of the lease with bounded minimum/maximum intervals in this adapter.
+- IPv6 uses Router Solicitation and Router Advertisement processing. The Android adapter initializes the client EUI-64 from its inner MAC because the IPC IPv6 path otherwise has no usable client EUI value for Router Solicitation.
+- A cached IPv6 router/prefix answer is only a provisional seed and is reconciled against the current session's hub advertisement. A cached prefix is only reusable with the same inner MAC.
+
+Consequently, connection diagnostics must separate TCP/TLS/session authentication time from IPv4 DHCP acquisition and IPv6 RA/SLAAC readiness. A delay after successful authentication may be an L3 configuration wait rather than a transport or authentication failure. Do not report the VPN as fully configured merely because Cedar authenticated the session.
+
+**F. Android integration requirements derived from this source**
+
+1. Keep the native TUN pump as the only packet reader/writer for the official adapter.
+2. Keep the service-owned `ParcelFileDescriptor` open until native disconnect has stopped and joined the pump.
+3. Ensure the TUN MTU is consistent with the service route/configuration and the actual native packet buffers; validate maximum-size IPv4 and IPv6 packets.
+4. Add metrics for DHCP start/complete, IPv6 RS/RA progress, first outbound packet, first inbound packet, TUN write backpressure, stale packets dropped at attach, and native pump termination reason.
+5. Test reconnect with a reused TUN separately from reconnect with a newly established TUN. Expect the bounded stale-queue drain to discard old queued packets.
+6. Test high-rate bidirectional traffic to verify that the 128-packet/128-KiB fairness flush prevents outbound bursts from starving return traffic.
+7. Do not infer a 2048-byte TUN MTU from the read-buffer constant.
+
+Pinned-source references:
+- [VLanAndroid.h — buffer, batch and stale-drain constants and adapter state](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/VLanAndroid.h)
+- [VLanAndroid.c — TUN read dispatch to IPv4/IPv6 IPC](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/VLanAndroid.c#L815-L955)
+- [VLanAndroid.c — IPC receive queues and partial TUN writes](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/VLanAndroid.c#L945-L1024)
+- [VLanAndroid.c — TUN FD non-blocking setup and stale-queue drain](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/VLanAndroid.c#L1146-L1195)
+- [VLanAndroid.c — IPv4 cached lease and IPv6 cache setup](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/VLanAndroid.c)
+
+**Evidence boundary:** these are code-path findings for the pinned upstream source. They do not prove the current VpnM TUN Builder MTU, real-world packet loss under load, DHCP/RA timing against a particular VPN Gate server, or Android network-handover behavior. Those require separate source checks and physical-device tests.
