@@ -1292,9 +1292,12 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
         // A service-level controller/TUN snapshot can look empty while the
         // previous controller is still finishing native cleanup on its IO job.
         // The process lease is the authoritative admission/lifetime signal.
-        val teardownComplete =
-            controller == null && !tunOwnership.isHeld() && connectionJob == null &&
-                    NativeLifetimeRegistry.process.isAdmissible()
+        val teardownComplete = TeardownCompletion.isTeardownComplete(
+            controllerPresent = controller != null,
+            tunHeld = tunOwnership.isHeld(),
+            connectionJobPresent = connectionJob != null,
+            nativeSlotAdmissible = NativeLifetimeRegistry.process.isAdmissible(),
+        )
         if (!sessionPolicy.beginTeardown(resourcesLive = !teardownComplete)) {
             if (teardownComplete && NativeLifetimeRegistry.process.isAdmissible()) {
                 clearSessionOwnerIfCurrent(tearingDownOwner)
