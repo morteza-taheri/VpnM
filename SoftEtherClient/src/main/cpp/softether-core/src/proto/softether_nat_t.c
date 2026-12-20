@@ -1,6 +1,7 @@
 #include "softether_nat_t.h"
 #include "softether_pack.h"
 #include "softether_crypto.h"
+#include "softether_resolver.h"
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
@@ -74,27 +75,27 @@ int nat_t_build_hostname(uint32_t server_ip_net, char* dst, size_t dst_size) {
 }
 
 // Resolve the relay hostname to a single IPv4 address (first A record).
-static int nat_t_resolve_relay(const char* hostname, uint32_t* out_ip) {
+static int nat_t_resolve_relay(const char* hostname, uint32_t* out_ip,
+                                 int timeout_ms, const volatile int* cancel_flag) {
+    if (timeout_ms <= 0) return SE_RESOLVE_TIMEOUT;
     struct addrinfo hints;
     struct addrinfo* res = NULL;
     memset(&hints, 0, sizeof(hints));
     hints.ai_family = AF_INET;
     hints.ai_socktype = SOCK_DGRAM;
 
-    int rc = getaddrinfo(hostname, NULL, &hints, &res);
-    if (rc != 0 || res == NULL) {
-        LOGE("nat_t: failed to resolve relay %s (%s)", hostname, gai_strerror(rc));
-        return -1;
+    int rc = se_resolve_addrinfo(hostname, NULL, &hints, timeout_ms,
+                                 cancel_flag, &res);
+    if (rc != SE_RESOLVE_OK || res == NULL) {
+        LOGE("nat_t: relay resolution failed (resolver=%d)", rc);
+        return rc;
     }
 
     struct addrinfo* ai = res;
-    while (ai != NULL && ai->ai_family != AF_INET) {
-        ai = ai->ai_next;
-    }
+    while (ai != NULL && ai->ai_family != AF_INET) ai = ai->ai_next;
     if (ai == NULL) {
-        LOGE("nat_t: relay %s has no IPv4 address", hostname);
         freeaddrinfo(res);
-        return -1;
+        return SE_RESOLVE_ERROR;
     }
 
     *out_ip = ((struct sockaddr_in*)ai->ai_addr)->sin_addr.s_addr;
@@ -102,7 +103,7 @@ static int nat_t_resolve_relay(const char* hostname, uint32_t* out_ip) {
     nat_t_ip_to_str(*out_ip, ip_str, sizeof(ip_str));
     LOGD("nat_t: relay %s resolved to %s", hostname, ip_str);
     freeaddrinfo(res);
-    return 0;
+    return SE_RESOLVE_OK;
 }
 
 static int nat_t_create_udp_socket(int* out_fd, softether_nat_t_protect_fn protect_fn, void* protect_ctx) {
@@ -225,9 +226,7 @@ static int nat_t_connect_internal(uint32_t server_ip_net, const char* svc_name,
         svc_name = NAT_T_SVC_NAME;
     }
 
-    // The total rendezvous budget includes DNS resolution. getaddrinfo()
-    // itself is synchronous and cannot be interrupted here, but time spent in
-    // the resolver must not silently reset/extend the subsequent UDP deadline.
+    // One monotonic budget covers bounded DNS resolution and the UDP rendezvous.
     uint64_t giveup_tick = nat_t_tick_ms() + timeout_ms;
     if (cancel_flag && __atomic_load_n(cancel_flag, __ATOMIC_ACQUIRE)) {
         result->error_code = NAT_T_ERR_NO_RESPONSE;
@@ -242,19 +241,20 @@ static int nat_t_connect_internal(uint32_t server_ip_net, const char* svc_name,
     }
 
     uint32_t relay_ip = 0;
-    int resolve_rc = nat_t_resolve_relay(relay_hostname, &relay_ip);
+    uint64_t now_tick = nat_t_tick_ms();
+    int dns_budget = now_tick < giveup_tick ? (int)(giveup_tick - now_tick) : 0;
+    int resolve_rc = nat_t_resolve_relay(relay_hostname, &relay_ip,
+                                         dns_budget, cancel_flag);
 
-    // DNS is synchronous, so cancellation/deadline cannot interrupt an
-    // in-flight getaddrinfo(). Check immediately after it returns and never
-    // begin ALT fallback after the caller has cancelled or the total budget
-    // has expired.
-    if ((cancel_flag && __atomic_load_n(cancel_flag, __ATOMIC_ACQUIRE)) ||
+    if (resolve_rc == SE_RESOLVE_CANCELLED || resolve_rc == SE_RESOLVE_TIMEOUT ||
+        resolve_rc == SE_RESOLVE_BUSY ||
+        (cancel_flag && __atomic_load_n(cancel_flag, __ATOMIC_ACQUIRE)) ||
         nat_t_tick_ms() >= giveup_tick) {
         result->error_code = NAT_T_ERR_NO_RESPONSE;
         return -1;
     }
 
-    if (resolve_rc != 0) {
+    if (resolve_rc != SE_RESOLVE_OK) {
         // Primary relay domain failed to resolve: fail over to the ALT domain
         // (uxcom.jp). Mirrors the official client's alternate-hostname path in
         // RUDPGetRegisterHostNameByIP (Network.c:4650-4653). When use_alt was
@@ -277,13 +277,19 @@ static int nat_t_connect_internal(uint32_t server_ip_net, const char* svc_name,
             result->error_code = NAT_T_ERR_NO_RESPONSE;
             return -1;
         }
-        int alt_resolve_rc = nat_t_resolve_relay(relay_hostname, &relay_ip);
-        if ((cancel_flag && __atomic_load_n(cancel_flag, __ATOMIC_ACQUIRE)) ||
+        now_tick = nat_t_tick_ms();
+        dns_budget = now_tick < giveup_tick ? (int)(giveup_tick - now_tick) : 0;
+        int alt_resolve_rc = nat_t_resolve_relay(relay_hostname, &relay_ip,
+                                                 dns_budget, cancel_flag);
+        if (alt_resolve_rc == SE_RESOLVE_CANCELLED ||
+            alt_resolve_rc == SE_RESOLVE_TIMEOUT ||
+            alt_resolve_rc == SE_RESOLVE_BUSY ||
+            (cancel_flag && __atomic_load_n(cancel_flag, __ATOMIC_ACQUIRE)) ||
             nat_t_tick_ms() >= giveup_tick) {
             result->error_code = NAT_T_ERR_NO_RESPONSE;
             return -1;
         }
-        if (alt_resolve_rc != 0) {
+        if (alt_resolve_rc != SE_RESOLVE_OK) {
             result->error_code = NAT_T_ERR_GETIP_FAILED;
             return -1;
         }
