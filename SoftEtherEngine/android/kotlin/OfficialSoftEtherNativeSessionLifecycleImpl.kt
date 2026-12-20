@@ -20,6 +20,7 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
     private val reuseInterface: Boolean = false,
     private val useIpv4: Boolean = true,
     private val useIpv6: Boolean = false,
+    private val seedPlatformTrustAnchors: Boolean = true,
     private val connectTimeoutMillis: Long = 45_000L,
     private val pollIntervalMillis: Long = 250L
 ) : OfficialSoftEtherNativeSessionLifecycle {
@@ -91,6 +92,13 @@ internal class OfficialSoftEtherNativeSessionLifecycleImpl(
             Log.i(TAG, "NATIVE_RUNTIME_INIT_CEDAR_DONE")
             SeNative.nativeCreateCedar()
             Log.i(TAG, "NATIVE_RUNTIME_CREATE_CEDAR_DONE")
+            if (seedPlatformTrustAnchors) {
+                val caSeed = SeNative.seedPlatformCaAnchors()
+                check(caSeed.accepted > 0 && caSeed.accepted == caSeed.total) {
+                    "Android platform CA seeding was incomplete: accepted=${caSeed.accepted} total=${caSeed.total}"
+                }
+                Log.i(TAG, "NATIVE_PLATFORM_CA_SEEDED accepted=${caSeed.accepted} total=${caSeed.total}")
+            }
 
             val cfg = accountCfgProvider()
             if (cfg.isBlank() || cancellationRequested.get()) return@synchronized false
