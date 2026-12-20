@@ -161,6 +161,10 @@ class SoftEtherRealServerIntegrationTest {
             SeNative.nativeInitMayaqua()
             SeNative.nativeInitCedar()
             SeNative.nativeCreateCedar()
+            val platformCaSeed = SeNative.seedPlatformCaAnchors()
+            assertTrue("Android platform CA anchors were not seeded into Cedar", platformCaSeed.accepted > 0)
+            assertTrue("Not all Android platform CA anchors were accepted", platformCaSeed.accepted == platformCaSeed.total)
+            Log.i(TAG, "REAL_SERVER_PLATFORM_CA_SEEDED accepted=${platformCaSeed.accepted} total=${platformCaSeed.total}")
             Log.i(TAG, "REAL_SERVER_NATIVE_RUNTIME_READY endpoint=$hostname:$port hub=$hubName")
 
             // TLS peer and hostname verification stay enabled. The acceptance
@@ -212,6 +216,10 @@ class SoftEtherRealServerIntegrationTest {
             assertTrue(
                 "Real-server probe must enable server certificate verification",
                 cfgValues[OfficialSoftEtherCfgSecretChecks.ACCOUNT_ROOT + "CheckServerCert"] == "true"
+            )
+            assertTrue(
+                "Android platform roots are injected into Cedar; AddDefaultCA must remain disabled",
+                cfgValues[OfficialSoftEtherCfgSecretChecks.ACCOUNT_ROOT + "AddDefaultCA"] == "false"
             )
             val androidOptions = "AccountDatabase/Account0/AndroidOptions/"
             assertTrue("Real-server probe must explicitly request IPv4", cfgValues[androidOptions + "UseIPv4"] == "true")
