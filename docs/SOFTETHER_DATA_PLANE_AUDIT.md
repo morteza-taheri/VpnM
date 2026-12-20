@@ -122,3 +122,27 @@ All observations above are from the pinned upstream commit, principally:
 - `src/Cedar/Cedar.h` — queue and packet constants.
 
 No performance claim or production tuning change is implied by this source audit.
+
+
+## 6. V2 key sizing, AEAD implementation, and endpoint migration
+
+A closer trace through `src/Mayaqua/Encrypt.c` refines the V2 key-size description:
+
+- `NewCipher("ChaCha20-Poly1305")` resolves the OpenSSL cipher and records `EVP_CIPHER_key_length()` in `CIPHER.KeySize`.
+- For OpenSSL ChaCha20-Poly1305, the cipher key length is 32 bytes. `SetCipherKey()` passes the supplied key pointer to `EVP_CipherInit()`, which consumes the cipher's defined key length.
+- Cedar's V2 common-key fields and PACK exchange are 128 bytes, but the AEAD cipher does not thereby use a 128-byte ChaCha20 key. The source passes the 128-byte buffer directly; the effective key consumed by this cipher is 32 bytes. The remaining bytes are not additional key bits for ChaCha20-Poly1305. This is a source-level observation, not a recommendation to resize the protocol field; preserve the wire format unless interoperability analysis proves a safe change.
+
+The AEAD helper reinitializes the operation IV with `EVP_CipherInit_ex()`, sets the received tag before decryption, runs `EVP_CipherUpdate()`, and relies on `EVP_CipherFinal_ex()` to authenticate the tag. A failed final operation returns zero, and Cedar drops the packet. The V2 receive parser performs this AEAD verification before parsing the cookie, ticks, payload length, or flags. Thus unauthenticated header bytes are not processed as trusted packet metadata. The current call sites pass no AAD.
+
+### NAT mapping and source endpoint updates
+
+The accelerator starts with the peer's detected IP and reported IP/port supplied by the control-plane exchange. During receive processing, it can update the active peer IP/port from the actual UDP source address, but only when the packet's acknowledged peer tick (`your_tick`) advances beyond `LastSetSrcIpAndPortTick`. This is more selective than blindly adopting the source address of every authenticated datagram. The update still depends on the tick protocol and should be tested under NAT rebinding and path migration.
+
+The NAT-T helper resolves a generated registration hostname through `GetIP4Ex()`. Before successful resolution, its retry wait grows linearly from the configured 5-second interval up to a 150-second cap; the constants also define a 5-minute post-success refresh interval. The helper is bypassed when `NoNatT` is set, and IPv6 accelerators force `NoNatT = true`. This lookup is a separate NAT-T discovery mechanism; it should not be confused with the peer's detected UDP source address or with the VPN server's TLS hostname identity.
+
+### Additional validation cases
+
+6. Capture the effective `EVP_CIPHER_key_length()` in the Android build and assert it is 32 for the resolved ChaCha20-Poly1305 implementation; verify both endpoints interoperate using the unchanged 128-byte control-plane field.
+7. Test NAT rebinding with authenticated packets whose `your_tick` is unchanged, stale, and advancing; confirm exactly when the peer endpoint is updated.
+8. Test NAT-T DNS resolution failure/recovery, retry backoff cap, IPv4-only behavior, and the `NoNatT` path independently from ordinary UDP acceleration.
+9. Verify malformed/truncated V2 payloads and authenticated packets with trailing padding are bounded by the datagram size and cannot cause out-of-bounds parsing.
