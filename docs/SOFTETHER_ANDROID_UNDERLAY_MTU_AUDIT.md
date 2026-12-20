@@ -18,29 +18,40 @@ On a change from one non-null physical network to another, the service calls `Co
 
 This is the right broad model: connected sockets are network-bound resources and should be recreated on a new underlay, not assumed to migrate.
 
-## 2. Native socket protection and binding
+## 2. Native socket protection and binding — two distinct engine paths
 
-The Android-only upstream patch `SoftEtherEngine/patches/apply_android_socket_protector.py` modifies the pinned Mayaqua socket creation path:
+### 2.1 Production SoftEtherClient engine
+
+The production \`SoftEtherClient\` module has its own C core and JNI bridge. Its native additional-connection path is explicit:
+
+- \`ConnectionController\` calls \`client.setSocketProtector(created, service)\` after \`nativeCreate()\` and before any native connect operation; reconnect creates a new handle and re-arms the callback.
+- \`softether_jni.c\` stores a per-connection JNI callback and calls the service's \`protectAndBindSocket(fd)\`.
+- \`softether_protocol.c::softether_additional_connect()\` invokes that callback after creating an additional TCP socket and **before** \`socket_connect_timeout()\`.
+- If the callback fails, the C core destroys the socket and aborts the additional connection; it does not dial an unprotected socket.
+- The callback lifetime is owned by the connection; \`nativeDestroy\` clears the callback, joins the additional-connect worker through \`softether_destroy()\`, and only then releases the JNI global reference.
+
+This gate is specifically for additional TCP sockets created after the TUN exists. The primary TCP connection and the R-UDP/NAT-T sockets are established during the initial connection flow before the new TUN interface is installed; the controller protects their descriptors before it builds the TUN. A network handover triggers a transport reconnect rather than attempting to migrate these existing sockets.
+
+### 2.2 Isolated official Cedar/Mayaqua POC
+
+Separately, \`SoftEtherEngine/patches/apply_android_socket_protector.py\` modifies the pinned official Mayaqua socket-creation paths in the isolated official-runtime build:
 
 - outbound IPv4 TCP: protect before local bind/connect;
 - outbound IPv6 TCP: protect before local bind/connect;
-- ephemeral IPv4 UDP (`port == 0)): protect before use;
-- ephemeral IPv6 UDP (`port == 0)): protect before use.
+- ephemeral IPv4 UDP (\`port == 0\`): protect before use;
+- ephemeral IPv6 UDP (\`port == 0\`): protect before use.
 
-Listeners, raw sockets and the IPv6 capability probe are intentionally excluded. The JNI callback reaches `SoftEtherVpnService.protectAndBindSocket(fd)`, which delegates to the generation gate:
-1. captures the selected physical `Network` and generation under the shared selection lock;
-2. calls `VpnService.protect(fd)`;
-3. duplicates the descriptor only for the duration of `Network.bindSocket()` on that captured Network;
-4. reacquires the lock and verifies that the generation and selected Network are unchanged;
-5. returns success only if the entire snapshot remained current.
+Listeners, raw sockets and the IPv6 capability probe are intentionally excluded. The JNI callback in \`vpnm_socket_protector_jni.c\` reaches the isolated consumer's \`OfficialSoftEtherSocketProtector\` and \`OfficialSoftEtherTestVpnService.protectAndBindSocket(fd)\`. Its clear operation is a lifetime barrier: Cedar/Mayaqua workers must be stopped and joined before the global callback reference is released.
 
-Failure is fail-closed: the patch closes a newly created socket when the callback fails; it does not permit an unprotected/process-default route fallback. This ordering prevents an outbound socket from being routed into its own VPN TUN.
+Failure is fail-closed in both paths. In the production custom core, \`softether_additional_connect()\` destroys the socket when its callback fails. In the isolated official-source patch, each protected socket constructor closes the descriptor and returns failure. Neither path permits an unprotected fallback when its callback is registered.
+
+**Integration boundary:** the production SoftEtherClient callback and generation gate are implemented in the existing production service. The official Cedar/Mayaqua callback is still owned by the isolated consumer/test service; it is not yet wired into the production VpnM service. Do not treat the isolated four-socket hook coverage as proof that the future production official-engine integration is complete.
 
 ## 3. Original race and current acceptance boundary
 
 The original service updated the candidate-network map under a monitor, then selected/published the next Network in a separate critical section. Meanwhile, native socket protection read the selected Network without synchronizing with that candidate update. A network could therefore become ineligible while still being selected for a newly created socket.
 
-The production service now updates candidate eligibility and selection atomically, and the socket-binding gate captures a \`(Network, generation)\` snapshot. Android Binder protection/binding occurs outside the selection lock; after binding, the gate verifies that both generation and selected Network still match. If selection changed during the Binder operations, it returns failure and the native socket-creation patch closes the descriptor before connect/send.
+The production SoftEtherClient service now updates candidate eligibility and selection atomically for its additional-TCP socket callback, and the socket-binding gate captures a \`(Network, generation)\` snapshot. The isolated official Cedar/Mayaqua consumer uses a separate JNI callback implementation until production engine integration is completed. Android Binder protection/binding occurs outside the selection lock; after binding, the gate verifies that both generation and selected Network still match. If selection changed during the Binder operations, it returns failure and the native socket-creation patch closes the descriptor before connect/send.
 
 The detailed final gate behavior and regression coverage are in section 6. This is a generation-checked stale-socket rejection, not a promise that an already-bound socket migrates or that a network cannot disappear immediately after the final check. The controller's explicit transport reconnect remains responsible for creating replacement sockets.
 
@@ -84,7 +95,7 @@ A 1280-byte TUN MTU is a useful IPv6-safe baseline but is not automatically fast
 
 ## 6. Socket-binding race hardening implemented
 
-The production service now uses `PhysicalNetworkSocketBindingGate`. Both `onCapabilitiesChanged()` and `onLost()` update the candidate map and call `selectPhysicalNetworkLocked()` inside the same critical section. This closes the interval in which a network could become ineligible while remaining selected for a new native socket.
+The production SoftEtherClient service now uses `PhysicalNetworkSocketBindingGate` for the additional-TCP callback described in section 2.1. Both `onCapabilitiesChanged()` and `onLost()` update the candidate map and call `selectPhysicalNetworkLocked()` inside the same critical section. This closes the interval in which a network could become ineligible while remaining selected for a new native socket.
 
 The gate captures the selected Network and a monotonically increasing generation under the shared lock, then performs `VpnService.protect()` and `Network.bindSocket()` outside the lock. It rechecks the generation and selected Network afterwards; if selection changed during the Binder operations, it returns failure so the native callback closes the stale descriptor. This avoids holding the service lock across potentially blocking Android Binder calls while still rejecting sockets bound against an obsolete snapshot.
 
