@@ -137,10 +137,10 @@ object SeNative {
      * their validity interval before passing any bytes to native Cedar.
      */
     fun addValidatedCaAnchor(der: ByteArray) {
-        addCaAnchor(der, requireCurrentValidity = true)
+        addCaAnchor(der, validateUserSelectedCa = true)
     }
 
-    private fun addCaAnchor(der: ByteArray, requireCurrentValidity: Boolean) {
+    private fun addCaAnchor(der: ByteArray, validateUserSelectedCa: Boolean) {
         require(der.isNotEmpty() && der.size <= 65_536) {
             "CA certificate DER must be between 1 and 65536 bytes"
         }
@@ -159,14 +159,14 @@ object SeNative {
             require(canonicalDer.contentEquals(der)) {
                 "CA certificate input is not canonical DER"
             }
-            require(certificate.basicConstraints >= 0) {
-                "Selected certificate is not a CA certificate (basicConstraints)"
-            }
-            val keyUsage = certificate.keyUsage
-            require(keyUsage == null || (keyUsage.size > 5 && keyUsage[5])) {
-                "Selected CA certificate does not permit certificate signing"
-            }
-            if (requireCurrentValidity) {
+            if (validateUserSelectedCa) {
+                require(certificate.basicConstraints >= 0) {
+                    "Selected certificate is not a CA certificate (basicConstraints)"
+                }
+                val keyUsage = certificate.keyUsage
+                require(keyUsage == null || (keyUsage.size > 5 && keyUsage[5])) {
+                    "Selected CA certificate does not permit certificate signing"
+                }
                 val now = System.currentTimeMillis()
                 require(certificate.notBefore.time <= now && certificate.notAfter.time > now) {
                     "Selected CA certificate is not currently valid"
@@ -207,10 +207,10 @@ object SeNative {
                 "Android trust anchor " + (index + 1) + " has an invalid DER size"
             }
             try {
-                // acceptedIssuers is the effective platform trust set. Do not
-                // apply the user-import validity window to platform anchors:
-                // the platform trust manager owns that policy.
-                addCaAnchor(der, requireCurrentValidity = false)
+                // acceptedIssuers is already the effective platform trust set.
+                // Do not filter platform anchors using the stricter user-import
+                // CA policy; that could discard legacy platform trust anchors.
+                addCaAnchor(der, validateUserSelectedCa = false)
             } catch (failure: Exception) {
                 throw IllegalStateException(
                     "Cedar rejected Android platform trust anchor " + (index + 1) + " of " + anchors.size,
