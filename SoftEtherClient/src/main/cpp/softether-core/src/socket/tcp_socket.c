@@ -201,48 +201,49 @@ static int try_connect_addr(softether_socket_t* sock, struct addrinfo* ai,
 
     if (result < 0 && errno == EINPROGRESS) {
         struct pollfd pfd;
+        uint64_t connect_started_ms = socket_monotonic_ms();
+        if (connect_started_ms == 0 ||
+            UINT64_MAX - connect_started_ms < (uint64_t)timeout_ms) {
+            errno = EIO;
+            return -1;
+        }
+        const uint64_t connect_deadline_ms = connect_started_ms + (uint64_t)timeout_ms;
         pfd.fd = sock->fd;
         pfd.events = POLLOUT;
 
-        if (cancel_flag == NULL) {
-            // Preserve the original single-shot wait when nobody can cancel.
-            result = poll(&pfd, 1, timeout_ms);
-        } else {
-            // Slice the wait so a cancel is noticed within ~200 ms.
-            int waited = 0;
-            for (;;) {
-                if (__atomic_load_n(cancel_flag, __ATOMIC_ACQUIRE)) {
-                    LOGE("Connection aborted by cancel flag");
-                    errno = ECANCELED;
-                    return -1;
-                }
-                int remaining = timeout_ms - waited;
-                if (remaining <= 0) {
-                    result = 0;  // treat as timeout below
-                    break;
-                }
-                int slice = remaining < 200 ? remaining : 200;
-                result = poll(&pfd, 1, slice);
-                if (result < 0 && errno == EINTR) {
-                    continue;
-                }
-                if (result < 0) {
-                    break;
-                }
-                if (result > 0) {
-                    break;
-                }
-                waited += slice;
-            }
-            // Re-check after the wait so an abort that landed in the final
-            // slice is honoured before we treat the fd as connected.
-            if (result > 0 && __atomic_load_n(cancel_flag, __ATOMIC_ACQUIRE)) {
+        // Use an absolute monotonic deadline. Counting requested poll slices
+        // loses elapsed time when poll() is interrupted repeatedly by signals.
+        // Recomputing the remaining budget after EINTR keeps this phase bounded.
+        for (;;) {
+            if (cancel_flag != NULL &&
+                __atomic_load_n(cancel_flag, __ATOMIC_ACQUIRE)) {
                 LOGE("Connection aborted by cancel flag");
                 errno = ECANCELED;
                 return -1;
             }
+
+            int remaining = socket_remaining_ms(connect_deadline_ms);
+            if (remaining <= 0) {
+                result = 0;
+                break;
+            }
+            int slice = (cancel_flag != NULL && remaining > 200) ? 200 : remaining;
+            pfd.revents = 0;
+            result = poll(&pfd, 1, slice);
+            if (result < 0 && errno == EINTR) {
+                continue;
+            }
+            if (result != 0) {
+                break;
+            }
         }
 
+        if (cancel_flag != NULL &&
+            __atomic_load_n(cancel_flag, __ATOMIC_ACQUIRE)) {
+            LOGE("Connection aborted by cancel flag");
+            errno = ECANCELED;
+            return -1;
+        }
         if (result < 0) {
             LOGE("Poll failed: %s", strerror(errno));
             return -1;
@@ -252,12 +253,15 @@ static int try_connect_addr(softether_socket_t* sock, struct addrinfo* ai,
         }
 
         // Check if connection succeeded
-        int so_error;
+        int so_error = 0;
         socklen_t len = sizeof(so_error);
-        getsockopt(sock->fd, SOL_SOCKET, SO_ERROR, &so_error, &len);
-
+        if (getsockopt(sock->fd, SOL_SOCKET, SO_ERROR, &so_error, &len) != 0) {
+            LOGE("getsockopt(SO_ERROR) failed: %s", strerror(errno));
+            return -1;
+        }
         if (so_error != 0) {
             LOGE("Connection failed: %s", strerror(so_error));
+            errno = so_error;
             return -1;
         }
     } else if (result < 0) {
