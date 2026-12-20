@@ -628,26 +628,31 @@ class AndroidConnectionAdapter(
             // without ever entering awaitArmedTunnel(). Release only this adapter's
             // currently owned watcher attempt so it cannot leak into the next protocol.
             disarmArmedTunnelWatch()
-            val snapshot = synchronized(attemptIdentityLock) {
-                captureAutoModeDisconnectSnapshot(
+            // Capture the active owner, advance its observation epoch, and reset the
+            // teardown verdict under ONE identity-lock acquisition. Splitting these
+            // operations allowed a replacement connect to publish a new owner between
+            // the snapshot and epoch reset; the stale disconnect then invalidated the
+            // replacement's teardown observation even though it could not clear its owner.
+            val observation = synchronized(attemptIdentityLock) {
+                val snapshot = captureAutoModeDisconnectSnapshot(
                     protocol = currentProtocol,
                     softEtherOwnerToken = softEtherSessionOwnerToken,
                     sstpOwnerToken = sstpSessionOwnerToken,
                     openVpnOwnerToken = openVpnSessionOwnerToken,
-                )
-            } ?: return
-            val protocol = snapshot.protocol
-            val observationToken = synchronized(attemptIdentityLock) {
+                ) ?: return
                 val token = teardownObservationEpoch.begin()
-                if (AutoModeDisconnectTarget.SOFTETHER in disconnectTargetsFor(protocol)) {
+                if (AutoModeDisconnectTarget.SOFTETHER in disconnectTargetsFor(snapshot.protocol)) {
                     lastNonSoftEtherTeardownConfirmed = true
                     lastTeardownOutcome = TeardownCompletion.Outcome.NATIVE_UNRESOLVED
                 } else {
                     lastNonSoftEtherTeardownConfirmed = false
                     lastTeardownOutcome = null
                 }
-                token
+                snapshot to token
             }
+            val snapshot = observation.first
+            val protocol = snapshot.protocol
+            val observationToken = observation.second
             val expectedOwnerToken = snapshot.softEtherOwnerToken
             val expectedSstpOwnerToken = snapshot.sstpOwnerToken
             val expectedOpenVpnOwnerToken = snapshot.openVpnOwnerToken
