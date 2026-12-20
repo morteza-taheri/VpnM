@@ -897,3 +897,17 @@ Validation:
 - Android CI run `#3132` (`50585876773`) was in progress for the prior report head `e42841168770b576486b55a7e87ea371807dbcbc`; it does not validate commit `64db3b5`.
 - A fresh complete CI result is required for this code change and the subsequent report commit.
 - No physical-device validation is claimed. AM-015 remains **OPEN / NOT ACCEPTED**.
+
+
+### RUDP parallel-race cancellation wake latency (2026-12-20)
+
+A further review of the connect waiter found that it checked the shared cancellation flag only around a single `pthread_cond_timedwait()` whose deadline was the full connect budget plus one second. The coordinator publishes the cancellation flag but does not signal this transport's condition variable. Consequently, a losing RUDP attempt could remain asleep until its full timeout even though cancellation had already won.
+
+Remediation:
+- The waiter now uses at-most-50-ms monotonic timed waits, re-checking cancellation between waits while preserving the original absolute connect deadline.
+- This bounds the waiter's cancellation observation delay to approximately one polling interval plus scheduler latency; it does not claim to interrupt a blocking resolver or every native operation.
+- Commit: `8b46e699f96b614ab1b3ffb4c37c729084d5ae08`.
+
+Validation:
+- CI for this latest code/report state is pending or queued; no passing result is claimed yet.
+- A deterministic native regression test for cancellation latency and physical-device validation remain outstanding. AM-015 remains **OPEN / NOT ACCEPTED**.
