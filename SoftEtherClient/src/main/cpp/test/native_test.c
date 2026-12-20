@@ -1768,10 +1768,12 @@ static softether_connection_t *stress_a3_setup(void) {
     stress_fd_register(fds[0]);
     stress_fd_register(fds[1]);
 
-    // Attach transport to connection exactly as softether_try_nat_t_connect does
+    // Attach transport using the same lifetime lock as production publication.
+    pthread_rwlock_wrlock(&conn->nat_t_lifetime_lock);
     conn->nat_t_transport = tr;
     conn->using_nat_t = 1;
     conn->socket_fd = fds[0]; // app-facing fd from the transport
+    pthread_rwlock_unlock(&conn->nat_t_lifetime_lock);
     conn->state = STATE_CONNECTING;
 
     return conn;
