@@ -413,7 +413,7 @@ class AutoModeControllerTest {
     @Test
     fun nativeBusyRetryGetsFreshAttemptKeyAndKeepsKeyAcrossArmConnectWait() = runBlocking {
         val candidate = server("keyed-retry")
-        adapter.scriptBusy(candidate.hostname, false)
+        adapter.scriptBusy(requireNotNull(candidate.hostname), false)
         val c = controller(servers = listOf(candidate), timeout = 500)
 
         c.start()
