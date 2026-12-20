@@ -152,6 +152,7 @@ class NativeConnectionTest {
     private external fun nativeTestSoftetherConnectWithHubTakesLock(): NativeTestResult
     private external fun nativeTestReconnectNoInfoReturns(): NativeTestResult
     private external fun nativeTestAbortLatchBeforeConnect(): NativeTestResult
+    private external fun nativeTestBoundedResolverLifecycle(): NativeTestResult
 
     @After
     fun tearDown() {
