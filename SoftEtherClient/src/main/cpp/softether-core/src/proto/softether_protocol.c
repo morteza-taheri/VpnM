@@ -2871,15 +2871,15 @@ static int softether_connect_parallel_race(softether_connection_t* conn,
 
     // Promote winner to conn
     LOGD("Parallel race: %s won (fd=%d)", transport_name(winner_type), winner_fd);
+    pthread_rwlock_wrlock(&conn->nat_t_lifetime_lock);
     conn->socket_fd = winner_fd;
-    conn->ssl_ctx = winner_ssl_ctx;
-    conn->ssl = winner_ssl;
     if (winner_transport != NULL) {
-        pthread_rwlock_wrlock(&conn->nat_t_lifetime_lock);
         conn->nat_t_transport = winner_transport;
         conn->using_nat_t = 1;
-        pthread_rwlock_unlock(&conn->nat_t_lifetime_lock);
     }
+    pthread_rwlock_unlock(&conn->nat_t_lifetime_lock);
+    conn->ssl_ctx = winner_ssl_ctx;
+    conn->ssl = winner_ssl;
 
     return 0;
 }
@@ -3059,7 +3059,9 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
             }
 
             if (tcp_ok) {
+                pthread_rwlock_wrlock(&conn->nat_t_lifetime_lock);
                 conn->socket_fd = sock->fd;
+                pthread_rwlock_unlock(&conn->nat_t_lifetime_lock);
                 sock->fd = -1;
 
                 // Sync server bookkeeping to the actually-connected address
@@ -3135,8 +3137,11 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
             result = perform_tls_handshake(conn, connect_host);
             if (result != ERR_NONE) {
                 LOGE("TLS handshake failed over TCP");
-                close(conn->socket_fd);
+                pthread_rwlock_wrlock(&conn->nat_t_lifetime_lock);
+                int failed_fd = conn->socket_fd;
                 conn->socket_fd = -1;
+                if (failed_fd >= 0) close(failed_fd);
+                pthread_rwlock_unlock(&conn->nat_t_lifetime_lock);
             }
         } else {
             result = ERR_TCP_CONNECT;
