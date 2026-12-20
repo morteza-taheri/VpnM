@@ -12,6 +12,15 @@ extern "C" {
  * A timed-out/cancelled caller may return while its isolated worker finishes.
  * The worker owns copied input and never observes caller/connection state.
  */
+/* These are DSO-internal APIs. Hidden visibility prevents the test DSO's
+ * resolver entry point from being interposed by libsoftether.so, which is
+ * loaded first by the instrumentation process. */
+#if defined(__GNUC__)
+#define SE_RESOLVER_INTERNAL __attribute__((visibility("hidden")))
+#else
+#define SE_RESOLVER_INTERNAL
+#endif
+
 enum {
     SE_RESOLVE_OK = 0,
     SE_RESOLVE_ERROR = -1,
@@ -20,7 +29,7 @@ enum {
     SE_RESOLVE_BUSY = -4
 };
 
-int se_resolve_addrinfo(const char *node, const char *service,
+SE_RESOLVER_INTERNAL int se_resolve_addrinfo(const char *node, const char *service,
                         const struct addrinfo *hints, int timeout_ms,
                         const volatile int *cancel_flag,
                         struct addrinfo **result);
@@ -29,7 +38,7 @@ int se_resolve_addrinfo(const char *node, const char *service,
 typedef int (*se_resolver_test_backend_t)(const char *node, const char *service,
                                           const struct addrinfo *hints,
                                           struct addrinfo **result, void *context);
-int se_resolver_test_set_backend(se_resolver_test_backend_t backend, void *context);
+SE_RESOLVER_INTERNAL int se_resolver_test_set_backend(se_resolver_test_backend_t backend, void *context);
 int se_resolver_test_outstanding(void);
 int se_resolver_test_worker_capacity(void);
 #endif
