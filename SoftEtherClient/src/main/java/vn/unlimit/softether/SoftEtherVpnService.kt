@@ -744,154 +744,6 @@ class SoftEtherVpnService : VpnService() {
     @Volatile
     private var connectionJob: kotlinx.coroutines.Job? = null
 
-    /**
-     * FIX-C: wall-clock ms at which the current attempt began CONNECTING, or 0 when no
-     * attempt is connecting.
-     *
-     * Stamped when the connect coroutine is launched and cleared the moment the attempt
-     * stops being a CONNECTING attempt — on a successful connect (`onRunning()`), on
-     * [stopVpn], and on the FIX-C abandon path itself. That is what makes the value mean
-     * "this attempt has been *connecting* for this long", so a healthy connected session
-     * (which keeps `connectionJob` non-null for its whole life) is never mistaken for a
-     * wedged one.
-     *
-     * It is the service-side sibling of the registry's `connectingEnteredAtMs`: the
-     * registry bounds the *native* slot, this bounds the *Kotlin* start gate. Both are
-     * cleared together when the attempt is abandoned.
-     */
-    @Volatile
-    private var attemptConnectingEnteredAtMs = 0L
-
-    /**
-     * FIX-C — Kotlin-side cleanup of a wedged CONNECTING attempt.
-     *
-     * ## The problem this closes
-     *
-     * The start gate in [startVpn] refuses with "an initial connection is still in flight"
-     * whenever `connectionJob` is non-null (see [SoftEtherSessionPolicy.decideStart], the
-     * REFUSE_CONNECTING branch). When an attempt is genuinely wedged inside the native
-     * connect — the blocking JNI call never returning — that `connectionJob` stays non-null
-     * forever, so the gate refuses EVERY subsequent start. This refusal is INDEPENDENT of
-     * the native slot gate: releasing the native slot (the registry's CONNECTING soft-bound,
-     * FIX-B) does not clear a Kotlin-side reference, so FIX-B alone would still leave the
-     * user locked out. Device evidence (2026-10-13, 14:58:42 / 14:59:05) shows exactly this
-     * refusal in practice, before the native registry is ever consulted.
-     *
-     * ## What it does
-     *
-     * When the current attempt has been CONNECTING for at least
-     * [NativeLifetimeRegistry.NATIVE_SLOT_FORCE_RELEASE_CONNECTING_AFTER_MS] — the SAME
-     * constant the registry's CONNECTING soft-bound uses — and a `connectionJob` still
-     * exists, it treats the attempt as abandoned and clears the three Kotlin-side resources
-     * the gate reads, using the same primitives [stopVpn] uses: invalidate + release
-     * `tunOwnership`, cancel and null `connectionJob`, null `controller`.
-     *
-     * It deliberately does NOT dispatch a native destroy request: the native operation is
-     * already wedged, so calling `destroyResources()` would only add a second blocking JNI
-     * call. The native side is handled by the registry soft-bound on the `tryAcquire()`
-     * that follows the gate.
-     *
-     * ## Why "on startVpn" and not a timer
-     *
-     * Symmetric with FIX-B being evaluated on the `tryAcquire()` path: the check runs only
-     * when a new attempt actually asks to start, which is the only moment the wedged
-     * attempt harms the user. There is no background timer or scheduled task, and this is a
-     * no-op for every attempt that is not wedged past the bound — the normal flow is
-     * unchanged.
-     */
-    private fun abandonWedgedConnectingAttemptIfAny() {
-        val enteredAt = attemptConnectingEnteredAtMs
-        if (enteredAt == 0L) return
-        if (connectionJob == null) return
-        // Belt-and-braces: never abandon a session that is already RUNNING (connected). The
-        // stamp is cleared on onRunning(), so this is redundant for the normal path — but if
-        // a connect ever returned without clearing it, abandoning a live, traffic-carrying
-        // session (cancel job + drop controller + release TUN, with no native destroy) would
-        // be far worse than waiting, so the guard is explicit. It also makes "still
-        // CONNECTING" true by construction rather than by inference.
-        if (sessionPolicy.isRunning) return
-        val heldMs = System.currentTimeMillis() - enteredAt
-        if (heldMs < NativeLifetimeRegistry.NATIVE_SLOT_FORCE_RELEASE_CONNECTING_AFTER_MS) return
-
-        Log.w(
-            TAG,
-            "[SERVICE] Kotlin attempt abandoned after $heldMs ms in CONNECTING; " +
-                    "clearing connectionJob/controller/tunOwnership so a new attempt can be admitted.",
-        )
-        // Same Kotlin-side cleanup primitives stopVpn uses, and nothing else. The session
-        // generation is captured once so the invalidate/release pair cannot straddle a
-        // session change (both are already no-ops unless they still own that exact session).
-        val abandonedSession = sessionPolicy.sessionGeneration
-        tunOwnership.invalidate(abandonedSession)
-        connectionJob?.cancel()
-        connectionJob = null
-        controller = null
-        tunOwnership.release(abandonedSession)
-        attemptConnectingEnteredAtMs = 0L
-    }
-
-/**
- * v1.0.48 (§1.6.41) FIX-2: claim the process-wide native slot, with one bounded,
- * attributed recovery attempt when the current holder is a stale TEARDOWN.
- *
- * ## Why this exists at all
- *
- * [NativeLifetimeRegistry.tryAcquire] already runs the TEARDOWN soft-bound, so on a
- * healthy registry a refusal here means "the bound has genuinely not elapsed yet" and
- * this method simply reports that. The reason it exists is the *diagnosis* half of the
- * T5-SLOT residual: the device refusal said
- * `attempt=1 phase=TEARDOWN, reporting deadline expired (still blocked)` and nothing
- * else — no age, no statement of whether a release had been attempted, and no way to
- * tell "about to recover" from "will never recover". This method turns that silence into
- * one attributed line per refusal.
- *
- * ## What it deliberately does NOT do
- *
- * It does not invent a release rule. The only release it can trigger is
- * [NativeLifetimeRegistry.forceReleaseStaleTeardown], which applies the registry's own
- * preconditions and its own bound. A genuinely stuck operation still blocks a new
- * attempt for the configured timeout; the recovery is attempted *after* the registry has
- * already refused, and only succeeds when the registry's own conditions are met.
- *
- * @return a lease when the slot was free, or was reclaimed; `null` when the caller must
- *   stay refused.
- */
-private fun acquireNativeSlotOrRecover(): NativeLifetimeRegistry.Lease? {
-    val direct = NativeLifetimeRegistry.process.tryAcquire()
-    if (direct != null) return direct
-
-    // The registry refused. Record the holder's age before asking for a release, so the
-    // diagnostic names the state that caused the refusal rather than the state after it.
-    val heldMs = NativeLifetimeRegistry.process.teardownHeldMs()
-    val released = NativeLifetimeRegistry.process.forceReleaseStaleTeardown()
-
-    if (!released) {
-        Log.w(
-            TAG,
-            "[REGISTRY-RECOVERY] refusal is not stale yet: heldFor=${heldMs}ms, " +
-                    "bound=${NativeLifetimeRegistry.NATIVE_SLOT_FORCE_RELEASE_AFTER_MS}ms " +
-                    "(${NativeLifetimeRegistry.process.describe()})",
-        )
-        return null
-    }
-
-    val reclaimed = NativeLifetimeRegistry.process.tryAcquire()
-    if (reclaimed != null) {
-        Log.w(
-            TAG,
-            "[REGISTRY-RECOVERY] reclaimed the native slot after ${heldMs}ms in TEARDOWN " +
-                    "(forced release, attempt=${reclaimed.attemptId})",
-        )
-    } else {
-        Log.w(
-            TAG,
-            "[REGISTRY-RECOVERY] released a stale TEARDOWN holder after ${heldMs}ms but the " +
-                    "re-acquire was still refused (${NativeLifetimeRegistry.process.describe()})",
-        )
-    }
-    return reclaimed
-}
-
 private fun startVpn(config: ConnectionConfig, ownerToken: String) {
         // 2026-11-28 (ported from upstream 9a7d17b): the default-network callback
         // is registered here, not in onCreate(). onCreate runs inside the
@@ -927,7 +779,6 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
         // with "an initial connection is still in flight" for as long as the wedged
         // attempt's connectionJob is non-null — a refusal that is independent of the native
         // slot gate, so releasing the native slot alone (FIX-B) cannot clear it.
-        abandonWedgedConnectingAttemptIfAny()
 
         val sessionResourcesLive =
             controller != null || tunOwnership.isHeld() || connectionJob != null
@@ -936,10 +787,20 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
             SoftEtherSessionPolicy.StartDecision.ACCEPT -> Unit
             SoftEtherSessionPolicy.StartDecision.REFUSE_CONNECTED ->
                 Log.w(TAG, "Start refused: a connected session already owns the service")
-            SoftEtherSessionPolicy.StartDecision.REFUSE_CONNECTING ->
+            SoftEtherSessionPolicy.StartDecision.REFUSE_CONNECTING -> {
                 Log.w(TAG, "Start refused: an initial connection is still in flight")
-            SoftEtherSessionPolicy.StartDecision.REFUSE_TEARDOWN ->
+                notifyNativeBusy(
+                    sessionPolicy.sessionGeneration,
+                    "SoftEther session is still CONNECTING; native ownership has not been released",
+                )
+            }
+            SoftEtherSessionPolicy.StartDecision.REFUSE_TEARDOWN -> {
                 Log.w(TAG, "Start refused: teardown is in progress and still owns resources")
+                notifyNativeBusy(
+                    sessionPolicy.sessionGeneration,
+                    "SoftEther teardown is unresolved; native ownership is retained",
+                )
+            }
         }
         if (decision != SoftEtherSessionPolicy.StartDecision.ACCEPT) {
             return
@@ -965,7 +826,7 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
         // Placed after the refusal block above so a refused start cannot claim the
         // slot, and before `onSessionStart()` so a slot cannot be claimed by a session
         // that then fails to start.
-        val nativeLease = acquireNativeSlotOrRecover()
+        val nativeLease = NativeLifetimeRegistry.process.tryAcquire()
         if (nativeLease == null) {
             // Fail closed. A refusal here is not an error: it is the correct answer
             // while a previous attempt's native operation is unresolved. Nothing is
@@ -1061,7 +922,6 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
         // FIX-C: this attempt begins CONNECTING now. The stamp is cleared on a successful
         // connect (onRunning, below) or on any teardown, so it only ever describes an
         // attempt that is still trying to connect — never a live, connected session.
-        attemptConnectingEnteredAtMs = System.currentTimeMillis()
         connectionJob = serviceScope.launch {
             // Stage 2F-F.28W: ownership of the native slot is handed to the
             // controller at construction. Until that succeeds this coroutine still
@@ -1175,7 +1035,6 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
                     // the CONNECTING stamp so this live session (whose connectionJob stays
                     // non-null for its whole life) can never be mistaken for a wedged
                     // CONNECTING attempt by a later startVpn().
-                    attemptConnectingEnteredAtMs = 0L
                     // Stage 2F-F.28N: the success log belongs INSIDE the
                     // current-session branch, and additionally requires that
                     // teardown has not begun.
@@ -1494,7 +1353,6 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String) {
         connectionJob = null
         // FIX-C: this attempt is no longer CONNECTING — clear the stamp alongside the job so
         // a torn-down attempt can never be read as wedged by a later startVpn().
-        attemptConnectingEnteredAtMs = 0L
 
         // Move UI-facing cleanup (notification, foreground) to happen
         // immediately on the main thread so the user sees "disconnected"
