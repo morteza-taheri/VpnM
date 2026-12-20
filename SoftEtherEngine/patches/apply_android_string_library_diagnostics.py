@@ -11,48 +11,15 @@ internat = root / "src/Mayaqua/Internat.c"
 str_c = root / "src/Mayaqua/Str.c"
 
 src = internat.read_text(encoding="utf-8")
-old = """\tUINT i = 0, o = 0;
-\t// Validate arguments
-\tif (src == NULL)
-\t{
-\t\treturn 0;
-\t}
-\twhile (src[i] != 0 && (dst == NULL || o + 1 < size))
-"""
-new = """\tUINT i = 0, o = 0;
-\tUINT dst_chars = size / sizeof(wchar_t);
-\t// Validate arguments. The public size parameter is a byte count,
-\t// while o counts wchar_t elements (4 bytes each on Android).
-\tif (src == NULL)
-\t{
-\t\treturn 0;
-\t}
-\twhile (src[i] != 0 && (dst == NULL || (dst_chars >= 1 && o + 1 < dst_chars)))
-"""
-if src.count(old) != 1:
-    raise SystemExit(f"AndroidUtf8ToWide loop anchor count: {src.count(old)}")
-src = src.replace(old, new, 1)
-old_end = """\tif (dst != NULL)
-\t{
-\t\tdst[o] = 0;
-\t}
-\treturn o;
-}
-
-// Convert Android's UTF-32 wchar_t values to UTF-8"""
-new_end = """\tif (dst != NULL && dst_chars >= 1)
-\t{
-\t\t// The loop reserves one wchar_t for this terminator.
-\t\tdst[o] = 0;
-\t}
-\treturn o;
-}
-
-// Convert Android's UTF-32 wchar_t values to UTF-8"""
-if src.count(old_end) != 1:
-    raise SystemExit(f"AndroidUtf8ToWide terminator anchor count: {src.count(old_end)}")
-src = src.replace(old_end, new_end, 1)
-internat.write_text(src, encoding="utf-8", newline="\n")
+# The API24 compatibility patch now owns the strict decoder and its byte-count
+# contract. Verify the three critical markers instead of rewriting that function.
+for label, marker in (
+    ("byte-to-wchar capacity conversion", "UINT dst_chars = size / sizeof(wchar_t);"),
+    ("terminator-reserving capacity guard", "if (dst_chars < 1 || o + 1 >= dst_chars)"),
+    ("capacity-checked NUL terminator", "if (dst != NULL && dst_chars >= 1)"),
+):
+    if src.count(marker) != 1:
+        raise SystemExit(f"AndroidUtf8ToWide {label} marker count: {src.count(marker)}")
 
 src = str_c.read_text(encoding="utf-8")
 include = '#include "Str.h"'
