@@ -841,3 +841,55 @@ Implementation is now explicitly staged to avoid wiring an untested detached-wor
 The worker cap must account for resolver calls that remain blocked after their callers return; those workers continue consuming capacity until libc returns. Test teardown must release every injected blocked worker and wait for the active-worker count to reach zero before resetting or freeing test fixture state. No `pthread_cancel` or forced worker termination is permitted.
 
 This integration re-audit changes no production behavior and does not close the DNS finding. AM-015 remains **OPEN / NOT ACCEPTED**.
+
+
+## 2026-12-20 — Bounded DNS resolver implementation and production migration
+
+This section supersedes the earlier DNS remediation-design-only status and the earlier statement that all four resolver call sites still invoke synchronous `getaddrinfo()`.
+
+### Resolver implementation and deterministic validation
+
+- Added the shared bounded resolver in:
+  - `SoftEtherClient/src/main/cpp/softether-core/include/softether_resolver.h`
+  - `SoftEtherClient/src/main/cpp/softether-core/src/socket/softether_resolver.c`
+- The resolver uses a fixed two-worker pool. Blocking libc `getaddrinfo()` runs only on those workers; request inputs are copied, caller cancellation/deadline is observed independently, and refcounted request ownership handles caller return versus late worker completion.
+- The outstanding worker count is bounded. If both workers remain occupied, new work fails closed with `SE_RESOLVE_BUSY`; a timed-out or cancelled caller does not imply that a stuck libc resolver worker has stopped.
+- No `pthread_cancel` or forced worker termination is used.
+- Test-only backend injection is guarded by `SE_RESOLVER_TESTING`.
+- The hermetic Android instrumentation `boundedResolverWorkerLifecycle()` passed on workflow run #4 (`50615416249`): **1 test, 0 failures, 0 errors, 0 skipped**. Coverage includes success/failure, concurrent blocked callers, deadline/cancellation return, worker-cap exhaustion, late completion, and worker drain.
+- Exact-once `freeaddrinfo()` behavior is not directly verified with a dedicated free-counter assertion; do not treat that property as independently instrumented.
+
+### Production call-site migration
+
+The bounded resolver is now used by the previously audited production paths:
+
+1. `tcp_socket.c`: hostname resolution and `socket_connect_timeout_cancel()` use the bounded resolver. TCP DNS and address connection attempts consume one monotonic overall budget; cancellation is checked between address attempts.
+2. `softether_protocol.c`: initial hostname bookkeeping and IPv4/IPv6 fallback resolution use the cancellation-aware resolver and the remaining connection budget.
+3. `softether_nat_t.c`: NAT-T primary and ALT relay lookups use the bounded resolver and remaining NAT-T budget. ALT fallback is not attempted for cancellation, timeout, or worker-cap exhaustion.
+
+A source scan of these three migrated files at commit `bf055a7e98975a074029742bebee7a1b22bd766e` found no direct `getaddrinfo()` call in any of them. This is a static source check, not a runtime proof of every resolver outcome.
+
+### CI validation of the production migration
+
+Android CI run #3206 (`50619246669`) checked out the exact production-migration commit `bf055a7e98975a074029742bebee7a1b22bd766e` on `audit/auto-mode-strict-audit` and completed with **SUCCESS**.
+
+The `build-pro` job completed successfully, including:
+- Patched Hev native build verification and OpenSSL header build.
+- Unit tests.
+- Routing, SoftEther, and SSTP unit tests.
+- App and SoftEther Android instrumentation-test compilation.
+- SoftEther instrumentation APK collection and upload.
+- Pro Debug APK assembly/upload and ARM64 Android 8+ Debug APK build/upload.
+- Pro Release APK assembly, signed ARM64-compatible Pro APK build, and upload.
+- Unit-test report upload.
+
+The optional AAB, per-ABI APK, release-note, and GitHub Release publication steps were skipped by workflow conditions; they were not failures. This CI validates compilation, the executed unit-test tasks, and packaging for the checked-out commit. It does not mean the Android instrumentation APK was executed on a device in this run.
+
+### Remaining limitations and acceptance
+
+- A blocking libc resolver call can continue occupying one of the two resolver workers after its caller has returned due to timeout or cancellation. If both workers remain stuck, later lookups fail closed with `SE_RESOLVE_BUSY`. The caller-side wait is bounded; the underlying libc operation is not forcibly interrupted.
+- The instrumentation lifecycle test validates the resolver adapter, but no physical end-to-end test has yet forced DNS blocking through the same SoftEther engine and all migrated call sites.
+- Exact-once `freeaddrinfo()` cleanup is not independently measured by a dedicated counter-based test.
+- The earlier synchronous-DNS finding is superseded for the three migrated files: they no longer call `getaddrinfo()` directly. The worker-starvation limitation remains an explicit liveness constraint.
+
+**AM-015 remains OPEN / NOT ACCEPTED.** Production migration now passes Android CI, but final acceptance still requires review/validation of the remaining worker-starvation and call-site integration limitations. No physical-device test is requested at this stage. No changes were made to `main` or the separate OpenVPN branch.
