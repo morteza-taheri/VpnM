@@ -75,6 +75,8 @@ class NativePrepareOrderContractTest(unittest.TestCase):
         self.assertIn("addCaAnchor(der, requireCurrentValidity = false)", seed)
         self.assertIn("nativeAddCaCert(canonicalDer) == 1", source)
         self.assertIn("check(accepted == anchors.size)", seed)
+        self.assertIn("addCaAnchor(der, validateUserSelectedCa = false)", seed)
+        self.assertIn("if (validateUserSelectedCa)", seed)
         self.assertIn("assume that user-installed CAs are included by the platform policy", source)
         policy = (ROOT / "TLS_SECURITY_POLICY.md").read_text(encoding="utf-8")
         self.assertIn("user-added CAs are not implicitly trusted", policy)
