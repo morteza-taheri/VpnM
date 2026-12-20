@@ -776,7 +776,7 @@ Java_vn_unlimit_softether_test_NativeConnectionTest_nativeTestAbortLatchBeforeCo
 
 /* AM-015 — hermetic bounded resolver lifecycle and worker-cap test. */
 JNIEXPORT jobject JNICALL
-Java_vn_unlimit_softether_test_NativeConnectionTest_nativeTestBoundedResolverLifecycle(
+Java_vn_unlimit_softether_test_BoundedResolverInstrumentationTest_nativeTestBoundedResolverLifecycle(
     JNIEnv *env, jobject thiz)
 {
     native_test_result_t result = test_bounded_resolver_lifecycle();
