@@ -362,3 +362,20 @@ Added tests cover positive/strictly-increasing admission and source-level orderi
 **Verification boundary:** this patch has not yet been run through CI at the time of commit. The Auto Mode instrumentation workflow for parent production checkpoint cf44ed0d915db74585552ad10cbf6687b1548407 completed successfully (run 50671496587); Android CI for parent test checkpoint f1e594d035a9ad435d3610572f2ad18acd3644bf was still in progress. This new high-water-mark regression is not covered by that earlier instrumentation run.
 
 **Status:** this closes the stale-arm reactivation gap at the controller-key admission boundary. It does not complete service-side acceptance receipts, immutable per-engine owner records, or physical A/B validation. AM-015 remains OPEN; Auto Mode remains NOT ACCEPTED.
+
+
+
+## CI regression follow-up: source-contract assertions aligned with keyed attempts (2026-12-20)
+
+Android CI run [50673127663](https://github.com/morteza-taheri/VpnM/actions/runs/50673127663) on commit `25c61eddffa92933d64e4536bd82f33b6fe9bb63` completed and failed in `app:testProDebugUnitTest`: 1,802 tests ran, 2 failed, 1 skipped. The failures were both stale source-contract expectations, not production compilation errors:
+
+- `AutoModeDisconnectSnapshotTest.watcherArmChecksAndAdvancesHighWaterMarkBeforePublishingActiveKey` had its final assertion inverted: it expected a second reset assignment to exist, despite the intended contract being that the high-water mark is never reset after initialization.
+- `AutoModeEndToEndTest.fastPathStartsTimeoutAfterLocalStateAndWatcherPreparation` searched for the legacy unkeyed watcher call, while the production fast path now correctly calls `armTunnelWatch(fastAttemptKey, fastProtocol)`.
+
+Corrections committed:
+- `9e10897719a488f0db54a46f5ca27f98a090f0e8`: assert that no post-initialization high-water reset exists.
+- `8c4f06b4d155007ab6e07bb0486da7ed1e8db2ab`: update the fast-path contract test to require the keyed watcher call.
+
+These are test-only corrections; no production behavior was changed. The new head still requires a fresh complete Android CI result. The failed run is retained as evidence and is not represented as a pass.
+
+**Status:** source-contract failures corrected and committed; fresh CI, service-side ownership receipts/records, and physical A/B race validation remain OPEN. AM-015 remains OPEN; Auto Mode remains NOT ACCEPTED.
