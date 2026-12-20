@@ -420,10 +420,12 @@ class AndroidConnectionAdapter(
          * terminal UI state. Idempotent per request via [teardownDispatched].
          */
         override fun requestDisconnect() {
-            synchronized(attemptIdentityLock) { activeControllerAttemptKey = null }
-            // Freeze the complete owner identity before enqueueing: the active attempt may
-            // change while this Runnable waits in the Main Looper queue.
+            // Invalidate in-flight preparation and capture the teardown owner in the
+            // SAME critical section. Splitting these allowed a replacement attempt to
+            // publish its owner between invalidation and snapshot, so a stale global
+            // stop could accidentally target the replacement.
             val snapshot = synchronized(attemptIdentityLock) {
+                activeControllerAttemptKey = null
                 captureAutoModeDisconnectSnapshot(
                     protocol = currentProtocol,
                     softEtherOwnerToken = softEtherSessionOwnerToken,
@@ -605,6 +607,9 @@ class AndroidConnectionAdapter(
             // This recovery hook exists specifically for an unresolved SoftEther native
             // operation. Never fan it out to the other VPN engines.
             val snapshot = synchronized(attemptIdentityLock) {
+                // Recovery is a terminal stop for the wedged Auto Mode attempt too:
+                // prevent any still-preparing connect from crossing the launch gate.
+                activeControllerAttemptKey = null
                 captureAutoModeDisconnectSnapshot(
                     protocol = AutoModeProtocol.SOFTETHER_TCP,
                     softEtherOwnerToken = softEtherSessionOwnerToken,
