@@ -528,7 +528,7 @@ static void rt_set_disconnected(rudp_transport_t* t, int by_you) {
 static void rt_signal_result(rudp_transport_t* t, int ok) {
     pthread_mutex_lock(&t->lock);
     if (!t->result_ready) {
-        t->result_ready = 1;
+        __atomic_store_n(&t->result_ready, 1, __ATOMIC_RELEASE);
         t->result_ok = ok;
         pthread_cond_signal(&t->cond);
     }
@@ -931,7 +931,7 @@ static void* rt_worker(void* param) {
     rt_session_t* se = &t->se;
     uint8_t buf[RUDP_T_MAX_PACKET_SIZE];
 
-    while (!t->halt) {
+    while (!__atomic_load_n(&t->halt, __ATOMIC_ACQUIRE)) {
         uint64_t now = rt_tick64();
 
         // Drain the UDP socket
@@ -943,7 +943,7 @@ static void* rt_worker(void* param) {
                                  (struct sockaddr*)&src, &slen);
             if (n < 0) {
                 if (errno == EAGAIN || errno == EWOULDBLOCK) break;
-                if (t->halt) break;
+                if (__atomic_load_n(&t->halt, __ATOMIC_ACQUIRE)) break;
                 break;
             }
             if (n == 0) break;
@@ -994,8 +994,8 @@ static void* rt_worker(void* param) {
             rt_interrupt(t, rt_tick64());
         }
 
-        if (t->halt) break;
-        if (se->status == RT_STATUS_DISCONNECTED && t->result_ready) break;
+        if (__atomic_load_n(&t->halt, __ATOMIC_ACQUIRE)) break;
+        if (se->status == RT_STATUS_DISCONNECTED && __atomic_load_n(&t->result_ready, __ATOMIC_ACQUIRE)) break;
 
         // Wait for the next event
         int timeout = rt_compute_poll_timeout(t, rt_tick64());
@@ -1131,7 +1131,7 @@ int rudp_transport_connect(rudp_transport_t* t, const rudp_transport_config_t* c
     struct timespec ts;
 
     if (t == NULL || cfg == NULL || cfg->server_ip == 0) {
-        t->error_code = RUDP_T_ERR_UNKNOWN;
+        if (t != NULL) t->error_code = RUDP_T_ERR_UNKNOWN;
         return -1;
     }
     // N-04: ICMP transport has no port (addressed by IP + ICMP echo id), so
@@ -1273,7 +1273,7 @@ int rudp_transport_connect(rudp_transport_t* t, const rudp_transport_config_t* c
     }
 
     // Start the worker
-    t->halt = 0;
+    __atomic_store_n(&t->halt, 0, __ATOMIC_RELEASE);
     if (pthread_create(&t->thread, NULL, rt_worker, t) != 0) {
         t->error_code = RUDP_T_ERR_UNKNOWN;
         goto fail;
@@ -1283,7 +1283,7 @@ int rudp_transport_connect(rudp_transport_t* t, const rudp_transport_config_t* c
     // Wait for the result (established or failed)
     deadline = rt_tick64() + timeout_ms + 1000;
     pthread_mutex_lock(&t->lock);
-    while (!t->result_ready) {
+    while (!__atomic_load_n(&t->result_ready, __ATOMIC_ACQUIRE)) {
         // Check cancel flag (parallel race: another transport won)
         if (cancel_flag && __atomic_load_n(cancel_flag, __ATOMIC_ACQUIRE)) {
             LOGD("rudp_transport: cancelled by parallel race");
@@ -1297,7 +1297,7 @@ int rudp_transport_connect(rudp_transport_t* t, const rudp_transport_config_t* c
             break;
         }
     }
-    result = t->result_ready && t->result_ok ? 0 : -1;
+    result = __atomic_load_n(&t->result_ready, __ATOMIC_ACQUIRE) && t->result_ok ? 0 : -1;
     pthread_mutex_unlock(&t->lock);
 
     if (result == 0) {
@@ -1311,7 +1311,7 @@ int rudp_transport_connect(rudp_transport_t* t, const rudp_transport_config_t* c
 
 fail:
     if (t->thread_started) {
-        t->halt = 1;
+        __atomic_store_n(&t->halt, 1, __ATOMIC_RELEASE);
         if (t->worker_fd >= 0) shutdown(t->worker_fd, SHUT_RDWR);
         pthread_join(t->thread, NULL);
         t->thread_started = 0;
@@ -1341,7 +1341,7 @@ int rudp_transport_get_error(rudp_transport_t* t) {
 
 void rudp_transport_disconnect(rudp_transport_t* t) {
     if (t == NULL) return;
-    t->halt = 1;
+    __atomic_store_n(&t->halt, 1, __ATOMIC_RELEASE);
     if (t->worker_fd >= 0) {
         shutdown(t->worker_fd, SHUT_RDWR);
     }
@@ -1349,7 +1349,7 @@ void rudp_transport_disconnect(rudp_transport_t* t) {
 
 void rudp_transport_destroy(rudp_transport_t* t) {
     if (t == NULL) return;
-    t->halt = 1;
+    __atomic_store_n(&t->halt, 1, __ATOMIC_RELEASE);
     if (t->thread_started) {
         if (t->worker_fd >= 0) shutdown(t->worker_fd, SHUT_RDWR);
         pthread_join(t->thread, NULL);
