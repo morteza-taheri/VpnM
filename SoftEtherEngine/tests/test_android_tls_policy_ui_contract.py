@@ -34,6 +34,9 @@ class TlsPolicyUiContractTest(unittest.TestCase):
         # Custom anchors must use the shared DER validation facade, not call JNI directly.
         self.assertIn("SeNative.addValidatedCaAnchor(caDer)", self.service)
         self.assertIn("fun addValidatedCaAnchor(", self.native)
+        self.assertIn("Trust an additional CA certificate?", self.activity)
+        self.assertIn("This is not a pin to one server certificate", self.activity)
+        self.assertIn("multiple certificates from that CA", self.activity)
         self.assertIn("nativeAddCaCert(canonicalDer) == 1", self.native)
         self.assertIn("caDer.fill(0)", self.service)
         self.assertIn("checkServerCert = tlsMode != TLS_MODE_INSECURE", self.service)
