@@ -36,6 +36,13 @@ static unsigned long long softether_perf_elapsed_ms(unsigned long long start_ms)
     return (now >= start_ms && start_ms != 0ULL) ? now - start_ms : 0ULL;
 }
 
+static int softether_remaining_budget_ms(unsigned long long deadline_ms) {
+    unsigned long long now = softether_perf_now_ms();
+    if (now == 0ULL || now >= deadline_ms) return 0;
+    unsigned long long remaining = deadline_ms - now;
+    return remaining > 2147483647ULL ? 2147483647 : (int)remaining;
+}
+
 static int softether_hex_nibble(char c) {
     if (c >= '0' && c <= '9') return c - '0';
     if (c >= 'a' && c <= 'f') return c - 'a' + 10;
@@ -2906,6 +2913,8 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
     ssl_reset_tls_lock_stats();
     const unsigned long long perf_start_ms = softether_perf_now_ms();
     unsigned long long perf_phase_ms = perf_start_ms;
+    const unsigned long long connect_deadline_ms = perf_start_ms +
+        (unsigned long long)(conn->timeout_ms > 0 ? conn->timeout_ms : SOCKET_TIMEOUT_MS);
 
     // Cancellation is terminal for a connection handle. softether_create() starts
     // abort_connect at zero via calloc(); never clear it here, because a concurrent
@@ -2982,12 +2991,16 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
     // uses the original host so socket_connect_timeout iterates the first
     // resolved address family, then falls back to the remaining IP version.
     char resolved_ip[64];
-    if (resolve_hostname(host, resolved_ip, sizeof(resolved_ip)) != 0) {
-        LOGE("Failed to resolve hostname: %s", host);
+    int initial_dns_budget = softether_remaining_budget_ms(connect_deadline_ms);
+    if (initial_dns_budget <= 0 ||
+        resolve_hostname_family_cancel(host, AF_UNSPEC, resolved_ip, sizeof(resolved_ip),
+                                       initial_dns_budget, &conn->abort_connect) != 0) {
+        LOGE("Failed or cancelled bounded hostname resolution");
         conn->state = STATE_DISCONNECTED;
         LOGD("[SOFTETHER_PERF] phase=dns result=failed elapsed_ms=%llu",
              softether_perf_elapsed_ms(perf_phase_ms));
-        return ERR_TCP_CONNECT;
+        return __atomic_load_n(&conn->abort_connect, __ATOMIC_ACQUIRE)
+            ? ERR_TIMEOUT : ERR_TCP_CONNECT;
     }
     LOGD("[SOFTETHER_PERF] phase=dns elapsed_ms=%llu",
          softether_perf_elapsed_ms(perf_phase_ms));
@@ -3033,17 +3046,26 @@ static int softether_connect_with_hub_nolock(softether_connection_t* conn, const
             }
         }
         if (sock != NULL) {
-            if (socket_connect_timeout_cancel(sock, connect_host, port, conn->timeout_ms,
+            int tcp_budget = softether_remaining_budget_ms(connect_deadline_ms);
+            if (tcp_budget <= 0 ||
+                socket_connect_timeout_cancel(sock, connect_host, port, tcp_budget,
                                               &conn->abort_connect) != 0) {
-                // Fallback: retry with the remaining IP version explicitly resolved.
+                // Resolve the alternate family only inside the original connection deadline.
                 char fallback_ip[64] = "";
                 int fallback_family = preferred_ipv6 ? AF_INET : AF_INET6;
-                if (resolve_hostname_family(host, fallback_family, fallback_ip, sizeof(fallback_ip)) == 0 &&
+                int fallback_dns_budget = softether_remaining_budget_ms(connect_deadline_ms);
+                if (fallback_dns_budget > 0 &&
+                    resolve_hostname_family_cancel(host, fallback_family, fallback_ip,
+                                                    sizeof(fallback_ip), fallback_dns_budget,
+                                                    &conn->abort_connect) == 0 &&
                     strcmp(fallback_ip, resolved_ip) != 0) {
                     LOGD("Connect via %s failed, retrying via %s: %s",
                          preferred_ipv6 ? "IPv6" : "IPv4",
                          preferred_ipv6 ? "IPv4" : "IPv6", fallback_ip);
-                    if (socket_connect_timeout_cancel(sock, fallback_ip, port, conn->timeout_ms,
+                    int fallback_connect_budget = softether_remaining_budget_ms(connect_deadline_ms);
+                    if (fallback_connect_budget > 0 &&
+                        socket_connect_timeout_cancel(sock, fallback_ip, port,
+                                                      fallback_connect_budget,
                                                       &conn->abort_connect) == 0) {
                         snprintf(resolved_ip, sizeof(resolved_ip), "%s", fallback_ip);
                         preferred_ipv6 = (strchr(resolved_ip, ':') != NULL);
