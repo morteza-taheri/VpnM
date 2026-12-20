@@ -33,7 +33,6 @@ import vn.unlimit.softether.security.VerifyResult
 import vn.unlimit.softether.security.toDecision
 import vn.unlimit.softether.terminal.TunTerminal
 import java.net.Inet4Address
-import java.net.InetAddress
 import java.net.NetworkInterface
 import java.util.Collections
 import java.util.concurrent.atomic.AtomicBoolean
