@@ -87,6 +87,13 @@ internal class TeardownObservationEpoch {
     fun isCurrent(token: Long): Boolean = sequence.get() == token
 }
 
+/**
+ * Whether a waiter's deferred verdict still belongs to the currently armed watcher.
+ * Null identities fail closed: an unowned waiter must never publish attempt-global flags.
+ */
+internal fun armedAttemptOwnsVerdict(waiterAttemptId: Long?, currentAttemptId: Long?): Boolean =
+    waiterAttemptId != null && waiterAttemptId == currentAttemptId
+
 /** A missing completion signal is unresolved, never permission to start another engine. */
 internal fun teardownOutcomeOrUnresolved(
     result: TeardownCompletion?,
@@ -918,22 +925,21 @@ class AndroidConnectionAdapter(
                 }
             }
         } finally {
-            // AUTOCONNECT-AUDIT D-4: capture the failure verdict before the deferreds are
-            // dropped, so awaitArmedOutcome() can report NATIVE_ERROR instead of
-            // downgrading a real failure to a timeout.
-            lastArmedFailure = failedDeferred?.isCompleted == true
-            // v1.0.37 (AUTOCONNECT-FIX-7, Fix-1): capture the refusal verdict before the
-            // deferreds are dropped. `armedNativeBusy` completes ONLY on a real start
-            // refusal, so a silent deferred means our own operation held the slot.
-            lastArmedBusyRefused = busyDeferred?.isCompleted == true
             synchronized(this@AndroidConnectionAdapter) {
-                if (attemptId != null && armedAttemptId == attemptId) {
+                // A stale waiter may finish after a replacement arm. Its deferreds
+                // still describe the old attempt, so it must not publish verdict flags
+                // that the replacement's awaitArmedOutcome() will read.
+                if (armedAttemptOwnsVerdict(attemptId, armedAttemptId)) {
+                    // Capture verdicts before dropping the deferreds. A missing
+                    // completion remains a timeout; it is never promoted to failure.
+                    lastArmedFailure = failedDeferred?.isCompleted == true
+                    lastArmedBusyRefused = busyDeferred?.isCompleted == true
                     pendingArm = null
                     armedAttemptId = null
                     armedTunnel = null
                     armedNativeBusy = null
                     armedAttemptFailed = null
-                    TunnelStateWatcher.endAttempt(attemptId)
+                    TunnelStateWatcher.endAttempt(checkNotNull(attemptId))
                 }
             }
         }

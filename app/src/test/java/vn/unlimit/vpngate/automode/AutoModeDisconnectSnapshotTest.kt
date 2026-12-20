@@ -7,6 +7,14 @@ import org.junit.Test
 class AutoModeDisconnectSnapshotTest {
 
     @Test
+    fun staleWaiterCannotPublishVerdictForReplacementWatcher() {
+        assertEquals(true, armedAttemptOwnsVerdict(11L, 11L))
+        assertEquals(false, armedAttemptOwnsVerdict(11L, 12L))
+        assertEquals(false, armedAttemptOwnsVerdict(null, 12L))
+        assertEquals(false, armedAttemptOwnsVerdict(11L, null))
+    }
+
+    @Test
     fun capturesProtocolAndAllOwnerTokensAsOneImmutableRequest() {
         val snapshot = captureAutoModeDisconnectSnapshot(
             protocol = AutoModeProtocol.SOFTETHER_TCP,
