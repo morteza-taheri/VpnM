@@ -73,3 +73,28 @@ The script passes the selected trust source to instrumentation. In `custom-ca` m
 Use `-Api 24` for the API 24 build. The device must meet the selected package's minimum API and use `arm64-v8a`.
 
 A PASS from this probe is evidence of real server authentication and IPv4 session configuration only. TUN integration, actual Android socket protection/network binding, full bidirectional user traffic, reconnect behavior, and long-duration stability remain separate acceptance gates.
+
+## Negative TLS acceptance probe
+
+The same PowerShell runner can execute both certificate-rejection tests against a SoftEther server using a private CA that is not present in the Android platform trust store. The server certificate SAN must intentionally **not** match `-HostName`:
+
+```powershell
+.\SoftEtherEngine\tools\run_real_server_probe.ps1 `
+  -Probe negative-tls `
+  -Api 29 `
+  -HostName wrong-name.example.net `
+  -ServerIPv4 198.51.100.10 `
+  -Port 5555 `
+  -Hub VPNMTEST `
+  -Username vpnm-probe `
+  -TlsTrustSource custom-ca `
+  -CaCertificateDerPath .\certs\vpnm-private-ca.der
+```
+
+The runner invokes the complete `SoftEtherInvalidCertificateTest` class and requires both rejection and teardown markers:
+- no custom CA installed: untrusted-chain error `85`;
+- private CA installed: trusted chain with hostname mismatch error `149`;
+- native session teardown completed in both cases.
+
+Use a disposable test account. The private CA must not already be in Android's effective platform trust store; otherwise the first negative test is not a valid untrusted-chain test. The sample IPv4 address is documentation-only and must be replaced with the actual reachable server address.
+
