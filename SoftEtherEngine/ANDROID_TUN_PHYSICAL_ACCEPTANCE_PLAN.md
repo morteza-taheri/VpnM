@@ -127,10 +127,14 @@ Never include passwords, private keys, or credential-bearing instrumentation arg
 
 ## 11. Current acceptance decision
 
-- **CI/native build: PASS** — commit 0317a1256c36a222898f4741cbb5e7ca8bc133e6, workflow run [50672409651](https://github.com/morteza-taheri/VpnM/actions/runs/50672409651); all API24/API29 arm64 matrix jobs succeeded.
+- **Official SoftEther JNI build matrix: PASS** — commit `581177017c7accc2aa303f7e80e77a6dd631f23c`, workflow run [50678515856](https://github.com/morteza-taheri/VpnM/actions/runs/50678515856); all three jobs succeeded: API24 arm64, API29 arm64, and API29 arm64 diagnostics. The run uploaded the AAR, consumer APK, instrumentation APK, and JNI artifacts as [softether-official-runtime-api29-arm64](https://github.com/morteza-taheri/VpnM/actions/runs/50678515856/artifacts/17387711187) (18,599,835 bytes; artifact ZIP SHA-256 `b4f9f776bff1db4ae36b7b1f11cf0f9155f87b09377032d877cc2ee4ebccdd73`).
+- **API24 compatibility probe: PASS** — commit `581177017c7accc2aa303f7e80e77a6dd631f23c`, workflow run [50678515901](https://github.com/morteza-taheri/VpnM/actions/runs/50678515901).
+- **API29 comparison probe: PASS** — commit `581177017c7accc2aa303f7e80e77a6dd631f23c`, workflow run [50678515873](https://github.com/morteza-taheri/VpnM/actions/runs/50678515873).
+- **Android VpnService source/ownership contract: PASS on commit 5811770** — the CI log explicitly reports the isolated VpnService session/configure/establish/attach ordering, borrowed-FD ownership, fail-safe stop-before-release, timestamped TUN close boundary, underlay callback revision ordering, and socket protect/bind lock as guarded. The later clarification that names the log field `ownershipReleased` is being rechecked by the workflow triggered for the newer branch head.
+- **Full Android CI / app unit tests and APK packaging: IN PROGRESS** — workflow run [50678515867](https://github.com/morteza-taheri/VpnM/actions/runs/50678515867) had passed the isolated DNS/socket tests, Android DNS adapter compilation, patched Hev native build, OpenSSL header build, and split-routing/SoftEther unit tests; the broad app unit-test step was still running at last inspection.
+- **Latest close-trace wording and matching assertion: CI RECHECK PENDING** — current branch head is `8008e73cd7862cfe86fa3ef044d9acc9ddb4be07`; workflow run [50680289759](https://github.com/morteza-taheri/VpnM/actions/runs/50680289759) had been created but had not started jobs at last inspection.
 - **Host packet-pump harness: PASS** — 10 deterministic PP cases recorded in ANDROID_PACKET_PUMP_NATIVE_TEST_HARNESS.md.
-- **Android source/ownership contract: PASS** — source-level ordering and fail-closed paths are guarded.
 - **Physical TUN attach, browser traffic, repeated stop and FD close timing: NOT RUN** in this environment.
 - **Real Android TUN packet-boundary behavior under short writes: NOT RUN**; dedicated probe remains required.
 
-The native packet-pump CI milestone is closed. Android TUN physical acceptance remains open until the device report is completed. This document does not authorize merging to main.
+The native API24/API29 build milestone is closed. The full Android app CI and latest trace-label recheck remain pending. Android TUN physical acceptance remains open until the device report is completed. This document does not authorize merging to main.
