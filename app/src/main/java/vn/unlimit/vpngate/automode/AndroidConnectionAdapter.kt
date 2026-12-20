@@ -1012,9 +1012,8 @@ class AndroidConnectionAdapter(
      *
      * ## What this can and cannot separate
      *
-     * The classification is built **only** from evidence this adapter actually holds:
-     * the armed-attempt verdicts (`lastArmedFailure`, `lastArmedBusyRefused`), the
-     * missing-config flag, and the outcome itself. It deliberately does not guess.
+     * The classification is built **only** from evidence captured by this waiter's
+     * own deferreds, plus the missing-config verdict and outcome. It deliberately does not guess.
      *
      * That is why four of the brief's categories collapse into
      * [AutoConnectAttemptClass.ENDPOINT_REJECTED]: a refused TCP connect, a rejected
