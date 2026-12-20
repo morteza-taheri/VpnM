@@ -287,6 +287,7 @@ class SoftEtherInvalidCertificateTest {
                         "callbacksClosed=$callbacksClosed runtimeReleasePending=$initAttempted"
                 )
             }
+            Log.i(TAG, "INVALID_CERT_SESSION_TEARDOWN_PASS trust_anchor=$installTrustAnchor")
         }
     }
 
