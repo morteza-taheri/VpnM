@@ -925,3 +925,19 @@ Remediation:
 Validation:
 - The CI run for the immediately preceding head `4eb5b2e` is not evidence for this change. A fresh run for the new head/report is required.
 - No device validation is claimed. AM-015 remains **OPEN / NOT ACCEPTED**.
+
+
+### NAT-T cancellation and end-to-end rendezvous budget (2026-12-20)
+
+Two follow-up corrections were made after tracing both NAT-T call paths:
+
+- Sequential TCP-first fallback previously passed `NULL` as the NAT-T cancellation flag. It now passes `&conn->abort_connect`, so the rendezvous poll loop observes the same terminal cancellation flag as the TCP path. Commit: `f43a859fc20926b51038178500b1b0a29b12a2c3`.
+- NAT-T previously started its timeout clock only after resolving the primary/ALT relay hostname. Resolver latency therefore extended the effective rendezvous budget, and a cancellation during DNS could still allow the code to enter the ALT resolver. The absolute deadline is now established before DNS; cancellation/deadline are checked before resolution and immediately after each resolver returns, and an expired/cancelled primary lookup does not start ALT fallback. ALT failure is also classified as cancellation/timeout when applicable. Commits: `f4c5305221018d8424ee85b31ef45f2343307a61`, `a05071b53cd7444b4632d33a412608d9dbb5701d`.
+
+Important limitation:
+- This bounds the total rendezvous budget and prevents proceeding after DNS returns late, but **does not interrupt an in-flight synchronous `getaddrinfo()`**. Cancellation latency during the resolver call is still controlled by the platform resolver. A truly interruptible resolver would require a separately designed and lifetime-safe strategy; none is claimed here.
+
+Validation:
+- CI #3133 passed for the earlier socket-cleanup commit `64db3b5`; it does not validate the subsequent RUDP polling, sequential cancellation, or DNS deadline changes.
+- CI #3136 was running for the earlier report head `4eb5b2e`; it does not validate the latest changes. A fresh full CI run is required for the final head.
+- No physical-device validation is claimed. AM-015 remains **OPEN / NOT ACCEPTED**.
