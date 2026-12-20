@@ -277,3 +277,45 @@ Do not change only the adapter implementation or simply expose `TunnelStateWatch
 Before editing the contract, enumerate and update every fake/test adapter and every direct call site. Add deterministic tests that hold attempt A in preparation, start B, then release A and prove A cannot dispatch or overwrite B's watcher/owner. Also test cancellation between preparation and Main dispatch, because this is the exact point where a key check must be serialized with launch.
 
 **Verification:** this is a source audit and documentation-only checkpoint. No production code was changed in this follow-up, and no new CI or device result is claimed. AM-015 remains OPEN; Auto Mode remains NOT ACCEPTED.
+
+
+## Attempt-scoped contract migration preflight (2026-12-20 follow-up)
+
+The current public adapter contract has more compatibility surface than the three primary calls alone. A safe migration must preserve the existing defaults for test doubles while ensuring the production implementation never silently falls back to protocol-only identity.
+
+### Contract surface confirmed in source
+
+`AutoModeController.ConnectionAdapter` currently exposes:
+
+- abstract `connect(candidate, protocol)` and `disconnect()`;
+- default `armTunnelWatch(protocol)`;
+- default `awaitArmedTunnel(protocol, timeoutMs)`;
+- default `awaitArmedOutcome(protocol, timeoutMs)`, which projects the boolean wait into `AttemptOutcome`;
+- global/non-suspending `requestDisconnect()` and `requestRecoveryTeardown()`;
+- global teardown outcome queries `lastTeardownWasResolved()` and `lastEngineTeardownConfirmed()`.
+
+The defaults intentionally keep numerous JVM test doubles source-compatible. Replacing the old methods outright would cause a broad test migration and obscure whether failures are behavioral or just signature breakage. The safer shape is additive attempt-scoped overloads/defaults, followed by explicit production overrides; controller call sites must exclusively use the keyed forms once migrated. The legacy protocol-only methods can remain as compatibility adapters for unrelated callers during the transition, but must not be used by the Auto Mode dial path.
+
+### Existing watcher behavior and race boundary
+
+- `AndroidConnectionAdapter.armTunnelWatch(protocol)` is synchronized and creates three per-wait deferreds (tunnel-up, native-busy, terminal-failed), then calls `TunnelStateWatcher.beginAttempt` and stores its watcher-local `Long`.
+- `awaitArmedOutcome(protocol, timeoutMs)` snapshots those deferreds and the watcher-local id; in its `finally`, it conditionally clears adapter watcher fields and calls `TunnelStateWatcher.endAttempt(id)` only if that local id is still current.
+- This protects an older waiter from disarming a newer watcher, but the ID is allocated by the watcher, not by the Controller. It does not guard the expensive preparation phase in `connect`.
+- The three controller dial sites are the fast-path first dial, the ordinary server/protocol dial, and the native-slot recovery retry. Each must allocate a fresh controller key immediately before arming. In particular, the recovery retry must not reuse the key from the refused first dispatch.
+- Global user stop must invalidate active preparation while retaining exact engine-owner records for compare-before-stop teardown. Terminal SoftEther recovery remains a distinct fire-and-forget global recovery command.
+
+### Required migration and test strategy
+
+1. Add a positive, monotonic controller key type/allocator (separate from run epoch, server-history token, watcher id, and teardown id).
+2. Add keyed adapter methods with compatibility defaults, then change all three controller dial sites to use only keyed methods.
+3. In the Android adapter, atomically validate the key before accepting preparation and again under the same launch serialization lock immediately before service dispatch. A stale/cancelled key must not mutate `currentProtocol`, watcher state, or owner records.
+4. Bind watcher deferreds and their completion callbacks to that same controller key; retain the watcher-local lease only as an internal cleanup token if still useful.
+5. Introduce immutable per-engine owner records carrying at least attempt key, protocol variant, service token, and teardown command metadata. Snapshot and dispatch every matching record independently; do not infer targets from scalar `currentProtocol`.
+6. Add deterministic tests for stale preparation A released after B starts, cancellation between preparation and main-thread launch, stale A waiter after B watcher arm, A cleanup after B engine replacement, retry key uniqueness, and global stop during preparation.
+7. Only add an engine-owner ledger claim after a real service acceptance receipt. Until each service (SoftEther, SSTP, OpenVPN) can correlate a receipt with the exact submitted token, represent the owner as DISPATCHED/provisional rather than ACCEPTED. Android's service-start return is not that receipt.
+
+### Scope and estimate update
+
+This migration is cross-cutting: controller, real adapter, watcher, service acceptance/event correlation, fake adapters, and race tests. It should be delivered in small reviewable checkpoints rather than a single broad signature rewrite. Current source evidence supports an estimate of roughly 2–4 focused engineering days to reach a test-ready implementation if CI and device access remain available; physical validation and any defects uncovered there are additional and cannot be time-guaranteed.
+
+**Verification:** this is a source/contract preflight and documentation-only checkpoint. No production code or tests were changed in this follow-up. No CI or physical result is claimed. AM-015 remains OPEN; Auto Mode remains NOT ACCEPTED.
