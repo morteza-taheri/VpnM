@@ -192,3 +192,7 @@ The module is not complete until all of the following are implemented and verifi
 - Exercise real authentication, DHCP/configuration, data traffic, reconnect, handover, cancellation, stress and teardown on physical Android devices, then compare performance against the current engine and official desktop client.
 
 **Current boundary:** a passing POC/consumer build, JNI packaging check, offline CFG test, or callback unit test does not mean the full Android module is integrated or accepted. Until the gates above pass and the user explicitly approves rollout, keep this branch isolated, leave `main` and the production SoftEther backend unchanged, and treat the existing engine as the production implementation.
+
+## SoftEther UDP acceleration and VPN Gate test rule
+
+The authoritative transport/port-negotiation requirements are recorded in [the architecture roadmap](../docs/SOFTETHER_NATIVE_ENGINE_ARCHITECTURE.md#softether-udp-acceleration-and-port-negotiation-note-2026-12-20). In particular, a missing `SE_UDP_Port` value in VPN Gate data must not be treated as disabling SoftEther's native UDP acceleration/NAT-T path. The initial published TCP listener is used to start the session; the official core owns subsequent UDP/NAT-T negotiation and socket selection. Do not hard-code or infer a UDP port, and distinguish TCP session success from proven UDP acceleration in diagnostics and test reports.
