@@ -225,6 +225,15 @@ static int nat_t_connect_internal(uint32_t server_ip_net, const char* svc_name,
         svc_name = NAT_T_SVC_NAME;
     }
 
+    // The total rendezvous budget includes DNS resolution. getaddrinfo()
+    // itself is synchronous and cannot be interrupted here, but time spent in
+    // the resolver must not silently reset/extend the subsequent UDP deadline.
+    uint64_t giveup_tick = nat_t_tick_ms() + timeout_ms;
+    if (cancel_flag && __atomic_load_n(cancel_flag, __ATOMIC_ACQUIRE)) {
+        result->error_code = NAT_T_ERR_NO_RESPONSE;
+        return -1;
+    }
+
     char relay_hostname[NAT_T_HOSTNAME_MAX];
     if (nat_t_build_hostname_internal(server_ip_net, use_alt, relay_hostname,
                                       sizeof(relay_hostname)) != 0) {
@@ -233,7 +242,19 @@ static int nat_t_connect_internal(uint32_t server_ip_net, const char* svc_name,
     }
 
     uint32_t relay_ip = 0;
-    if (nat_t_resolve_relay(relay_hostname, &relay_ip) != 0) {
+    int resolve_rc = nat_t_resolve_relay(relay_hostname, &relay_ip);
+
+    // DNS is synchronous, so cancellation/deadline cannot interrupt an
+    // in-flight getaddrinfo(). Check immediately after it returns and never
+    // begin ALT fallback after the caller has cancelled or the total budget
+    // has expired.
+    if ((cancel_flag && __atomic_load_n(cancel_flag, __ATOMIC_ACQUIRE)) ||
+        nat_t_tick_ms() >= giveup_tick) {
+        result->error_code = NAT_T_ERR_NO_RESPONSE;
+        return -1;
+    }
+
+    if (resolve_rc != 0) {
         // Primary relay domain failed to resolve: fail over to the ALT domain
         // (uxcom.jp). Mirrors the official client's alternate-hostname path in
         // RUDPGetRegisterHostNameByIP (Network.c:4650-4653). When use_alt was
@@ -244,9 +265,25 @@ static int nat_t_connect_internal(uint32_t server_ip_net, const char* svc_name,
         }
         LOGD("nat_t: primary relay unresolvable, failing over to ALT domain");
         if (nat_t_build_hostname_internal(server_ip_net, 1, relay_hostname,
-                                          sizeof(relay_hostname)) != 0 ||
-            nat_t_resolve_relay(relay_hostname, &relay_ip) != 0) {
+                                          sizeof(relay_hostname)) != 0) {
             result->error_code = NAT_T_ERR_GETIP_FAILED;
+            return -1;
+        }
+        if (cancel_flag && __atomic_load_n(cancel_flag, __ATOMIC_ACQUIRE)) {
+            result->error_code = NAT_T_ERR_NO_RESPONSE;
+            return -1;
+        }
+        if (nat_t_tick_ms() >= giveup_tick) {
+            result->error_code = NAT_T_ERR_NO_RESPONSE;
+            return -1;
+        }
+        if (nat_t_resolve_relay(relay_hostname, &relay_ip) != 0) {
+            result->error_code = NAT_T_ERR_GETIP_FAILED;
+            return -1;
+        }
+        if ((cancel_flag && __atomic_load_n(cancel_flag, __ATOMIC_ACQUIRE)) ||
+            nat_t_tick_ms() >= giveup_tick) {
+            result->error_code = NAT_T_ERR_NO_RESPONSE;
             return -1;
         }
     }
@@ -277,7 +314,6 @@ static int nat_t_connect_internal(uint32_t server_ip_net, const char* svc_name,
     relay_addr.sin_addr.s_addr = relay_ip;
     relay_addr.sin_port = htons(NAT_T_PORT);
 
-    uint64_t giveup_tick = nat_t_tick_ms() + timeout_ms;
     uint64_t next_send_tick = 0;  // send immediately on first iteration
     uint64_t current_cookie = 0;
     int num_tries = 0;
