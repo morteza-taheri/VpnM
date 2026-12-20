@@ -32,7 +32,7 @@ This is a fixed PPPoE-oriented assumption, not a measured path-MTU result. The c
 
 Therefore, the source formula gives **1309 bytes for IPv4 outer transport** and **1289 bytes for IPv6 outer transport** in encrypted mode. In plaintext mode, the IV and verification deductions are omitted, giving 1349 and 1329 bytes respectively.
 
-The function uses V1 IV-size deductions even when the negotiated accelerator version is greater than 1. V2 uses a 12-byte IV in the send path, so the reported calculation is conservative relative to those two IV fields; the actual negotiated packet format and authentication overhead must still be verified before changing this formula.
+The function uses V1-sized deductions (20-byte IV and 20-byte verification field) even when the negotiated accelerator version is greater than 1. V2 uses a 12-byte IV and a 16-byte Poly1305 tag with ChaCha20-Poly1305, so this formula is 12 bytes more conservative for V2. The negotiated version and actual packet format must still be verified before changing the formula.
 
 The calculated MSS is also not a universal Android TUN MTU setting. It is an estimate for the inner TCP payload in the UDP-accelerated path. Keep it separate from the MTU configured on VpnService's TUN interface.
 
