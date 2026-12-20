@@ -250,12 +250,23 @@ class MainActivity : Activity() {
     }
 
     private fun importCustomCaCertificate() {
-        val intent = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
-            addCategory(android.content.Intent.CATEGORY_OPENABLE)
-            type = "*/*"
-        }
-        @Suppress("DEPRECATION")
-        startActivityForResult(intent, CA_CERTIFICATE_REQUEST)
+        AlertDialog.Builder(this)
+            .setTitle("Trust an additional CA certificate?")
+            .setMessage(
+                "A CA trust anchor can authorize multiple server certificates issued by that CA. " +
+                    "This is not a pin to one server certificate. Only import a CA you control or " +
+                    "explicitly intend to trust. Certificate-chain and TLS-hostname checks remain enabled."
+            )
+            .setNegativeButton("Cancel", null)
+            .setPositiveButton("Choose CA certificate") { _, _ ->
+                val intent = android.content.Intent(android.content.Intent.ACTION_OPEN_DOCUMENT).apply {
+                    addCategory(android.content.Intent.CATEGORY_OPENABLE)
+                    type = "*/*"
+                }
+                @Suppress("DEPRECATION")
+                startActivityForResult(intent, CA_CERTIFICATE_REQUEST)
+            }
+            .show()
     }
 
     private fun saveAndValidateCustomCa(uri: Uri) {
@@ -442,7 +453,7 @@ class MainActivity : Activity() {
             setOnClickListener { importCustomCaCertificate() }
         })
         form.addView(TextView(this).apply {
-            text = "Standard is the default. Custom CA keeps certificate-chain and hostname checks enabled. Disabling validation permits server impersonation and MITM attacks."
+            text = "Standard is the default. An added CA can authorize multiple certificates from that CA; it is not single-server pinning. Custom CA keeps chain and hostname checks enabled. Disabling validation permits server impersonation and MITM attacks."
             textSize = 12f
         })
         trafficProbeUrlField = addField(
