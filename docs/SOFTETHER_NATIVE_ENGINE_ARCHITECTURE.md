@@ -605,3 +605,104 @@ The following details were confirmed by reading the exact pinned source revision
 **Audit boundary / follow-up:** the patch intentionally protects ephemeral UDP sockets (`port == 0`) and outbound TCP sockets. It does not protect every UDP socket created for unrelated features, listeners, raw sockets, or sockets bound to explicit nonzero ports. Before production integration, enumerate every UDP socket path reachable in the Android client role and classify it as required outbound, listener/server-only, raw/diagnostic, or unused. Do not broaden the hook indiscriminately: protect required client sockets before bind/connect/send, while preserving listener and raw-socket semantics. Add a regression test that asserts the client UDP-acceleration path reaches the protect callback for both address families and that callback failure aborts socket creation (fail closed).
 
 **Terminology correction:** in this path the local ephemeral port is selected by the OS when the client binds its UDP socket; the remote peer endpoint is provided/updated by SoftEther's control/NAT-T exchange. Thus “the port is negotiated” must not be read as saying that both local and remote UDP ports are selected in the same way. The TCP listener remains the published initial endpoint.
+
+
+## 25. Protocol research: control transport, UDP acceleration and NAT traversal (2026-12-20)
+
+This section separates concepts that are often conflated. It combines (a) the pinned-source trace above, (b) the official SoftEther protocol/feature documentation, and (c) implementation conclusions that still require runtime verification.
+
+### 25.1 Protocol layers and initial connection
+
+The official protocol specification describes SoftEther VPN as a hybrid TCP/IP and UDP/IP transport under TLS, supporting IPv4 and IPv6. The published server TCP listeners (commonly 443, 992 and 5555 by default, but configurable) are connection entry points; they are not a universal UDP-acceleration port assignment. The Android client must therefore treat the configured server TCP endpoint as the initial control/session endpoint, then let the official core establish any auxiliary UDP path.
+
+The official specification also describes WAN optimization using multiple parallel TCP connections. This is a separate optimization from UDP acceleration and must not be represented by the same status flag or inferred from UDP socket existence. Source: https://www.softether.org/spec
+
+### 25.2 UDP acceleration is distinct from NAT Traversal
+
+Use these terms precisely:
+
+- **UDP acceleration**: an optional data-path optimization for an established SoftEther session. When a usable UDP path is available, the core can send VPN data over UDP rather than relying only on the TCP transport.
+- **NAT Traversal (NAT-T)**: mechanisms that help establish/reach a peer path across NAT/firewall boundaries. It can involve address/port discovery and UDP hole punching; it is not itself proof that VPN payload is currently flowing over UDP.
+- **TCP fallback**: if the UDP path cannot be established or is not currently usable, the VPN session may remain operational over TCP. A successful login or DHCP configuration does not prove UDP acceleration.
+- **VPN Azure / relay behavior**: a separate connectivity fallback described by the official project for restrictive networks. Do not silently equate it with direct UDP acceleration or assume that every session uses it.
+
+The official feature documentation says UDP acceleration is selected when both sides detect that a UDP channel can be established; direct UDP is preferred when possible, and UDP hole punching is used when NAT/firewall obstacles exist. The project's NAT Traversal documentation describes a punched hole and explains that the server can be behind NAT without a manually configured inbound port mapping. These statements describe capability and design intent, not a guarantee that every public VPN Gate server or every client network will obtain a direct UDP data path.
+
+References:
+- https://www.softether.org/1-features/1._Ultimate_Powerful_VPN_Connectivity
+- https://www.softether.org/4-docs/2-howto/6.VPN_Server_Behind_NAT_or_Firewall/1.Dynamic_DNS_and_NAT_Traversal
+- https://www.softether.org/spec
+
+### 25.3 What the pinned source establishes about ports
+
+For pinned upstream revision `5be682bda753b65a24b9ee87edf336a105a9a87a`, the source trace in §24 establishes:
+
+1. Client-side UDP acceleration is created after the TCP control/session negotiation.
+2. The client calls `NewUdpAccel(..., client_mode=true, random_port=true, ...)`.
+3. `NewUdpAccel` requests `NewUDPEx3(0, ip)`; zero is the requested **local** port, allowing the OS to assign an ephemeral port at bind time.
+4. The peer endpoint is a separate value. `UdpAccelInitClient` receives the detected peer IP, reported peer IP, and a nonzero peer port; it stores peer endpoint state separately from the local socket port.
+5. NAT-T state includes local externally observed address/port fields (for example `MyIpNatT` and `MyPortNatT`) and change tracking. Keepalive/NAT-T updates can therefore change the externally observed mapping; this is not a fixed port copied from the server's TCP listener.
+6. The `SE_UDP_Port` value in a VPN Gate CSV is not the source of the client ephemeral port and must not be used to synthesize a UDP endpoint.
+
+This makes the wording “UDP port is negotiated” incomplete unless it identifies which endpoint is meant: the client local bind port is OS-assigned; the peer and externally observed NAT mapping are learned/updated through the protocol's control and NAT-T mechanisms.
+
+### 25.4 Security and cryptographic boundary
+
+The official protocol specification lists TLS as the upper underlying protocol and describes session-key-based protection. The pinned UDP acceleration implementation maintains separate send/receive key state and, in newer acceleration versions, uses ChaCha20-Poly1305; older version handling differs. Do not implement an independent UDP cipher, derive keys in Kotlin, or treat the existence of a UDP socket as evidence that packets are authenticated/encrypted correctly. The official Cedar implementation remains authoritative for negotiation, key derivation, packet protection, replay/sequence handling and transport switching.
+
+The protocol specification page currently describes TLS 1.0–1.3 at a general product level. That broad product statement is not a guarantee that a particular pinned server/client negotiation uses a specific TLS version or cipher. Record the negotiated version/cipher from the actual TLS/native diagnostics when available. Keep certificate-chain and hostname validation enabled in Android tests.
+
+Reference: https://www.softether.org/spec
+
+### 25.5 Android socket protection implications
+
+The existing Android hook's coverage of the normal client ephemeral UDP-acceleration socket is a useful confirmed path, not a blanket proof that every socket Cedar can create is protected. The audit must continue to enumerate socket creation reachable from Android client mode, including:
+- TCP control/data sockets and parallel TCP channels;
+- client UDP acceleration socket(s), IPv4 and IPv6;
+- NAT-T / rendezvous / query-related UDP traffic, including any sockets created through alternate helpers;
+- DNS resolution sockets and any network-scoped resolver path;
+- proxy, relay, VPN Azure or other fallback sockets if enabled by the selected configuration.
+
+For each path, record the exact upstream creation helper, whether it is client-reachable, whether it binds/connects/sends, and whether the Android protect callback runs before the first network operation. Do not classify a server listener or raw socket as covered merely because NewUDP4/NewUDP6 has one hook. Do not widen the hook in a way that changes listener or raw-socket semantics without a specific call-site audit.
+
+### 25.6 Required runtime evidence and diagnostics
+
+Expose separate states rather than one ambiguous “UDP connected” boolean:
+
+- configured/enabled: the account/session permits UDP acceleration;
+- attempted: the core has created/initialized its UDP acceleration state;
+- ready: the peer endpoint and required handshake/keepalive state permit sending;
+- active/in-use: Cedar reports `Session.IsUsingUdpAcceleration` (or the client status equivalent);
+- fallback/not active: TCP session continues but UDP is unavailable, not ready, or not selected.
+
+Capture, without logging keys or authentication secrets:
+- session identifier and selected server FQDN;
+- negotiated protocol/UDP acceleration version;
+- IPv4/IPv6 family;
+- local ephemeral port (diagnostic only);
+- peer endpoint and NAT-observed endpoint when available;
+- timestamps for negotiation, first valid UDP receive, transition to active, and fallback;
+- Cedar's enabled/using status;
+- packet counters or transport-specific byte counters if exposed by the pinned API.
+
+A local socket being bound, a NAT-T query succeeding, or TCP login succeeding must not independently set the “active/in-use” state. The authoritative state is Cedar's own runtime usage signal plus corroborating packet evidence.
+
+### 25.7 Open research questions (do not guess)
+
+The following remain explicit audit tasks before production integration:
+1. Trace all pinned-revision call sites that create UDP sockets beyond the normal `NewUdpAccel` client path, including NAT-T query/relay and any super-relay paths.
+2. Determine whether every relevant socket is created through `NewUDPEx3` / `NewUDP4` / `NewUDP6`, or whether any alternate raw/socket helper bypasses the current Android hook.
+3. Trace how the server-provided UDP peer address/port and cookies are delivered to `UdpAccelInitClient`, and which keepalive/NAT-T messages update the observed mapping.
+4. Confirm the exact conditions under which the client reports `IsUsingUdpAcceleration`, including temporary loss/recovery and fallback behavior.
+5. Establish whether the pinned Android build includes any optional relay/query services and which remote endpoints they contact; do not assume current public infrastructure is always available.
+6. Validate IPv4 and IPv6 independently on a physical device and distinguish network policy/firewall blocking from implementation defects.
+7. Determine whether the selected VPN Gate server actually supports/permits UDP acceleration; the CSV `SE_UDP_Port=0` field alone cannot answer this.
+8. Record actual TLS and UDP acceleration versions/ciphers from a controlled test. Do not infer negotiated values from current upstream documentation or source defaults.
+
+### 25.8 Evidence classification
+
+- **Confirmed by pinned source**: client random-port UDP socket request; local port zero; separate peer endpoint initialization; Cedar's enabled/using status fields; existing hook coverage for the audited NewUDP4/NewUDP6 ephemeral path.
+- **Confirmed by official product documentation**: hybrid TCP/IP + UDP/IP protocol model; configurable TCP listeners; UDP acceleration selection when a usable UDP channel is detected; NAT traversal/hole-punching design; VPN Azure as a separate restrictive-network option.
+- **Not yet demonstrated on VpnM Android**: successful UDP acceleration against a real VPN Gate server; exact peer/NAT endpoint sequence on-device; all-socket protection completeness; live UDP fallback/recovery transitions; negotiated cipher/version for a real session.
+- **Implementation rule**: never promote a documented capability or source-level path into a physical-test PASS without device/runtime evidence.
+
