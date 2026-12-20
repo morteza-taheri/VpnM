@@ -13,7 +13,7 @@ def once(source: str, old: str, new: str, label: str) -> str:
 
 def patch(source: str) -> str:
     source=once(source, '#include "VLanAndroid.h"', '#include "VLanAndroid.h"\n#include "VLanAndroidPacketPump.h"', "private helper include")
-    adapters='''#include "Mayaqua/Tick64.h"
+    adapters='''#ifdef UNIX_ANDROID
 
 static void *VpnmPacketPumpDequeueIPv4(void *context)
 {
@@ -61,7 +61,7 @@ static const VpnmPacketPumpOps g_vpnm_packet_pump_ops =
 	VpnmPacketPumpWriteTun,
 };
 '''
-    source=once(source, '#include "Mayaqua/Tick64.h"', adapters, "production adapter functions")
+    source=once(source, '#ifdef UNIX_ANDROID\n\n\n// Prototypes', adapters + '\n\n// Prototypes', "production adapter functions")
     source=once(source, 'BLOCK *pending = NULL;\n\t\tint pending_ofs = 0;', 'VpnmPacketPumpState packet_pump = { NULL, 0 };', "pending state declaration")
     old='''				FreeBlock(pending);
 
