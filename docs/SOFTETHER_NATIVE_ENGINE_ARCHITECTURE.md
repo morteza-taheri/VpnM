@@ -895,3 +895,66 @@ A direct read of the pinned `Connection.c` send and receive loops resolves an im
 Use separate timestamps/counters for UDP-ready transitions and session disconnects. Do not infer UDP readiness from the negotiated flag alone.
 
 Pinned source: [Connection.c at the exact submodule revision](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Connection.c), particularly the send-queue selection around lines 1176–1291 and UDP/TCP receive processing around lines 1752–1816.
+
+
+### 25.17 Additional TCP channels: per-channel failure versus session failure
+
+A pinned-source trace of `Connection.c`, `Session.c` and `Protocol.c` clarifies how SoftEther treats WAN-optimization/additional TCP channels. This mechanism is separate from UDP Acceleration.
+
+**A. An established TCP channel is removed individually**
+
+In the TCP connection worker, when a particular `TCPSOCK` reports a disconnected socket or reaches its receive timeout, Cedar jumps to `DISCONNECT_THIS_TCP`. That path:
+- increments `Session.NumDisconnected`;
+- removes only that `TCPSOCK` from `TcpSockList`;
+- frees that channel object and decrements `CurrentNumConnection`;
+- continues the connection loop rather than directly tearing down the entire `SESSION`.
+
+The send-side loop also removes an individually disconnected TCP socket from the list and decrements the connection count. This is direct source evidence that failure of one established additional TCP channel is not, by itself, an unconditional whole-session teardown.
+
+**B. Additional channels are replenished by a separate retry mechanism**
+
+For a normal client TCP session, `SessionMain` periodically calls `ClientAdditionalConnectChance` (unless the global session-reconnect-disable flag is set). The routine checks the current connection count against the negotiated `MaxConnection` and the configured `AdditionalConnectionInterval`, then starts `SessionAdditionalConnect` in a worker thread.
+
+The additional-channel handshake is not a blind TCP connect: `ClientAdditionalConnectToServer` opens a new socket, starts TLS using the existing server name, and compares the new peer certificate with the certificate on the primary connection. `ClientAdditionalConnect` then performs the signature/hello/authentication exchange and adds the new `TCPSOCK` to the connection list only after the server accepts it. A fatal session-timeout or invalid-protocol response marks the session as timed out.
+
+Failed attempts decrement the in-progress connection counter and increment `AdditionalConnectionFailedCounter`; successful attempts reset that counter. The retry counter is periodically reset. In the pinned code, the explicit “stop retrying after too many failures” guard in `ClientAdditionalConnectChance` is conditional on `IsRUDPSession`; do not generalize that R-UDP-specific guard to ordinary TCP sessions.
+
+**C. When can TCP channel loss still terminate the whole session?**
+
+Individual-channel removal does not mean that the session is immortal or that every partial-channel state is acceptable. The session loop has separate whole-session failure conditions:
+- If there is no communication for the session timeout interval, the session is marked timed out.
+- When the global `GSF_DISABLE_SESSION_RECONNECT` flag is active, a TCP session is terminated immediately once `CurrentNumConnection` reaches zero.
+- For an ordinary client TCP session with additional channels enabled, the loop checks whether the expected TCP-channel population can be maintained within its connection-establishment/retry timing window. In particular, after the relevant establishment window, a zero-channel state is fatal; with a configured local bind port, failure to maintain the expected channel count can also trigger timeout.
+- A fatal protocol/session error (for example, the additional-connection response `ERR_SESSION_TIMEOUT` or `ERR_INVALID_PROTOCOL`) can mark the session timed out independently of a single socket's transport failure.
+
+Consequently, the correct statement is conditional: **one additional TCP channel can fail and be removed while the session continues on remaining channels; Cedar may retry to replenish it. The session is terminated when its independent session-liveness, minimum/expected-channel, protocol, or shutdown conditions say it can no longer continue.** Do not implement an Android rule that disconnects the VPN whenever any auxiliary TCP socket closes, and do not promise survival if the primary/only channel is lost.
+
+**D. Additional TCP channels are not UDP Acceleration**
+
+The additional TCP mechanism establishes more TLS-authenticated TCP sockets and distributes TCP data queues across them (including direction handling for half-connections). It is the separate WAN-optimization/multi-TCP feature. UDP Acceleration remains the optional UDP data path attached to the TCP-based session. Diagnostics must therefore report these independently:
+- primary/session TCP connectivity;
+- established additional TCP channel count and target `MaxConnection`;
+- additional-channel connect attempts/failures;
+- UDP acceleration negotiated/enabled;
+- UDP acceleration currently ready/in use.
+
+Do not interpret `CurrentNumConnection` as a UDP socket count, and do not interpret an additional TCP reconnect as UDP recovery.
+
+**Android integration implications**
+1. Preserve Cedar's per-channel lifecycle and let the official core decide whether an individual channel loss is recoverable.
+2. Surface channel-count and retry diagnostics without exposing authentication material, session keys, or cookies.
+3. Treat a session-level timeout/disconnect separately from an auxiliary-channel loss.
+4. Test at least: loss of one additional channel while another remains; loss of the only TCP channel; repeated additional-channel handshake failures; fatal additional-channel protocol response; and global reconnect-disable behavior.
+5. Verify the effective `MaxConnection` and `AdditionalConnectionInterval` values from the negotiated session/options before interpreting a channel deficit as abnormal.
+
+Pinned-source references (exact upstream revision `5be682bda753b65a24b9ee87edf336a105a9a87a`):
+- [Connection.c — per-socket removal and connection cleanup](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Connection.c#L1328-L1347)
+- [Connection.c — DISCONNECT_THIS_TCP path](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Connection.c#L1999-L2019)
+- [Session.c — session timeout and expected TCP-channel checks](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Session.c#L572-L626)
+- [Session.c — additional-channel retry scheduling](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Session.c#L909-L970)
+- [Session.c — failed/successful attempt counters](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Session.c#L1010-L1078)
+- [Protocol.c — additional-channel TLS and peer-certificate check](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Protocol.c#L3876-L3946)
+- [Protocol.c — additional-channel authentication and registration](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Protocol.c#L4020-L4150)
+- [Protocol.c — negotiated MaxConnection and R-UDP-specific limits](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Protocol.c#L4717-L4770)
+
+**Evidence boundary:** this is a source-level description of the pinned Cedar implementation. It does not establish how a particular VPN Gate server negotiates its channel count, whether a given network permits parallel TCP connections, or the exact timing observed on Android. Those require runtime diagnostics and physical testing.
