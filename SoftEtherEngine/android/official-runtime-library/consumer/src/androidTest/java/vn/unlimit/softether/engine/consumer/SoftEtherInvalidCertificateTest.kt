@@ -44,7 +44,7 @@ import java.util.concurrent.atomic.AtomicInteger
 @RunWith(AndroidJUnit4::class)
 class SoftEtherInvalidCertificateTest {
     @Test(timeout = 90_000)
-    fun rejectsUntrustedServerCertificateWhenNoTrustAnchorIsInstalled() {
+    fun rejectsCertificateOutsidePlatformTrustStoreWhenNoCustomAnchorIsInstalled() {
         runCertificateRejectionProbe(installTrustAnchor = false)
     }
 
@@ -166,6 +166,10 @@ class SoftEtherInvalidCertificateTest {
             SeNative.nativeInitMayaqua()
             SeNative.nativeInitCedar()
             SeNative.nativeCreateCedar()
+            val platformCaSeed = SeNative.seedPlatformCaAnchors()
+            assertTrue("Android platform CA anchors were not seeded into Cedar", platformCaSeed.accepted > 0)
+            assertTrue("Not all Android platform CA anchors were accepted", platformCaSeed.accepted == platformCaSeed.total)
+            Log.i(TAG, "PLATFORM_CA_SEEDED accepted=${platformCaSeed.accepted} total=${platformCaSeed.total}")
             if (installTrustAnchor) {
                 val caDer = try {
                     Base64.decode(required("ca_der_base64"), Base64.DEFAULT)
@@ -192,6 +196,10 @@ class SoftEtherInvalidCertificateTest {
             assertTrue(
                 "TLS rejection probe must enable server certificate verification",
                 cfgValues["AccountDatabase/Account0/CheckServerCert"] == "true"
+            )
+            assertTrue(
+                "Platform roots are injected into Cedar; AddDefaultCA must remain disabled",
+                cfgValues["AccountDatabase/Account0/AddDefaultCA"] == "false"
             )
             assertTrue("Official SeCfgLoadAccount rejected the TLS rejection probe CFG", SeNative.nativeCfgLoadAccount(cfg))
 
