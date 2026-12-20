@@ -101,13 +101,13 @@ A 1280-byte TUN MTU is a useful IPv6-safe baseline but is not automatically fast
 
 ## 6. Socket-binding race hardening implemented
 
-The production service now uses `PhysicalNetworkSocketBindingGate` and one shared lock for native protect+bind and underlay candidate/selection updates.
+The production service now uses `PhysicalNetworkSocketBindingGate`. Both `onCapabilitiesChanged()` and `onLost()` update the candidate map and call `selectPhysicalNetworkLocked()` inside the same critical section. This closes the interval in which a network could become ineligible while remaining selected for a new native socket.
 
-Both `onCapabilitiesChanged()` and `onLost()` now update the candidate map and call `selectPhysicalNetworkLocked()` inside the same critical section. This closes the small interval in which a network could become ineligible in the candidate map while still remaining selected for a new native socket. The service publishes `setUnderlyingNetworks()` metadata and invokes controller reconnect callbacks only after releasing the lock.
+The gate captures the selected Network and a monotonically increasing generation under the shared lock, then performs `VpnService.protect()` and `Network.bindSocket()` outside the lock. It rechecks the generation and selected Network afterwards; if selection changed during the Binder operations, it returns failure so the native callback closes the stale descriptor. This avoids holding the service lock across potentially blocking Android Binder calls while still rejecting sockets bound against an obsolete snapshot.
 
-A deterministic latch-based JVM race test covers selection changes during protect+bind. Additional tests cover no-network, invalid-fd, protect-failure and bind-failure paths. A Python structural regression test checks that production capability/loss callbacks preserve the atomic critical section and keep reconnect notification outside it.
+A deterministic latch-based JVM test proves selection can progress during Binder binding and that the resulting stale socket is rejected. Additional tests cover no-network, invalid-fd, protect-failure and bind-failure paths. A Python structural regression test checks atomic candidate/selection updates, generation validation and reconnect notification outside the selection lock.
 
-This lock-based design intentionally does not hold a lock across native teardown. It prevents mid-operation stale selection, but cannot migrate a socket if the physical network disappears immediately after a successful bind; explicit controller reconnect remains responsible for rebuilding transport sockets.
+The generation check cannot migrate a socket if the physical network disappears immediately after the final validation; explicit controller reconnect remains responsible for rebuilding transport sockets.
 
 The Android-only native socket-protector patch must continue to be checked for all four outbound socket classes (IPv4/IPv6 TCP and ephemeral UDP) and for fail-closed descriptor closure on callback failure.
 
@@ -122,7 +122,7 @@ The Android-only native socket-protector patch must continue to be checked for a
 
 ## 8. Decision
 
-The underlay-selection race hardening is implemented but awaits CI confirmation. No TUN MTU, UDP MSS, datagram ceiling or compression/queue behavior has been changed. Empirical PMTU and throughput behavior across real Wi-Fi and cellular paths remains an open measurement task.
+The underlay-selection race hardening is implemented with a generation-checked snapshot and awaits CI confirmation. No TUN MTU, UDP MSS, datagram ceiling or compression/queue behavior has been changed. Empirical PMTU and throughput behavior across real Wi-Fi and cellular paths remains an open measurement task.
 
 ## 8. Where the calculated UDP MSS is actually applied
 
