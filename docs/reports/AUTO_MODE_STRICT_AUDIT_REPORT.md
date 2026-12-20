@@ -1003,3 +1003,6 @@ Reviewing the revised disconnect sequence exposed one more ownership detail: for
 Commit: `63654f43fc899b4ad94f895be4c09c2eaa3d19e3`; header lock-scope clarification: `08cab0705bfc992a2483c5b4e862cbffe9d8a772`.
 
 All source-level changes are now committed, but compilation/CI and execution of A3/A6 remain pending. The newest CI must match the final report head; prior successful CI #3141 predates this entire lock/descriptor change set. AM-015 remains **OPEN / NOT ACCEPTED**.
+
+
+Final source-comment synchronization: commit `6702b2154ad4a6898e50cccf1c35ef10ec01beeb` clarifies that TCP closes immediately while NAT-T shuts down under the lifetime lock and leaves final FD close to the transport destructor. The matching CI run is #3160 (run ID `50591709025`); it was pending when this report update was prepared. A new CI run will be required for this report-only commit. No test execution or acceptance is implied.
