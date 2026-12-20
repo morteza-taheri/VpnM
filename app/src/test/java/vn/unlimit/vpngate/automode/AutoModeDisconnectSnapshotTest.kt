@@ -252,7 +252,7 @@ class AutoModeDisconnectSnapshotTest {
         val watcherArm = arm.indexOf("armTunnelWatch(protocol)")
         assertEquals(true, guard >= 0 && guard < highWaterUpdate)
         assertEquals(true, highWaterUpdate < activeUpdate && activeUpdate < watcherArm)
-        assertEquals(false, source.indexOf("highestControllerAttemptKey = 0L", field + 1) < 0)
+        assertEquals(true, source.indexOf("highestControllerAttemptKey = 0L", field + 1) < 0)
     }
 
 }
