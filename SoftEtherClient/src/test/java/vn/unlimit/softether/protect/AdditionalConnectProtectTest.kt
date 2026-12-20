@@ -213,20 +213,31 @@ class AdditionalConnectProtectTest {
 
     @Test
     fun `T-PROTECT-05 nativeDestroy detaches the protector after the thread is joined`() {
-        val destroy = slice(
+        // nativeDestroy delegates to the handle registry; the actual teardown
+        // ordering lives in the close-destroy callback, not in the JNI export.
+        val nativeDestroy = slice(
             jniC,
             "Java_vn_unlimit_softether_client_SoftEtherClient_nativeDestroy(",
             "Java_vn_unlimit_softether_client_SoftEtherClient_nativeSetSocketProtector(",
         )
+        val closeDestroy = slice(
+            jniC,
+            "static void se_jni_close_destroy(",
+            "JNIEXPORT jint JNICALL JNI_OnLoad(",
+        )
 
-        val idxClear = destroy.indexOf("softether_clear_socket_protector(conn);")
-        val idxDestroy = destroy.indexOf("softether_destroy(conn);")
-        val idxRelease = destroy.indexOf("jni_socket_protector_release(close_context->env, protector);")
-
-        assertTrue("nativeDestroy must destroy the connection", idxDestroy >= 0)
-        assertTrue("nativeDestroy must release the protector", idxRelease >= 0)
         assertTrue(
-            "nativeDestroy must NOT clear callback fields before the worker is joined",
+            "nativeDestroy must route teardown through se_jni_close_destroy",
+            nativeDestroy.contains("se_jni_close_destroy"),
+        )
+        val idxClear = closeDestroy.indexOf("softether_clear_socket_protector(conn);")
+        val idxDestroy = closeDestroy.indexOf("softether_destroy(conn);")
+        val idxRelease = closeDestroy.indexOf("jni_socket_protector_release(close_context->env, protector);")
+
+        assertTrue("close callback must destroy the connection", idxDestroy >= 0)
+        assertTrue("close callback must release the protector", idxRelease >= 0)
+        assertTrue(
+            "close callback must NOT clear callback fields before the worker is joined",
             idxClear < 0 || idxClear > idxDestroy,
         )
         assertTrue(
