@@ -129,12 +129,28 @@ However, ACTION_STOP and ACTION_REVOKE are handled on the Android service comman
 | TEARDOWN-04 | Pump in TUN poll/read/write; disconnect/revoke | worker exits before Kotlin closes TUN fd |
 | TEARDOWN-05 | Session thread stopped while pump remains active | ReleaseSession is deferred until pump and gate joins finish |
 | TEARDOWN-06 | Startup failure immediately after VLanAndroidStart | partial-start cleanup follows the same safe order |
-| TEARDOWN-07 | Session connect fails immediately after NoticeThreadInit | JNI owner reference is acquired before any possible final release |
+| TEARDOWN-07 | Android Session connect fails immediately after NoticeThreadInit | caller/bridge reference is reserved before ClientThread can perform its final releases |
 | TEARDOWN-08 | Repeat connect/disconnect 100+ cycles | no UAF, double-free, leaked threads or refcount drift |
 | TEARDOWN-09 | Disconnect races with status polling | getter sees either a live object or disconnected state, never freed memory |
 | TEARDOWN-10 | Runtime release requested with active/connecting session | release is rejected or waits for all sessions and callback workers |
+| TEARDOWN-11 | Desktop NewClientSessionEx returns while ClientThread exits before r->ClientSession publication | account field is never republished with a freed SESSION; account lock and worker exit are coordinated by a real shared ownership protocol |
 
 For host-native runs, use ASAN and TSAN where supported. Android instrumentation should add explicit worker barriers and event logs; a high-volume loop without barriers is stress testing, not deterministic proof.
+
+### 8.1 Existing test coverage versus the required race proof
+
+The current `SoftEtherEngine/tests/test_android_session_teardown_patch.py` is a Python source-transformation contract test. It checks that the Android teardown patch places VLanAndroidFree before ReleaseSession and CiFreeAccount, and that patching fails closed if the expected upstream text changes. It does not compile or execute Cedar's ClientThread, does not manipulate the SESSION reference counter, and cannot reproduce TEARDOWN-07 or TEARDOWN-11.
+
+The current `.github/workflows/softether-official-jni-poc.yml` runs this Python test and applies the patch to a pinned upstream checkout before Android native builds. That proves patch shape/build integration only. The existing CI job does not provide a deterministic reference-publication race test, nor does the available evidence show an ASAN/TSAN build of this race path.
+
+A useful deterministic seam should be placed at the ownership boundary, not as a sleep:
+1. Add a test-only hook after ClientThread has acquired its thread reference and immediately before/after NoticeThreadInit.
+2. Add a caller-side barrier after WaitThreadInit returns but before the caller publishes the returned pointer or takes its owner reference.
+3. Force ClientThread down an immediate terminal path while the caller is held at the barrier.
+4. Record every refcount transition and assert that the caller-owned reference remains alive until explicit transfer/release.
+5. Run both Android and Desktop caller contracts, including the desktop account-field publication/clear ordering, under ASAN. Use TSAN as an additional check for unsynchronized field access, not as a substitute for lifetime proof.
+
+Prefer a small test-only constructor wrapper or explicit ownership API over arbitrary delays. The test should fail deterministically against the unmodified contract and pass after a narrowly scoped ownership fix. Keep production logging and test hooks disabled in release builds.
 
 ## 9. Decisions
 
