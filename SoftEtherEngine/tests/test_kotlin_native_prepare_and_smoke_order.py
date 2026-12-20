@@ -64,6 +64,21 @@ class NativePrepareOrderContractTest(unittest.TestCase):
         service = read("kotlin/OfficialSoftEtherTestVpnService.kt")
         self.assertIn("seedPlatformTrustAnchors = tlsMode != TLS_MODE_INSECURE", service)
 
+    def test_platform_ca_seed_uses_effective_default_trust_manager_fail_closed(self):
+        source = read("official-runtime-library/official-runtime/src/main/java/org/softether/android/SeNative.kt")
+        seed = source[source.index("fun seedPlatformCaAnchors()"):source.index("fun buildPasswordAccountCfg(")]
+        self.assertIn("TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())", seed)
+        self.assertIn("factory.init(null as KeyStore?)", seed)
+        self.assertIn("filterIsInstance<X509TrustManager>()", seed)
+        self.assertIn("trustManager.acceptedIssuers", seed)
+        self.assertIn("check(anchors.isNotEmpty())", seed)
+        self.assertIn("check(nativeAddCaCert(der) == 1)", seed)
+        self.assertIn("check(accepted == anchors.size)", seed)
+        self.assertIn("does not assume that user-installed CAs are included", source)
+        policy = (ROOT / "TLS_SECURITY_POLICY.md").read_text(encoding="utf-8")
+        self.assertIn("user-added CAs are not implicitly trusted", policy)
+        self.assertIn("targets Android API 36", policy)
+
     def test_se_native_has_controlled_idempotent_load_and_hamcore_verification(self):
         source = read("official-runtime-library/official-runtime/src/main/java/org/softether/android/SeNative.kt")
         load = source[source.index("fun loadNativeLibrary()"):source.index("fun isNativeLibraryLoaded()")]
