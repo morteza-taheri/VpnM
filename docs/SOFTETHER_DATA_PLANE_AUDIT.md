@@ -208,3 +208,15 @@ The current Android session owner and `OfficialSoftEtherTestVpnService` are isol
 12. Add counters/diagnostics for UDP AEAD failure, cookie mismatch, Tick-window rejection, malformed length, Cedar queue-budget drop, UDP send/receive fatal errors, and TCP/R-UDP fallback transitions. Avoid logging keys, IV secrets or payloads.
 13. On Android, run the four socket hooks against a validated physical Network while a VPN TUN exists; confirm the control TCP connection, NAT-T UDP and accelerator UDP never route recursively into the VPN. Repeat across Wi-Fi/mobile handover.
 14. Do not tune MTU, MSS, keepalive, compression or queue quotas until packet-size, loss, retransmit, CPU, queue-depth and latency telemetry is available on representative networks.
+
+
+### Correction / qualification: UDP fallback versus fatal socket errors
+
+The ordinary send-path fallback described above applies when UDP is not qualified as ready (for example, keepalive timeout or stability window reset). It must **not** be generalized to all UDP failures:
+
+- `UdpAccelSend()` sets `FatalError = true` when `SendTo()` fails and the socket does not have `IgnoreSendErr` enabled.
+- `UdpAccelPoll()` similarly marks a fatal error on a serious `RecvFrom()` error, or after the configured tolerated-error count is exceeded.
+- `Session.c` checks `UdpAccel->FatalError` and turns it into `ERR_DISCONNECTED` / session failure.
+- Thus a transient loss of UDP readiness normally falls back to TCP, but a hard UDP socket error can still terminate the whole SoftEther session. This distinction matters for Android network handover, where an old-network UDP socket may become unusable after Wi-Fi/mobile transitions.
+
+A required Android acceptance test is to force an underlay handover while UDP acceleration is active and observe whether Mayaqua's bound UDP socket remains valid, is recreated/rebound, or triggers `FatalError`. Do not claim seamless UDP-to-TCP recovery for hard socket errors until that test passes. The TCP control/data socket and UDP accelerator socket may have different lifetimes across Android `Network` changes.
