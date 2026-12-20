@@ -1,0 +1,136 @@
+# Official Android Session Ownership and Teardown Proof
+
+**Status:** source-level ownership analysis; runtime race reproduction still required
+**Upstream:** SoftEtherVPN/SoftEtherVPN
+**Pinned revision:** 5be682bda753b65a24b9ee87edf336a105a9a87a
+**VpnM branch:** feature/softether-native-engine
+
+## 1. Purpose
+
+This audit follows the exact official JNI bridge, Cedar session reference counter, Android packet-adapter workers and the existing VpnM teardown patch. It separates source-proven facts from high-confidence race candidates and from questions that still require deterministic instrumentation. No physical-device result is claimed.
+
+## 2. Pinned source evidence
+
+| Component | Pinned file | Blob SHA |
+|---|---|---|
+| JNI bridge | [se_jni.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/SoftEtherVPN-Android/app/src/main/cpp/se_jni.c) | 8495e08469c4adc147f022b85372fcd8a8b88ca0 |
+| Android bridge workers | [VLanAndroid.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/VLanAndroid.c) | 15394f08e3e1d30abc1cd2e35d579b9472b674ae |
+| Adapter ownership fields | [VLanAndroid.h](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/VLanAndroid.h) | b6fc31e5eccbbee4482f4bef9638cec5906d8f45 |
+| Session create/stop/ref release | [Session.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Session.c) | e0bb58a6e0d4029c46d9cb4f5ffcd5f43224e7b9 |
+| Session fields | [Session.h](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Session.h) | 8056446a0a4f234dcb18f0a71342c712ded33de9 |
+| Reference counter | [Object.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Mayaqua/Object.c) | pinned source |
+| Kotlin native wrapper | [SeNative.kt](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/SoftEtherVPN-Android/app/src/main/java/org/softether/android/SeNative.kt) | 76f688b4d26a2a84e539bf1fa030a33b0e0e6f81 |
+| Android service | [VpnEngine.kt](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/SoftEtherVPN-Android/app/src/main/java/org/softether/android/VpnEngine.kt) | 07f4199645d07d317320771890519b0492ec6fef |
+
+## 3. Ownership graph
+
+The official Android session is a graph of separately owned resources:
+
+- Process owns the Mayaqua/Cedar runtime, JNI globals, g_v and g_lock.
+- JNI owns VLAN_ANDROID and calls VLanAndroidFree.
+- JNI owns the parsed ACCOUNT and calls CiFreeAccount.
+- SESSION owns its PACKET_ADAPTER wrapper; CleanupSession calls FreePacketAdapter.
+- PACKET_ADAPTER.Param is a borrowed pointer to VLAN_ANDROID. VLanAndroidPaFree is empty and explicitly leaves tubes/IPC to VLanAndroidFree.
+- SESSION.Account is a borrowed pointer. NewClientSessionEx clones option/auth/certificate material but assigns s->Account = account.
+- VLAN_ANDROID owns IPC, in-process SOCK, TUBE references and its two Android worker threads.
+- The TUN fd is borrowed from Android VpnService; Kotlin owns the ParcelFileDescriptor.
+- The main pump and IPv6 gate have independent lifetimes. StopSession does not join either Android bridge worker.
+
+## 4. Direct source proof of the teardown dependency
+
+### 4.1 Bridge workers dereference SESSION
+
+In pinned VLanAndroid.c:
+- VLanIPv6GateThread reads v->Session->Halt and v->Session->ForceStopFlag at line 475.
+- VLanAndroidThread snapshots s = v->Session at line 543.
+- The main worker reads s->ConnectSucceed at line 557 and then reads s->ForceStopFlag, s->ClientStatus, s->Halt and s->RetryFlag.
+- The same s is used in the IPv6 wait and main data loop around lines 757-824.
+- These workers do not take a SESSION reference before storing/using the pointer.
+
+### 4.2 StopSession is not a bridge-worker join
+
+Pinned Session.c lines 1190-1230 show StopSessionEx sets session cancellation/halt flags, stops the active CONNECTION, and waits for s->Thread (the Cedar client thread). It does not know about VLAN_ANDROID.Thread or Ipv6GateThread.
+
+### 4.3 VLanAndroidFree is the bridge-worker lifetime barrier
+
+Pinned VLanAndroid.c lines 1101-1140 show VLanAndroidFree sets v->Halt, disconnects DHCP halt tubes, stops and joins the IPv6 gate, waits/joins the main v->Thread, and only then frees IPC, socket, tubes and v.
+
+Therefore SESSION and VLAN_ANDROID must both remain allocated until these bridge workers have exited.
+
+### 4.4 Official order versus VpnM order
+
+Official se_jni.c lines 1470-1485 currently perform: Abort DHCP -> StopSession -> ReleaseSession -> CiFreeAccount -> VLanAndroidFree. This releases the object the bridge workers dereference before the join barrier that proves those workers have exited. If ReleaseSession reaches zero, CleanupSession frees SESSION and its packet-adapter wrapper. A bridge worker still running can then dereference freed SESSION memory.
+
+**Conclusion:** this is a high-confidence source-level use-after-free race in the official disconnect order. It is not a claim that a crash was reproduced; manifestation depends on scheduling and worker state.
+
+The existing VpnM patch at SoftEtherEngine/patches/apply_android_session_teardown.py changes the order to: Abort DHCP -> StopSession -> VLanAndroidFree (join both bridge workers while SESSION is alive) -> ReleaseSession -> CiFreeAccount. The same order is applied to the partial-startup failure path after VLanAndroidStart has been attempted. Both paths must remain consistent.
+
+## 5. SESSION reference-count arithmetic
+
+Pinned Object.c establishes that NewRef creates a counter at one. AddRef increments it and Release decrements it; ReleaseSession invokes CleanupSession only when the count reaches zero.
+
+| Event | Refcount effect | Explanation |
+|---|---:|---|
+| NewClientSessionEx allocates s->ref | 1 | NewRef initial reference |
+| ClientThread starts | +1 | thread calls AddRef(s->ref) |
+| JNI returns from NewClientSessionEx and calls AddRef(s->ref) | +1 | additional long-lived bridge reference |
+| ClientThread exits with non-null s->Account | -1 | account-associated reference release in ClientThread |
+| ClientThread exits | -1 | unconditional thread reference release |
+| JNI disconnect after bridge join | -1 | final JNI-held reference; may invoke CleanupSession |
+
+The intended arithmetic is 1 -> 2 -> 3 -> 2 -> 1 -> 0, provided JNI's additional AddRef runs before the client thread reaches its two exit releases.
+
+### 5.1 Newly identified reference-acquisition window
+
+NewClientSessionEx starts ClientThread, waits only for WaitThreadInit(t), releases the thread handle and returns s. JNI performs its additional AddRef(s->ref) only after that function returns. ClientThread calls NoticeThreadInit near its beginning and then proceeds into connection work.
+
+In principle, a very fast failure/stop could let the worker reach its two ReleaseSession(s) calls before JNI performs its post-return AddRef. If that happens, the returned pointer may already be freed when JNI dereferences s->ref.
+
+The desktop caller in Client.c also assigns the returned pointer to r->ClientSession after NewClientSessionEx returns. The Android JNI adds a separate reference after return, but neither caller-side assignment nor JNI AddRef is an atomic handoff with the worker's exit.
+
+**Classification:** reference-publication race candidate, not confirmed. Verify exact WaitThreadInit scheduling guarantees and exercise an immediate-failure test before changing upstream refcount semantics. Do not blindly add/remove AddRef or Release calls. If confirmed, create the owner reference before the worker can finish, through a narrowly scoped constructor/helper with all callers and failure paths updated consistently.
+
+## 6. ACCOUNT and TUN lifetime
+
+NewClientSessionEx retains s->Account = account. ClientThread may access Account while it is alive and writes s->Account->ClientSession = NULL at exit. Thus the safe order is: StopSession (join Cedar client thread) -> VLanAndroidFree (join Android bridge workers while SESSION is alive) -> ReleaseSession -> CiFreeAccount.
+
+The Android pump performs poll/read/write on v->TunFd. VLanAndroidFree does not close this fd. Kotlin owns the ParcelFileDescriptor and must not close/replace it until the native pump has joined.
+
+## 7. Runtime and connect admission observations
+
+JNI uses one static CEDAR pointer, one g_v and one g_lock. nativeInit and nativeRelease themselves do not use g_lock or enforce that no session is active. nativeRelease calls ReleaseCedar, FreeCedar and FreeMayaqua. The pinned Kotlin wrapper serializes initOnce with synchronized(this), and VpnEngine uses one worker thread for session attempts. The wrapper/service path does not call nativeRelease during normal operation.
+
+nativeConnect publishes g_v only after it has created the adapter, started the Cedar session, taken the extra session reference and started the Android bridge worker. The single Kotlin worker reduces concurrent calls in the sample, but the JNI entry point is not independently safe for concurrent nativeConnect callers. VpnM's process-wide connect admission remains necessary.
+
+## 8. Required deterministic tests
+
+| ID | Scenario | Required assertion |
+|---|---|---|
+| TEARDOWN-01 | Main pump paused before reading s->ConnectSucceed; disconnect begins | SESSION remains allocated until pump is released and joined |
+| TEARDOWN-02 | IPv6 gate paused before reading v->Session->Halt; disconnect begins | SESSION and VLAN remain allocated until gate exits |
+| TEARDOWN-03 | Main pump blocked in DHCP wait; disconnect | halt tubes wake it and join completes |
+| TEARDOWN-04 | Pump in TUN poll/read/write; disconnect/revoke | worker exits before Kotlin closes TUN fd |
+| TEARDOWN-05 | Session thread stopped while pump remains active | ReleaseSession is deferred until pump and gate joins finish |
+| TEARDOWN-06 | Startup failure immediately after VLanAndroidStart | partial-start cleanup follows the same safe order |
+| TEARDOWN-07 | Session connect fails immediately after NoticeThreadInit | JNI owner reference is acquired before any possible final release |
+| TEARDOWN-08 | Repeat connect/disconnect 100+ cycles | no UAF, double-free, leaked threads or refcount drift |
+| TEARDOWN-09 | Disconnect races with status polling | getter sees either a live object or disconnected state, never freed memory |
+| TEARDOWN-10 | Runtime release requested with active/connecting session | release is rejected or waits for all sessions and callback workers |
+
+For host-native runs, use ASAN and TSAN where supported. Android instrumentation should add explicit worker barriers and event logs; a high-volume loop without barriers is stress testing, not deterministic proof.
+
+## 9. Decisions
+
+1. Keep VpnM teardown order: StopSession -> VLanAndroidFree/join -> ReleaseSession -> CiFreeAccount.
+2. Keep the same order in normal disconnect and startup-failure cleanup.
+3. Do not close the TUN descriptor until the native bridge pump has joined.
+4. Preserve PACKET_ADAPTER until the Cedar session thread has stopped; preserve VLAN until its bridge workers have joined.
+5. Investigate the post-return AddRef race separately; do not change refcount behavior until a deterministic test demonstrates the failing interleaving.
+6. Treat native runtime init/release as a process-wide serialized lifecycle.
+7. Keep this work on feature/softether-native-engine; do not merge to main.
+
+## 10. Verification limits
+
+This document is based on pinned upstream source and VpnM's current patch/test source. It does not claim a reproduced UAF crash, completed ASAN/TSAN run, Android physical-device race test, proof of the post-return AddRef race, or equivalence between a textual Python test and native concurrency validation.
+
+The next engineering task is to implement deterministic native barriers for TEARDOWN-01, TEARDOWN-02 and TEARDOWN-07, then prove reference handoff before broadening protocol/performance work.
