@@ -3,7 +3,7 @@
 ## Scope and provenance
 Repository: `morteza-taheri/VpnM`  
 Branch: `feature/softether-native-engine`  
-Implementation commits: `f25d1b17b849f1c545102ff7cbde9d635c5fe416`, `e10d4e2985e806e0ef4f7a19ecdb6ab34837e537`, `1d6516c3b09c567807d5fdf334defc7ca1a1a62e`  
+Implementation commits: `f25d1b17b849f1c545102ff7cbde9d635c5fe416`, `e10d4e2985e806e0ef4f7a19ecdb6ab34837e537`, `1d6516c3b09c567807d5fdf334defc7ca1a1a62e`; documentation follow-up: `a23c1094555182b8a3e1e795db2a393b2d958a9a`  
 JNI source blob after protector hardening: `85ee0b84a8eba87fb61b7ad8ef1bfe3695fdd8d7`
 
 This report records the JNI handle migration. All 27 JNI exports now use the opaque registry token contract; 24 normal entrypoints acquire a NORMAL lease, `nativeForceCloseSocket` acquires an INTERRUPT lease, `nativeDestroy` closes through the registry, and `nativeCreate` registers the object. A static source scan found zero direct casts of the incoming Java handle to `softether_connection_t*`.
@@ -12,7 +12,7 @@ This report records the JNI handle migration. All 27 JNI exports now use the opa
 GitHub Actions run [50654616184](https://github.com/morteza-taheri/VpnM/actions/runs/50654616184), Android CI run 3407, is associated with implementation commit `f25d1b17b849f1c545102ff7cbde9d635c5fe416`. At the time this report was updated its status was `pending`, with no conclusion. Android CI is therefore **not yet verified**.
 
 ## JNI entrypoint inventory
-The refreshed `softether_jni.c` contains 27 JNI exports and zero direct casts of the incoming Java handle to `softether_connection_t*`:
+The refreshed `softether_jni.c` contains 27 Java-native entrypoints (28 `JNIEXPORT` declarations including `JNI_OnLoad`) and zero direct casts of the incoming Java handle to `softether_connection_t*`:
 
 1. `nativeCreate` — register pointer and return opaque token; destroy locally if registration fails.
 2. `nativeDestroy` — registry close; interrupt via `softether_force_close_socket`, destructor via `softether_destroy`.
@@ -63,9 +63,9 @@ The registry allows INTERRUPT pins in LIVE/CLOSING and rejects them in DRAINING.
 A lease is a single-owner stack object. Do not copy it, store it beyond the JNI call, or release it twice. A future hardening step could add unique lease IDs if API misuse becomes a concern.
 
 ## Validation and remaining work
-1. Static source scan: 27 JNI exports, 24 NORMAL leases, one INTERRUPT lease, registry-backed create/destroy, and zero direct incoming-handle pointer casts — PASS.
+1. Static source scan: 27 Java-native entrypoints (plus `JNI_OnLoad`), 24 NORMAL leases, one INTERRUPT lease, registry-backed create/destroy, and zero direct incoming-handle pointer casts — PASS.
 2. Existing registry host tests with ASAN/UBSAN and TSAN previously passed; rerun them against the unchanged registry implementation as part of final validation.
-3. Android CI run 50654907160 (run 3410, latest protector-hardening commit) was pending at the last check; no Android ABI build result is claimed yet.
+3. Android CI run 50654946791 (run 3412, latest report commit) was pending at the last check; no Android ABI build result is claimed yet.
 4. Add/execute JNI-level instrumentation for stale token, duplicate destroy, invalid token, and blocked connect versus destroy.
 5. Add/execute focused tests for concurrent setter calls, setter-versus-connect ordering, and close while the additional-connect callback is active; separately define FD snapshot lifetime semantics.
 6. Run Redmi Note 10 device regression after CI. Do not merge to `main` before these gates pass.
