@@ -188,6 +188,29 @@ jobs:
             "$GITHUB_WORKSPACE/official-softether/src/bin/hamcore"
           test -s "$MODULE/consumer/src/main/assets/hamcore.se2"
 
+      - name: Build and run deterministic upstream UDP V2 parser harness
+        run: |
+          set -eu
+          HOST_BUILD="$RUNNER_TEMP/softether-host-build"
+          cmake --build "$HOST_BUILD" --target cedar --parallel 2
+          CEDAR_LIB="$(find "$HOST_BUILD" -type f -name 'libcedar.so' -print -quit)"
+          MAYAQUA_LIB="$(find "$HOST_BUILD" -type f -name 'libmayaqua.so' -print -quit)"
+          test -n "$CEDAR_LIB"
+          test -n "$MAYAQUA_LIB"
+          LIB_DIR="$(dirname "$CEDAR_LIB")"
+          nm -D "$CEDAR_LIB" | grep -q 'UdpAccelProcessRecvPacket'
+          cc -std=c11 -Wall -Wextra \
+            -I"$GITHUB_WORKSPACE/official-softether/src" \
+            -I"$GITHUB_WORKSPACE/official-softether/src/Cedar" \
+            -I"$GITHUB_WORKSPACE/official-softether/src/Mayaqua" \
+            "$GITHUB_WORKSPACE/vpnm/SoftEtherEngine/tests/udp_v2_replay_harness.c" \
+            -L"$LIB_DIR" -lcedar -lmayaqua \
+            -Wl,-rpath,"$LIB_DIR" \
+            -o "$RUNNER_TEMP/udp_v2_replay_harness"
+          LD_LIBRARY_PATH="$LIB_DIR:${LD_LIBRARY_PATH:-}" \
+            "$RUNNER_TEMP/udp_v2_replay_harness" \
+            "$GITHUB_WORKSPACE/vpnm/SoftEtherEngine/android/official-runtime-library/consumer/src/main/assets/hamcore.se2"
+
       - name: Bootstrap pinned vcpkg
         run: |
           git init "$RUNNER_TEMP/vcpkg"
