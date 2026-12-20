@@ -958,3 +958,90 @@ Pinned-source references (exact upstream revision `5be682bda753b65a24b9ee87edf33
 - [Protocol.c — negotiated MaxConnection and R-UDP-specific limits](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Protocol.c#L4717-L4770)
 
 **Evidence boundary:** this is a source-level description of the pinned Cedar implementation. It does not establish how a particular VPN Gate server negotiates its channel count, whether a given network permits parallel TCP connections, or the exact timing observed on Android. Those require runtime diagnostics and physical testing.
+
+
+### 25.18 Protocol architecture: control plane, authenticated session, and Ethernet data plane
+
+This section combines the current official specification/manual with the Android-client scope of the pinned upstream implementation. It is intended to prevent several common protocol-layer mix-ups.
+
+**A. SoftEther SSL-VPN is an Ethernet-over-TLS protocol, not merely a generic TLS tunnel**
+
+The protocol transports virtual Ethernet frames between a client-side virtual network adapter/session and a server-side Virtual Hub. The Virtual Hub behaves as a software Ethernet switch; a VPN session is the logical cable connecting the client-side endpoint to that hub. The payload is therefore Ethernet (Layer 2), even when an Android product exposes an IP-oriented `VpnService` TUN interface to applications. The Android adapter boundary and the SoftEther wire protocol are different layers; they must not be conflated.
+
+The current official specification describes:
+- Ethernet frames as the encapsulated payload;
+- TLS as the security/transport layer;
+- TCP/IP plus optional UDP/IP acceleration, on IPv4 and IPv6;
+- zlib compression;
+- parallel TCP connections for WAN optimization;
+- separate authentication methods including anonymous, password, RADIUS/AD and X.509 certificate authentication.
+
+Official references:
+- https://www.softether.org/spec
+- https://www.softether.org/1-features
+- https://www.softether.org/4-docs/1-manual/1._SoftEther_VPN_Overview/1.6_VPN_Communication_Details
+
+**B. Connection establishment has distinct phases**
+
+The documented logical sequence is:
+1. Establish the underlying TCP connection to a configured server listener.
+2. Establish the TLS-protected channel and authenticate the server certificate.
+3. Negotiate the SoftEther protocol/session parameters over that protected channel.
+4. Select the target Virtual Hub and perform the configured user authentication.
+5. Only after successful authentication and session establishment does ordinary VPN Ethernet-frame traffic begin.
+6. Optional features such as additional TCP channels and UDP Acceleration are negotiated/initialized as separate transport capabilities.
+
+The official manual explicitly says that Ethernet-frame VPN traffic does not begin while the client is still connecting to the Virtual Hub and performing user authentication. This matters for Android status reporting: TCP connected or TLS established is not equivalent to VPN connected; successful authentication/session establishment is a later milestone.
+
+**C. Server listener port is not a protocol-internal data port**
+
+The official server defaults include TCP 443, 992 and 5555, but administrators can add/remove listener ports. These are TCP entry points for the SoftEther protocol. The chosen port does not change the protocol semantics after the session is established.
+
+Keep these values distinct in code and diagnostics:
+- server TCP listener port: configured destination for initial TCP/TLS connection;
+- local ephemeral UDP port: client-side OS-assigned source port for the UDP accelerator socket;
+- peer UDP endpoint: server/peer IP and UDP port negotiated by the control plane;
+- NAT-Traversal service endpoint: separate discovery service (the pinned source uses UDP 5004);
+- additional TCP channels: extra TLS-authenticated sockets belonging to the same logical session.
+
+Never derive one of these values from another, and never assume that a VPN Gate CSV's `SE_UDP_Port` field is the negotiated SoftEther UDP-acceleration peer port.
+
+**D. TLS server identity and user authentication are separate security checks**
+
+TLS server-certificate validation authenticates the endpoint the client reached. User authentication then authorizes the client to enter a particular Virtual Hub. One cannot replace the other:
+- a correct username/password does not authenticate the server;
+- a trusted server certificate does not authorize a user or prove that the requested hub accepts the account;
+- anonymous authentication is still an explicit authentication mode with a username/account identity; it is not “skip TLS verification”.
+
+For VpnM, keep certificate verification enabled by default and fail closed when the configured trust material or hostname identity is invalid. Do not silently downgrade to an unverified connection after a certificate error. A UI option to disable certificate verification, if ever exposed for controlled diagnostics, must carry a clear security warning and must not become the default.
+
+**E. Be careful with old manual pages and cipher claims**
+
+The current official specification page lists TLS 1.0–1.3 as underlying versions and describes TLS-1.3-based strong ciphers. Some older manual pages still describe SSL 3.0/TLS 1.0–1.2 and legacy cipher suites such as RC4/MD5. Those pages are historically useful for architecture, but they are not a safe source for claiming the negotiated TLS version or cipher suite of the pinned source build.
+
+For this Android implementation, the actual TLS capabilities are determined by the pinned source revision, its TLS library/build configuration, and the server's negotiation. The official high-level specification is not proof that every version/cipher is enabled in this particular Android binary. Record the negotiated TLS version and cipher suite from the actual TLS session where the library exposes them; never log keys or authentication secrets.
+
+**F. Compression and multi-TCP are optional performance features, not prerequisites for a valid tunnel**
+
+The official specification lists zlib compression. The manual notes that compression can increase CPU usage and may reduce throughput on faster links or already-compressed traffic. Therefore:
+- preserve the upstream negotiated/default behavior rather than forcing compression globally;
+- measure CPU, throughput, latency and battery on Android before changing compression policy;
+- keep multi-TCP/WAN optimization separate from UDP Acceleration and from session reconnect;
+- do not increase parallel TCP count merely because the specification allows up to 32; the optimum depends on bandwidth, RTT, loss, server policy and network middleboxes.
+
+**G. Status model recommended for Android**
+
+Expose distinct internal milestones rather than one coarse “connected” boolean:
+- `TCP_CONNECTING`: underlying socket is not yet established;
+- `TLS_ESTABLISHED`: TLS channel exists and server identity was validated;
+- `SOFTETHER_NEGOTIATING`: protocol options and hub/authentication exchange are in progress;
+- `AUTHENTICATED_SESSION`: the server accepted the account and created the VPN session;
+- `TUN_CONFIGURING`: Android TUN and IP configuration are being applied;
+- `CONNECTED_TCP`: data plane works over the TCP session, UDP acceleration is not currently in use;
+- `CONNECTED_UDP_ACCELERATED`: the Cedar readiness state says UDP acceleration is currently usable;
+- `RECONNECTING_CHANNELS`: one or more auxiliary TCP channels are being replenished while the session remains alive;
+- `DISCONNECTED`: the core session is no longer usable and the TUN must be closed.
+
+The precise public UI can simplify these states, but diagnostics should preserve them. In particular, never display “Connected” solely because TCP/TLS succeeded, and never display “UDP active” solely because UDP acceleration was negotiated.
+
+**Evidence boundary:** official documentation describes product capabilities and logical architecture. Exact behavior for this Android build must be verified against pinned upstream revision `5be682bda753b65a24b9ee87edf336a105a9a87a`, the Android patches, and runtime instrumentation. The older manual's legacy TLS/cipher text must not override the pinned build's actual TLS configuration.
