@@ -27,12 +27,12 @@ The Android-only upstream patch `SoftEtherEngine/patches/apply_android_socket_pr
 - ephemeral IPv4 UDP (`port == 0)): protect before use;
 - ephemeral IPv6 UDP (`port == 0)): protect before use.
 
-Listeners, raw sockets and the IPv6 capability probe are intentionally excluded. The JNI callback reaches `SoftEtherVpnService.protectAndBindSocket(fd)`, which:
-1. calls `VpnService.protect(fd)`;
-2. obtains the currently selected physical `Network`;
-3. duplicates the descriptor only for the duration of the bind operation;
-4. calls `Network.bindSocket()`;
-5. returns success/failure to native code.
+Listeners, raw sockets and the IPv6 capability probe are intentionally excluded. The JNI callback reaches `SoftEtherVpnService.protectAndBindSocket(fd)`, which delegates to the generation gate:
+1. captures the selected physical `Network` and generation under the shared selection lock;
+2. calls `VpnService.protect(fd)`;
+3. duplicates the descriptor only for the duration of `Network.bindSocket()` on that captured Network;
+4. reacquires the lock and verifies that the generation and selected Network are unchanged;
+5. returns success only if the entire snapshot remained current.
 
 Failure is fail-closed: the patch closes a newly created socket when the callback fails; it does not permit an unprotected/process-default route fallback. This ordering prevents an outbound socket from being routed into its own VPN TUN.
 
