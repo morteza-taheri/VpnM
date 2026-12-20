@@ -277,13 +277,14 @@ static int nat_t_connect_internal(uint32_t server_ip_net, const char* svc_name,
             result->error_code = NAT_T_ERR_NO_RESPONSE;
             return -1;
         }
-        if (nat_t_resolve_relay(relay_hostname, &relay_ip) != 0) {
-            result->error_code = NAT_T_ERR_GETIP_FAILED;
-            return -1;
-        }
+        int alt_resolve_rc = nat_t_resolve_relay(relay_hostname, &relay_ip);
         if ((cancel_flag && __atomic_load_n(cancel_flag, __ATOMIC_ACQUIRE)) ||
             nat_t_tick_ms() >= giveup_tick) {
             result->error_code = NAT_T_ERR_NO_RESPONSE;
+            return -1;
+        }
+        if (alt_resolve_rc != 0) {
+            result->error_code = NAT_T_ERR_GETIP_FAILED;
             return -1;
         }
     }
