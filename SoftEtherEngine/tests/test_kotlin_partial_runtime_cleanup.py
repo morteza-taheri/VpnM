@@ -38,5 +38,15 @@ class KotlinPartialCleanupTest(unittest.TestCase):
         self.assertLess(release, marker)
 
 
+    def test_native_connect_handle_is_treated_as_opaque_pointer(self):
+        path = Path(__file__).resolve().parents[1] / "android" / "kotlin" / "OfficialSoftEtherNativeSessionLifecycleImpl.kt"
+        source = path.read_text(encoding="utf-8")
+        self.assertIn("val handleValid = handle != 0L", source)
+        self.assertIn("if (!handleValid) return@synchronized false", source)
+        self.assertIn("handleHex=${java.lang.Long.toHexString(handle)}", source)
+        self.assertNotIn("handle > 0L", source)
+        self.assertNotIn("handle <= 0L", source)
+
+
 if __name__ == "__main__":
     unittest.main()
