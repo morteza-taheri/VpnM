@@ -1230,30 +1230,25 @@ void softether_force_close_socket(softether_connection_t* conn) {
     // the whole timeout budget (TCP + fallback stages).
     __atomic_store_n(&conn->abort_connect, 1, __ATOMIC_RELEASE);
 
-    // Interrupt the primary TCP socket.  shutdown() causes any blocking
-    // SSL_read/SSL_write to return with an error, which lets the connect
-    // thread unwind and release connect_mutex.  We intentionally do NOT
-    // close() the fd or clear conn->socket_fd here — the connect thread
-    // still holds the SSL context that references this fd.  Closing it
-    // creates a window where BoringSSL dereferences a stale fd and
-    // clearing socket_fd would prevent softether_disconnect() from
-    // closing it later (fd leak).  The connect thread will close the fd
-    // properly via softether_disconnect().
+    // The same lifetime lock protects both socket_fd and nat_t_transport.
+    // Disconnect closes socket_fd and removes the transport in one WRITE
+    // critical section; this READ section prevents fd reuse and object free
+    // until every shutdown below has completed.
+    pthread_rwlock_rdlock(&conn->nat_t_lifetime_lock);
     int fd = conn->socket_fd;
     if (fd >= 0) {
         shutdown(fd, SHUT_RDWR);
         LOGD("Force-interrupted primary socket fd=%d", fd);
     }
 
-    // Pin the transport until get-fd + shutdown complete. Disconnect claims
-    // ownership under the WRITE lock and destroys it only after releasing it.
-    pthread_rwlock_rdlock(&conn->nat_t_lifetime_lock);
     rudp_transport_t* nat_tr = conn->nat_t_transport;
     if (nat_tr != NULL) {
-        int udp_fd = rudp_transport_get_fd(nat_tr);
-        if (udp_fd >= 0) {
-            shutdown(udp_fd, SHUT_RDWR);
-            LOGD("Force-interrupted NAT-T UDP fd=%d", udp_fd);
+        int nat_fd = rudp_transport_get_fd(nat_tr);
+        // NAT-T's app-facing fd is normally conn->socket_fd; avoid a duplicate
+        // shutdown while retaining the transport lifetime pin.
+        if (nat_fd >= 0 && nat_fd != fd) {
+            shutdown(nat_fd, SHUT_RDWR);
+            LOGD("Force-interrupted NAT-T app fd=%d", nat_fd);
         }
     }
     pthread_rwlock_unlock(&conn->nat_t_lifetime_lock);
@@ -3496,6 +3491,7 @@ void softether_disconnect(softether_connection_t* conn) {
     if (conn == NULL) {
         return;
     }
+    rudp_transport_t* nat_tr_to_destroy = NULL;
 
     // Serialize with softether_connect_with_hub to prevent freeing SSL while
     // the connect path is using it.  Recursive: softether_connect_with_hub
@@ -3526,6 +3522,10 @@ void softether_disconnect(softether_connection_t* conn) {
     // and instead of crashing on freed SSL internals. A sender already past the
     // state check below will then finish its SSL_write on the closed fd, release
     // write_mutex, and never deref a freed context.
+    // Atomically retire the app-facing fd and claim the NAT-T transport.
+    // Force-close holds the matching READ lock through shutdown(), so neither
+    // the fd nor the transport can be closed/freed or reused under that reader.
+    pthread_rwlock_wrlock(&conn->nat_t_lifetime_lock);
     if (conn->socket_fd >= 0) {
         LOGD("Closing primary socket fd");
         int saved_fd = conn->socket_fd;
@@ -3533,6 +3533,9 @@ void softether_disconnect(softether_connection_t* conn) {
         __sync_synchronize();
         close(saved_fd);
     }
+    nat_tr_to_destroy = conn->nat_t_transport;
+    conn->nat_t_transport = NULL;
+    pthread_rwlock_unlock(&conn->nat_t_lifetime_lock);
 
     // Serialize SSL-context teardown against every in-flight I/O site:
     //
@@ -3606,10 +3609,10 @@ void softether_disconnect(softether_connection_t* conn) {
     // CAS-claim so a concurrent disconnect/destroy cannot double-close the
     // transport fds (fdsan abort) or double-free the object.
     {
-        rudp_transport_t* nat_tr = take_nat_t_transport(conn);
-        if (nat_tr != NULL) {
+        if (nat_tr_to_destroy != NULL) {
             LOGD("Destroying NAT-T transport");
-            rudp_transport_destroy(nat_tr);
+            rudp_transport_destroy(nat_tr_to_destroy);
+            nat_tr_to_destroy = NULL;
         }
     }
     conn->using_nat_t = 0;
