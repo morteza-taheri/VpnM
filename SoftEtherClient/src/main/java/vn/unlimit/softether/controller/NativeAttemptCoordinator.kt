@@ -37,7 +37,9 @@ import java.util.concurrent.TimeUnit
  *
  * * **One [Flow] per native connect attempt.** Registered under [lock] *before*
  *   `nativeCreate`, so there is no instant where a flow is running but unregistered. It
- *   publishes its handle as soon as `nativeCreate` returns, and counts down its exit
+ *   publishes its handle as soon as `nativeCreate` returns. Publication and teardown
+ *   share the same lock, so a teardown that initially sees handle 0 is replayed as a
+ *   socket interrupt when the handle is later published. The flow counts down its exit
  *   latch as the very last thing it does — after every native call the flow makes.
  * * **Teardown never frees.** [requestTeardown] sets the terminal destroyed flag and
  *   snapshots the active flow under [lock], then *interrupts* the flow's socket
@@ -148,9 +150,29 @@ internal class NativeAttemptCoordinator(
         /** The handle this flow published, or `0` before `nativeCreate` returned. */
         internal val currentHandle: Long get() = handle
 
-        /** Publish the handle returned by `nativeCreate`, for interruption purposes. */
+        /** True once an interrupt for this handle has been claimed under [lock]. */
+        private var interruptClaimed = false
+
+        /**
+         * Publish the handle returned by `nativeCreate`.
+         *
+         * Teardown may have arrived while nativeCreate was still running and therefore had
+         * no handle to interrupt. Publication and teardown admission share [lock]: whichever
+         * happens second claims the interrupt, so that ordering cannot lose the stop request.
+         */
         fun publishHandle(handle: Long) {
-            this.handle = handle
+            val interrupt = synchronized(lock) {
+                this.handle = handle
+                claimInterruptHandleLocked()
+            }
+            if (interrupt != 0L) interruptHandle(interrupt)
+        }
+
+        /** Caller must hold [lock]. Returns a nonzero handle at most once per flow. */
+        internal fun claimInterruptHandleLocked(): Long {
+            if (!teardownRequested || handle == 0L || interruptClaimed) return 0L
+            interruptClaimed = true
+            return handle
         }
 
         internal fun awaitExit(timeoutMs: Long): Boolean =
@@ -199,24 +221,19 @@ internal class NativeAttemptCoordinator(
      */
     fun requestTeardown(timeoutMs: Long): TeardownOutcome {
         val flow: Flow?
+        val interrupt: Long
         synchronized(lock) {
             destroyed = true
             teardownRequested = true
             flow = activeFlow
+            // Claim under the same lock used by publishHandle(). If the handle is not
+            // available yet, publishHandle() will claim the interrupt when it arrives.
+            interrupt = flow?.claimInterruptHandleLocked() ?: 0L
         }
 
         // Unblock before waiting. `interruptNative` only shuts the socket down; it never
         // frees anything, so it is safe while the connect is mid-TLS.
-        flow?.let { active ->
-            val handle = active.currentHandle
-            if (handle != 0L) {
-                try {
-                    interruptNative(handle)
-                } catch (e: Exception) {
-                    onUnresolved("socket interrupt failed for handle $handle: ${e.message}")
-                }
-            }
-        }
+        if (interrupt != 0L) interruptHandle(interrupt)
 
         if (flow != null && !flow.awaitExit(timeoutMs)) {
             onUnresolved(
@@ -237,6 +254,15 @@ internal class NativeAttemptCoordinator(
 
         runCleanup()
         return if (cleanupConfirmed) TeardownOutcome.CONFIRMED else TeardownOutcome.UNRESOLVED
+    }
+
+    /** Interrupt a published handle outside [lock]; never destroys or releases it. */
+    private fun interruptHandle(handle: Long) {
+        try {
+            interruptNative(handle)
+        } catch (e: Exception) {
+            onUnresolved("socket interrupt failed for handle $handle: ${e.message}")
+        }
     }
 
     /**
