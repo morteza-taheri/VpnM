@@ -107,7 +107,7 @@ The Android-only native socket-protector patch must continue to be checked for a
 
 ## 7. Remaining implementation and measurement gates
 
-1. Confirm CI executes the new JVM and Python regression tests successfully.
+1. Python structural regression passed; the Android workflow now runs `:SoftEtherClient:testDebugUnitTest` before the broad app suite so its JVM gate test cannot be skipped by an unrelated app-test failure. The first run with this ordering is pending.
 2. Confirm the JNI callback is invoked for IPv4/IPv6 ephemeral UDP and IPv4/IPv6 outbound TCP in the patched official source.
 3. Confirm callback failure always closes the descriptor and never reaches connect/send.
 4. Add a testable MTU policy object with explicit bounds and no silent coercion only if adaptive MTU becomes a product requirement.
