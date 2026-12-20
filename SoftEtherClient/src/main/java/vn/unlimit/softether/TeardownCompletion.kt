@@ -65,11 +65,12 @@ class TeardownCompletion private constructor(
         NATIVE_UNRESOLVED,
 
         /**
-         * `stopVpn` was re-entered and started nothing, because teardown had already been
-         * performed for this session and nothing was left to release.
+         * `stopVpn` was re-entered after the process-wide native lease had already
+         * been released. No native cleanup remains for this session.
          *
-         * Reported instead of a fabricated success. A consumer may treat it as "terminal
-         * state published" but it carries **no** native-confirmation claim of its own.
+         * If the lease is still held by the original teardown, the re-entrant request is
+         * reported as NATIVE_UNRESOLVED instead. A NOOP is never evidence that an in-flight
+         * native cleanup has finished.
          */
         NOOP_REENTRANT,
 
@@ -109,6 +110,14 @@ class TeardownCompletion private constructor(
             TeardownCompletion(0, sessionId, Outcome.FOREIGN_STACK_TERMINAL)
 
         /** True when [attemptId] belongs to the filtered SoftEther teardown sequence. */
+        /**
+         * Classify a re-entrant stop from the authoritative process-wide native gate.
+         * Service fields are cleared before asynchronous native destruction finishes,
+         * so an empty controller/TUN snapshot alone cannot prove teardown completion.
+         */
+        fun reentrantOutcome(nativeSlotAdmissible: Boolean): Outcome =
+            if (nativeSlotAdmissible) Outcome.NOOP_REENTRANT else Outcome.NATIVE_UNRESOLVED
+
         fun isSequenced(result: TeardownCompletion): Boolean =
             result.outcome != Outcome.FOREIGN_STACK_TERMINAL
     }
