@@ -95,12 +95,20 @@ bool VLanAndroidSetTunFd(VLAN_ANDROID *v, int fd)
 	// A reconnect may hand over the same VpnService interface. Drop queued
 	// packets from the previous session before publishing the descriptor.
 	buf = Malloc(ANDROID_TUN_READ_BUF);
-	while (dropped < ANDROID_TUN_STALE_DRAIN_MAX)
+	for (;;)
 	{
 		n = read(fd, buf, ANDROID_TUN_READ_BUF);
 		if (n > 0)
 		{
 			interrupted = 0;
+			// Read one packet beyond the drop budget to prove the queue is
+			// actually empty. If it is still busy, fail closed rather than
+			// publishing a descriptor with an unknown stale backlog.
+			if (dropped >= ANDROID_TUN_STALE_DRAIN_MAX)
+			{
+				Free(buf);
+				return false;
+			}
 			dropped++;
 			continue;
 		}
