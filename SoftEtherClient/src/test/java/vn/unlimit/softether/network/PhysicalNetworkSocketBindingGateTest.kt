@@ -11,6 +11,33 @@ import java.util.concurrent.atomic.AtomicReference
 
 class PhysicalNetworkSocketBindingGateTest {
     @Test
+    fun successfulProtectAndBindUsesTheCurrentNetwork() {
+        val gate = PhysicalNetworkSocketBindingGate<String>(Any())
+        gate.updateSelectedNetwork("wifi")
+        var protectedFd = -1
+        var boundNetwork: String? = null
+        var boundFd = -1
+
+        val accepted = gate.protectAndBind(
+            fd = 27,
+            protect = { fd ->
+                protectedFd = fd
+                true
+            },
+            bind = { network, fd ->
+                boundNetwork = network
+                boundFd = fd
+            },
+        )
+
+        assertTrue(accepted)
+        assertEquals(27, protectedFd)
+        assertEquals("wifi", boundNetwork)
+        assertEquals(27, boundFd)
+        assertEquals("wifi", gate.currentNetwork())
+    }
+
+    @Test
     fun underlayChangeDuringBinderBindRejectsStaleSocket() {
         val lock = Any()
         val gate = PhysicalNetworkSocketBindingGate<String>(lock)
