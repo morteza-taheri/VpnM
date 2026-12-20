@@ -222,9 +222,9 @@ Probe behavior:
 2. Upstream creates a local-only listener through `ListenAnyPortEx2(true, true)`.
 3. Upstream creates the client side with `Connect("127.0.0.1", listener_port)`; this must traverse the patched outbound TCP callback.
 4. Upstream accepts the connection and builds its tube-backed bulk pair.
-5. The probe disconnects and releases both returned sockets.
+5. Sets bounded socket timeouts, sends a small fixed payload from one side, receives and compares it on the peer, then disconnects and releases both returned sockets.
 
-The Android instrumentation test records the callback counter before/after this operation, requires `NewTcpPair()` to succeed, and requires at least one callback. The listener itself is not expected to invoke the outbound callback. This is a more representative compatibility check for the path used by `RUDPInitSock()`.
+The Android instrumentation test records the callback counter before/after this operation, requires `NewTcpPair()` and the payload round-trip to succeed, and requires at least one callback. The listener itself is not expected to invoke the outbound callback. This is a more representative compatibility check for the path used by `RUDPInitSock()`.
 
 **Important test-service limitation:** the current `NativeSessionProbeService` deliberately increments a counter and returns true; it does not call `VpnService.protect()` or `Network.bindSocket()`. Therefore this instrumentation validates the official listener/connect/accept path and JNI callback reachability, but it does **not** validate Android's real per-socket underlay binding behavior. A separate VPN-service-backed device test is still required to test the production protect-then-bind callback with a selected physical Network.
 
