@@ -812,3 +812,19 @@ Commits:
 Compatibility note: cancellation is now terminal for a given native connection handle. The app's reconnect path creates a fresh native handle, which starts with a clear flag. A cancelled handle must not be reused for a fresh connect; this is consistent with the Kotlin lifecycle coordinator's terminal destroyed state.
 
 No CI pass is claimed for this native change yet. The earlier Android CI run #3105 targets the Kotlin coordinator/tests before the native latch patch; the current branch head requires its own complete CI result. Device validation of real socket interruption is still required.
+
+
+### CI finding and obsolete test migration (2026-12-20)
+
+Android CI run #3121 (`50581508229`, commit `75ae083c213a27b96f70e395ddee304998b81b8a`) completed with failure in step **Routing, SoftEther, and SSTP unit tests**. The application unit-test task itself passed. The failing task was `:SoftEtherClient:compileDebugUnitTestKotlin`, and all reported compiler errors came from the old `NativeSlotRecoveryTest.kt`, which still referenced removed force-release API (`logSink`, `NATIVE_SLOT_FORCE_RELEASE_AFTER_MS`, `ReleaseOutcome`, `lastReleaseOutcome()`, and `forceReleaseStaleTeardown()`). These were stale tests for the superseded unsafe timeout-release design, not failures in the newly added coordinator regression tests.
+
+Replaced that file's old expectations with tests for the current contract:
+- confirmed teardown releases immediately;
+- a holder remains exclusive beyond the former 90-second bound;
+- repeated teardown requests never release or replace the owner;
+- a stale lease cannot mutate/release a newer attempt;
+- only confirmed teardown reopens admission after an expired reporting deadline.
+
+Commit: `3a97f7f074f42c49c5f6455b06ac7a3f4fb3eef5`.
+
+A fresh CI run is required for this commit. No successful CI result is claimed yet; native instrumentation compilation and physical device validation remain pending.
