@@ -46,7 +46,12 @@ class ProductionUnderlayAtomicSelectionTest(unittest.TestCase):
         self.assertIn("generation == snapshot.generation", GATE)
         self.assertIn("selectedNetwork == snapshot.network", GATE)
         protect = GATE.index("fun protectAndBind(")
-        self.assertNotIn("= synchronized(lock)", GATE[protect:])
+        snapshot = GATE.index("val snapshot = synchronized(lock)", protect)
+        binder_calls = GATE.index("bind(snapshot.network, fd)", snapshot)
+        final_check = GATE.index("return synchronized(lock)", binder_calls)
+        self.assertLess(snapshot, binder_calls)
+        self.assertLess(binder_calls, final_check)
+        self.assertIn("VpnService.protect / Network.bindSocket", GATE)
 
     def test_reconnect_notification_is_not_inside_selection_lock(self):
         publish = SERVICE.index("private fun publishPhysicalNetworkChange")
