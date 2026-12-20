@@ -4361,7 +4361,7 @@ native_test_result_t test_bounded_resolver_lifecycle(void) {
 
 reset_backend:
   if (resolved != NULL) freeaddrinfo(resolved);
-  if (se_resolver_test_wait_idle(2000) != 0) {
+  if (resolver_test_wait_idle(2000) != 0) {
     /* A blocked test worker must never outlive its stack-owned fixture. */
     resolver_test_release_workers(&fixture);
     (void)resolver_test_wait_idle(2000);
