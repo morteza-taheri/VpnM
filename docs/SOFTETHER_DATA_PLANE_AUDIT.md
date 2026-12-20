@@ -298,3 +298,35 @@ No active-session path was found in this traced control flow that recreates/rebi
 **Engineering implication:** Android underlay handover should be treated as a potential session-lifecycle event, not merely a UDP endpoint update. The existing TCP socket, UDP accelerator socket and Android `Network` binding can have different validity after handover. Do not promise that TCP fallback alone preserves the session after a fatal UDP descriptor error.
 
 **Acceptance test:** while V2 acceleration is active, switch Wi-Fi to mobile data and back. Record (without secrets) the selected Android Network identity, socket protect/bind results, UDP send/receive errno classes, `FatalError`, UDP-ready state, TCP control/data socket state, session state and whether a fresh authenticated negotiation occurs. Verify that no socket silently routes through the VPN TUN recursively.
+
+
+## 11. TLS certificate verification path — account policy to OpenSSL
+
+The pinned upstream trace across `Session.c`, `Client.c`, and `Mayaqua/Network.c` establishes the following behavior for a normal client account:
+
+1. `Session.c` creates an `SSL_VERIFY_OPTION` only when `ACCOUNT.CheckServerCert` is true. It sets both `VerifyPeer=true` and `VerifyHostname=true`, copies the account's `AddDefaultCA`, clones `ServerCert` into `SavedCert`, and clones Cedar's configured CA list into the session TLS options.
+2. `Client.c` passes the session's SSL options and `c->ServerName` to `StartSSLEx3()`. The server name used for TLS is therefore kept distinct from the resolved socket destination in the direct-IP DNS-override POC.
+3. In client mode, `Network.c` adds OpenSSL default verify paths only when `ssl_option->AddDefaultCA` is true. It also adds the explicit Cedar CA list to the OpenSSL certificate store, enables `X509_V_FLAG_PARTIAL_CHAIN`, configures hostname verification with `X509_VERIFY_PARAM_set1_host()`, and sets SNI with `SSL_set_tlsext_host_name()`.
+4. After the handshake, `Network.c` checks `SSL_get_verify_result()`. An unsuccessful verification is mapped to explicit SoftEther errors such as untrusted certificate and hostname mismatch, unless the saved-certificate exception below applies.
+
+### Important saved-certificate exception
+
+The upstream `Network.c` code has a `SavedCert` exception: if verification failed, but the peer certificate exactly matches the configured saved certificate (`CompareX`) and is currently within its validity dates (`CheckXDateNow`), the verification result is changed to `X509_V_OK`.
+
+This is full-certificate equality, not SPKI fingerprint pinning. It is not the same as trusting a CA. It can override a chain or hostname verification error for that exact, unexpired saved leaf certificate. The current VpnM account mapper does not explicitly populate `ServerCert`, and the Android test CFGs do not intentionally exercise this exception. Do not expose or describe this behavior as a supported pinning feature without a separate explicit product policy and dedicated tests. A future test must verify both the intended exact-certificate acceptance and rejection of a different certificate.
+
+### Android default trust-store question remains open
+
+The upstream code only calls `SSL_CTX_set_default_verify_paths()` when `AddDefaultCA` is true. The current Kotlin account mapper explicitly maps `CheckServerCert`, but does not explicitly map `AddDefaultCA`; the native CFG default therefore determines whether system/default OpenSSL trust paths are enabled for a newly built account.
+
+Do not assume that OpenSSL's default verify paths on Android automatically contain the Android OS user/system CA set. Before claiming that standard validation trusts the normal Android public CA ecosystem, add a runtime test using a publicly trusted endpoint and inspect the effective `AddDefaultCA` CFG value and trust-store behavior. The custom-CA test proves only that a CA injected into Cedar can be used; it does not prove Android system-store integration.
+
+### Negative TLS test acceptance quality
+
+The existing `SoftEtherInvalidCertificateTest` verifies that the CFG has `CheckServerCert=true`, then expects a failed session whose status text contains certificate/hostname indicators. This is a useful integration probe, but its acceptance is only as strong as the test endpoint and supplied arguments:
+- For the untrusted-chain case, the endpoint must actually present a chain not anchored by any configured/default trust source.
+- For the hostname-mismatch case, the supplied trusted CA must validate the presented chain while the certificate SAN/CN intentionally does not match the `host` argument.
+- The test must retain the actual native error code as well as status text; text matching alone is not a substitute for an asserted exact error classification.
+- Both negative cases must prove teardown completes and that no connection reaches configured state.
+
+**Current conclusion:** the official source has a coherent peer-chain + hostname verification path when `CheckServerCert=true`, with Cedar CA injection supported. Android default trust-store coverage and the exact saved-certificate exception remain separate acceptance items. No TLS verification setting was weakened or changed by this audit.
