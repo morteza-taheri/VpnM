@@ -7,11 +7,16 @@ import vn.unlimit.softether.engine.OfficialSoftEtherAccountCfgFactory
 import vn.unlimit.softether.engine.OfficialSoftEtherCfgNativeApi
 import vn.unlimit.softether.engine.OfficialSoftEtherCfgSecretChecks
 import java.io.File
+import java.security.KeyStore
+import javax.net.ssl.TrustManagerFactory
+import javax.net.ssl.X509TrustManager
 
 /**
  * Narrow CFG-only facade for the isolated VpnM official SoftEther runtime.
  * Cedar is process-global; this probe initializes it for the offline test only.
  */
+data class PlatformCaSeedResult(val total: Int, val accepted: Int)
+
 object SeNative {
     @Volatile
     private var nativeLibraryLoaded = false
@@ -121,6 +126,43 @@ object SeNative {
 
     /** Adds a DER X.509 trust anchor to the initialized Cedar runtime. */
     external fun nativeAddCaCert(der: ByteArray): Int
+
+    /**
+     * Copies the Android platform's effective default trust anchors into Cedar.
+     *
+     * Must run after nativeCreateCedar() and before nativeConnect(). SoftEther
+     * snapshots Cedar's CA list into each new Session, so later additions do not
+     * retroactively update an already-created Session. This deliberately uses
+     * TrustManagerFactory's effective app trust configuration; it does not
+     * assume that user-installed CAs are included by the platform policy.
+     */
+    @Synchronized
+    fun seedPlatformCaAnchors(): PlatformCaSeedResult {
+        val factory = TrustManagerFactory.getInstance(TrustManagerFactory.getDefaultAlgorithm())
+        factory.init(null as KeyStore?)
+        val trustManager = factory.trustManagers
+            .filterIsInstance<X509TrustManager>()
+            .firstOrNull()
+            ?: error("Android did not provide a default X509TrustManager")
+        val anchors = trustManager.acceptedIssuers
+        check(anchors.isNotEmpty()) { "Android platform trust manager returned no accepted CA certificates" }
+
+        var accepted = 0
+        for ((index, certificate) in anchors.withIndex()) {
+            val der = certificate.encoded
+            check(der.isNotEmpty() && der.size <= 65_536) {
+                "Android trust anchor " + (index + 1) + " has an invalid DER size"
+            }
+            check(nativeAddCaCert(der) == 1) {
+                "Cedar rejected Android platform trust anchor " + (index + 1) + " of " + anchors.size
+            }
+            accepted++
+        }
+        check(accepted == anchors.size) {
+            "Only " + accepted + " of " + anchors.size + " Android platform trust anchors were accepted by Cedar"
+        }
+        return PlatformCaSeedResult(total = anchors.size, accepted = accepted)
+    }
 
     /**
      * Builds a password-authenticated account with the official CFG parser,
