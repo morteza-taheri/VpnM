@@ -679,7 +679,7 @@ Green CI proves the listed automated checks/build steps for the exact commit; it
 
 - Existing deterministic `NativeLifetimeRegistryTest` soft-bound tests use the injected clock and remain applicable to the unchanged threshold logic.
 - The fix is committed on `audit/auto-mode-strict-audit` as `3340b293ed7cedd7a22814578e6b04bf1c85138d`.
-- No GitHub Actions run was returned for this commit when queried by commit SHA. Therefore **CI validation is pending**; no test-pass claim is made for AM-020.
+- Android CI run #3095 (`50577103423`) was created for the branch head and is currently **pending**. Therefore **CI validation is pending**; no test-pass claim is made for AM-020.
 - This change removes premature soft-bound triggering caused by wall-clock jumps. It does **not** solve the underlying residual that a genuinely stuck native operation may still be running when either documented soft bound expires and the registry force-releases its lease.
 
 AM-015 remains **OPEN / NOT ACCEPTED**. AM-020 is **IMPLEMENTED / CI PENDING**. Physical-device validation remains outstanding.
