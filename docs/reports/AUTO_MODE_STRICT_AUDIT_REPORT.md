@@ -767,6 +767,9 @@ Deterministic regression coverage added:
 Commits:
 - Coordinator fix: `fce8d04377940b11a3097c46a8ed4731861e4228`
 - Regression tests: `a8b1666e865fadff6a4457ca3e407bd6cd5b7bfa`
+- Controller post-publication abort guards: `bf620b68a2c2e5d8a14fea709713e3c62f81cfd9`
+
+After handle publication, both initial connect and reconnect now re-check cancellation/terminal teardown before issuing further native setup or connect calls. The initial path throws into its existing same-flow cleanup; the reconnect path claims cleanup on its own flow and returns. This prevents a late `nativeCreate()` return from proceeding into a fresh connect after teardown has already won. The coordinator's exit latch still controls when the process-wide lease is released.
 
 CI:
 - Android CI #3105, run ID `50580994658`, targets the test commit above. It was queued at the time of this report update; no pass/fail result is claimed.
