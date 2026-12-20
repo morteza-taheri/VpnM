@@ -19,6 +19,12 @@ Production boundary: this policy does not authorize merging the native engine in
 - The foreground notification identifies the TLS mode, and insecure sessions use the explicit `RUNNING_TLS_VALIDATION_DISABLED_UNSAFE` status.
 - Static source-contract tests cover default secure mode, CA validation/installation order, explicit insecure confirmation, visible warning/status, and the real-server probe's platform-vs-custom trust-source separation. Android compile/CI must pass before calling the implementation build-verified; physical behavior is not yet accepted.
 
+## Android default trust-store scope
+
+The isolated consumer APK targets Android API 36. Its manifest does not declare a custom Network Security Configuration. Under Android's documented defaults for apps targeting API 24 and later, the effective default trust anchors are the pre-installed system CAs; user-added CAs are not implicitly trusted. `TrustManagerFactory.init(null)` is therefore intentionally used to obtain the app's effective default trust manager, and `acceptedIssuers` is the authoritative input to the Cedar seeding helper. Do not describe this path as importing every CA visible in Android Settings or as automatically trusting user-installed certificates.
+
+The app can add a user-selected CA only through the separate explicit custom-CA flow. That flow keeps chain and hostname validation enabled, validates the selected certificate as a currently valid CA, and installs it before Session creation. A later policy change to include user-added CAs must be explicit, documented, and tested on API24 and API29; do not broaden trust silently.
+
 ## Required user-selectable policy
 
 The eventual settings UI must expose these modes with clear explanations:
