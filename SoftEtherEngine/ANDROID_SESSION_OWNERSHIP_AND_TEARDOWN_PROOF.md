@@ -87,18 +87,17 @@ NewClientSessionEx starts ClientThread, waits only for WaitThreadInit(t), releas
 
 Because the init event is not a lifetime handoff, the caller and worker can run concurrently after the signal. In principle, a very fast failure/stop could let the worker reach its two ReleaseSession(s) calls before JNI performs its post-return AddRef. If that happens, the returned pointer may already be freed when JNI dereferences s->ref.
 
-The pinned official Android JNI callsite makes the timing especially concrete: after NewClientSessionEx returns, it assigns v->Session = s and only then calls AddRef(s->ref) (se_jni.c around lines 806-813). Its own comment explains that the initial reference is the account-owned reference and the extra AddRef is intended to keep one bridge reference after ClientThread releases the account and thread references. However, the extra AddRef is still post-return.
+The pinned upstream tree has two production callsites for NewClientSessionEx:
+- Desktop: src/Cedar/Client.c around line 6537, under r->lock; it assigns the returned pointer to r->ClientSession after the constructor returns.
+- Android: SoftEtherVPN-Android/app/src/main/cpp/se_jni.c around line 793; it assigns v->Session and performs its extra AddRef after the constructor returns.
 
-The relevant interleaving is therefore:
-1. NewClientSessionEx creates the session with refcount 1 and starts ClientThread.
-2. ClientThread adds its thread reference (2), then signals NoticeThreadInit.
-3. WaitThreadInit wakes the constructor; the constructor returns s.
-4. If the connection fails/stops immediately, ClientThread can reach its exit block first. Since s->Account is non-null, it clears Account->ClientSession and releases the account reference, then unconditionally releases its thread reference (2 -> 1 -> 0).
-5. JNI then executes v->Session = s and AddRef(s->ref), potentially touching an already-freed SESSION.
+A critical detail from the desktop path: ClientThread's exit block at Session.c around lines 1795-1804 writes s->Account->ClientSession = NULL and releases the account-associated reference without acquiring r->lock. The desktop caller holds r->lock around NewClientSessionEx and the later assignment, but that lock does not serialize the worker's exit write because the worker does not take it at this site. Therefore the desktop lock alone is not proof of a safe publication handoff. If the worker exits in the interval after NoticeThreadInit and before the caller stores the pointer, it can clear the field and release the initial account reference; the caller can then publish a stale pointer after the worker's clear. This is a second manifestation of the same constructor/publication contract problem, not an Android-only concern.
 
-The pinned source does not show a lock or reference reservation spanning steps 2-5. The JNI g_lock does not close this window: the client worker does not acquire it before its two ReleaseSession calls. This makes the candidate stronger than a generic scheduling concern, but it remains unconfirmed until a deterministic barrier test demonstrates the interleaving and an ASAN-capable run catches or excludes invalid access.
+The Android callsite has an analogous but slightly different exposure: it publishes v->Session and calls AddRef only after the constructor returns. Its g_lock is not acquired by ClientThread around the two ReleaseSession calls, so g_lock does not close the reference acquisition window.
 
-**Classification:** high-priority reference-publication race candidate, not yet a reproduced UAF. Do not blindly add/remove AddRef or Release calls. Preferred fix direction, if proven: reserve the JNI/bridge owner reference before the worker is allowed to pass its exit point, or change the constructor contract so the caller-owned reference is established before thread start. Audit every NewClientSessionEx caller and every startup-failure path together; do not fix only the Android callsite by shifting an AddRef without balancing the account/thread ownership contract.
+The initial NewRef reference is relied upon as the account-associated lifetime reference when account != NULL; ClientThread releases it when it clears Account->ClientSession. The additional reference acquired at ClientThread entry is its thread reference. Android then adds another reference after return to represent the bridge/JNI owner. This ownership contract explains why moving an AddRef is not a local edit: a corrected API must explicitly define separate account-publication, caller-return, and thread references, and update both production callsites plus all failure/stop paths.
+
+**Classification:** high-priority cross-platform reference-publication race candidate, not yet a reproduced UAF. The pinned source does not show a common lock or pre-reserved caller reference spanning thread start through caller publication. Do not blindly add/remove AddRef or Release calls. Preferred fix direction, if proven: change the constructor contract to reserve a caller-owned reference before starting ClientThread, then require each caller to either publish/transfer or release that reference; separately preserve the account-owned reference and thread-owned reference. Audit both production callsites and startup-failure paths together.
 
 ## 6. ACCOUNT and TUN lifetime
 
