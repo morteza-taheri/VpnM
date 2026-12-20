@@ -286,7 +286,10 @@ Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpPa
 {
     SOCK *left = NULL;
     SOCK *right = NULL;
+    char outbound[] = "VpnM-NewTcpPair";
+    char inbound[sizeof(outbound)] = {0};
     bool ok;
+    bool transfer_ok = false;
 
     (void)env;
     (void)thiz;
@@ -297,26 +300,27 @@ Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeRunTcpPa
         return JNI_FALSE;
     }
 
-    if (left == NULL || right == NULL)
+    if (left != NULL && right != NULL)
     {
-        if (left != NULL)
-        {
-            Disconnect(left);
-            ReleaseSock(left);
-        }
-        if (right != NULL)
-        {
-            Disconnect(right);
-            ReleaseSock(right);
-        }
-        return JNI_FALSE;
+        SetTimeout(left, 2000);
+        SetTimeout(right, 2000);
+        transfer_ok = SendAll(left, outbound, sizeof(outbound), false) &&
+                      RecvAll(right, inbound, sizeof(inbound), false) &&
+                      memcmp(outbound, inbound, sizeof(outbound)) == 0;
     }
 
-    Disconnect(left);
-    Disconnect(right);
-    ReleaseSock(left);
-    ReleaseSock(right);
-    return JNI_TRUE;
+    if (left != NULL)
+    {
+        Disconnect(left);
+        ReleaseSock(left);
+    }
+    if (right != NULL)
+    {
+        Disconnect(right);
+        ReleaseSock(right);
+    }
+
+    return transfer_ok ? JNI_TRUE : JNI_FALSE;
 }
 
 /*
