@@ -231,3 +231,53 @@ The fatal-error path is narrower than a blanket statement that any network error
 - `SOCK_LATER` is a no-data/nonblocking condition, not a fatal socket error.
 
 So the correct engineering conclusion is: SoftEther tolerates many expected UDP network errors and falls back to TCP while UDP readiness is lost, but it does not guarantee survival of every socket invalidation or unclassified Android underlay error. Test the actual errno/error distribution during Android Wi-Fi/mobile handover before changing error policy. Do not broadly convert all errors to ignorable: that could hide a permanently broken descriptor and cause silent stalls.
+
+
+## 9. UDP V2 replay, duplicate delivery, and IV reordering — deeper source trace
+
+This section follows one authenticated V2 datagram from `UdpAccelProcessRecvPacket()` through `UdpAccelPoll()`, `ConnectionReceive()`, and `SessionMain()` in the pinned upstream commit.
+
+### Duplicate acceptance is not prevented by the observed Tick gate
+
+The V2 receive parser:
+1. Reads the 12-byte IV from the datagram and authenticates/decrypts the body with `CipherProcessAead()`.
+2. Checks the local cookie.
+3. Reads `my_tick` and `your_tick`.
+4. Rejects only when `my_tick < LastRecvYourTick` **and** the difference is at least `UDP_ACCELERATION_WINDOW_SIZE_MSEC`.
+5. Updates both remembered values with `MAX()`.
+6. Creates a new `BLOCK` for every non-empty inner payload that passes those checks.
+
+Consequences from the exact condition:
+- A packet with the same `my_tick` as the previously accepted packet is not rejected by the stale-tick condition.
+- A previously captured, byte-identical V2 datagram replayed while its tick remains within the accepted window can authenticate again (AEAD authenticates integrity/origin under the session key; it does not provide freshness).
+- This is not merely theoretical at the parser boundary: each accepted copy becomes a new block and is inserted into `UDP_ACCEL.RecvBlockQueue`.
+
+### No subsequent duplicate filter found in the traced Cedar delivery path
+
+`ConnectionReceive()` drains `RecvBlockQueue`, checks packet size and Cedar queue budget, then calls `InsertReceivedBlockToQueue(c, b, true)`. That function enqueues the block subject to the queue-count limit; it does not compare packet contents, ticks, or a packet sequence number.
+
+`SessionMain()` then drains `c->ReceivedBlocks` and calls `pa->PutPacket(s, b->Buf, b->Size)` for each block. No duplicate-suppression check is present in this traced handoff. Therefore, for the SoftEther UDP-acceleration receive path audited here, a duplicate accepted by the Tick gate can be delivered again to the packet adapter. Whether a particular Android TUN/network stack or higher-layer protocol masks the effect is outside this source-level conclusion.
+
+This is a concrete replay-hardening gap in the observed path, but it is **not** by itself a complete exploitability assessment. The control-plane session keys, cookies, attacker position, packet capture/replay capability, tick window and traffic semantics all matter. Do not claim that arbitrary unauthenticated parties can inject packets.
+
+### V2 IV evolution: loss/reordering does not create a receive-side IV chain
+
+The sender copies `NextIv_V2` into the datagram, encrypts the packet body using that explicit IV, then copies the first 12 bytes of the resulting ciphertext into `NextIv_V2` for the next send.
+
+The receiver does not derive its decryption IV from a previously received packet and does not compare the received IV to an expected chained value. It passes the IV carried in each datagram directly to `CipherProcessAead()`. Thus:
+- A lost datagram does not desynchronize a receiver-side IV chain.
+- Reordered datagrams can still be independently authenticated/decrypted, assuming each packet's IV/key/tag and contents are valid.
+- Replaying a previously valid datagram reuses its original IV and tag and can authenticate again; the IV evolution is not a replay counter.
+- The next-IV update occurs before the socket send result is checked. A failed send can consume an IV value, but because each subsequent datagram carries its own IV, this does not create a peer decryption sequence gap.
+
+These are source-derived protocol properties; validate against both client and server implementations in an interoperability harness before any protocol change.
+
+### Required deterministic regression/security tests
+
+1. Submit one valid V2 datagram twice with identical bytes and identical tick; assert whether the packet adapter receives one or two copies. Current source trace predicts two if both copies pass queue admission.
+2. Submit an old-tick packet just inside and exactly at the rejection boundary; verify the strict comparison and boundary behavior.
+3. Deliver valid packets in reverse order and with one intermediate packet dropped; verify each is independently authenticated and the subsequent packet still succeeds.
+4. Corrupt IV, ciphertext and tag independently; all must be rejected without a block reaching `RecvBlockQueue`.
+5. Repeat for both client and server roles, and separately record queue-budget drops so overload does not masquerade as replay rejection.
+
+No upstream protocol behavior or production code was changed by this audit.
