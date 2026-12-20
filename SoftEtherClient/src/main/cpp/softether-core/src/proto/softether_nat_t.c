@@ -291,7 +291,7 @@ static int nat_t_connect_internal(uint32_t server_ip_net, const char* svc_name,
         }
 
         // Check cancel flag (parallel race: another transport won)
-        if (cancel_flag && *cancel_flag) {
+        if (cancel_flag && __atomic_load_n(cancel_flag, __ATOMIC_ACQUIRE)) {
             LOGD("nat_t: cancelled by parallel race");
             result->error_code = NAT_T_ERR_NO_RESPONSE;
             break;
