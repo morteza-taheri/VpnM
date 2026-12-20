@@ -1381,3 +1381,75 @@ Source references:
 - [Pinned upstream UdpAccel.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/UdpAccel.c)
 - [Pinned upstream Connection.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Connection.c)
 - [Isolated Android test service](https://github.com/morteza-taheri/VpnM/blob/feature/softether-native-engine/SoftEtherEngine/android/kotlin/OfficialSoftEtherTestVpnService.kt)
+
+
+### 25.24 Transport tuning dependencies: TCP channels, UDP acceleration, QoS, compression, and crypto build
+
+This section is pinned to upstream commit 5be682bda753b65a24b9ee87edf336a105a9a87a. It records source facts that affect performance tuning and explicitly separates verified behavior from settings that still need measurement.
+
+**A. TCP channel count is a policy and resource trade-off**
+
+- Session.c initializes the session's MaxConnection from the client option and uses it when deciding whether to create additional TCP connections. The reconnect/maintenance path also compares the current connection count against MaxConnection.
+- The server-side protocol path bounds the negotiated maximum using policy and client limits, clamps it to MAX_TCP_CONNECTION, and enforces a lower bound. Half-connection mode has a separate minimum rule. A client-side requested value therefore does not guarantee that many active channels.
+- Connection.c divides MAX_SEND_SOCKET_QUEUE_SIZE by MaxConnection when calculating a per-channel send quota. Raising the channel count can therefore change queue allocation/fairness as well as socket count; it is not a free throughput multiplier.
+- Session.c also has an explicit path that forces MaxConnection to 1 when DisableQoS is selected. This is a material interaction: channel-count tuning must be tested with the actual QoS mode, not in isolation.
+
+**Tuning implication:** do not raise MaxConnection by default. Measure one channel versus the supported multi-channel configuration under high-latency, low-latency, lossy, and bandwidth-limited links. Record aggregate throughput, per-flow throughput, latency, CPU, memory, reconnect behavior, and fairness. Verify the negotiated count from runtime diagnostics rather than assuming the requested value was accepted.
+
+**B. UDP acceleration is readiness-gated and can become session-fatal**
+
+- Connection.c sends eligible data over UDP acceleration only when UdpAccelIsSendReady() reports readiness; otherwise the TCP path remains available for the relevant send branch.
+- UdpAccel.c sets FatalError on selected socket/send failures. Session.c checks the UDP accelerator FatalError state and treats it as a session-level failure condition in the audited path. Therefore UDP acceleration failure must not be described as universally isolated to the accelerator or guaranteed to fall back harmlessly to TCP.
+- UdpAccelCalcMss() is a separate encapsulation budget (documented in 25.23). It is not the Android TUN MTU or a general inner TCP MSS clamp.
+
+**Tuning implication:** benchmark TCP-only and UDP-accelerated modes separately, and include UDP-not-ready, NAT rebinding, packet loss, socket error, and underlay transition cases. Capture whether the session stays alive, redials, or fails. Do not equate an enabled UDP setting with an active/ready UDP data path.
+
+**C. QoS and compression affect different dimensions**
+
+- Session.c classifies selected high-priority packets for QoS and marks packet blocks with PriorityQoS. The send path applies QoS behavior to TCP connections when QoS is enabled.
+- Session.c reports compression rate in session diagnostics, and Connection.c contains a compression stage in the data path. The existence of compression does not establish that it improves throughput for all traffic.
+- Compression can consume CPU and may provide little benefit for already-compressed or encrypted application payloads. Its net effect must be measured on representative traffic rather than assumed.
+
+**Tuning implication:** measure QoS enabled/disabled with latency-sensitive and bulk traffic; measure compression enabled/disabled with compressible and incompressible payloads. Track CPU utilization and battery alongside throughput. Preserve QoS semantics where latency/fairness matters; do not optimize only peak bulk throughput.
+
+**D. OpenSSL is a build dependency; TLS protocol policy needs separate tracing**
+
+- Pinned src/Mayaqua/CMakeLists.txt requires OpenSSL when OpenSSL targets are not already available and links Mayaqua against OpenSSL::Crypto and OpenSSL::SSL.
+- The same CMake file contains conditional logic for OpenSSL 3.x and optional OQS-provider/post-quantum support. That build-time feature logic does not prove that a given Android artifact includes OQS, nor that a TLS connection negotiates a post-quantum key exchange.
+- Encrypt.c includes OpenSSL SSL/crypto headers and implements cryptographic primitives and certificate-related operations. This alone does not establish the exact TLS minimum/maximum version or cipher-suite list used by the client connection.
+- Cedar's server-side CEDAR structure has a CipherList and a default server cipher-list assignment. That server configuration must not be mistaken for proof of the client's TLS cipher policy.
+
+**Tuning/security implication:** do not weaken TLS or select a cipher solely for a speed claim. Before documenting supported TLS versions or cipher suites for Android, trace the exact client SSL context creation, protocol bounds, cipher configuration, SNI and hostname verification, and the OpenSSL build actually packaged in the Android artifact. Benchmark handshake time and steady-state data encryption separately.
+
+**E. Authentication capabilities must be distinguished by direction and role**
+
+- Cedar.h defines server-side user authentication types including anonymous, password, user certificate, and root-certificate authentication. It separately defines client authentication modes including anonymous, password, plain password, certificate, secure device, and OpenSSL engine.
+- Account.c copies and frees server user authentication data according to the selected server-side type. Protocol.c serializes client authentication types and handles client certificate/password branches. The existence of a constant does not guarantee every server supports that type or that the isolated Android account mapper implements it.
+- The Android POC's current explicit Anonymous and Password paths are documented in the TLS policy file. Certificate-based client authentication remains a separate integration item until the Android credential/key lifecycle and server interoperability are verified.
+
+**Tuning implication:** authentication mode is primarily a compatibility/security and connection-establishment concern, not a bulk data throughput knob. Do not claim certificate-auth support from the upstream enum alone.
+
+**F. Parameter matrix required for controlled performance experiments**
+
+| Parameter | Source-grounded dependency | Measurement required |
+|---|---|---|
+| Android TUN MTU | Android Builder policy; independent of 2048-byte read buffer | TCP/UDP/DNS, IPv4/IPv6, Wi-Fi/cellular, PMTU and loss |
+| TUN read buffer | Native read() buffer capacity, not interface MTU | Verify full packet delivery for every selected MTU |
+| UDP acceleration MSS | Outer IP/UDP + acceleration + inner encapsulation overhead | IPv4/IPv6 outer path, encryption mode, actual negotiated readiness |
+| MaxConnection | Client request, server policy clamp, queue quota, QoS interaction | Negotiated channels, throughput, fairness, CPU, memory, recovery |
+| QoS | Priority marking and TCP send behavior | Interactive latency under bulk load and packet loss |
+| Compression | Data-path CPU/byte trade-off | Compressible vs incompressible data, CPU, battery, throughput |
+| TLS policy | OpenSSL build and exact SSL context configuration | TLS version/cipher, certificate validation, handshake time, CPU |
+| Authentication | Client/server role-specific auth types | Interoperability and setup latency; no assumed throughput gain |
+
+**Decision:** retain conservative, secure defaults until the exact Android build and real network behavior are measured. Expose a tuning control only when its semantics, bounds, compatibility, diagnostics, and rollback behavior are clear. Never use one peak-throughput result to justify a global default.
+
+Source references:
+- [Pinned upstream Mayaqua CMakeLists.txt](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Mayaqua/CMakeLists.txt)
+- [Pinned upstream Encrypt.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Mayaqua/Encrypt.c)
+- [Pinned upstream Cedar.h](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Cedar.h)
+- [Pinned upstream Session.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Session.c)
+- [Pinned upstream Connection.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Connection.c)
+- [Pinned upstream Protocol.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Protocol.c)
+- [Pinned upstream UdpAccel.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/UdpAccel.c)
+- [Android TLS security policy](https://github.com/morteza-taheri/VpnM/blob/feature/softether-native-engine/SoftEtherEngine/TLS_SECURITY_POLICY.md)
