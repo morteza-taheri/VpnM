@@ -231,7 +231,11 @@ class AutoModeDisconnectScopeTest {
         assertEquals(
             TeardownCompletion.Outcome.NATIVE_UNRESOLVED,
             teardownOutcomeOrUnresolved(
-                TeardownCompletion(TeardownCompletion.Outcome.NATIVE_UNRESOLVED),
+                TeardownCompletion.of(
+                    attemptId = 1,
+                    sessionId = 1,
+                    outcome = TeardownCompletion.Outcome.NATIVE_UNRESOLVED,
+                ),
             ),
         )
     }
