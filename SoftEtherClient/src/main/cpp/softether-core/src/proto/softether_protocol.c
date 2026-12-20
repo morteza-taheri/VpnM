@@ -1175,8 +1175,8 @@ void softether_destroy(softether_connection_t* conn) {
     }
 
     // Safety: ensure the NAT-T transport is gone even if we were already
-    // marked disconnected (edge case in reconnection). CAS-claim so a
-    // concurrent disconnect cannot double-destroy it.
+    // marked disconnected (edge case in reconnection). Claim under the primary
+    // transport lifetime lock so concurrent teardown cannot double-destroy it.
     {
         rudp_transport_t* stale_tr = take_nat_t_transport(conn);
         if (stale_tr != NULL) {
@@ -3522,11 +3522,11 @@ void softether_disconnect(softether_connection_t* conn) {
         conn->additional_connecting = 0;
     }
 
-    // Close primary fd FIRST so that any in-flight SSL_read/SSL_write returns
-    // with an error promptly (SSL_ERROR_SYSCALL) instead of blocking forever
-    // and instead of crashing on freed SSL internals. A sender already past the
-    // state check below will then finish its SSL_write on the closed fd, release
-    // write_mutex, and never deref a freed context.
+    // Retire the primary fd FIRST so any in-flight SSL_read/SSL_write returns
+    // promptly instead of blocking forever or dereferencing freed SSL internals.
+    // TCP closes immediately; NAT-T shuts down now and leaves final close to its
+    // transport destructor after SSL teardown. A sender already past the state
+    // check will then finish its SSL_write and release write_mutex.
     // Atomically retire the app-facing fd and claim the NAT-T transport.
     // Force-close holds the matching READ lock through shutdown(), so neither
     // the fd nor the transport can be closed/freed or reused under that reader.
