@@ -53,7 +53,9 @@ jobs:
 
       - name: Test Android UTF-8 conversion boundaries
         working-directory: vpnm
-        run: python3 SoftEtherEngine/tests/test_android_wide_to_utf8.py
+        run: |
+          python3 SoftEtherEngine/tests/test_android_wide_to_utf8.py
+          python3 SoftEtherEngine/tests/test_android_utf8_to_wide.py
 
       - name: Test TLS traffic-secret logging is removed from Android upstream
         working-directory: vpnm
