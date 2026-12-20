@@ -18,7 +18,8 @@ This audit follows the exact official JNI bridge, Cedar session reference counte
 | Adapter ownership fields | [VLanAndroid.h](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/VLanAndroid.h) | b6fc31e5eccbbee4482f4bef9638cec5906d8f45 |
 | Session create/stop/ref release | [Session.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Session.c) | e0bb58a6e0d4029c46d9cb4f5ffcd5f43224e7b9 |
 | Session fields | [Session.h](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Cedar/Session.h) | 8056446a0a4f234dcb18f0a71342c712ded33de9 |
-| Reference counter | [Object.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Mayaqua/Object.c) | pinned source |
+| Reference counter | [Object.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Mayaqua/Object.c) | bec76aea3988deee06d92c09012e20ad9c00819b |
+| Thread initialization barrier | [Kernel.c](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/src/Mayaqua/Kernel.c) | 2fa371854fa05ee8e6f0b0b8eacbc326ce2cbe43 |
 | Kotlin native wrapper | [SeNative.kt](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/SoftEtherVPN-Android/app/src/main/java/org/softether/android/SeNative.kt) | 76f688b4d26a2a84e539bf1fa030a33b0e0e6f81 |
 | Android service | [VpnEngine.kt](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a87a/SoftEtherVPN-Android/app/src/main/java/org/softether/android/VpnEngine.kt) | 07f4199645d07d317320771890519b0492ec6fef |
 
@@ -82,9 +83,9 @@ The intended arithmetic is 1 -> 2 -> 3 -> 2 -> 1 -> 0, provided JNI's additional
 
 ### 5.1 Newly identified reference-acquisition window
 
-NewClientSessionEx starts ClientThread, waits only for WaitThreadInit(t), releases the thread handle and returns s. JNI performs its additional AddRef(s->ref) only after that function returns. ClientThread calls NoticeThreadInit near its beginning and then proceeds into connection work.
+NewClientSessionEx starts ClientThread, waits only for WaitThreadInit(t), releases the thread handle and returns s. In the pinned Kernel.c, NoticeThreadInit only signals init_finished_event (lines 1095-1105) and WaitThreadInit only waits for that event (lines 1107-1121); it does not wait for thread completion or reserve the caller's SESSION reference. ClientThread signals this event at Session.c line 1429, then continues into connection work. JNI performs its additional AddRef(s->ref) only after NewClientSessionEx returns.
 
-In principle, a very fast failure/stop could let the worker reach its two ReleaseSession(s) calls before JNI performs its post-return AddRef. If that happens, the returned pointer may already be freed when JNI dereferences s->ref.
+Because the init event is not a lifetime handoff, the caller and worker can run concurrently after the signal. In principle, a very fast failure/stop could let the worker reach its two ReleaseSession(s) calls before JNI performs its post-return AddRef. If that happens, the returned pointer may already be freed when JNI dereferences s->ref.
 
 The desktop caller in Client.c also assigns the returned pointer to r->ClientSession after NewClientSessionEx returns. The Android JNI adds a separate reference after return, but neither caller-side assignment nor JNI AddRef is an atomic handoff with the worker's exit.
 
