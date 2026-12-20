@@ -151,6 +151,7 @@ class NativeConnectionTest {
     // struct field conn->connect_mutex; no server, no live tunnel.
     private external fun nativeTestSoftetherConnectWithHubTakesLock(): NativeTestResult
     private external fun nativeTestReconnectNoInfoReturns(): NativeTestResult
+    private external fun nativeTestSocketProtectorLifecycleRaces(): NativeTestResult
 
     @After
     fun tearDown() {
@@ -791,6 +792,22 @@ class NativeConnectionTest {
      * Test 41: N-16-B — `softether_reconnect` with no stored server info must
      * return cleanly instead of deadlocking.
      */
+    /**
+     * Test 42: N-17-A/B/C — socket-protector setter ordering, callback/context
+     * consistency under concurrent registration, and destroy waiting for an
+     * in-flight callback. Hermetic; no VPNGate server or VpnService required.
+     */
+    @Test
+    fun test42SocketProtectorLifecycleRaces() {
+        Log.d(TAG, "Running testSocketProtectorLifecycleRaces")
+        val result = nativeTestSocketProtectorLifecycleRaces()
+        assertTrue(
+            "N-17 socket protector lifecycle races failed: \${result.errorMessage} (code: \${result.errorCode})",
+            result.success
+        )
+        Log.d(TAG, "N-17 socket protector lifecycle races passed: \${result.errorMessage}")
+    }
+
     @Test
     fun test41ReconnectNoInfoReturns() {
         Log.d(TAG, "Running testNativeReconnectNoInfoReturns")
