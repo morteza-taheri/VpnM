@@ -41,6 +41,7 @@ import vn.unlimit.softether.controller.ConnectionController
 import vn.unlimit.softether.model.ConnectionConfig
 import vn.unlimit.softether.model.ConnectionState
 import vn.unlimit.softether.model.Route
+import vn.unlimit.softether.network.PhysicalNetworkSocketBindingGate
 import vn.unlimit.routing.IpCidr
 import vn.unlimit.routing.RoutePlanner
 import java.net.InetAddress
