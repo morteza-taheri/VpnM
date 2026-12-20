@@ -55,6 +55,9 @@ class AdditionalConnectProtectTest {
     private val serviceKt by lazy {
         read("SoftEtherClient/src/main/java/vn/unlimit/softether/SoftEtherVpnService.kt")
     }
+    private val bindingGateKt by lazy {
+        read("SoftEtherClient/src/main/java/vn/unlimit/softether/network/PhysicalNetworkSocketBindingGate.kt")
+    }
 
     /** Slice of [text] from [startMarker] up to [endMarker] (exclusive). */
     private fun slice(text: String, startMarker: String, endMarker: String): String {
@@ -169,11 +172,23 @@ class AdditionalConnectProtectTest {
             "upcall must call VpnService.protectAndBindSocket(int)",
             upcall.contains("GetMethodID(env, cls, \"protectAndBindSocket\", \"(I)Z\")"),
         )
-        val protectAndBind = slice(serviceKt, "fun protectAndBindSocket(fd: Int): Boolean {", "\n    }")
-        assertTrue("protectAndBindSocket must protect the descriptor first",
-            protectAndBind.contains("!protect(fd)"))
-        assertTrue("protectAndBindSocket must bind the descriptor to the selected physical network",
-            protectAndBind.contains("network.bindSocket(duplicate.fileDescriptor)"))
+        val serviceProtectAndBind = slice(serviceKt, "fun protectAndBindSocket(fd: Int): Boolean {", "\n    }")
+        assertTrue(
+            "service callback must delegate to the generation-checked binding gate",
+            serviceProtectAndBind.contains("socketBindingGate.protectAndBind("),
+        )
+        assertTrue(
+            "service callback must bind the duplicate descriptor to the selected physical Network",
+            serviceProtectAndBind.contains("network.bindSocket(duplicate.fileDescriptor)"),
+        )
+        val gateProtectAndBind = bindingGateKt.substring(bindingGateKt.indexOf("fun protectAndBind("))
+        val protectIndex = gateProtectAndBind.indexOf("if (!protect(fd))")
+        val bindIndex = gateProtectAndBind.indexOf("bind(snapshot.network, fd)")
+        assertTrue("gate must protect before binding", protectIndex >= 0 && protectIndex < bindIndex)
+        assertTrue(
+            "gate must reject a socket if the selection generation changed during Binder calls",
+            gateProtectAndBind.contains("generation == snapshot.generation && selectedNetwork == snapshot.network"),
+        )
         assertTrue(
             "upcall must take a local ref so a concurrent release is safe",
             upcall.contains("NewLocalRef"),
