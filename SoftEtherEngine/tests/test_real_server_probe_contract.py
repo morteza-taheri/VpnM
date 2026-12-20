@@ -24,11 +24,16 @@ DOC = ROOT / "REAL_SERVER_PROBE.md"
 
 
 class RealServerProbeContractTest(unittest.TestCase):
-    def test_powershell_requires_der_ca_and_passes_it_to_instrumentation(self):
+    def test_powershell_supports_custom_ca_and_platform_root_modes(self):
         source = SCRIPT.read_text(encoding="utf-8")
-        self.assertIn("[string]$CaCertificateDerPath", source)
-        self.assertIn("[IO.File]::ReadAllBytes", source)
+        self.assertIn('[ValidateSet("custom-ca", "platform")]', source)
+        self.assertIn('[string]$TlsTrustSource = "custom-ca"', source)
+        self.assertIn('[string]$CaCertificateDerPath = ""', source)
+        self.assertIn('if ($TlsTrustSource -eq "custom-ca")', source)
+        self.assertIn('[IO.File]::ReadAllBytes', source)
         self.assertIn('"ca_der_base64", $caDerBase64', source)
+        self.assertIn('"tls_trust_source", $TlsTrustSource', source)
+        self.assertIn("Do not pass -CaCertificateDerPath in platform mode", source)
         self.assertEqual(source.count("$testArgs = @("), 1)
         self.assertEqual(source.count("if ($ServerIPv4 -notmatch"), 1)
         self.assertEqual(sum(line == "try {" for line in source.splitlines()), 1)
