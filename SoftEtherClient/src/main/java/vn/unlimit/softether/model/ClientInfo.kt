@@ -63,3 +63,34 @@ data class ClientInfo(
         }
     }
 }
+
+
+/**
+ * Return an address literal suitable for ClientInfo reporting without performing DNS.
+ *
+ * The connection endpoint is resolved separately by the bounded native resolver.
+ * ClientInfo is metadata only; a hostname must never trigger an unbounded Kotlin
+ * InetAddress lookup before the native connect budget begins.
+ */
+internal fun serverAddressForClientInfo(host: String): String {
+    val value = host.trim()
+    if (value.isEmpty()) return "0.0.0.0"
+
+    // Preserve IPv6 literals (including compressed forms) without resolving names.
+    if (value.contains(':') && value.all { it.isDigit() || it in "abcdefABCDEF:." }) {
+        return value
+    }
+
+    val octets = value.split('.')
+    if (octets.size == 4 && octets.all { octet ->
+            octet.isNotEmpty() &&
+                octet.all(Char::isDigit) &&
+                octet.toIntOrNull()?.let { it in 0..255 } == true
+        }
+    ) {
+        return value
+    }
+
+    // Hostnames and malformed values are intentionally omitted from this optional field.
+    return "0.0.0.0"
+}
