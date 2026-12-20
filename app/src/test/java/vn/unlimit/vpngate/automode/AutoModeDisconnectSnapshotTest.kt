@@ -188,6 +188,31 @@ class AutoModeDisconnectSnapshotTest {
         val requestEnd = source.indexOf("private fun dispatchDisconnectIntents(", requestStart)
         val request = source.substring(requestStart, requestEnd)
         assertEquals(true, request.contains("synchronized(attemptIdentityLock)"))
+        val stopInvalidation = request.indexOf("activeControllerAttemptKey = null")
+        val stopSnapshot = request.indexOf("captureAutoModeDisconnectSnapshot(")
+        assertEquals(
+            "global stop must invalidate preparation and capture the teardown owner atomically",
+            true,
+            stopInvalidation >= 0 && stopSnapshot > stopInvalidation &&
+                request.contains("val snapshot = synchronized(attemptIdentityLock)"),
+        )
+        assertEquals(
+            "invalidation must not happen in a separate critical section before snapshot",
+            false,
+            request.contains("synchronized(attemptIdentityLock) { activeControllerAttemptKey = null }"),
+        )
+
+        val recoveryStart = source.indexOf("override fun requestRecoveryTeardown()")
+        val recoveryEnd = source.indexOf("private val teardownDispatched", recoveryStart)
+        assertEquals(true, recoveryStart >= 0 && recoveryEnd > recoveryStart)
+        val recovery = source.substring(recoveryStart, recoveryEnd)
+        assertEquals(
+            "native recovery teardown must invalidate preparation before capturing its owner",
+            true,
+            recovery.contains("activeControllerAttemptKey = null") &&
+                recovery.indexOf("activeControllerAttemptKey = null") < recovery.indexOf("captureAutoModeDisconnectSnapshot(") &&
+                recovery.contains("synchronized(attemptIdentityLock)"),
+        )
 
         val skipStart = source.indexOf("fun skipCurrent()")
         val skipEnd = source.indexOf("private var activeTunnelWait", skipStart)
