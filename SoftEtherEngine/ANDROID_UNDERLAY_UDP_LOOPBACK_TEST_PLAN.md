@@ -197,3 +197,16 @@ For LOOPBACK-01, record these independently:
 Do not require a fixed callback count for the entire RUDP lifecycle until the test also accounts for listener wake-up and cancellation probes: `Disconnect()` may perform a localhost port-check to wake a listener on applicable Unix paths. Attribute callbacks by socket role and destination, not by a single aggregate count.
 
 The source review establishes call paths only. Whether Android's `Network.bindSocket()` preserves the expected loopback behavior, and whether the production RUDP configuration exercises this pair, remain runtime questions.
+
+
+## 4.2. Android API contract: what it does and does not settle
+
+The Android `Network.bindSocket(FileDescriptor)` API contract says the descriptor must be unconnected and that traffic on it is directed over the selected `Network`, regardless of process-wide binding. The public API documentation does not define a loopback exemption or promise that a socket marked for a particular Network will behave identically to an unbound socket for a 127/8 peer.
+
+The inspected AOSP `Network.java` implementation checks that the fd is not already connected, then calls `NetworkUtils.bindSocketToNetwork(fd, netId)`. That confirms this is a per-socket network assignment, not a destination-aware loopback bypass. It still does **not** prove that the local 127.0.0.1 connect used by `NewTcpPair()` will fail: the actual result depends on Android's kernel routing/policy behavior on the target build and must be measured.
+
+Relevant references:
+- Android API: https://developer.android.com/reference/android/net/Network#bindSocket(java.io.FileDescriptor)
+- AOSP implementation inspected: https://android.googlesource.com/platform/frameworks/base/+/b56f57e/core/java/android/net/Network.java (see `bindSocket(FileDescriptor)` and `NetworkUtils.bindSocketToNetwork`).
+
+Test implication: run LOOPBACK-01 on the target Android API/device with the same selected physical Network used by the VPN engine. Capture the return/exception from `Network.bindSocket()`, the subsequent loopback `connect()`, `accept()`, and bidirectional RUDP payload. Repeat with Wi-Fi selected and cellular selected while both are available. Do not extrapolate from emulator or desktop Linux results to the physical Android build.
