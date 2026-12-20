@@ -6,6 +6,7 @@ import unittest
 ROOT = Path(__file__).resolve().parents[1]
 ACTIVITY = ROOT / "android/official-runtime-library/consumer/src/main/java/vn/unlimit/softether/engine/consumer/MainActivity.kt"
 SERVICE = ROOT / "android/kotlin/OfficialSoftEtherTestVpnService.kt"
+NATIVE = ROOT / "android/official-runtime-library/official-runtime/src/main/java/org/softether/android/SeNative.kt"
 
 
 class TlsPolicyUiContractTest(unittest.TestCase):
@@ -13,6 +14,7 @@ class TlsPolicyUiContractTest(unittest.TestCase):
     def setUpClass(cls):
         cls.activity = ACTIVITY.read_text(encoding="utf-8")
         cls.service = SERVICE.read_text(encoding="utf-8")
+        cls.native = NATIVE.read_text(encoding="utf-8")
 
     def test_standard_mode_is_default_and_secure(self):
         self.assertIn('TLS_MODE_STANDARD = "STANDARD"', self.service)
@@ -24,10 +26,13 @@ class TlsPolicyUiContractTest(unittest.TestCase):
         self.assertIn("certificate.basicConstraints >= 0", self.activity)
         self.assertIn("certificate.notBefore.time <= now && certificate.notAfter.time > now", self.activity)
         self.assertIn("val der = certificate.encoded", self.activity)
+        # Custom anchors must use the shared DER validation facade, not call JNI directly.
         self.assertIn("SeNative.addValidatedCaAnchor(caDer)", self.service)
+        self.assertIn("fun addValidatedCaAnchor(", self.native)
+        self.assertIn("nativeAddCaCert(canonicalDer) == 1", self.native)
         self.assertIn("caDer.fill(0)", self.service)
         self.assertIn("checkServerCert = tlsMode != TLS_MODE_INSECURE", self.service)
-        self.assertLess(self.service.index("nativeAddCaCert(caDer)"), self.service.index("sessionOwner.start()"))
+        self.assertLess(self.service.index("addValidatedCaAnchor(caDer)"), self.service.index("sessionOwner.start()"))
         self.assertIn("TLS_CUSTOM_CA_INSTALLED", self.service)
 
     def test_insecure_mode_requires_explicit_confirmation_and_is_visible(self):
