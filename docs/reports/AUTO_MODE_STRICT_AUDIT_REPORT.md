@@ -679,7 +679,32 @@ Green CI proves the listed automated checks/build steps for the exact commit; it
 
 - Existing deterministic `NativeLifetimeRegistryTest` soft-bound tests use the injected clock and remain applicable to the unchanged threshold logic.
 - The fix is committed on `audit/auto-mode-strict-audit` as `3340b293ed7cedd7a22814578e6b04bf1c85138d`.
-- Android CI run #3095 (`50577103423`) was created for the branch head and is currently **pending**. Therefore **CI validation is pending**; no test-pass claim is made for AM-020.
+- Android CI run #3094 (`50577073238`) validated the exact code commit `3340b293ed7cedd7a22814578e6b04bf1c85138d`: **completed / success**. Its `build-pro` job passed Unit tests, Routing/SoftEther/SSTP unit tests, app and SoftEther instrumentation-test compilation, and Debug/Release APK build and upload steps. Android CI run #3096 (`50577117904`) then validated the report commit `a7155c66c75f74481cdb7818691df1a7466bf626`: **completed / success**. Run #3095 (`50577103423`) was cancelled and is not the validation evidence used here.
 - This change removes premature soft-bound triggering caused by wall-clock jumps. It does **not** solve the underlying residual that a genuinely stuck native operation may still be running when either documented soft bound expires and the registry force-releases its lease.
 
-AM-015 remains **OPEN / NOT ACCEPTED**. AM-020 is **IMPLEMENTED / CI PENDING**. Physical-device validation remains outstanding.
+AM-015 remains **OPEN / NOT ACCEPTED**. AM-020 is **IMPLEMENTED / CI VALIDATED**. Physical-device validation remains outstanding.
+
+## 2026-12-20 — AM-015 native-slot follow-up: forced-release path revalidated
+
+### Source-level finding
+
+A focused re-read of the current branch confirms that the native-slot forced-release concern is still present in executable code; it is not merely a historical risk description.
+
+- `NativeLifetimeRegistry.tryAcquire()` still calls `forceReleaseIfTimedOutLocked()` and `forceReleaseIfConnectingStuckLocked()`. The former clears the active lease after the TEARDOWN soft bound (90 seconds); the latter clears it after the CONNECTING soft bound (30 seconds). Both implementations explicitly log that the native operation may still be running.
+- `NativeLifetimeRegistry.forceReleaseStaleTeardown()` exposes the TEARDOWN force-release path separately.
+- `SoftEtherVpnService.acquireNativeSlotOrRecover()` calls `forceReleaseStaleTeardown()` after an initial refusal and retries acquisition if the release succeeds.
+- `SoftEtherVpnService.abandonWedgedConnectingAttemptIfAny()` clears the Kotlin-side job/controller/TUN ownership after the CONNECTING age bound. It does not prove that the blocking JNI connect call has returned.
+- The C `connect_mutex` is a member of each `softether_connection_t`, not a process-global mutex. It serializes connect/disconnect operations on one connection object only; it cannot prevent two independently allocated connection objects from entering native work concurrently after a Kotlin lease is force-released.
+- `NativeAttemptCoordinator` correctly describes the normal cleanup protocol: teardown timeout returns UNRESOLVED without freeing or releasing, and the exiting connect flow owns cleanup after it actually leaves native code. However, the registry's force-release paths can bypass that normal lease-retention guarantee.
+
+### Acceptance impact
+
+This is a concrete contradiction between the fail-closed coordinator protocol and the still-active admission recovery paths. The monotonic-clock change in AM-020 makes the soft-bound duration measurement correct; it does not make forced release safe.
+
+No native mutual-exclusion guarantee across separate connection objects was found in the inspected `connect_mutex` implementation. A green JVM/Android CI run cannot establish that guarantee.
+
+### Required follow-up
+
+AM-015 remains **OPEN / NOT ACCEPTED**. Before claiming closure, the next change must reconcile the registry and service recovery policy with the coordinator's actual-flow-exit ownership rule. In particular, a timeout or age threshold must not make a new native attempt admissible while the old JNI flow may still be executing. Any change must update the deterministic registry/service tests and be validated by CI. Do not claim physical-device race safety without a device test.
+
+No code change was made during this follow-up review. The separate OpenVPN 3 reflection-loaded implementation remains unavailable for source verification. No change was made to `main` or to the separate OpenVPN audit branch.
