@@ -52,6 +52,18 @@ class NativePrepareOrderContractTest(unittest.TestCase):
         release = source[source.index("override fun releaseRuntime()"):]
         self.assertIn("runtimePrepared = false", release)
 
+    def test_platform_ca_roots_are_seeded_after_cedar_and_before_account_cfg(self):
+        source = read("kotlin/OfficialSoftEtherNativeSessionLifecycleImpl.kt")
+        start = source[source.index("override fun start(): Boolean"):]
+        cedar = start.index("SeNative.nativeCreateCedar()")
+        seed = start.index("SeNative.seedPlatformCaAnchors()")
+        account = start.index("val cfg = accountCfgProvider()")
+        self.assertLess(cedar, seed)
+        self.assertLess(seed, account)
+        self.assertIn("seedPlatformTrustAnchors: Boolean = true", source)
+        service = read("kotlin/OfficialSoftEtherTestVpnService.kt")
+        self.assertIn("seedPlatformTrustAnchors = tlsMode != TLS_MODE_INSECURE", service)
+
     def test_se_native_has_controlled_idempotent_load_and_hamcore_verification(self):
         source = read("official-runtime-library/official-runtime/src/main/java/org/softether/android/SeNative.kt")
         load = source[source.index("fun loadNativeLibrary()"):source.index("fun isNativeLibraryLoaded()")]
