@@ -566,3 +566,27 @@ The next implementation boundary is the real official-session JNI adapter. Befor
 5. Attach the already-owned VpnM TUN fd to the upstream VLAN worker, then disconnect and join that worker before releasing the TUN fd or clearing callback gates.
 
 The mapper currently validates presence/ranges for static addressing but does not yet perform strict syntactic validation of IPv4/IPv6 literals, masks, gateways or DNS addresses. Add those checks and corresponding tests before accepting arbitrary imported/static network profiles. The production service, source sets, legacy engine and `main` remain unchanged.
+
+## SoftEther UDP acceleration and port-negotiation note (2026-12-20)
+
+This section records an important transport distinction for implementation and VPN Gate testing.
+
+- The initial SoftEther session is established through the server's reachable TCP listener (the TCP port published for the server is the initial endpoint).
+- SoftEther UDP acceleration / NAT Traversal is not to be modeled as a second, universally fixed UDP listener port copied from a VPN Gate CSV field. UDP sockets and the usable peer-facing path are established through the protocol's own session/NAT-T negotiation and the platform's socket/NAT behavior; the actual local/remote UDP socket details may be runtime-dependent.
+- Therefore, a VPN Gate record with `SE_UDP_Port=0` is **not sufficient evidence** that SoftEther UDP acceleration is unsupported. It only says that this field contains no UDP port value.
+- Do not invent, hard-code, or infer a UDP port from `SE_TCP_Port`, SSTP port, OpenVPN port, or an unrelated CSV field. Use the official SoftEther core's transport implementation and negotiated behavior.
+- Do not confuse SoftEther UDP acceleration/NAT-T over a session initially reached via TCP with a separately advertised standalone UDP listener. These are different concepts.
+- If UDP acceleration cannot be established (for example, due to NAT/firewall restrictions), the session may continue using the supported TCP path; this must be verified from native status/diagnostics rather than assumed.
+- The Android adapter must route **every** native-created TCP and UDP socket through the fail-closed protect-and-bind callback before its first network operation. This includes ephemeral UDP, NAT-T, rendezvous, DNS, and auxiliary sockets. The callback must not impose a fixed UDP port.
+- Diagnostics should distinguish: (1) initial TCP connection, (2) UDP/NAT-T negotiation attempt, (3) successful UDP acceleration / active UDP socket, and (4) fallback or continued TCP-only operation. Never report “UDP connected” merely because the initial TCP session succeeded.
+
+### Implementation and test requirements
+
+1. Keep the official SoftEther transport implementation authoritative; do not reimplement port selection or NAT traversal in Kotlin.
+2. Inspect the pinned upstream source at `UPSTREAM.lock` and identify the exact UDP/NAT-T socket creation and negotiation paths before changing transport code.
+3. Confirm that the existing JNI socket hook covers all such sockets and that protection/binding occurs before `bind()`, `connect()`, or send.
+4. In real-server testing, use the published TCP endpoint to start the session, keep certificate verification enabled, then observe whether the official core negotiates and activates UDP acceleration. Record the result separately from TCP authentication/DHCP success.
+5. A server-side UDP acceleration failure must not be mislabeled as a failed TCP SoftEther session if the core successfully falls back to TCP. Conversely, a successful TCP session is not proof that UDP acceleration works.
+6. VPN Gate CSV `SE_UDP_Port` is informational input only; `0` must not disable the official core's UDP acceleration path.
+
+**Evidence boundary:** The rules above capture the protocol/implementation model to preserve. The exact socket/port behavior for the pinned upstream revision still requires source-level confirmation and physical-device observation. Do not state a particular negotiated UDP port or claim that UDP acceleration is active until the native diagnostics prove it.
