@@ -42,9 +42,11 @@ class ProductionUnderlayAtomicSelectionTest(unittest.TestCase):
     def test_native_protect_and_bind_use_the_same_selection_lock(self):
         self.assertIn("private val physicalNetworkSelectionLock = Any()", SERVICE)
         self.assertIn("PhysicalNetworkSocketBindingGate<Network>(physicalNetworkSelectionLock)", SERVICE)
-        self.assertIn("synchronized(lock)", GATE)
+        self.assertIn("val snapshot = synchronized(lock)", GATE)
+        self.assertIn("generation == snapshot.generation", GATE)
+        self.assertIn("selectedNetwork == snapshot.network", GATE)
         protect = GATE.index("fun protectAndBind(")
-        self.assertIn("= synchronized(lock)", GATE[protect:])
+        self.assertNotIn("= synchronized(lock)", GATE[protect:])
 
     def test_reconnect_notification_is_not_inside_selection_lock(self):
         publish = SERVICE.index("private fun publishPhysicalNetworkChange")
