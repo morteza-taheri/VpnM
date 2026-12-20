@@ -763,3 +763,12 @@ Java_vn_unlimit_softether_test_NativeSecurityTest_nativeTestPeerFingerprintPin(
     native_test_result_t result = test_peer_fingerprint_pin();
     return create_test_result(env, &result);
 }
+
+
+JNIEXPORT jobject JNICALL
+Java_vn_unlimit_softether_test_NativeConnectionTest_nativeTestAbortLatchBeforeConnect(
+    JNIEnv *env, jobject thiz)
+{
+    native_test_result_t result = test_connect_abort_latched_before_entry();
+    return create_test_result(env, &result);
+}
