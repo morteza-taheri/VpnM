@@ -101,3 +101,28 @@ The existing parameterless `disconnect()`, `requestDisconnect()`, and explicit u
 - Commit `427a0c57ed13b82c1e12d6a7b435c5a318b28d7d`: Android CI and Auto Mode Android Instrumentation passed after removing a duplicate `@Synchronized` annotation that had caused compilation to fail.
 - Commit `5831ab6f6ddfcf1ffe40679e8f25467cfbf6ab37`: added a focused stale-handler-lease regression test and removed a duplicated structural-test signature. Android CI is running for this checkpoint; no result is claimed here.
 - The full attempt-scoped ownership implementation remains pending. AM-015 remains OPEN; Auto Mode is NOT ACCEPTED pending implementation and proof of the A/B invariants.
+
+
+## Source-event correlation audit (2026-12-20 follow-up)
+
+The callback-source review found that the watcher currently receives state without the originating service-session identity:
+
+- SoftEther's StateListener contract is only onSoftEtherStateChanged(state, assignedIp). The static notifyListeners(state, assignedIp) posts those two values to every listener; it does not capture or forward the session owner token. The service does maintain an owner token, but the state callback drops it.
+- SSTP's watcher observes the process-wide ROOT_STATE SharedPreferences key. The service has a session owner token and publishes an owner-tagged teardown-complete broadcast, but the CONNECTED/DISCONNECTED preference transition itself carries no owner identity. A delayed preference write from an old generation is therefore not attributable to its source at the watcher boundary.
+- OpenVPN's VpnStatus.StateListener.updateState(..., Intent) callback exposes an Intent parameter, but the watcher currently ignores it. The service instance has mSessionOwnerToken; the callback path must be traced and extended so the listener receives a stable source token rather than trusting an arbitrary notification Intent.
+
+This is distinct from attempt-scoped adapter cleanup. Serializing callbacks with @Synchronized prevents concurrent mutation, but does not identify which service generation produced a serialized event. The implementation must carry the immutable service owner token (or a monotonically increasing service generation) from each engine's event producer to the watcher and reject an event unless it matches the expected engine owner for the active/armed attempt.
+
+### Required follow-up before watcher acceptance
+
+1. SoftEther: add an owner-correlated state-listener callback while retaining a compatibility overload/default method for existing listeners; capture the owner token at the state transition, not later when the posted Runnable executes.
+2. SSTP: publish owner-correlated state events through a dedicated in-process callback/broadcast or atomically paired state+owner metadata. Do not rely on two independent SharedPreferences writes whose reads can observe different generations.
+3. OpenVPN: trace the exact VpnStatus dispatch path and add the service owner token to the listener event contract. Do not infer identity from GlobalVpnTracker or the currently persisted owner, because either may already refer to a replacement session.
+4. Add deterministic stale-event tests for each stack: event from A queued, B admitted and connected, then A's terminal event delivered; B must remain connected and no loss callback may fire.
+5. Keep the existing per-service compare-before-teardown owner-token checks. Event correlation is additive and must not weaken teardown authorization.
+
+### Confirmed attempt-scoped integration points
+
+A source scan confirms exactly three dial entry paths (fast path, normal protocol, native-slot retry) and multiple unscoped cleanup paths. Network-loss cleanup, cancellation/exception cleanup, protocol rotation, and user/global stop are not interchangeable. The first implementation slice must key the three dial paths and their corresponding wait/attempt cleanup; global stop and explicit user actions remain global and invalidate pending preparations.
+
+The current lastMissingConfig field is still a shared volatile Boolean despite comments describing per-attempt behavior. It is reset during watcher arm, set during OpenVPN launch preparation, and read by the waiter. It must become part of the immutable per-attempt verdict/record, not merely be guarded by a new lock.
