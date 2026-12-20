@@ -214,7 +214,8 @@ class OfficialSoftEtherTestVpnService : VpnService() {
                     }
                 },
                 useIpv4 = useIpv4,
-                useIpv6 = useIpv6
+                useIpv6 = useIpv6,
+                seedPlatformTrustAnchors = tlsMode != TLS_MODE_INSECURE
             )
             val sessionOwner = OfficialSoftEtherAndroidSessionOwner(
                 service = this,
