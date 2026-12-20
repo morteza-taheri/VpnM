@@ -515,6 +515,14 @@ JNIEXPORT jobject JNICALL Java_vn_unlimit_softether_test_NativeConnectionTest_na
 }
 
 
+// N-17 — socket-protector synchronization and worker-drain tests.
+JNIEXPORT jobject JNICALL Java_vn_unlimit_softether_test_NativeConnectionTest_nativeTestSocketProtectorLifecycleRaces(
+    JNIEnv *env, jobject thiz) {
+    LOGD("nativeTestSocketProtectorLifecycleRaces called");
+    native_test_result_t result = test_socket_protector_lifecycle_races();
+    return create_test_result(env, &result);
+}
+
 // SPLIT-ROUTING SPIKE — hermetic Android SOCK_DGRAM packet-channel test.
 // This proves the Android kernel's packet-preserving full-duplex socketpair
 // behavior used by the proposed Hev adapter. It does NOT load or start Hev.
