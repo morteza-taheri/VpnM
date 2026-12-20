@@ -4664,16 +4664,33 @@ void softether_set_reconnect_enabled(softether_connection_t* conn, int enabled) 
 int softether_set_socket_protector(softether_connection_t* conn,
                                    int (*fn)(void* ctx, int fd), void* ctx) {
     if (conn == NULL) return -1;
+
+    // The protector is immutable once a connect attempt starts. The recursive
+    // connect mutex serializes registration with connect/disconnect state
+    // transitions and also serializes concurrent JNI setter calls.
+    pthread_mutex_lock(&conn->connect_mutex);
+    if (conn->state != STATE_DISCONNECTED) {
+        pthread_mutex_unlock(&conn->connect_mutex);
+        LOGW("Socket protector update rejected after connect has started");
+        return -1;
+    }
     conn->protect_socket_fn = fn;
     conn->protect_socket_ctx = ctx;
+    pthread_mutex_unlock(&conn->connect_mutex);
+
     LOGD("Socket protector %s", fn != NULL ? "registered" : "cleared");
     return 0;
 }
 
 void softether_clear_socket_protector(softether_connection_t* conn) {
     if (conn == NULL) return;
-    conn->protect_socket_fn = NULL;
-    conn->protect_socket_ctx = NULL;
+
+    pthread_mutex_lock(&conn->connect_mutex);
+    if (conn->state == STATE_DISCONNECTED) {
+        conn->protect_socket_fn = NULL;
+        conn->protect_socket_ctx = NULL;
+    }
+    pthread_mutex_unlock(&conn->connect_mutex);
 }
 
 void softether_set_client_mac(softether_connection_t* conn, const uint8_t mac[6]) {
