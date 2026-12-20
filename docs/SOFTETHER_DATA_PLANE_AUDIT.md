@@ -81,11 +81,29 @@ There is also a receive-side fairness/drop condition: after UDP packet parsing, 
 
 `UdpAccel.c` V2 packet handling uses a 12-byte IV and 16-byte AEAD tag; packet encryption/decryption is performed with `CipherProcessAead()`. The V2 sender can add up to `UDP_ACCELERATION_MAX_PADDING_SIZE` (32 bytes) of random padding, bounded by the selected `max_size`, before AEAD sealing. Consequently, observed UDP datagram size can be larger than the encoded inner data plus fixed protocol headers, and packet-size measurements must include padding.
 
-## 5. MTU normalization observed in bridge code
+## 5. V2 AEAD packet handling and replay-window observations
+
+The pinned `UdpAccel.c` implements V2 with separate send and receive `ChaCha20-Poly1305` cipher contexts. Each UDP accelerator generates a 128-byte V2 common key and an initial 12-byte IV using the SoftEther random-byte helper. During initialization, the encrypt context is keyed with the local V2 key and the decrypt context with the peer-provided key. The 12-byte IV is carried in the datagram; the packet body (cookie, ticks, payload length, flags, data, and optional padding) is authenticated/encrypted, with a 16-byte AEAD tag appended. No associated-data bytes are supplied to `CipherProcessAead()` in these call sites.
+
+After a successful send, the next IV is updated from the first 12 bytes of the just-produced ciphertext. The receive path uses the transmitted IV for AEAD verification/decryption. This is a stateful IV evolution scheme, so packet loss/reordering behavior and independent direction state need careful end-to-end testing; do not replace it with a conventional counter or random-per-packet IV without protocol compatibility analysis.
+
+On receive, the cookie must match the local accelerator cookie before packet fields are accepted. The code also checks peer ticks against `LastRecvYourTick` and `UDP_ACCELERATION_WINDOW_SIZE_MSEC`; an old tick outside the configured window is rejected. It updates the remembered tick values using `MAX()` and refreshes the source IP/port only when the received tick advances beyond the last source-update tick. This is a bounded time-window check, not an obvious strict monotonically increasing packet sequence/replay bitmap: duplicate packets whose tick remains inside the accepted window are not rejected by that comparison alone. AEAD prevents undetected modification, but it does not by itself prevent replay of a previously valid datagram. Whether other session-level checks close this gap must be established before making a security claim.
+
+V2 padding is added before AEAD sealing to make protocol identification harder. The current implementation fills the selected padding bytes with zeroes and uses `rand() % pad_size` to choose a length up to 32 bytes (subject to `max_size`). This padding is not a cryptographic secret and should not be treated as entropy. The security property comes from AEAD, not from padding.
+
+### Follow-up tests required
+
+1. Send duplicate authenticated datagrams within and outside the tick window and record whether each is delivered.
+2. Reorder valid datagrams and drop selected datagrams to test IV evolution and recovery.
+3. Verify both directions use independent key/IV state and that reconnects create fresh key material.
+4. Test cookie mismatch, tag corruption, truncation, and oversized padding boundaries.
+5. Confirm whether Cedar/session layers add any replay protection beyond the tick-window check before describing V2 as replay-resistant.
+
+## 6. MTU normalization observed in bridge code
 
 `NormalizeEthMtu()` only raises the bridge Ethernet MTU when the bridge backend reports that MTU changes are supported and the received/sent packet is larger than the current MTU. It does not lower MTU in response to fragmentation, ICMP feedback, or path-MTU discovery. This bridge helper is not a dynamic path-MTU controller for the Android UDP tunnel.
 
-## 6. Engineering decisions
+## 7. Engineering decisions
 
 1. Keep the upstream PPPoE-derived limits unchanged in this audit phase.
 2. Do not equate `UdpAccelCalcMss()` with the Android TUN MTU.
@@ -94,7 +112,7 @@ There is also a receive-side fairness/drop condition: after UDP packet parsing, 
 5. Evaluate whether draining the entire selected queue on FIFO quota exhaustion is acceptable for an interactive VPN. Any alternative drop policy must preserve packet ordering and TCP backpressure semantics and must be stress-tested.
 6. Measure compression CPU time, compressed/uncompressed byte ratios, and latency under mixed workloads before changing compression defaults.
 
-## 7. Evidence files
+## 8. Evidence files
 
 All observations above are from the pinned upstream commit, principally:
 - `src/Mayaqua/TcpIp.h` — PPPoE MTU baseline;
