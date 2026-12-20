@@ -194,3 +194,31 @@ Commit `842fa0f74d6201e1ec0d896dcc6d344a78efaace` triggered Android CI run [5066
 This is an infrastructure/dependency-resolution failure, not evidence of a Kotlin test regression. It is also **not a passing CI result**. Re-run Android CI after the next code checkpoint or once repository/plugin resolution is healthy; do not infer test success from the earlier successful run on parent commit `5a6430835a8215addc7c872e46fcd1860aa10b64`.
 
 **Updated acceptance:** attempt-scoped runtime ownership remains unimplemented; Auto Mode remains NOT ACCEPTED and AM-015 remains OPEN.
+
+
+## Launch-owner publication audit (2026-12-20 follow-up)
+
+A source-level pass over the current adapter found that the three engine token fields are not yet a trustworthy accepted-session ledger:
+
+- SoftEther: `connectSoftEther()` generates a UUID, assigns it to `softEtherSessionOwnerToken`, then calls `startForegroundCompatible()`. If dispatch throws, the adapter field can retain a token for a service command that was not successfully enqueued. A successful Android service-start call still means command dispatch was accepted by Android, not that the VPN service has completed session admission.
+- SSTP: `connectSstp()` likewise writes `sstpSessionOwnerToken` before `startForegroundCompatible()`; it has the same provisional-publication window.
+- OpenVPN: `prepareOpenVpnLaunch()` clears the field, calls `VPNLaunchHelper.startOpenVpnWithOwner()`, and assigns the returned token. This is stronger because the helper returns an owner identity, but the adapter still needs to associate that token with the attempt key and preserve the service-side receipt check.
+- The adapter's `currentProtocol` remains a scalar. A newer engine launch overwrites it while older engine token fields can remain populated. The disconnect snapshot captures all three token values but `disconnectTargetsFor(snapshot.protocol)` dispatches only the family selected by that scalar protocol. This confirms that the per-engine record must be the source of dispatch targets; a multi-token snapshot plus scalar protocol is not sufficient.
+
+### Required distinction: provisional command vs accepted session
+
+Do not call a generated token an accepted engine owner merely because it was placed in an Intent or because Android accepted `startService` / `startForegroundService`. Model at least these transitions explicitly:
+
+1. `PREPARED`: attempt-specific launch inputs exist; no engine slot is owned.
+2. `DISPATCHED`: an owner token was generated and the command was submitted; this is provisional and may require exact-token compensation if dispatch fails.
+3. `ACCEPTED`: the service confirms that exact owner token as its current session owner. Only now may the ledger claim the engine slot for the attempt.
+4. `TEARING_DOWN`: an immutable teardown record containing slot, attempt key, protocol, owner token, and dispatch metadata has been captured.
+5. `RELEASED` or `UNRESOLVED`: clear the ledger record only after exact-owner completion; unresolved teardown remains a blocker and must not be silently treated as release.
+
+The service-side compare-before-teardown token check remains authoritative. If service acceptance cannot currently be observed for an engine, document the weaker guarantee and add an explicit receipt/acknowledgement path before claiming full accepted-session semantics. Never infer acceptance from a mutable SharedPreferences value read after a replacement may have started.
+
+### CI result for the ownership-design checkpoint
+
+For commit `25db76f8466f6aacc33aff9f67934165ca0df32c`, Android CI run [50665385915](https://github.com/morteza-taheri/VpnM/actions/runs/50665385915) completed successfully. The `build-pro` job passed the Unit tests, Routing/SoftEther/SSTP unit tests, app and SoftEther instrumentation-test compilation, and APK build/upload steps. This resolves the prior Foojay plugin-resolution failure for this run.
+
+This is build/test evidence only. It does not execute the physical A/B race scenarios, prove service-acceptance correlation, or validate the attempt-scoped runtime cleanup. AM-015 remains OPEN; Auto Mode remains NOT ACCEPTED.
