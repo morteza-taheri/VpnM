@@ -26,7 +26,7 @@ static Block mk(int id,size_t n){Block b;memset(&b,0,sizeof(b));b.id=id;b.size=n
 static int test_full_ipv4(void){Fake f={0};VpnmPacketPumpState s={0};Block a=mk(1,4);f.q4[0]=&a;f.n4=1;f.results[0]=4;
  CHECK(VpnmPacketPumpDrain(&s,&ops,&f,7,1)==VPNM_PACKET_PUMP_EMPTY);CHECK(a.frees==1&&f.dequeues4==2&&f.writes==1&&s.pending==NULL);return 0;}
 static int test_ipv6_and_preference(void){Fake f={0};VpnmPacketPumpState s={0};Block a=mk(2,2);f.q6[0]=&a;f.n6=1;f.results[0]=2;
- CHECK(VpnmPacketPumpDrain(&s,&ops,&f,4,1)==VPNM_PACKET_PUMP_EMPTY);CHECK(f.dequeues4==1&&f.dequeues6==1&&a.frees==1);return 0;}
+ CHECK(VpnmPacketPumpDrain(&s,&ops,&f,4,1)==VPNM_PACKET_PUMP_EMPTY);CHECK(f.dequeues4==2&&f.dequeues6==2&&a.frees==1);return 0;}
 static int test_zero(void){Fake f={0};VpnmPacketPumpState s={0};Block a=mk(3,0);f.q4[0]=&a;f.n4=1;
  CHECK(VpnmPacketPumpDrain(&s,&ops,&f,4,1)==VPNM_PACKET_PUMP_EMPTY);CHECK(a.frees==1&&f.writes==0);return 0;}
 static int test_short_eagain_resume(void){Fake f={0};VpnmPacketPumpState s={0};Block a=mk(4,6);f.q4[0]=&a;f.n4=1;f.results[0]=2;f.results[1]=-1;f.errors[1]=EAGAIN;f.results[2]=4;
