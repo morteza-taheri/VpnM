@@ -27,7 +27,10 @@ assert "builder.establish()" in start
 # The service owns the PFD; the native owner may borrow its FD only while the
 # ownership coordinator has pinned that exact session descriptor.
 assert "tunOwnership.withHandle(sessionId) { descriptor -> attach(descriptor.fd) }" in start
-assert "releaseServiceTun = { tunOwnership.releaseIfOwnedOrAbsent(sessionId) }" in start
+assert "releaseServiceTun = {" in start
+assert "phase=owner_teardown" in start
+assert "SERVICE_TUN_CLOSE_BEGIN" in start and "SERVICE_TUN_CLOSE_RETURN" in start
+assert "SystemClock.elapsedRealtimeNanos()" in start
 
 failure = start[start.index("} catch (failure: Throwable) {"):]
 assert failure.index("owner?.stop()") < failure.index("tunOwnership.releaseIfOwnedOrAbsent(sessionId)"), (
@@ -39,6 +42,8 @@ assert stop.index("current.stop()") < stop.index("tunOwnership.releaseIfOwnedOrA
     "normal stop must confirm native teardown before closing the borrowed TUN descriptor"
 )
 assert "if (!stopped)" in stop and "FAILED_RETAINED" in stop
+assert "phase=normal_stop" in stop
+assert stop.index("SERVICE_TUN_CLOSE_BEGIN") < stop.index("releaseIfOwnedOrAbsent(sessionId)") < stop.index("SERVICE_TUN_CLOSE_RETURN")
 
 attach_start = owner.index("fun attachOwnedTunFd(): Boolean")
 attach = owner[attach_start:owner.index("/** Negotiated interface addresses", attach_start)]
@@ -55,4 +60,4 @@ protect = protect[:protect.index("\n    }") + 6]
 assert "synchronized(networkLock)" in protect
 assert protect.index("selectedNetwork.get()") < protect.index("network.bindSocket(")
 
-print("PASS: isolated VpnService session/configure/establish/attach ordering, borrowed-FD ownership, fail-safe stop-before-release, underlay callback revision ordering, and socket protect/bind lock are guarded.")
+print("PASS: isolated VpnService session/configure/establish/attach ordering, borrowed-FD ownership, fail-safe stop-before-release, timestamped TUN close boundary, underlay callback revision ordering, and socket protect/bind lock are guarded.")
