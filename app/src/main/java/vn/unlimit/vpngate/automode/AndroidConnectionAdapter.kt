@@ -858,9 +858,14 @@ class AndroidConnectionAdapter(
      * arm -> connect -> wait, closing the window in which a fast CONNECTED
      * arrives before anybody is listening.
      */
+    @Synchronized
     override fun armTunnelWatch(attemptKey: Long, protocol: AutoModeProtocol) {
-        synchronized(attemptIdentityLock) { activeControllerAttemptKey = attemptKey }
-        armTunnelWatch(protocol)
+        // Serialize key publication and watcher replacement as one operation. Otherwise
+        // A could publish its key, pause, let B publish+arm, then arm A's watcher last.
+        synchronized(attemptIdentityLock) {
+            activeControllerAttemptKey = attemptKey
+            armTunnelWatch(protocol)
+        }
     }
 
     @Synchronized
