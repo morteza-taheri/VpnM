@@ -5,6 +5,7 @@
 #include <stdbool.h>
 #include <time.h>
 #include <fcntl.h>
+#include "../softether-core/include/softether_resolver.h"
 
 #ifdef __cplusplus
 extern "C" {
@@ -95,6 +96,7 @@ native_test_result_t test_softether_connect_with_hub_takes_lock(void);
 native_test_result_t test_reconnect_no_info_returns(void);
 native_test_result_t test_connect_abort_latched_before_entry(void);
 native_test_result_t test_peer_fingerprint_pin(void);
+native_test_result_t test_bounded_resolver_lifecycle(void);
 
 // Utility functions
 void test_result_init(native_test_result_t* result, bool success, int error_code, 
