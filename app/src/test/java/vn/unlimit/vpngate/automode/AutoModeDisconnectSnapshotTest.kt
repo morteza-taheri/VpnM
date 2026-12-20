@@ -225,4 +225,34 @@ class AutoModeDisconnectSnapshotTest {
         assertEquals(true, disconnect.contains("synchronized(attemptIdentityLock)"))
     }
 
+    @Test
+    fun olderControllerAttemptCannotRearmAfterNewerAttemptOrStop() {
+        assertEquals(true, isNewerAutoModeAttemptKey(0L, 1L))
+        assertEquals(true, isNewerAutoModeAttemptKey(1L, 2L))
+        assertEquals(false, isNewerAutoModeAttemptKey(2L, 1L))
+        assertEquals(false, isNewerAutoModeAttemptKey(2L, 2L))
+        assertEquals(false, isNewerAutoModeAttemptKey(2L, 0L))
+    }
+
+    @Test
+    fun watcherArmChecksAndAdvancesHighWaterMarkBeforePublishingActiveKey() {
+        val sourceFile = java.io.File(
+            "src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt",
+        )
+        assertEquals(true, sourceFile.exists())
+        val source = sourceFile.readText()
+        val field = source.indexOf("private var highestControllerAttemptKey: Long = 0L")
+        val armStart = source.indexOf("override fun armTunnelWatch(attemptKey: Long")
+        val armEnd = source.indexOf("override fun armTunnelWatch(protocol:", armStart)
+        assertEquals(true, field >= 0 && armStart >= 0 && armEnd > armStart)
+        val arm = source.substring(armStart, armEnd)
+        val guard = arm.indexOf("isNewerAutoModeAttemptKey(highestControllerAttemptKey, attemptKey)")
+        val highWaterUpdate = arm.indexOf("highestControllerAttemptKey = attemptKey")
+        val activeUpdate = arm.indexOf("activeControllerAttemptKey = attemptKey")
+        val watcherArm = arm.indexOf("armTunnelWatch(protocol)")
+        assertEquals(true, guard >= 0 && guard < highWaterUpdate)
+        assertEquals(true, highWaterUpdate < activeUpdate && activeUpdate < watcherArm)
+        assertEquals(false, source.contains("highestControllerAttemptKey = 0L", field + 1))
+    }
+
 }

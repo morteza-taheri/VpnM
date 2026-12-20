@@ -170,6 +170,14 @@ internal fun shouldPublishDisconnectingFor(
  * and the ics-openvpn stack. Tunnel-up detection is delegated to
  * [TunnelStateWatcher]; the wait is fully suspend/non-blocking (Â§11).
  */
+/**
+ * Controller keys are monotonically increasing for the lifetime of an adapter.
+ * Retaining the high-water mark across stop invalidation prevents a delayed arm call
+ * from an older controller attempt from reactivating itself after a newer attempt or stop.
+ */
+internal fun isNewerAutoModeAttemptKey(highestAcceptedKey: Long, incomingKey: Long): Boolean =
+    incomingKey > 0L && incomingKey > highestAcceptedKey
+
 class AndroidConnectionAdapter(
     private val context: Context,
     private val dataUtil: DataUtil,
@@ -226,6 +234,8 @@ class AndroidConnectionAdapter(
     }
 
     private val attemptIdentityLock = Any()
+    // Never reset on disconnect: this tombstone rejects delayed arms from older attempts.
+    private var highestControllerAttemptKey: Long = 0L
     @Volatile private var activeControllerAttemptKey: Long? = null
 
     @Volatile
@@ -868,6 +878,11 @@ class AndroidConnectionAdapter(
         // Serialize key publication and watcher replacement as one operation. Otherwise
         // A could publish its key, pause, let B publish+arm, then arm A's watcher last.
         synchronized(attemptIdentityLock) {
+            if (!isNewerAutoModeAttemptKey(highestControllerAttemptKey, attemptKey)) {
+                log("[AUTO] Rejecting stale watcher arm (attempt=$attemptKey, highWater=$highestControllerAttemptKey)")
+                return
+            }
+            highestControllerAttemptKey = attemptKey
             activeControllerAttemptKey = attemptKey
             armTunnelWatch(protocol)
         }

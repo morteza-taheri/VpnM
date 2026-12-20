@@ -349,3 +349,16 @@ This checkpoint does **not** complete AM-015:
 - Android CI for the test checkpoint `64b335744c6213211485aa249aade8f8471f0665` was queued/pending when checked. No success is claimed.
 
 **Status:** partial production migration committed; service acceptance, per-engine runtime ownership, race-test completion, and physical validation remain OPEN. AM-015 remains OPEN; Auto Mode remains NOT ACCEPTED.
+
+
+## Monotonic watcher-arm admission guard (2026-12-20 follow-up)
+
+A race remained after serializing keyed watcher arming: serialization alone does not impose attempt ordering. A delayed older call could acquire the lock after a newer call and overwrite the newer active key/watcher. More importantly, global stop cleared the active key, so an already-delayed arm could republish that old key after stop.
+
+The adapter now retains a monotonic highestControllerAttemptKey high-water mark for its lifetime. Under attemptIdentityLock, keyed watcher arming is accepted only when the incoming positive key is strictly greater than that watermark. The watermark is advanced before publishing the active key and before replacing the watcher. Global stop/recovery invalidates the active key but deliberately does not reset the watermark. Therefore an older or duplicate delayed arm cannot reactivate itself after a newer attempt or stop.
+
+Added tests cover positive/strictly-increasing admission and source-level ordering of the guard, watermark update, active-key publication, and watcher replacement.
+
+**Verification boundary:** this patch has not yet been run through CI at the time of commit. The Auto Mode instrumentation workflow for parent production checkpoint cf44ed0d915db74585552ad10cbf6687b1548407 completed successfully (run 50671496587); Android CI for parent test checkpoint f1e594d035a9ad435d3610572f2ad18acd3644bf was still in progress. This new high-water-mark regression is not covered by that earlier instrumentation run.
+
+**Status:** this closes the stale-arm reactivation gap at the controller-key admission boundary. It does not complete service-side acceptance receipts, immutable per-engine owner records, or physical A/B validation. AM-015 remains OPEN; Auto Mode remains NOT ACCEPTED.
