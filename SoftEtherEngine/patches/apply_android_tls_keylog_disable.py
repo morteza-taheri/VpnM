@@ -18,14 +18,14 @@ def replace_once(path: Path, old: str, new: str, label: str) -> None:
     count = source.count(old)
     if count != 1:
         raise SystemExit(f"{path}: expected exactly one {label}, found {count}")
-    path.write_text(source.replace(old, new), encoding="utf-8", newline="\\n")
+    path.write_text(source.replace(old, new), encoding="utf-8", newline="\n")
 
 def apply(root: Path) -> None:
     network = root / "src/Mayaqua/Network.c"
     if not network.is_file():
         raise SystemExit(f"Missing pinned upstream source file: {network}")
     replace_once(network, CALLBACK,
-                 "/* VpnM Android hardening: TLS traffic-secret logging is disabled. */\\n",
+                 "/* VpnM Android hardening: TLS traffic-secret logging is disabled. */\n",
                  "TLS key-log callback definition")
     replace_once(network, REGISTRATION,
                  "\t/* VpnM Android hardening: do not register an SSL key-log callback. */",
