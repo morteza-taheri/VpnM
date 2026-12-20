@@ -77,13 +77,13 @@ Avoid sleeps as synchronization. Tests must use barriers/condition variables and
 | PP-05 | EINTR, then full positive write | Retry without changing offset or freeing early |
 | PP-06 | Fatal write error, then FD detach observed by next outer pass | Pending BLOCK is released exactly once |
 | PP-07 | FD detached while a BLOCK is pending | Pending BLOCK is released once and offset resets to zero |
-| PP-08 | Continuous IPv4 arrivals while IPv6 remains queued | Measure maximum IPv6 service gap; determine whether strict IPv4 preference starves IPv6 |
+| PP-08 | Finite four-packet IPv4 burst while one IPv6 BLOCK is queued | Confirm current strict IPv4 preference; IPv6 follows only after the IPv4 queue reports empty (not an unbounded-starvation proof) |
 | PP-09 | IPv4 and IPv6 both queued with intermittent IPv4 gaps | IPv6 is serviced when IPv4 dequeue returns NULL |
 | PP-10 | Pump exits with a pending BLOCK | Exit cleanup releases it exactly once |
 | PP-11 | FD publication races with pump descriptor snapshot | ThreadSanitizer reports no data race after the synchronization fix |
 | PP-12 | FD detach/disconnect races with a write attempt | No write uses a closed/reused descriptor; ownership is joined before close |
 
-PP-08 is initially a characterization test, not a requirement to change scheduling. If it demonstrates starvation, decide on a bounded fairness policy separately and add regression thresholds.
+PP-08 is a finite-burst characterization, not a requirement to change scheduling. The 10-case host harness now covers PP-01..PP-10; PP-11 and PP-12 remain outstanding concurrency/real-FD tests.
 
 ## 4. TUN FD publication, ownership and close ordering
 
