@@ -146,3 +146,65 @@ The NAT-T helper resolves a generated registration hostname through `GetIP4Ex()`
 7. Test NAT rebinding with authenticated packets whose `your_tick` is unchanged, stale, and advancing; confirm exactly when the peer endpoint is updated.
 8. Test NAT-T DNS resolution failure/recovery, retry backoff cap, IPv4-only behavior, and the `NoNatT` path independently from ordinary UDP acceleration.
 9. Verify malformed/truncated V2 payloads and authenticated packets with trailing padding are bounded by the datagram size and cannot cause out-of-bounds parsing.
+
+
+## 7. UDP V2 negotiation, transport fallback, NAT rebinding, and Android socket path
+
+This section traces the pinned upstream commit `5be682bda753b65a24b9ee87edf336a105a9a87a` across `Cedar/Protocol.c`, `Cedar/Connection.c`, `Cedar/UdpAccel.c`, and `Mayaqua/Encrypt.c`, then compares the Android-only VpnM patch contract.
+
+### Negotiation and directional key exchange
+
+- Client capability advertisement includes `udp_acceleration_max_version = 2` and a client-generated V2 common-key field. The server selects V2 when the client maximum is at least 2; otherwise it selects V1. The server response carries its own V2 common-key field, cookies, peer address/port and selected version. The control exchange is part of the authenticated SoftEther session; do not move these fields to an unauthenticated side channel.
+- `NewUdpAccel()` independently randomizes a 128-byte local V2 key field and a 12-byte initial IV. Each peer's local key is its send-direction key; the remote key is installed as the receive-direction key. This gives independent send/receive key contexts in each direction.
+- The 128-byte V2 protocol field is not a 128-byte ChaCha20 key. `NewCipher("ChaCha20-Poly1305")` sets `CIPHER.KeySize` from `EVP_CIPHER_key_length()`; OpenSSL ChaCha20-Poly1305 consumes 32 bytes. `SetCipherKey()` passes the field pointer to EVP, so the effective cipher key is the first 32 bytes. Keep the 128-byte protocol field unchanged for wire compatibility; a future diagnostic should assert the runtime cipher key size and test both directions.
+- The server can disable UDP acceleration at Hub level. The client can decline it. A same-LAN/VPN-Azure guard also disables it to avoid a packet loop. Failure to allocate or initialize the UDP accelerator disables the feature rather than preventing the TCP session from existing.
+
+### Data transport fallback is explicit
+
+In `ConnectionSend()`, the send priority is:
+1. UDP acceleration when `UdpAccelIsSendReady(..., true)` succeeds;
+2. R-UDP bulk when enabled and a bulk tube is available;
+3. ordinary TCP socket framing otherwise.
+
+Therefore UDP acceleration is opportunistic, not a hard dependency. A UDP path that is not yet stable should normally result in TCP carrying the traffic. This is a key resilience property for cellular networks, restrictive NATs and UDP-blocked Wi-Fi. However, the code also marks the UDP accelerator fatal on certain non-ignored SendTo/RecvFrom errors; session-level behavior for those errors must be verified against the surrounding Session fatal-error handling.
+
+### Keepalive and qualification thresholds
+
+- Normal keepalive interval: randomized 1–3 seconds; receive timeout: 9 seconds.
+- Fast detection: randomized 0.5–1 second; receive timeout: 2.1 seconds.
+- Both modes require a 10-second stable receive interval before UDP is considered ready. A timeout resets the stable-window start.
+- When the peer is not ready, the sender may send keepalives to alternate reported/NAT-T IP and port combinations. This is a recovery probe, not proof that the alternate endpoint has authenticated or become the active peer.
+
+### NAT rebinding and source-address learning
+
+- The receiver accepts a packet only after AEAD authentication (V2), cookie match, structural bounds checks and the Tick-window check.
+- It updates the remembered peer source IP/port only when the packet's `your_tick` advances beyond `LastSetSrcIpAndPortTick`. This prevents every authenticated packet from arbitrarily replacing the endpoint, but it is not cryptographic address validation by itself. Test NAT rebinding with stale, equal and advancing acknowledgements, including simultaneous path changes.
+- TCP keepalive frames carry the local NAT-T-observed IP and port. The peer parses those markers and records alternate destination candidates. During UDP recovery it probes combinations of current, reported and NAT-T endpoints.
+- NAT-T discovery is IPv4-only in this helper: IPv6 accelerators set `NoNatT`. It resolves a generated registration hostname and retries with a linearly increasing delay capped at the configured maximum. Direct-IP VPN destination override and NAT-T discovery are distinct DNS/network paths.
+
+### Replay and receive-queue implications
+
+- The V2 Tick check rejects packets that are older than the 30-second window; an equal Tick is not rejected by this condition. The stored values are updated with `MAX()`. This is not a strict sequence-number replay bitmap. An authenticated duplicate inside the window may therefore pass this specific gate. Whether duplicate inner packets are suppressed later is not established by this source trace; do not call this a confirmed exploitable replay vulnerability without an end-to-end test.
+- After packet parsing, `ConnectionReceive()` can still discard a valid UDP block if Cedar's global queue-budget balance is zero. It also rejects blocks larger than `MAX_PACKET_SIZE`. Instrumentation should count authenticated packets, queue-budget drops, oversized blocks, and delivered packets separately.
+
+### Android outbound socket-protection coverage
+
+The VpnM Android-only patch inserts fail-closed protection at four central Mayaqua creation sites in the disposable pinned checkout:
+- outbound TCP IPv4 and IPv6, before optional local bind/connect;
+- ephemeral UDP IPv4 and IPv6 (`port == 0`), before bind.
+
+Listeners, raw sockets and the IPv6 capability probe are intentionally excluded. A source scan of pinned `Network.c` found the other direct TCP socket constructors are the IPv4/IPv6 listeners or the non-networking IPv6 capability probe; the ordinary outbound IPv4 connector and IPv6 connect worker are the two TCP hooks. The UDP constructors cover Cedar's ephemeral UDP accelerator/R-UDP sockets. Still verify at runtime that every actual Cedar/Mayaqua outbound path reaches these constructors; future upstream changes must fail the exact-anchor patch and require a fresh audit.
+
+The Java callback protects the descriptor first and then binds the same socket to the selected validated physical Android `Network`. No callback, no selected physical network, a Java exception, protect failure or bind failure is fail-closed. The native callback gate counts in-flight JNI callbacks and its clear barrier waits for them to exit. The isolated instrumentation probes cover TCP4, TCP6, UDP4 and UDP6 callback wiring; these are not yet evidence of end-to-end VPN traffic on a production service.
+
+### Android TUN and production boundary
+
+The current Android session owner and `OfficialSoftEtherTestVpnService` are isolated development/acceptance code. The owner borrows the exact service-owned TUN descriptor only while the ownership coordinator pins it; teardown stops and joins native VLan workers before releasing the descriptor and then clears callback gates. The production VpnM VPN service is not yet wired to this owner. The official JNI CI success proves compilation/package and source-contract checks, not production socket routing, TUN traffic or leak prevention.
+
+### Next high-value tests
+
+10. Add a deterministic V2 packet harness for duplicate/reordered/lost datagrams, same-Tick duplicates, stale Tick boundaries and both send directions; assert exact delivered inner-packet counts.
+11. Add NAT rebinding tests for source IP/port change with unchanged, stale and increasing `your_tick`; include NAT-T alternate endpoint discovery and recovery.
+12. Add counters/diagnostics for UDP AEAD failure, cookie mismatch, Tick-window rejection, malformed length, Cedar queue-budget drop, UDP send/receive fatal errors, and TCP/R-UDP fallback transitions. Avoid logging keys, IV secrets or payloads.
+13. On Android, run the four socket hooks against a validated physical Network while a VPN TUN exists; confirm the control TCP connection, NAT-T UDP and accelerator UDP never route recursively into the VPN. Repeat across Wi-Fi/mobile handover.
+14. Do not tune MTU, MSS, keepalive, compression or queue quotas until packet-size, loss, retransmit, CPU, queue-depth and latency telemetry is available on representative networks.
