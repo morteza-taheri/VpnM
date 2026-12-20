@@ -4,6 +4,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import vn.unlimit.softether.test.model.NativeTestResult
 
 /**
  * Isolated hermetic AM-015 resolver tests.
