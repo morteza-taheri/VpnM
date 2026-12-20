@@ -284,8 +284,8 @@ class MainActivity : Activity() {
                     "Selected CA certificate is not currently valid"
                 }
                 val der = certificate.encoded
-                require(der.isNotEmpty() && der.size <= 1_048_576) {
-                    "Normalized DER CA certificate exceeds 1 MiB"
+                require(der.isNotEmpty() && der.size <= 65_536) {
+                    "Normalized DER CA certificate exceeds the native 64 KiB limit"
                 }
                 File(filesDir, OfficialSoftEtherTestVpnService.CUSTOM_CA_FILE).writeBytes(der)
                 der.fill(0)
