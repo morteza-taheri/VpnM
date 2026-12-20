@@ -120,14 +120,18 @@ static void *resolver_worker(void *unused) {
 
 static void resolver_pool_initialize(void) {
     int i;
+    pthread_attr_t attributes;
+    if (pthread_attr_init(&attributes) != 0) return;
+    if (pthread_attr_setdetachstate(&attributes, PTHREAD_CREATE_DETACHED) != 0) {
+        pthread_attr_destroy(&attributes);
+        return;
+    }
     for (i = 0; i < SE_RESOLVER_WORKERS; i++) {
         pthread_t thread;
-        if (pthread_create(&thread, NULL, resolver_worker, NULL) != 0) break;
-        if (pthread_detach(thread) != 0) {
-            /* A joinable worker is still safe; it lives for process lifetime. */
-        }
+        if (pthread_create(&thread, &attributes, resolver_worker, NULL) != 0) break;
         g_worker_count++;
     }
+    pthread_attr_destroy(&attributes);
     g_pool_initialized = (g_worker_count > 0);
 }
 
@@ -174,6 +178,12 @@ static resolver_request_t *resolver_request_create(const char *node,
     if ((node && !request->node) || (service && !request->service)) goto fail;
     if (hints != NULL) {
         request->hints = *hints;
+        /* addrinfo output fields are ignored by getaddrinfo hints. Clear them
+         * so no caller-owned pointer can outlive the submitting stack frame. */
+        request->hints.ai_addr = NULL;
+        request->hints.ai_canonname = NULL;
+        request->hints.ai_next = NULL;
+        request->hints.ai_addrlen = 0;
         request->has_hints = 1;
     }
     if (pthread_mutex_init(&request->mutex, NULL) != 0) goto fail;
