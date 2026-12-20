@@ -265,6 +265,7 @@ typedef struct softether_connection {
     // io_mutex only as a leaf, so the single global order is
     // ssl_lifetime(R|W) -> write_mutex -> io.
     pthread_rwlock_t ssl_lifetime_lock;  // protects ssl_context_t* pointer lifetime
+    pthread_rwlock_t nat_t_lifetime_lock;  // protects NAT-T transport pointer lifetime
     // Multi-connection support
     softether_tcp_sock_t additional[MAX_SE_CONNECTIONS];  // additional TCP sockets (index 0 unused; primary is in socket_fd/ssl)
     int num_additional;          // number of active additional connections
