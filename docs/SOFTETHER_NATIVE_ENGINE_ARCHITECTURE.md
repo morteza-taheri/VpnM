@@ -748,3 +748,46 @@ Therefore:
 
 This also corrects a subtle timing point: peer IP/port and key/cookie parameters are supplied by the TCP control-plane exchange before the UDP path is confirmed ready. NAT-T then discovers the client's externally observed mapping and helps the core maintain/reconcile peer endpoint candidates. It is not accurate to say the peer port is first learned solely from the NAT-T service.
 
+
+
+### 25.11 Android hook audit: exact normal UDP Acceleration + NAT-T socket chain
+
+A direct read of the pinned `UdpAccel.c`, `UdpAccel.h` and `Mayaqua/Network.c` confirms the normal Android client path:
+
+1. `NewUdpAccel(..., client_mode=true, ...)` calls `NewUDPEx3(0, ip)`.
+2. `NewUDPEx3` dispatches to `NewUDP4(0, ip)` or `NewUDP6(0, ip)` based on the selected address family.
+3. Both functions create an ordinary datagram socket when `IS_SPECIAL_PORT(port)` is false. With port zero this is the normal UDP datagram path, not the raw-socket branch.
+4. The current Android patch invokes `VpnMProtectOutboundSocket(fd)` for `port == 0` in both `NewUDP4` and `NewUDP6`, immediately after socket creation and before address setup/bind. Failure closes the fd and returns NULL (fail closed).
+5. `UdpAccelPoll` sends the NAT-T request using `SendTo(a->UdpSock, ..., UDP_NAT_T_PORT, ...)`. It does not create a second NAT-T UDP socket. The peer UDP packets and NAT-T requests therefore share the same already-protected `UdpSock` in this normal path.
+
+**Confirmed conclusion:** the current hook covers both IPv4 and IPv6 normal client UDP-acceleration sockets, and NAT-T requests sent through that same socket. It is not necessary (and would be wrong) to invent a separate Android NAT-T socket for this path.
+
+**Still outside this conclusion:** explicit nonzero-port UDP sockets, server/listener sockets, raw sockets selected through `IS_SPECIAL_PORT`, direct socket creation outside `NewUDP4/6`, and any optional relay/query implementation that creates a different socket. These require their own call-site tracing before being marked covered.
+
+### 25.12 DNS boundary: resolver callback versus raw socket protection
+
+The Android patch also changes the pinned `Mayaqua/DNS.c` resolver path. On Android, forward resolution is routed through the VpnM DNS callback gate; a missing/failing callback does not fall back to libc `getaddrinfo`. Reverse PTR lookup is intentionally disabled in this VPN-client integration, and the `Network.c` NetBIOS reverse-name fallback is excluded on Android. This is deliberate: the Android VPN client should not emit unprotected NetBIOS name probes, and optional reverse-name metadata must not block connection setup.
+
+This is separate from the UDP socket hook:
+- The NAT-T hostname lookup uses the Android forward-DNS callback path.
+- The actual NAT-T UDP request is sent through the protected `UDP_ACCEL.UdpSock`.
+- Resolver callback correctness still needs runtime testing on the active Android network (including before VPN establishment and during network changes).
+- DNS callback coverage in these two functions does not prove that every other library or third-party component in the full application uses the same resolver.
+
+### 25.13 Socket audit matrix (current evidence only)
+
+| Socket/path | Pinned creation path | Android treatment | Current conclusion |
+|---|---|---|---|
+| Client UDP acceleration IPv4 | `NewUdpAccel -> NewUDPEx3 -> NewUDP4(port=0)` | protect callback before bind | Source-level covered |
+| Client UDP acceleration IPv6 | `NewUdpAccel -> NewUDPEx3 -> NewUDP6(port=0)` | protect callback before bind | Source-level covered |
+| NAT-T request | `SendTo(UDP_ACCEL.UdpSock, nat_t_ip, 5004, ...)` | reuses protected client UDP socket | Source-level covered through shared socket |
+| Peer UDP acceleration packets | `UdpAccelSend/SendTo(UDP_ACCEL.UdpSock, peer endpoint, ...)` | reuses protected client UDP socket | Source-level covered through shared socket |
+| Outbound TCP IPv4/IPv6 | `Network.c` outbound TCP creation paths | protect callback before bind/connect | Source-level covered by patch anchors |
+| Forward DNS in Mayaqua | `DNS.c::DnsResolver` | Android VpnM DNS callback; fail closed | Source-level routed; runtime pending |
+| Reverse PTR / NetBIOS fallback | `DNS.c::DnsResolverReverse`, `Network.c::GetHostName` | disabled on Android | Intentionally excluded |
+| IPv6 capability probe | `IsIPv6Supported` temporary TCP socket | no protect callback; no bind/connect/send | Probe only; no traffic path |
+| TCP listeners / explicit server UDP ports | server-side creation functions | intentionally not hooked | Not part of client outbound path; re-audit if server role is ever built |
+| Raw sockets | special-port branch in `NewUDP4/6` | not covered by ephemeral-UDP hook | Not approved for Android client role; enumerate any reachable caller before production |
+
+This matrix is deliberately scoped to the normal Android client integration. It is not a claim that every socket in the complete upstream repository or every optional SoftEther feature is protected.
+
