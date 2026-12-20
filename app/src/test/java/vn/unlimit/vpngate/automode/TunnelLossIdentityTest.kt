@@ -65,7 +65,6 @@ class TunnelLossIdentityTest {
             "fun beginAttempt(",
             "fun endAttempt(expectedAttemptId: Long): Boolean",
             "override fun onSoftEtherStateChanged(state: String, assignedIp: String)",
-            "override fun onSoftEtherStateChanged(state: String, assignedIp: String)",
             "override fun updateState(",
             "fun rewindTeardownSequenceForTests()",
             "fun armTeardown(expectedAttemptId: Int, onResult: (TeardownCompletion) -> Unit): Long",
@@ -129,6 +128,25 @@ class TunnelLossIdentityTest {
             if (file.isFile) return file.readText(Charsets.UTF_8)
         }
         error("source file not found: $relativePath (cwd=${java.io.File(".").absolutePath})")
+    }
+
+    @Test
+    fun `a stale loss-handler lease cannot clear its replacement`() {
+        val registry = TunnelLossHandlerRegistry()
+        val calls = mutableListOf<String>()
+        val firstHandler: () -> Unit = { calls += "first" }
+        val replacementHandler: () -> Unit = { calls += "replacement" }
+
+        val firstLease = registry.install { firstHandler }
+        val replacementLease = registry.install { replacementHandler }
+
+        assertFalse("stale owner must not clear the replacement", registry.clear(firstLease))
+        assertTrue("replacement handler must remain installed", registry.currentHandler() === replacementHandler)
+        registry.currentHandler()?.invoke()
+        assertEquals(listOf("replacement"), calls)
+
+        assertTrue("current owner can clear its own lease", registry.clear(replacementLease))
+        assertEquals(null, registry.currentHandler())
     }
 
     @Test
