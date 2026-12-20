@@ -1295,9 +1295,19 @@ int rudp_transport_connect(rudp_transport_t* t, const rudp_transport_config_t* c
             t->error_code = RUDP_T_ERR_TIMEOUT;
             goto fail;
         }
-        ts.tv_sec = (time_t)(deadline / 1000);
-        ts.tv_nsec = (long)(deadline % 1000) * 1000000L;
-        if (pthread_cond_timedwait(&t->cond, &t->lock, &ts) != 0) {
+        // A cancellation flag is published by the parallel-race coordinator,
+        // but it does not signal this condition variable. Use short monotonic
+        // waits so a losing transport observes cancellation promptly instead
+        // of sleeping until the full connect deadline.
+        uint64_t wait_deadline = rt_tick64() + 50;
+        if (wait_deadline > deadline) wait_deadline = deadline;
+        ts.tv_sec = (time_t)(wait_deadline / 1000);
+        ts.tv_nsec = (long)(wait_deadline % 1000) * 1000000L;
+        int wait_rc = pthread_cond_timedwait(&t->cond, &t->lock, &ts);
+        if (wait_rc != 0) {
+            if (wait_rc == ETIMEDOUT && rt_tick64() < deadline) {
+                continue;
+            }
             break;
         }
     }
