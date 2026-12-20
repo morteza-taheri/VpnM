@@ -182,3 +182,46 @@ Prefer a small test-only constructor wrapper or explicit ownership API over arbi
 This document is based on pinned upstream source and VpnM's current patch/test source. It does not claim a reproduced UAF crash, completed ASAN/TSAN run, Android physical-device race test, proof of the post-return AddRef race, or equivalence between a textual Python test and native concurrency validation.
 
 The next engineering task is to implement deterministic native barriers for TEARDOWN-01, TEARDOWN-02 and TEARDOWN-07, then prove reference handoff before broadening protocol/performance work.
+
+## 7.3 Packet-pump BLOCK ownership and TUN handover
+
+The pinned `VLanAndroidThread` main data loop has one local `BLOCK *pending` and one `pending_ofs`. The ownership path is explicit in the source:
+
+- When no block is pending, the pump obtains one from `IPCRecvIPv4()`; only if that returns NULL and IPv6 is enabled does it try `IPCIPv6Recv()`.
+- A zero-sized block is freed immediately and the loop retries.
+- A non-empty block becomes the pump-owned pending block. If `write(TunFd, ...)` returns a positive count smaller than the block size, `pending_ofs` advances and the same block remains owned by the pump for the next pass.
+- On full completion, the pump calls `FreeBlock(pending)` and clears the pointer/offset.
+- On `EAGAIN/EWOULDBLOCK`, the inner write loop stops but retains the block and offset for a later pass.
+- On `EINTR`, it retries the write without dropping ownership.
+- When the outer data loop exits, it calls `FreeBlock(pending)` once. Thus the inspected normal paths do not show a double-free or a leak of the one retained pending block.
+
+This is a useful local ownership invariant, but it does not prove the IPC queues themselves are race-free or that every TUN write is atomic at packet granularity. In particular, the source treats a positive short write as a resumable byte stream. The Linux Android TUN contract and the actual descriptor behavior should be checked with a focused native/device test before changing this logic; do not silently assume that a short write can safely be resumed as a second write without packet truncation/fragmentation implications.
+
+There is also a scheduling property worth testing: the pump always polls IPv4 first and asks IPv6 for a block only when IPv4 returns NULL. If the IPv4 receive queue remains continuously non-empty, the IPv6 receive queue can be delayed indefinitely. This is a starvation candidate, not a demonstrated production failure. A deterministic test should keep both queues populated and measure bounded service for each family before any fairness change is considered.
+
+### 7.4 TUN FD attach/drain edge cases
+
+The descriptor starts at `-1` in `VLanAndroidNew()`. `VLanAndroidStart()` creates the bridge pump before `nativeConnect()` returns; the Kotlin service calls `nativeSetTunFd(h, tun.fd)` later, after it has established/reused the Android interface and applied its configuration. The intended initial state is therefore that the pump repeatedly sees the not-yet-attached sentinel, then begins I/O after the setter publishes the descriptor. This confirms that the setter/pump synchronization issue in §7.2 is on the normal production path, not only an unusual reconnect path.
+
+The setter's stale-packet drain has three additional edge cases:
+
+1. It stops after `ANDROID_TUN_STALE_DRAIN_MAX` (512) positive reads. If more than 512 packets were queued, it publishes the fd with older packets still queued. The cap bounds handover work, but the code/comment should not be described as guaranteeing a fully empty queue in that case.
+2. Any `read()` result less than or equal to zero ends the drain. That includes `EINTR` and errors other than `EAGAIN/EWOULDBLOCK`; those cases are not distinguished or retried. A signal during the drain can therefore end it early.
+3. The results of `fcntl(F_GETFL)` and `fcntl(F_SETFL)` are not checked. If either fails, the code still proceeds to drain and finally publishes the fd. This can leave the pump operating on a descriptor that was not successfully made non-blocking, potentially changing its shutdown/blocking behavior.
+
+These are source-observed robustness gaps, not evidence that they have occurred on a device. A safer future setter should validate the descriptor and non-blocking transition, retry `EINTR`, stop only on `EAGAIN/EWOULDBLOCK`, and make the bounded-drain policy explicit (either report residual backlog or reject/retry handover). Any such change must be coordinated with the pump's descriptor ownership and must not close an fd still in use.
+
+### 7.5 Additional deterministic packet-pump tests
+
+| ID | Scenario | Required assertion |
+|---|---|---|
+| TEARDOWN-13 | IPv4 and IPv6 receive queues both remain populated | IPv6 receives bounded service; no unbounded starvation under sustained IPv4 traffic |
+| TEARDOWN-14 | TUN write returns EAGAIN after a partial progress sequence | The pending BLOCK remains owned exactly once, resumes at the correct offset, and is freed exactly once on completion or shutdown |
+| TEARDOWN-15 | More than 512 stale packets are queued before TUN attachment | The handover contract explicitly reports or handles residual packets; it does not claim a fully drained queue |
+| TEARDOWN-16 | TUN drain read is interrupted by EINTR | Drain retries and does not publish early solely because of the signal |
+| TEARDOWN-17 | F_GETFL/F_SETFL fails for the supplied descriptor | The setter fails closed or returns a surfaced error; the pump is not allowed to block unexpectedly |
+| TEARDOWN-18 | TUN fd is attached while the pump is in its pre-attach wait | Publication is synchronized; the pump observes a valid fd without a C data race |
+
+For TEARDOWN-14, inject write outcomes through a test seam rather than relying on timing or a real TUN buffer filling at a convenient moment. Record BLOCK allocation/free identity and offsets. For TEARDOWN-13, instrument dequeue counts and assert a finite maximum service gap for both families. For TEARDOWN-15..18, use a fake descriptor/adapter harness where possible, then repeat the critical cases on Android instrumentation.
+
+**Decision:** preserve the existing single-pending-BLOCK ownership model until a deterministic test finds a defect. Do not combine fairness, partial-write, drain-policy and atomic-FD changes into one patch. First add native test seams and establish the exact Android TUN write semantics; then address each issue independently.
