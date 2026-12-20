@@ -1212,3 +1212,47 @@ Pinned-source references:
 - [UdpAccel.c — UDP send errors and alternate endpoint probes](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a/src/Cedar/UdpAccel.c#L450-L520)
 - [UdpAccel.c — UDP send readiness](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a/src/Cedar/UdpAccel.c#L520-L580)
 - [Connection.c — per-channel send selection and UDP/TCP data path](https://github.com/SoftEtherVPN/SoftEtherVPN/blob/5be682bda753b65a24b9ee87edf336a105a9a/src/Cedar/Connection.c#L1020-L1215)
+
+
+### 25.21 VpnM Android underlay coordinator: implementation found in the application integration
+
+A follow-up inspection of the VpnM feature branch found Android network-handover logic in `SoftEtherClient/src/main/java/vn/unlimit/softether/SoftEtherVpnService.kt` and `SoftEtherClient/src/main/java/vn/unlimit/softether/controller/ConnectionController.kt`. This is application integration code, not upstream Cedar behavior, and must be kept distinct from the official native engine's own guarantees.
+
+**A. Physical network selection is explicit**
+
+The service registers a `ConnectivityManager.NetworkCallback` and tracks physical networks that have INTERNET, NOT_VPN, and VALIDATED capabilities, excluding VPN transport. Eligible transports are Wi-Fi, Ethernet, and cellular. It retains the current selected network while it remains eligible to avoid flapping; when selecting initially or after loss, the priority is Wi-Fi, Ethernet, then cellular. It updates `VpnService.setUnderlyingNetworks()` and informs the controller when the selected underlay changes.
+
+**B. Existing sockets are not migrated; the controller deliberately rebuilds the transport**
+
+`ConnectionController.onUnderlyingNetworkChanged()` explicitly documents that already-connected native sockets cannot migrate to the new Network. If the tunnel is connected, it triggers a reconnect. The reconnect path stops the TUN forwarding terminal, closes the previous VPN interface, claims/destroys the old native handle, waits the configured reconnect delay, creates a fresh native handle, and then performs connect, DHCP, and VPN interface establishment again.
+
+This is a full transport/session rebuild, not seamless socket migration. It may create a short traffic interruption and, depending on the implementation path, a fresh L3 configuration cycle. This strategy is consistent with the upstream evidence boundary in section 25.20.
+
+**C. New native sockets are protected and bound before connect**
+
+The service's JNI callback `protectAndBindSocket(fd)` first calls `VpnService.protect(fd)`, then duplicates the descriptor and calls `selectedPhysicalNetwork.bindSocket()`. If there is no validated selected physical network, protection fails, or binding throws, it returns false. The callback contract states that protection must succeed before binding, and binding must succeed before native `connect()`. The controller arms the native socket protector before starting the connection, so newly created additional TCP sockets can be protected/bound at creation time rather than relying only on later FD polling.
+
+The native patch also hooks outbound TCP before bind/connect and ephemeral outbound UDP sockets before bind. Its documented scope excludes listeners, raw sockets, and explicit nonzero-port UDP sockets. This is a fail-closed socket-protection/binding design for the patched call sites, not proof that every socket creation path in all upstream features is covered.
+
+**D. Important audit points still open**
+
+1. Confirm the initial control TCP socket and UDP acceleration/NAT-T sockets all pass through the intended callback before any network I/O, not merely through a later `protect()` safety pass.
+2. Verify that the native callback is installed before *every* socket-producing worker can start, including additional TCP channel attempts and UDP acceleration initialization.
+3. Verify callback ordering under simultaneous `onLost`, `onCapabilitiesChanged`, and reconnect events. A callback that selects a new Network while an old reconnect is in flight must not let the new native handle bind to a stale selection.
+4. Verify the `ParcelFileDescriptor.fromFd()` duplicate lifetime and native FD ownership; close only the duplicate after `bindSocket()`, never the native-owned original descriptor.
+5. Test whether a network change during native connect or DHCP cancels/restarts the in-flight attempt safely, rather than establishing a TUN on an obsolete underlay.
+6. Check whether the selected-network priority policy (retain current eligible network, otherwise Wi-Fi > Ethernet > cellular) matches desired user behavior. It intentionally does not switch to cellular merely because cellular becomes available while Wi-Fi remains validated.
+7. Confirm all production SoftEther paths use this service/controller implementation. The separate official-core test service is a test harness and is not evidence that the production app is already wired to the same callback.
+
+**E. Correct product-level claim**
+
+The defensible claim for this branch is: *VpnM tracks validated physical underlay networks, protects and binds newly created native sockets to the selected physical Network at the patched socket hooks, and requests a full native transport reconnect when the selected underlay changes. It does not migrate existing TCP/UDP sockets transparently.*
+
+Pinned VpnM source references:
+- [SoftEtherVpnService.kt — physical network callback and selection](https://github.com/morteza-taheri/VpnM/blob/feature/softether-native-engine/SoftEtherClient/src/main/java/vn/unlimit/softether/SoftEtherVpnService.kt#L373-L475)
+- [ConnectionController.kt — network change policy](https://github.com/morteza-taheri/VpnM/blob/feature/softether-native-engine/SoftEtherClient/src/main/java/vn/unlimit/softether/controller/ConnectionController.kt#L234-L265)
+- [ConnectionController.kt — install socket protector before native connect](https://github.com/morteza-taheri/VpnM/blob/feature/softether-native-engine/SoftEtherClient/src/main/java/vn/unlimit/softether/controller/ConnectionController.kt#L450-L500)
+- [ConnectionController.kt — full reconnect lifecycle](https://github.com/morteza-taheri/VpnM/blob/feature/softether-native-engine/SoftEtherClient/src/main/java/vn/unlimit/softether/controller/ConnectionController.kt#L1290-L1410)
+- [apply_android_socket_protector.py — native TCP and ephemeral UDP hook placement](https://github.com/morteza-taheri/VpnM/blob/feature/softether-native-engine/SoftEtherEngine/patches/apply_android_socket_protector.py)
+
+**Evidence boundary:** the inspected files prove that this implementation exists in the feature branch. They do not prove it is race-free under physical network transitions, that all socket call sites are covered, or that a real Wi-Fi/cellular handover succeeds on the target device. Those remain audit and device-test items.
