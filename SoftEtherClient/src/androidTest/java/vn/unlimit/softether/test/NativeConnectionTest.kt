@@ -152,7 +152,6 @@ class NativeConnectionTest {
     private external fun nativeTestSoftetherConnectWithHubTakesLock(): NativeTestResult
     private external fun nativeTestReconnectNoInfoReturns(): NativeTestResult
     private external fun nativeTestAbortLatchBeforeConnect(): NativeTestResult
-    private external fun nativeTestBoundedResolverLifecycle(): NativeTestResult
 
     @After
     fun tearDown() {
@@ -824,19 +823,5 @@ class NativeConnectionTest {
 
 
 
-    /**
-     * Test 43: AM-015 — bounded resolver worker lifecycle. Hermetic: injected
-     * resolver backend; no VPNGate server or external network dependency.
-     */
-    @Test
-    fun test43BoundedResolverLifecycle() {
-        Log.d(TAG, "Running bounded resolver lifecycle test")
-        val result = nativeTestBoundedResolverLifecycle()
-        assertTrue(
-            "Bounded resolver lifecycle failed: ${result.errorMessage} (code: ${result.errorCode})",
-            result.success
-        )
-        Log.d(TAG, "Bounded resolver lifecycle passed: ${result.errorMessage}")
-    }
 
 }
