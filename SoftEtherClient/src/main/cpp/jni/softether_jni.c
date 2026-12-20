@@ -164,8 +164,12 @@ static void se_jni_close_destroy(void* connection, void* context) {
     softether_connection_t* conn = (softether_connection_t*)connection;
     if (conn == NULL) return;
 
+    // softether_destroy() joins the additional-connect worker before freeing
+    // conn. Keep the protector context alive until that join completes: the
+    // worker may already have copied the callback/context pair and be inside
+    // the Java protect() upcall. Clearing the fields before the join would be
+    // an unsynchronized write racing with that reader.
     jni_socket_protector_t* protector = (jni_socket_protector_t*)conn->protect_socket_ctx;
-    softether_clear_socket_protector(conn);
     softether_destroy(conn);
     if (close_context != NULL && close_context->env != NULL) {
         jni_socket_protector_release(close_context->env, protector);
@@ -233,33 +237,48 @@ Java_vn_unlimit_softether_client_SoftEtherClient_nativeSetSocketProtector(
     }
     softether_connection_t* conn = (softether_connection_t*)lease.connection;
 
-    if (handle == 0 || protector == NULL) {
-        LOGE("nativeSetSocketProtector: invalid handle/protector");
+    if (protector == NULL || g_vm == NULL) {
+        LOGE("nativeSetSocketProtector: invalid protector or JavaVM unavailable");
         return JNI_FALSE;
     }
-    if (g_vm == NULL) {
-        LOGE("nativeSetSocketProtector: JavaVM unavailable");
+
+    // Serialize the complete JNI-side context update with connect start and
+    // other setter calls. connect_mutex is recursive because the core setter
+    // takes it again to enforce the same contract for non-JNI callers.
+    pthread_mutex_lock(&conn->connect_mutex);
+    if (conn->state != STATE_DISCONNECTED) {
+        pthread_mutex_unlock(&conn->connect_mutex);
+        LOGW("nativeSetSocketProtector: rejected after connect has started");
         return JNI_FALSE;
     }
 
     jni_socket_protector_t* p = (jni_socket_protector_t*)conn->protect_socket_ctx;
+    int created = 0;
     if (p == NULL) {
         p = (jni_socket_protector_t*)calloc(1, sizeof(jni_socket_protector_t));
         if (p == NULL) {
+            pthread_mutex_unlock(&conn->connect_mutex);
             LOGE("nativeSetSocketProtector: out of memory");
             return JNI_FALSE;
         }
         if (pthread_mutex_init(&p->lock, NULL) != 0) {
+            pthread_mutex_unlock(&conn->connect_mutex);
             LOGE("nativeSetSocketProtector: mutex init failed");
             free(p);
             return JNI_FALSE;
         }
         p->vm = g_vm;
+        created = 1;
     }
 
     jobject global = (*env)->NewGlobalRef(env, protector);
     if (global == NULL) {
+        pthread_mutex_unlock(&conn->connect_mutex);
         LOGE("nativeSetSocketProtector: NewGlobalRef failed");
+        if (created) {
+            pthread_mutex_destroy(&p->lock);
+            free(p);
+        }
         return JNI_FALSE;
     }
 
@@ -268,13 +287,24 @@ Java_vn_unlimit_softether_client_SoftEtherClient_nativeSetSocketProtector(
     p->service = global;
     p->released = 0;
     pthread_mutex_unlock(&p->lock);
-    if (old != NULL) {
-        (*env)->DeleteGlobalRef(env, old);
-    }
 
     if (softether_set_socket_protector(conn, jni_protect_socket_cb, p) != 0) {
-        LOGE("nativeSetSocketProtector: softether_set_socket_protector failed");
+        pthread_mutex_lock(&p->lock);
+        p->service = old;
+        pthread_mutex_unlock(&p->lock);
+        (*env)->DeleteGlobalRef(env, global);
+        pthread_mutex_unlock(&conn->connect_mutex);
+        if (created) {
+            pthread_mutex_destroy(&p->lock);
+            free(p);
+        }
+        LOGE("nativeSetSocketProtector: core rejected registration");
         return JNI_FALSE;
+    }
+
+    pthread_mutex_unlock(&conn->connect_mutex);
+    if (old != NULL) {
+        (*env)->DeleteGlobalRef(env, old);
     }
 
     LOGD("nativeSetSocketProtector: additional-connect protection armed");
