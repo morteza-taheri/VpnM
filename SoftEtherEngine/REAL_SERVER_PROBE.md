@@ -76,7 +76,7 @@ A PASS from this probe is evidence of real server authentication and IPv4 sessio
 
 ## Negative TLS acceptance probe
 
-The same PowerShell runner can execute both certificate-rejection tests against a SoftEther server using a private CA that is not present in the Android platform trust store. The server certificate SAN must intentionally **not** match `-HostName`:
+The same PowerShell runner can execute both certificate-rejection tests against a SoftEther server using a private CA that is not present in the Android platform trust store. The server certificate SAN must intentionally **not** match `-HostName`. Use a single-certificate listener (or configure its SNI behavior so the same private-CA certificate is returned for the deliberately wrong SNI); otherwise an SNI-based virtual host could return a different chain and make the hostname-mismatch case ambiguous:
 
 ```powershell
 .\SoftEtherEngine\tools\run_real_server_probe.ps1 `
