@@ -404,51 +404,59 @@ class SoftEtherVpnService : VpnService() {
                     capabilities.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) ||
                     capabilities.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET))
 
-            synchronized(physicalNetworkSelectionLock) {
+            // Candidate eligibility and selected-network replacement must be one
+            // atomic operation with respect to native protect+bind callbacks.
+            val change = synchronized(physicalNetworkSelectionLock) {
                 if (usable) {
                     physicalNetworkCapabilities[network] = NetworkCapabilities(capabilities)
                 } else {
                     physicalNetworkCapabilities.remove(network)
                 }
+                selectPhysicalNetworkLocked()
             }
-            refreshPhysicalNetworkSelection()
+            publishPhysicalNetworkChange(change)
         }
 
         override fun onLost(network: Network) {
-            synchronized(physicalNetworkSelectionLock) {
+            val change = synchronized(physicalNetworkSelectionLock) {
                 physicalNetworkCapabilities.remove(network)
+                selectPhysicalNetworkLocked()
             }
             Log.d(TAG, "Physical network lost: $network")
-            refreshPhysicalNetworkSelection()
+            publishPhysicalNetworkChange(change)
         }
     }
 
     /**
      * Keep the current validated network to avoid flapping when another
      * transport becomes available. On initial selection prefer Wi-Fi, then
-     * Ethernet, then cellular. Only validated, non-VPN networks are eligible.
+     * Ethernet, then cellular. Caller must hold physicalNetworkSelectionLock.
      */
-    private fun refreshPhysicalNetworkSelection() {
-        // Update the selected Network under the same gate used by native socket
-        // protection/binding. Reconnect callbacks intentionally run after the
-        // lock is released to avoid waiting on native teardown while holding it.
-        val change = synchronized(physicalNetworkSelectionLock) {
-            val current = socketBindingGate.currentNetwork()
-            val next = if (current != null && physicalNetworkCapabilities.containsKey(current)) {
-                current
-            } else {
-                physicalNetworkCapabilities.entries.maxByOrNull { (_, caps) ->
-                    when {
-                        caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 3
-                        caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 2
-                        caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 1
-                        else -> 0
-                    }
-                }?.key
-            }
-            socketBindingGate.updateSelectedNetwork(next)
-        } ?: return
+    private fun selectPhysicalNetworkLocked(): PhysicalNetworkSocketBindingGate.Change<Network>? {
+        val current = socketBindingGate.currentNetwork()
+        val next = if (current != null && physicalNetworkCapabilities.containsKey(current)) {
+            current
+        } else {
+            physicalNetworkCapabilities.entries.maxByOrNull { (_, caps) ->
+                when {
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> 3
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> 2
+                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> 1
+                    else -> 0
+                }
+            }?.key
+        }
+        return socketBindingGate.updateSelectedNetwork(next)
+    }
 
+    /**
+     * Publish Android underlay metadata and notify the controller only after
+     * releasing the socket-selection lock. Reconnect can tear down native sockets.
+     */
+    private fun publishPhysicalNetworkChange(
+        change: PhysicalNetworkSocketBindingGate.Change<Network>?,
+    ) {
+        if (change == null) return
         val current = change.previous
         val next = change.current
         runCatching { setUnderlyingNetworks(next?.let { arrayOf(it) } ?: emptyArray()) }
