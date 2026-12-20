@@ -11,6 +11,7 @@ import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
+import java.util.concurrent.atomic.AtomicReference
 
 /**
  * Stage 2F-F.28Y — lifecycle coordination tests for the F-1/F-2 fixes.
@@ -412,11 +413,9 @@ class NativeAttemptCoordinatorTest {
         native.interruptEntered = interruptEntered
         native.interruptGate = allowInterruptToReturn
 
+        val teardownOutcome = AtomicReference<NativeAttemptCoordinator.TeardownOutcome>()
         val teardown = thread("interrupt-before-cleanup-teardown") {
-            assertEquals(
-                NativeAttemptCoordinator.TeardownOutcome.ALREADY_CONFIRMED,
-                c.requestTeardown(TEARDOWN_TIMEOUT_MS),
-            )
+            teardownOutcome.set(c.requestTeardown(TEARDOWN_TIMEOUT_MS))
         }
         teardown.start()
         assertTrue("socket interrupt must start", interruptEntered.await(5, TimeUnit.SECONDS))
@@ -431,6 +430,10 @@ class NativeAttemptCoordinatorTest {
 
         allowInterruptToReturn.countDown()
         joinOrFail(teardown, "teardown waiting for interrupt")
+        assertEquals(
+            NativeAttemptCoordinator.TeardownOutcome.ALREADY_CONFIRMED,
+            teardownOutcome.get(),
+        )
         assertTrue("cleanup must complete after interrupt returns", c.awaitCleanupConfirmed(5_000))
         assertEquals(1, native.destroyCount.get())
         assertEquals(1, releases.get())
