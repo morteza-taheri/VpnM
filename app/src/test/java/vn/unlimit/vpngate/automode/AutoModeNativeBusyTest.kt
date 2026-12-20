@@ -261,6 +261,41 @@ class AutoModeNativeBusyTest {
     }
 
     @Test
+    fun `repeated native-busy refusals across protocols never create a server wedge`() {
+        val adapter = object : BusyAwareAdapter() {
+            override suspend fun awaitNativeSlotRelease(timeoutMs: Long): Boolean {
+                slotWaits.incrementAndGet()
+                // Model the slot becoming briefly admissible, then being occupied again
+                // before the next protocol's admission check (for example by an older
+                // unresolved operation racing the retry). Every selected endpoint attempt
+                // is still refused and therefore none of these servers was contacted.
+                return true
+            }
+        }
+        adapter.nativeBusy = true
+        val onlyServer = server("busy-across-protocols")
+        val ctl = controller(adapter, listOf(onlyServer))
+
+        runUntilTerminal(ctl)
+
+        assertEquals(
+            "both enabled protocols should be exercised despite repeated local refusals",
+            AutoModeController.ERROR_NO_SERVER,
+            (ctl.state.value as AutoModeState.Error).message,
+        )
+        assertEquals(
+            "NATIVE_BUSY must never add a server-attributable wedge, even when repeated",
+            0,
+            ctl.wedgeCountFor(onlyServer),
+        )
+        assertFalse(
+            "no repeated-refusal path may log a server wedge: ${adapter.logs}",
+            adapter.logs.any { it.contains("recording a wedge") && it.contains("NATIVE_BUSY") },
+        )
+        assertTrue("each refusal should wait for the slot", adapter.slotWaits.get() >= 2)
+    }
+
+    @Test
     fun `a slot that never releases does rotate to the next server`() {
         val adapter = BusyAwareAdapter()
         adapter.nativeBusy = true
