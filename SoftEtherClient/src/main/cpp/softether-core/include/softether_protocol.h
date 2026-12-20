@@ -280,7 +280,8 @@ typedef struct softether_connection {
     // socket_create() and socket_connect_timeout(); see
     // softether_set_socket_protector(). NULL means "no host protection
     // available" (native test harness / non-VPN builds) and keeps the legacy
-    // behaviour. Written only before a connect can start, so no lock is needed.
+    // behaviour. Registration is serialized by connect_mutex and rejected
+    // after connect starts, making these fields immutable for worker reads.
     int (*protect_socket_fn)(void* ctx, int fd);
     void* protect_socket_ctx;
     int send_rr_idx;              // round-robin index for send socket selection
@@ -405,6 +406,11 @@ void softether_additional_thread_wait(softether_connection_t* conn);
 // Registering a NULL `fn` restores the legacy unprotected behaviour used by
 // the native test harness and by non-VPN hosts; the primary connection path is
 // unaffected either way (it is protected by the host before tun0 exists).
+// Registration/replacement is accepted only while STATE_DISCONNECTED and is
+// serialized with connect start by the recursive connect_mutex. The callback
+// and context therefore remain immutable while an additional-connect worker
+// can invoke them. The callback must still be safe from any worker thread,
+ // must not block indefinitely, and must not re-enter this connection.
 int softether_set_socket_protector(softether_connection_t* conn,
                                    int (*fn)(void* ctx, int fd), void* ctx);
 void softether_clear_socket_protector(softether_connection_t* conn);
