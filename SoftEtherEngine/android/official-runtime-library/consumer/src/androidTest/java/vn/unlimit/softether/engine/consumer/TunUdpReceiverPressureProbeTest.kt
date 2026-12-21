@@ -140,9 +140,12 @@ class TunUdpReceiverPressureProbeTest {
                 )
                 receiver.soTimeout = IDLE_WINDOW_MS
                 val receivedSequences = HashSet<Int>()
+                val arrivalOrder = mutableListOf<Int>()
                 var malformed = 0
                 var duplicates = 0
                 var unexpected = 0
+                var outOfOrder = 0
+                var previousSequence = 0
                 val drainDeadline = SystemClock.elapsedRealtime() + MAX_DRAIN_MS
 
                 while (SystemClock.elapsedRealtime() < drainDeadline) {
@@ -193,6 +196,11 @@ class TunUdpReceiverPressureProbeTest {
                         duplicates++
                         Log.w(TAG, "PRESSURE_UDP_DUPLICATE tier=${tierIndex + 1} seq=$sequence")
                     } else {
+                        if (previousSequence != 0 && sequence < previousSequence) {
+                            outOfOrder++
+                        }
+                        previousSequence = sequence
+                        arrivalOrder += sequence
                         Log.i(
                             TAG,
                             "PRESSURE_UDP_RECEIVE tier=${tierIndex + 1} seq=$sequence source=${datagram.address.hostAddress}:${datagram.port} payloadLength=${bytes.size} elapsedRealtimeNanos=${SystemClock.elapsedRealtimeNanos()}"
@@ -200,10 +208,14 @@ class TunUdpReceiverPressureProbeTest {
                     }
                 }
 
-                val missing = packetCount - receivedSequences.size
+                val tierStartSequence = globalSequence - packetCount + 1
+                val tierEndSequence = globalSequence
+                val missingSequences = (tierStartSequence..tierEndSequence)
+                    .filterNot { it in receivedSequences }
+                val missing = missingSequences.size
                 Log.i(
                     TAG,
-                    "PRESSURE_TIER_SUMMARY tier=${tierIndex + 1} expected=$packetCount fullWrites=$packetCount received=${receivedSequences.size} missing=$missing duplicates=$duplicates malformed=$malformed unexpected=$unexpected requestedRcvBuf=$REQUESTED_RECEIVE_BUFFER_BYTES effectiveRcvBuf=$effectiveReceiveBuffer"
+                    "PRESSURE_TIER_SUMMARY tier=${tierIndex + 1} expected=$packetCount fullWrites=$packetCount received=${receivedSequences.size} missing=$missing missingSeq=$missingSequences duplicates=$duplicates outOfOrder=$outOfOrder arrivalOrder=$arrivalOrder malformed=$malformed unexpected=$unexpected requestedRcvBuf=$REQUESTED_RECEIVE_BUFFER_BYTES effectiveRcvBuf=$effectiveReceiveBuffer"
                 )
 
                 // Loss is the measurement target. Corruption, duplicates, or
