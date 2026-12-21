@@ -66,4 +66,18 @@ class AutoModeEngineTeardownCompletionTest {
             body.indexOf("clearSessionOwnerIfCurrentLocked(expectedOwnerToken)"))
         assertTrue(body.contains("EXTRA_TEARDOWN_COMPLETED_OWNER_TOKEN"))
     }
+    @Test
+    fun serviceDestroyWaitsForDisconnectTeardownJobBeforeCancellingItsScope() {
+        val source = java.io.File(
+            "../sstpClient/src/main/java/kittoku/osc/service/SstpVpnService.kt",
+        ).readText()
+        val destroyStart = source.indexOf("override fun onDestroy()")
+        val destroyEnd = source.indexOf("@Synchronized", destroyStart)
+        val body = source.substring(destroyStart, destroyEnd)
+        assertTrue(body.indexOf("sessionTeardownJob?.takeIf { it.isActive }") <
+            body.indexOf("scope.cancel()"))
+        assertTrue(body.contains("pendingTeardown ?: stoppingController?.kill(false, null)"))
+        assertTrue(body.contains("teardownJob.invokeOnCompletion"))
+    }
+
 }
