@@ -136,3 +136,39 @@ Validation boundary:
 - The latest test-only commit `89926f6` has no separately reported workflow run yet.
 - The added regression is a source-contract test, not a coroutine race simulation. A deterministic behavioural test that drives an actual CONNECTING run into exceptional completion remains required before treating this guard as fully validated.
 - No physical-device result is claimed.
+## Follow-up review — exceptional completion and attribution (2026-12-21)
+
+### TH-007 — exceptional CONNECTING completion had no user-specific explanation
+
+- Severity: MEDIUM (user recovery / diagnosability).
+- Evidence: ERROR_ATTEMPT_ABORTED was emitted by the new completion guard, but AutoModeScreen only mapped the older terminal error identifiers. The new identifier therefore fell through to the generic Auto Mode message.
+- Change: added explicit English and Persian strings and mapped the identifier in the error UI.
+- Files: app/src/main/java/vn/unlimit/vpngate/ui/screens/automode/AutoModeScreen.kt, app/src/main/res/values/strings.xml, app/src/main/res/values-fa/strings.xml.
+- Verification: fetched the branch versions after the writes and confirmed both resources and the UI mapping are present.
+
+### TH-008 — completion guard now has behavioral unit coverage
+
+- Added behavioral tests that invoke the actual terminalization helper through its test seam:
+  - current epoch + same Job + CONNECTING + exceptional cause => Error(ERROR_ATTEMPT_ABORTED) and the owned Job slot is cleared;
+  - replaced Job => stale completion cannot overwrite CONNECTING or clear the replacement;
+  - stale epoch => no state/job mutation;
+  - normal completion (cause == null) => no aborted error and no cleanup side effect from this exceptional-only guard.
+- The older source-contract test remains, but these new tests assert actual StateFlow and Job identity outcomes.
+- Limitation: these are deterministic JVM behavioral tests of the terminalizer seam; they do not yet drive a full launched runAutoMode() coroutine through a real teardown/restart race, nor do they replace Android instrumentation or physical-device verification.
+
+### TH-009 — generic liveness loss is still coupled to protocol quarantine
+
+- Confirmed call chain: the silent watchdog path calls reportArmedTunnelLoss(..., LOST_SILENT); the shared loss funnel unconditionally calls noteTunnelUptime(dropped, droppedProtocol); that method calls ServerQuarantine.onTunnelLost(server|protocol, uptime).
+- TunnelLivenessProbe is protocol-agnostic and proves only that a TCP socket can complete a connect handshake to one of a small set of public TCP endpoints. It does not validate TLS identity, HTTP response semantics, or the health of the VPN protocol's own transport.
+- Consequence: repeated short-lived sessions can earn a server/protocol quarantine strike based on generic TCP reachability evidence. The existing per-protocol key prevents cross-protocol quarantine, but does not make the evidence protocol-specific.
+- Decision: do not silently broaden the probe or simply increase its timeout. The next policy change must separate (a) tunnel/session loss and recovery from (b) server/protocol fault attribution. In particular, external revocation, passive tracker loss, and ambiguous generic probe silence should not automatically be treated as equivalent evidence of a server defect.
+- Required tests before changing policy: TCP/443 blocked while UDP remains useful; public probe endpoints blocked while another HTTPS destination works; actual tunnel black-hole; genuine server-side close; mobile network handover; OS VPN revocation. Assert both reconnect behavior and quarantine strike counts.
+
+### Current validation status
+
+- Branch: audit/auto-mode-strict-audit.
+- The branch remains 700 commits ahead of main and 0 behind at the time of this update.
+- UI mapping and both localized resource entries were confirmed present on the branch.
+- The new behavioral tests were committed, but have not yet been reported as executed locally or by CI.
+- GitHub Actions Android CI for the test commit is pending (run 50798369917); no PASS/FAIL conclusion is available yet.
+- No physical-device result is claimed.
