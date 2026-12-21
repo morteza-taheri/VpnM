@@ -61,7 +61,8 @@ class NativePrepareOrderContractTest(unittest.TestCase):
         self.assertLess(seed, account)
         self.assertIn("seedPlatformTrustAnchors: Boolean = true", source)
         service = read("kotlin/OfficialSoftEtherTestVpnService.kt")
-        self.assertIn("seedPlatformTrustAnchors = tlsMode != TLS_MODE_INSECURE", service)
+        self.assertIn("seedPlatformTrustAnchors = true", service)
+        self.assertNotIn("TLS_MODE_INSECURE", service)
 
     def test_platform_ca_seed_uses_effective_default_trust_manager_fail_closed(self):
         source = read("official-runtime-library/official-runtime/src/main/java/org/softether/android/SeNative.kt")
