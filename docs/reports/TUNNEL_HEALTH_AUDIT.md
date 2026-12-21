@@ -172,3 +172,21 @@ Validation boundary:
 - The new behavioral tests were committed, but have not yet been reported as executed locally or by CI.
 - GitHub Actions Android CI for the test commit is pending (run 50798369917); no PASS/FAIL conclusion is available yet.
 - No physical-device result is claimed.
+### TH-010 — ambiguous tunnel-loss evidence can consume retry budget and suppress a healthy protocol
+
+- Severity: HIGH (automatic recovery correctness).
+- Evidence: the three armed loss origins currently pass LOST_EXTERNAL (OS/system VPN revocation), LOST_PASSIVE (GlobalVpnTracker reports disconnected), or LOST_SILENT (generic TCP probe silence) into one reportArmedTunnelLoss funnel.
+- The funnel records the loss and unconditionally calls noteTunnelUptime(dropped, droppedProtocol). That method does not inspect the loss reason; it always feeds uptime into ServerQuarantine for the server/protocol key.
+- The same loss starts onUnexpectedDisconnect. That recovery decision increments attemptsPerProtocol for the dropped server/protocol and eventually excludes that protocol when the configured retry allowance is spent. It deliberately places the dropped server first for remaining protocol attempts.
+- Therefore an ambiguous liveness verdict can have two independent penalty paths: quarantine strikes/cooldown and per-protocol reconnect allowance consumption. A probe false positive can eventually remove a usable protocol from Auto Connect, not merely cause one reconnect.
+- Important mitigating evidence: GlobalVpnTracker already tracks VPN-network generations and suppresses a delayed old-network loss if a newer VPN network became available; its recheck delay is 50 ms. This reduces the Wi-Fi/mobile handover race but does not make the liveness probe protocol-aware or classify OS revocation / passive loss cause.
+- The probe currently tries four public TCP/443 endpoints only. The probe code comments mention public endpoints on 443 or 53, but DEFAULT_TARGETS contains only TCP/443. The test suite covers loopback reachability, black-hole after listener close, cancellation, and lifecycle generations; it does not cover TCP/443 blocked while UDP route remains useful.
+- Decision: do not simply remove quarantine or retry limits, because that can create unbounded redial loops. Before changing penalties, add an explicit loss-evidence classification and test it end-to-end. Generic probe silence must be treated as ambiguous unless independent evidence corroborates loss; external revocation and passive tracker loss should not automatically be interpreted as a remote server fault. Recovery may still reconnect, but ambiguous events need a bounded policy that does not silently exhaust a healthy protocol's server-specific budget.
+- Required regression assertions: after a scripted TCP-probe-only failure with a still-usable UDP path, (1) no CONNECTED tunnel is torn down, or if independent loss evidence exists the event is marked ambiguous; (2) ServerQuarantine.strikesFor(server|protocol) is unchanged; (3) attemptsPerProtocol is not consumed as a server fault; (4) a later real server-side failure still triggers the configured recovery policy.
+
+### CI refresh (2026-12-21)
+
+- The branch compare confirms 701 commits ahead of main and 0 behind.
+- Android CI run 50798453677 (run number 3702) is in progress; build-pro is still on the native Hev verification step, while unit tests and Auto Mode instrumentation compilation have not started yet.
+- Run 50798369917 did not return any jobs in the latest jobs query; it is not evidence of a passing run.
+- No test result or physical-device result is claimed for the latest behavioral tests.
