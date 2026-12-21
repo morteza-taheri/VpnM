@@ -666,7 +666,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
 
     }
 
-    void registerDeviceStateReceiver(DeviceStateReceiver newDeviceStateReceiver) {
+    synchronized void registerDeviceStateReceiver(DeviceStateReceiver newDeviceStateReceiver) {
         // Registers BroadcastReceiver to track network connection changes.
         IntentFilter filter = new IntentFilter();
         filter.addAction(ConnectivityManager.CONNECTIVITY_ACTION);
@@ -680,7 +680,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         VpnStatus.addByteCountListener(newDeviceStateReceiver);
     }
 
-    void unregisterDeviceStateReceiver(DeviceStateReceiver deviceStateReceiver) {
+    synchronized void unregisterDeviceStateReceiver(DeviceStateReceiver deviceStateReceiver) {
         if (deviceStateReceiver == null) return;
         VpnStatus.removeByteCountListener(deviceStateReceiver);
         try {

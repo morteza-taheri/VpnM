@@ -25,13 +25,13 @@ Initial source fix: commit 31d6266ddb1b2bd282b1d4426d4016cf6fed9ab6.
 
 Follow-up hardening:
 1. VpnStatus uses a private STATUS_LOCK for snapshots and mutable collections. All listener callbacks execute after releasing it.
-2. OpenVPNService receiver registration and unregistration no longer hold the service instance monitor. The receiver reference is volatile, and unregister uses the supplied receiver identity.
+2. OpenVPNService receiver registration and unregistration retain their instance monitor to serialize lifecycle operations. This is now safe because VpnStatus releases STATUS_LOCK before every external listener callback, eliminating the reverse lock edge. The receiver reference is volatile, and unregister uses the supplied receiver identity.
 3. TotalTraffic uses a private TRAFFIC_LOCK for counter mutation; Android broadcast delivery occurs after releasing the lock.
 4. PropertiesService uses a private PREFS_LOCK instead of its class monitor.
 
 ## Regression protection
 
-app/src/test/java/vn/unlimit/vpngate/OpenVpnListenerLockingContractTest.kt checks that VpnStatus callbacks are outside STATUS_LOCK, static synchronized declarations do not return, TotalTraffic broadcast delivery is outside its counter lock, and receiver registration methods are not synchronized.
+app/src/test/java/vn/unlimit/vpngate/OpenVpnListenerLockingContractTest.kt checks that VpnStatus callbacks are outside STATUS_LOCK, static synchronized declarations do not return, TotalTraffic broadcast delivery is outside its counter lock, and receiver lifecycle methods retain serialization without a reverse VpnStatus callback lock edge.
 
 ## Validation and remaining work
 

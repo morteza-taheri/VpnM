@@ -92,8 +92,11 @@ class OpenVpnListenerLockingContractTest {
     @Test
     fun `OpenVPN receiver registration does not hold service instance monitor`() {
         val source = sourceOf("vpnLib/src/main/java/de/blinkt/openvpn/core/OpenVPNService.java")
-        assertFalse(bodyOf(source, "void registerDeviceStateReceiver(DeviceStateReceiver newDeviceStateReceiver)").contains("synchronized"))
-        assertFalse(bodyOf(source, "void unregisterDeviceStateReceiver(DeviceStateReceiver deviceStateReceiver)").contains("synchronized"))
+        // Keep receiver lifecycle operations serialized on the service instance.
+        // The deadlock is prevented because VpnStatus releases STATUS_LOCK before
+        // invoking callbacks; the reverse lock edge is therefore absent.
+        assertTrue(source.contains("synchronized void registerDeviceStateReceiver(DeviceStateReceiver newDeviceStateReceiver)"))
+        assertTrue(source.contains("synchronized void unregisterDeviceStateReceiver(DeviceStateReceiver deviceStateReceiver)"))
         assertTrue(source.contains("private volatile DeviceStateReceiver mDeviceStateReceiver;"))
     }
 }
