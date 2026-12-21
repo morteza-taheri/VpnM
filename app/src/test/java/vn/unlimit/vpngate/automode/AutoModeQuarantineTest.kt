@@ -94,8 +94,8 @@ class AutoModeQuarantineTest {
 
     @Test
     fun `ambiguous tunnel loss does not quarantine or exhaust the dropped server`() = runBlocking {
-        val alpha = candidate("alpha", "10.0.0.1")
-        val beta = candidate("beta", "10.0.0.2")
+        val alpha = candidate("alpha", "10.0.0.1").copy(score = 20_000, speed = 20_000_000)
+        val beta = candidate("beta", "10.0.0.2").copy(score = 100, speed = 1_000_000)
         val controller = controller(listOf(alpha, beta))
 
         controller.start()
