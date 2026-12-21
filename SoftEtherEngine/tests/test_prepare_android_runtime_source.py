@@ -116,6 +116,7 @@ class PrepareOfficialRuntimeSourceTests(unittest.TestCase):
         source = script.read_text(encoding="utf-8")
         self.assertIn("--target", source)
         self.assertIn("hamcorebuilder", source)
+        self.assertIn("--manifest-output", source)
         self.assertIn("upstream_commit", source)
         self.assertIn("sha256", source)
 
