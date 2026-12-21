@@ -29,8 +29,6 @@ jobs:
       matrix:
         api: [24, 29]
     env:
-      ANDROID_HOME: ${{ env.ANDROID_HOME }}
-      ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
       VCPKG_OVERLAY_TRIPLETS: ${{ github.workspace }}/SoftEtherEngine/vcpkg-triplets
     steps:
       - name: Checkout VpnM and pinned upstream submodule
