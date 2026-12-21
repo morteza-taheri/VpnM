@@ -7,7 +7,10 @@ class AttemptOwnershipLedgerTest {
     private val se = AttemptOwnershipLedger.EngineSlot.SOFTETHER
     private val sstp = AttemptOwnershipLedger.EngineSlot.SSTP
     private val ovpn = AttemptOwnershipLedger.EngineSlot.OPENVPN
-    private val phase = AttemptOwnershipLedger.LifecyclePhase
+    private val accepted = AttemptOwnershipLedger.LifecyclePhase.ACCEPTED
+    private val dispatched = AttemptOwnershipLedger.LifecyclePhase.DISPATCHED
+    private val tearingDown = AttemptOwnershipLedger.LifecyclePhase.TEARING_DOWN
+    private val retired = AttemptOwnershipLedger.LifecyclePhase.RETIRED
 
     @Test fun oldPreparationCannotDispatchAfterNewAttempt() {
         val l = AttemptOwnershipLedger()
@@ -43,7 +46,7 @@ class AttemptOwnershipLedgerTest {
         assertTrue(l.acceptEngineReceipt(se, 10, "SOFTETHER_TCP", "owner"))
         assertTrue(l.acceptEngineReceipt(se, 10, "SOFTETHER_TCP", "owner"))
         assertTrue(l.ownsEngine(se, 10, "owner"))
-        assertEquals(phase.ACCEPTED, l.snapshot().engineOwners.getValue(se).single().phase)
+        assertEquals(accepted, l.snapshot().engineOwners.getValue(se).single().phase)
     }
 
     @Test fun lateReceiptFromAIsRejectedAfterBBecomesActive() {
@@ -51,7 +54,7 @@ class AttemptOwnershipLedgerTest {
         l.beginAttempt(1); l.dispatchEngine(ovpn, 1, "OPENVPN_TCP", "A")
         l.beginAttempt(2)
         assertFalse(l.acceptEngineReceipt(ovpn, 1, "OPENVPN_TCP", "A"))
-        assertEquals(phase.DISPATCHED, l.snapshot().engineOwners.getValue(ovpn).single().phase)
+        assertEquals(dispatched, l.snapshot().engineOwners.getValue(ovpn).single().phase)
     }
 
     @Test fun lateTeardownOfA_preservesBInSameEngineSlot() {
@@ -69,7 +72,7 @@ class AttemptOwnershipLedgerTest {
         assertTrue(l.ownsEngine(ovpn, 2, "B"))
         val records = l.snapshot().engineOwners.getValue(ovpn)
         assertEquals(setOf("A", "B"), records.map { it.serviceOwnerToken }.toSet())
-        assertEquals(phase.RETIRED, records.first { it.serviceOwnerToken == "A" }.phase)
+        assertEquals(retired, records.first { it.serviceOwnerToken == "A" }.phase)
     }
 
     @Test fun lateReceiptCannotResurrectOwnerAlreadyTearingDown() {
@@ -78,7 +81,7 @@ class AttemptOwnershipLedgerTest {
         l.dispatchEngine(sstp, 3, "MS_SSTP", "sstp")
         assertTrue(l.markEngineTeardown(sstp, 3, "sstp"))
         assertFalse(l.acceptEngineReceipt(sstp, 3, "MS_SSTP", "sstp"))
-        assertEquals(phase.TEARING_DOWN, l.snapshot().engineOwners.getValue(sstp).single().phase)
+        assertEquals(tearingDown, l.snapshot().engineOwners.getValue(sstp).single().phase)
     }
 
     @Test fun differentEnginesRetainIndependentOwners() {
