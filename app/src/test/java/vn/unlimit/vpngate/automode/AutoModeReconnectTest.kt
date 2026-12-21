@@ -140,7 +140,7 @@ class AutoModeReconnectTest {
             if (s is AutoModeState.Connected && !isRunning) return s
             delay(10)
         }
-        error("controller never reached Connected; last=${state.value}")
+        error("controller never reached Connected; last=${state.value}; connects=${adapter.connects}; recentLogs=${adapter.logs.takeLast(80)}")
     }
 
     /** Wait until the controller settles in [AutoModeState.Error]. */
