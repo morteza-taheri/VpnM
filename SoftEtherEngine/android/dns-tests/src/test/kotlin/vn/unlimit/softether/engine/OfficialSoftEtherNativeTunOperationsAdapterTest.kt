@@ -54,6 +54,39 @@ class OfficialSoftEtherNativeTunOperationsAdapterTest {
     }
 
     @Test
+    fun acceptsNonZeroOpaqueHandleWithSignBitSet() {
+        val calls = mutableListOf<String>()
+        val handle = Long.MIN_VALUE + 23L
+        val adapter = OfficialSoftEtherNativeTunOperationsAdapter(
+            currentTunFd = { 79 },
+            nativeApi = FakeNativeApi(calls),
+            releaseServiceTun = { calls += "service-release"; true }
+        )
+
+        assertTrue(handle < 0L)
+        assertTrue(adapter.attachTunFd(handle, 79))
+        assertTrue(adapter.disconnectAndJoin(handle))
+        assertEquals(
+            listOf("native-attach:$handle:79", "native-disconnect:$handle"),
+            calls
+        )
+    }
+
+    @Test
+    fun zeroHandleIsRejectedByNativeTunAdapter() {
+        val calls = mutableListOf<String>()
+        val adapter = OfficialSoftEtherNativeTunOperationsAdapter(
+            currentTunFd = { 80 },
+            nativeApi = FakeNativeApi(calls),
+            releaseServiceTun = { calls += "service-release"; true }
+        )
+
+        assertFalse(adapter.attachTunFd(0L, 80))
+        assertFalse(adapter.disconnectAndJoin(0L))
+        assertTrue(calls.isEmpty())
+    }
+
+    @Test
     fun staleDescriptorIsRejectedBeforeCallingNativeCode() {
         val calls = mutableListOf<String>()
         val adapter = OfficialSoftEtherNativeTunOperationsAdapter(

@@ -42,6 +42,21 @@ class OfficialSoftEtherTunCoordinatorTest {
         )
     }
 
+    @Test fun acceptsNonZeroOpaqueHandleWithSignBitSet() {
+        val ops = FakeOperations()
+        val owner = OfficialSoftEtherTunCoordinator(ops)
+        val handle = Long.MIN_VALUE + 42L
+
+        assertTrue(handle < 0L)
+        assertTrue(owner.onSessionStarted(handle))
+        assertTrue(owner.attachTun(53))
+        assertTrue(owner.stop())
+        assertEquals(
+            listOf("attach:$handle:53", "disconnect:$handle", "close-service-tun"),
+            ops.calls
+        )
+    }
+
     @Test fun rejectsInvalidAndDuplicateSessionOrTunAttachment() {
         val ops = FakeOperations()
         val owner = OfficialSoftEtherTunCoordinator(ops)

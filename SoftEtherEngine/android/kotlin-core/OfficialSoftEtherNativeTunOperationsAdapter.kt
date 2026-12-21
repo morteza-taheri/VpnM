@@ -29,7 +29,7 @@ internal class OfficialSoftEtherNativeTunOperationsAdapter(
     private var attachedHandle: Long? = null
 
     override fun attachTunFd(handle: Long, fd: Int): Boolean {
-        if (handle <= 0L || fd < 0 || currentTunFd() != fd || attachedHandle != null) {
+        if (handle == 0L || fd < 0 || currentTunFd() != fd || attachedHandle != null) {
             return false
         }
 
@@ -42,7 +42,7 @@ internal class OfficialSoftEtherNativeTunOperationsAdapter(
     }
 
     override fun disconnectAndJoin(handle: Long): Boolean {
-        if (handle <= 0L || (attachedHandle != null && attachedHandle != handle)) {
+        if (handle == 0L || (attachedHandle != null && attachedHandle != handle)) {
             return false
         }
 

@@ -53,7 +53,7 @@ internal class OfficialSoftEtherTunCoordinator(
     private var tunReleasePending = false
 
     fun onSessionStarted(handle: Long): Boolean = synchronized(lock) {
-        if (handle <= 0L || state != OfficialSoftEtherTunState.NO_SESSION) {
+        if (handle == 0L || state != OfficialSoftEtherTunState.NO_SESSION) {
             return@synchronized false
         }
         nativeHandle = handle
