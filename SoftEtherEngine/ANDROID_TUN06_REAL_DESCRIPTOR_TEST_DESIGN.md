@@ -331,3 +331,18 @@ Proceed in this order:
 6. Compare measured results with the production `pending_ofs`/offset-resume behavior. Do not change it unless evidence demonstrates a real packet-boundary defect or an explicit contract mismatch.
 
 The next implementation slice should be the Kotlin size-sweep test, still isolated from production code and still using one write per packet.
+
+
+## 13. Kotlin packet-size sweep implementation — CI pending
+
+Added `TunPacketSizeSweepProbeTest.kt` in commit `2082a44989ea7c1387cfe252be48f3154b4ef208`.
+
+The new instrumentation test is isolated in the Consumer androidTest source set and:
+- establishes the same test-only TUN fixture (MTU 1400);
+- sends five valid IPv4/UDP packets with payload lengths 16, 64, 512, 1200, and 1372 bytes (the final packet has an IPv4 total length exactly equal to the configured 1400-byte MTU);
+- uses one `Os.write()` call per packet, with no retry/suffix write;
+- assigns distinct IPv4 IDs and deterministic sequence-tagged payloads;
+- checks full-length write return, source address/port, exact payload length/content, ordered receipt of all five datagrams, and no additional datagram during a bounded 300 ms quiet window;
+- closes the TUN through the Kotlin Service owner.
+
+This is still a Kotlin-only measurement. It does not test above-MTU behavior, receiver pressure, JNI, short writes, or production packet-pump behavior. The test source has been committed; API24/API29 and official JNI CI runs triggered by this commit are currently pending/in progress. Do not install or claim this size sweep passed until the API29 AndroidTest APK is rebuilt, inspected, and the filtered test is executed on the physical device.
