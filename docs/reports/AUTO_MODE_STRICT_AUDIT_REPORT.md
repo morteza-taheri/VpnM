@@ -1052,3 +1052,26 @@ SoftEther emits after native/resource admission and durable owner commit. SSTP e
 - Service-side compare-before-stop remains a separate acceptance gate; this work does not replace each engine's existing owner-token stop checks.
 
 **Disposition:** AM-015 remains OPEN; Auto Mode remains NOT ACCEPTED. `main` remains untouched. The latest branch comparison is 629 commits ahead and 0 behind `main`.
+
+
+## Device report: SSTP Auto Mode teardown cancellation (2026-12-21)
+
+### Evidence supplied from Redmi Note 10 / Android 13
+
+- Auto Mode attempted `public-vpn-127/MS_SSTP`; the attempt ended as `TIMEOUT_NO_VERDICT` and requested teardown.
+- SSTP logged `kill(): Launching cleanup job`, `jobMain cancelled`, `cleanup invoked`, then `SSTP teardown failed; owner retained` with `JobCancellationException`.
+- Auto Mode correctly withheld the next protocol because the owner-correlated teardown completion was not published. The UI remained pinned to Connecting even though later diagnostics showed no running VPN service.
+- The earlier SSTP attempt at 14:55:57 logged `teardown COMPLETE`, so this is not evidence of a universal SSTP shutdown failure.
+
+### Source-level root cause and correction
+
+- `ACTION_VPN_DISCONNECT` sets `controller = null` and stores the asynchronous `Controller.disconnect()` job in `sessionTeardownJob`.
+- `Controller.kill()` runs in `SstpVpnService.scope` and calls `closeIfCurrent()` before its coroutine has fully completed. That can cause Android to invoke `onDestroy()` while the disconnect job is still active.
+- Previous `onDestroy()` looked only at `controller?.kill(...)`. Because the disconnect path had already nulled `controller`, it immediately called `scope.cancel()`, cancelling the very teardown coroutine that was closing the SSTP terminals. The resulting cancelled job is then correctly treated as unconfirmed, and the owner is retained.
+- Fixed `onDestroy()` to first observe the active `sessionTeardownJob`, falling back to a controller teardown only when no tracked teardown exists. The service scope is cancelled only from that job's completion callback. This preserves fail-closed ownership while avoiding self-cancellation of an in-flight teardown.
+- Added a regression source-contract test in `AutoModeEngineTeardownCompletionTest` asserting that onDestroy waits for the tracked disconnect job before cancelling the scope.
+
+### Validation status
+
+- This is a source-level diagnosis strongly matching the supplied trace; the provided device logs do not include an explicit `onDestroy` line, so physical confirmation remains pending.
+- The fix and regression test are committed only to `audit/auto-mode-strict-audit`; no change to `main` and no APK claim. CI validation is pending.
