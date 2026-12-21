@@ -11,7 +11,6 @@ import android.system.ErrnoException
 import android.system.Os
 import android.system.OsConstants
 import android.system.StructMsghdr
-import android.system.StructTimeval
 import android.util.Log
 import java.net.InetAddress
 import java.net.InetSocketAddress
