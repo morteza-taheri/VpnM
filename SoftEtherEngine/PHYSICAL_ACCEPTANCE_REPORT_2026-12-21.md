@@ -137,7 +137,7 @@ No password value is included in this report. The password was entered on-device
 ## 9. Engineering follow-ups
 
 1. Keep the physical status explicitly limited to one successful end-to-end cycle; do not label the runtime fully accepted.
-2. Fix or document the built-in HTTPS probe's package-visibility / browser resolution behavior, then add an automated test for intent resolution.
+2. The consumer manifest now declares an HTTPS VIEW intent query so Android package visibility can expose installed browsers to the existing `resolveActivity()` check (commit `50c012757a6374ee8726ea069d5ff7541411e6a4`). This is a source-level fix only; rebuild, instrumentation, and device re-test are still required before marking the built-in probe PASS.
 3. Run repeated lifecycle, cancellation-during-connect, and network handover tests as a separate controlled test session.
 4. Implement and test TUN-06: deterministic short-write/EAGAIN behavior at the Android TUN packet boundary. Existing host packet-pump tests are not a substitute.
 5. Continue reviewing FD close semantics and worker teardown; the current log's `ownershipReleased` field is coordinator ownership state, not kernel-close proof.
