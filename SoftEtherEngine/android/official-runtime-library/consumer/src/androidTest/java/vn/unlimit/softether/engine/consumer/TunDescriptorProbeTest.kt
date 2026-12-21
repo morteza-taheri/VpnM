@@ -13,6 +13,7 @@ import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
+import java.io.FileDescriptor
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
 
@@ -20,7 +21,7 @@ import java.util.concurrent.TimeUnit
  * First real-descriptor gate: establishes an actual Android VpnService TUN,
  * verifies its FD is open, and confirms the Service remains its sole owner.
  *
- * VPN consent must already have been granted to this consumer package.
+ * If consent is missing, the test opens Android's standard consent screen.
  */
 @RunWith(AndroidJUnit4::class)
 class TunDescriptorProbeTest {
@@ -59,12 +60,13 @@ class TunDescriptorProbeTest {
         )
 
         var owner: TunDescriptorProbeService? = null
+        var borrowedFd: FileDescriptor? = null
         try {
             assertTrue("TUN probe Service did not bind", connected.await(10, TimeUnit.SECONDS))
             val boundOwner = service ?: throw AssertionError("TUN probe Service binder returned no Service")
             owner = boundOwner
             boundOwner.establishProbeTun()
-            val borrowedFd = boundOwner.borrowedFileDescriptor()
+            borrowedFd = boundOwner.borrowedFileDescriptor()
             assertTrue("VpnService returned an invalid descriptor", borrowedFd.valid())
             assertTrue("Service lost ownership of its ParcelFileDescriptor", boundOwner.isProbeTunOpen())
 
@@ -78,5 +80,6 @@ class TunDescriptorProbeTest {
             context.unbindService(connection)
         }
         assertTrue("Service owner did not close the TUN descriptor", owner?.isProbeTunOpen() == false)
+        assertTrue("Borrowed FileDescriptor remained valid after owner close", borrowedFd?.valid() == false)
     }
 }
