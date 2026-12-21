@@ -270,10 +270,10 @@ class AutoModeController(
     /**
      * FIX-3: the per-server wedge ledger Auto Mode consults before dialling.
      *
-     * Defaults to the process-wide instance ([WedgeTracker.process]) because
-     * "excluded for this session" must survive across runs — a per-run ledger would
-     * forget exactly the fact it exists to remember. Injected so a JVM test can supply
-     * its own instance and stay isolated from every other test in the suite.
+     * Defaults to the shared production instance ([WedgeTracker.process]) because
+     * exclusions must survive internal recovery runs. A fresh explicit user start
+     * clears this ledger through [resetReconnectBudget]; injected so JVM tests can
+     * supply an isolated instance.
      */
     private val wedgeTracker: WedgeTracker = WedgeTracker.process,
     /**
@@ -820,7 +820,7 @@ enum class AttemptOutcome {
          *
          * Before v1.0.42 an offline run dialled the whole list, marked every
          * server `TIMED_OUT`, and gave each one a [WedgeTracker] strike — two
-         * such runs excluded every healthy server for the rest of the process.
+         * such runs excluded every healthy server for the active Auto Mode session.
          */
         const val ERROR_NO_NETWORK = "no_network"
 
