@@ -338,7 +338,6 @@ class TunUdpReceiverPressureProbeTest {
         const val REQUESTED_RECEIVE_BUFFER_BYTES = 4096
         const val SOURCE_PORT = 42004
         const val IPV4_ID_BASE = 0x4400
-        const val RECEIVE_TIMEOUT_MS = 3_000
         const val IDLE_WINDOW_MS = 250
         const val MAX_DRAIN_MS = 5_000
         val BATCH_SIZES = intArrayOf(16, 64, 256)
