@@ -248,3 +248,7 @@ Validation boundary:
 - Latest branch compare before this report: 738 commits ahead of main, 0 behind. main and OpenVPN audit branch remain untouched.
 - Android CI run 50801949330 (run 3750) was pending when last checked; no PASS/FAIL result is available. Auto Mode instrumentation run 50801393399 was cancelled during SDK/emulator provisioning after successive branch pushes; it did not execute the instrumentation test step.
 - No physical-device verification is claimed. The remaining device check is the real negative control: TCP/443 filtered while UDP-based VPN traffic and UDP/53 DNS response remain usable; confirm the UDP tunnel stays connected and Auto Mode does not consume its retry allowance.
+### Validation correction (2026-12-21)
+
+- Android CI run 50801949330 (run 3750), previously observed as pending, was subsequently cancelled before any job data was produced. The following documentation commit did not return a new workflow run in the latest query. Therefore the current code and tests remain unverified by CI; do not treat the pending/cancelled runs as a pass.
+- The latest branch head after this correction is 739 commits ahead of main and 0 behind.
