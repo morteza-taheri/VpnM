@@ -159,6 +159,7 @@ def prepare(source: pathlib.Path, output: pathlib.Path, vpnm_root: pathlib.Path,
     manifest = {
         "upstream_commit": expected,
         "source_submodule": "SoftEtherEngine/upstream",
+        "source_clean": True,
         "patch_sha256": {
             name: sha256(vpnm_root / "SoftEtherEngine" / "patches" / name)
             for name, _ in PATCH_STEPS
@@ -194,7 +195,7 @@ def main() -> int:
         raise RuntimeError(f"upstream pin mismatch: expected {expected}, found {actual}")
     dirty = source_status(args.source.resolve())
     if dirty:
-        raise RuntimeError("tracked upstream submodule is not clean:\\n" + dirty)
+        raise RuntimeError("tracked upstream submodule is not clean:\n" + dirty)
     if args.dry_run:
         for name, _ in PATCH_STEPS:
             if not (args.vpnm_root / "SoftEtherEngine" / "patches" / name).is_file():
