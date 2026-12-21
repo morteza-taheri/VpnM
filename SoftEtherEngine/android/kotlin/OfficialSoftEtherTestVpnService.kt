@@ -123,12 +123,10 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         val useIpv6 = intent.getBooleanExtra(EXTRA_USE_IPV6, false)
         val mtu = intent.getIntExtra(EXTRA_MTU, DEFAULT_MTU)
         val tlsMode = intent.getStringExtra(EXTRA_TLS_MODE) ?: TLS_MODE_STANDARD
-        val insecureConfirmed = intent.getBooleanExtra(EXTRA_INSECURE_CONFIRMED, false)
         val directDestination = destinationIpv4.isNotEmpty()
         val passwordAuth = authMethod == AUTH_PASSWORD
         if (authMethod !in setOf(AUTH_ANONYMOUS, AUTH_PASSWORD) ||
-            tlsMode !in setOf(TLS_MODE_STANDARD, TLS_MODE_CUSTOM_CA, TLS_MODE_INSECURE) ||
-            (tlsMode == TLS_MODE_INSECURE && !insecureConfirmed) ||
+            tlsMode !in setOf(TLS_MODE_STANDARD, TLS_MODE_CUSTOM_CA) ||
             (tlsMode == TLS_MODE_CUSTOM_CA && !File(filesDir, CUSTOM_CA_FILE).isFile) ||
             host.isBlank() || tlsHostname.isBlank() || hub.isBlank() ||
             (passwordAuth && username.isBlank()) || (passwordAuth && password.isEmpty()) ||
@@ -180,7 +178,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
                             hubName = hub,
                             username = username,
                             password = password,
-                            checkServerCert = tlsMode != TLS_MODE_INSECURE,
+                            checkServerCert = true,
                             useIpv4 = useIpv4,
                             useIpv6 = useIpv6
                         )
@@ -191,7 +189,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
                             port = port,
                             hubName = hub,
                             username = username,
-                            checkServerCert = tlsMode != TLS_MODE_INSECURE,
+                            checkServerCert = true,
                             useIpv4 = useIpv4,
                             useIpv6 = useIpv6
                         )
@@ -217,7 +215,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
                 },
                 useIpv4 = useIpv4,
                 useIpv6 = useIpv6,
-                seedPlatformTrustAnchors = tlsMode != TLS_MODE_INSECURE
+                seedPlatformTrustAnchors = true
             )
             val sessionOwner = OfficialSoftEtherAndroidSessionOwner(
                 service = this,
@@ -299,11 +297,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
             if (!sessionOwner.attachOwnedTunFd()) {
                 throw IllegalStateException("Native VLanAndroid rejected the service-owned TUN fd")
             }
-            serviceStatus = if (tlsMode == TLS_MODE_INSECURE) {
-                "RUNNING_TLS_VALIDATION_DISABLED_UNSAFE"
-            } else {
-                "RUNNING_TLS_VALIDATION_ENABLED"
-            }
+            serviceStatus = "RUNNING_TLS_VALIDATION_ENABLED"
             startForegroundCompat(tlsMode)
             Log.i(TAG, "Official SoftEther test VPN is running; session=$sessionId fd=${descriptor.fd} tlsMode=$tlsMode")
         } catch (failure: Throwable) {
@@ -488,10 +482,10 @@ class OfficialSoftEtherTestVpnService : VpnService() {
             @Suppress("DEPRECATION")
             Notification.Builder(this)
         }
-        val tlsLabel = when (tlsMode) {
-            TLS_MODE_INSECURE -> "WARNING: TLS certificate validation DISABLED"
-            TLS_MODE_CUSTOM_CA -> "TLS validation enabled (additional trusted CA)"
-            else -> "TLS certificate validation enabled"
+        val tlsLabel = if (tlsMode == TLS_MODE_CUSTOM_CA) {
+            "TLS validation enabled (additional trusted CA)"
+        } else {
+            "TLS certificate validation enabled"
         }
         val notification = builder.setSmallIcon(android.R.drawable.stat_sys_warning)
             .setContentTitle("SoftEther native test VPN")
@@ -590,10 +584,8 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         const val EXTRA_USE_IPV6 = "use_ipv6"
         const val EXTRA_MTU = "mtu"
         const val EXTRA_TLS_MODE = "tls_mode"
-        const val EXTRA_INSECURE_CONFIRMED = "tls_insecure_confirmed"
         const val TLS_MODE_STANDARD = "STANDARD"
         const val TLS_MODE_CUSTOM_CA = "CUSTOM_CA"
-        const val TLS_MODE_INSECURE = "INSECURE"
         const val CUSTOM_CA_FILE = "softether-custom-ca.der"
         private const val MAX_CA_CERT_BYTES = 65_536
         private const val DEFAULT_PORT = 443
