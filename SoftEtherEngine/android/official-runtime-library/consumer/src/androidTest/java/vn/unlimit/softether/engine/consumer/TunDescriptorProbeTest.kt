@@ -10,7 +10,6 @@ import android.system.Os
 import android.system.OsConstants
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -30,11 +29,12 @@ class TunDescriptorProbeTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val consentIntent = VpnService.prepare(context)
-        assertEquals(
-            "Grant VPN consent to this SoftEther consumer package, then rerun this test",
-            null,
-            consentIntent
-        )
+        if (consentIntent != null) {
+            // Open the platform consent screen once. The user approves it and
+            // reruns instrumentation; this test never silently grants consent.
+            context.startActivity(consentIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            throw AssertionError("VPN consent prompt opened. Approve it on the device, then rerun this test.")
+        }
 
         val connected = CountDownLatch(1)
         var service: TunDescriptorProbeService? = null
