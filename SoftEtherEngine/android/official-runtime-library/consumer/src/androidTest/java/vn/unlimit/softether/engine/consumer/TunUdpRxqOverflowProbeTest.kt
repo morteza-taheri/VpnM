@@ -12,8 +12,9 @@ import org.junit.runner.RunWith
  * API 31+ diagnostic. The API-specific implementation is loaded reflectively
  * so API 24/29 test discovery does not resolve StructMsghdr/StructCmsghdr.
  *
- * Delivery loss is a measurement, not a JUnit failure. This test only fails
- * for invalid setup, malformed/duplicate packets, or incomplete TUN writes.
+ * Delivery loss and malformed datagrams are measurements, not immediate
+ * abort conditions: all three receiver modes must run so the comparison is
+ * complete. Invalid setup, worker failure, or incomplete TUN writes still fail.
  */
 @RunWith(AndroidJUnit4::class)
 class TunUdpRxqOverflowProbeTest {
