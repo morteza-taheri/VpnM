@@ -137,7 +137,7 @@ No password value is included in this report. The password was entered on-device
 ## 9. Engineering follow-ups
 
 1. Keep the physical status explicitly limited to one successful end-to-end cycle; do not label the runtime fully accepted.
-2. The consumer manifest now declares an HTTPS VIEW intent query so Android package visibility can expose installed browsers to the existing `resolveActivity()` check (commit `50c012757a6374ee8726ea069d5ff7541411e6a4`). This is a source-level fix only; rebuild, instrumentation, and device re-test are still required before marking the built-in probe PASS.
+2. The HTTPS VIEW intent query is now build- and package-verified for the isolated consumer APK (details in §10). Device-level execution of the built-in probe is still required before marking it PASS.
 3. Run repeated lifecycle, cancellation-during-connect, and network handover tests as a separate controlled test session.
 4. Implement and test TUN-06: deterministic short-write/EAGAIN behavior at the Android TUN packet boundary. Existing host packet-pump tests are not a substitute.
 5. Continue reviewing FD close semantics and worker teardown; the current log's `ownershipReleased` field is coordinator ownership state, not kernel-close proof.
@@ -146,3 +146,51 @@ No password value is included in this report. The password was entered on-device
 ## Scope statement
 
 This report records user-supplied physical test evidence for the artifact built from runtime commit `03e644bf5752f581d239c6c4675b6c782de4b35c`. No VpnM runtime code was changed as part of the physical test. This documentation update does not claim that the current branch head was rebuilt or physically tested.
+
+
+## 10. CI and package-visibility follow-up (2026-12-21)
+
+### Main Android CI
+
+The current feature-branch head at the time of this report was built by Android CI run **3551**:
+
+- Commit: `819ad64e46bc6bf1bf8b5a3cbe8896f86c2e97a4`
+- Result: **SUCCESS**
+- Workflow run: https://github.com/morteza-taheri/VpnM/actions/runs/50733972798
+- Job: `build-pro`, completed successfully; 38 steps, no failed steps.
+- Unit-test report artifact: `unit-test-reports`, 140 XML suites, **1,645 tests, 0 failures, 0 errors, 1 skipped**.
+- ARM64 Android 8+ Debug APK artifact: `vpnm-pro-arm64-android8-debug-apk`, artifact SHA-256 digest `2d2ebae3e4a271137fdbadf0e98e95e4aa9c37d2e701303c890b8baf2930b724`.
+- ARM64 Android 8+ Release APK artifact: `vpnm-pro-arm64-android8-release-apk`, artifact SHA-256 digest `868689e902bad5a78985701605c82447e4f17a3cc98c36ecf77d03c3fb5f3526`.
+
+Scope limitation: the root Android CI workflow compiles the separate `:SoftEtherClient:assembleDebugAndroidTest` module. It does not include the standalone Gradle project under `SoftEtherEngine/android/official-runtime-library` in root `settings.gradle`. Therefore run 3551 is evidence for the main app build and unit tests, not by itself evidence that the standalone consumer Manifest was rebuilt.
+
+### Standalone official-runtime consumer build
+
+The separate official JNI workflow does build the standalone consumer project using:
+
+`./vpnm/gradlew -p SoftEtherEngine/android/official-runtime-library ... :official-runtime:assembleRelease :consumer:assembleDebug :consumer:assembleDebugAndroidTest`
+
+After the HTTPS VIEW query was added in commit `50c012757a6374ee8726ea069d5ff7541411e6a4`, all three matrix jobs completed successfully:
+
+- API 24 arm64: workflow run 510, https://github.com/morteza-taheri/VpnM/actions/runs/50733156354 — SUCCESS.
+- API 29 arm64: workflow run 478, https://github.com/morteza-taheri/VpnM/actions/runs/50733156312 — SUCCESS.
+- API 29 diagnostics: part of workflow run 460, https://github.com/morteza-taheri/VpnM/actions/runs/50733156302 — SUCCESS.
+
+All three jobs passed the native host tests, official Cedar/Mayaqua/JNI build, standalone AAR and consumer APK packaging, and the workflow's VpnService manifest/composition checks. The workflow also uploaded API 24 and API 29 consumer APKs and instrumentation APKs.
+
+The API 29 artifact from run 460 was downloaded and inspected:
+
+- Artifact: `softether-official-runtime-api29-arm64`
+- Artifact digest: `sha256:53f3d092bfbeb7dd3662a9a61b336b42906707801c65c70b5fd0548f20075765`
+- Consumer APK SHA-256: `44208009a319c96cfd452b2dbfd4b30623e0072557ada047dae3e596c87c621c`
+- The compiled binary `AndroidManifest.xml` was decoded and confirmed to contain `<queries>`, an `ACTION_VIEW` intent, and `https` scheme. This confirms the package-visibility declaration survived manifest merging and was packaged into the API 29 consumer APK.
+
+Important boundary: these standalone workflow runs were built from commit `50c012757a6374ee8726ea069d5ff7541411e6a4`, which contains the Manifest fix. They are valid build/package evidence for that source change. They do **not** establish that the button succeeds on the Redmi Note 10; the physical built-in probe must still be tested with the newly built consumer APK. The API 29 artifact is available from the run 460 page above.
+
+### Acceptance update
+
+- HTTPS package-visibility Manifest fix: **BUILD + MERGED-MANIFEST PACKAGE VERIFICATION PASS**.
+- Standalone official-runtime consumer build: **API 24 and API 29 CI PASS**.
+- Main VpnM Android CI at commit `819ad64e`: **PASS**.
+- Built-in HTTPS probe on physical device after the fix: **NOT YET RUN**.
+- Overall physical acceptance remains limited to the one previously documented real-server connect/TUN/HTTPS/disconnect cycle.
