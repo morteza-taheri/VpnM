@@ -23,7 +23,7 @@ class TunDescriptorProbeService : VpnService() {
     private var tunInterface: ParcelFileDescriptor? = null
 
     @Synchronized
-    fun establishProbeTun(): Int {
+    fun establishProbeTun() {
         check(tunInterface == null) { "Probe TUN is already established" }
         val descriptor = Builder()
             .setSession("VpnM TUN descriptor probe")
@@ -33,7 +33,6 @@ class TunDescriptorProbeService : VpnService() {
             .establish()
             ?: throw IllegalStateException("VpnService.Builder.establish() returned null")
         tunInterface = descriptor
-        return descriptor.fd
     }
 
     @Synchronized
