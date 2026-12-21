@@ -130,5 +130,12 @@ class PrepareOfficialRuntimeSourceTests(unittest.TestCase):
         self.assertIn("OfficialSoftEtherTestVpnService", consumer_manifest)
 
 
+    def test_android_jni_attach_uses_android_jni_env_pointer_type(self):
+        source = (ROOT / "SoftEtherEngine/android/vpnm_dns_resolver_jni.c").read_text(encoding="utf-8")
+        self.assertIn("GetEnv(resolver->vm, (void **)&env", source)
+        self.assertIn("resolver->vm, (JNIEnv **)&env, NULL", source)
+        self.assertNotIn("resolver->vm, (void **)&env, NULL", source)
+
+
 if __name__ == "__main__":
     unittest.main()
