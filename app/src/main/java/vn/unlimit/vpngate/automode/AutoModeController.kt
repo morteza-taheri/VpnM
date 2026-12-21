@@ -1755,14 +1755,26 @@ enum class AttemptOutcome {
             while (currentCoroutineContext().isActive) {
                 kotlinx.coroutines.delay(1000)
                 if (_state.value !is AutoModeState.Connected) break
-                if (!isGlobalVpnConnected()) {
-                    // A-4 (path B): passive 1 s poll. Deliberately still a poll
-                    // — it is the only detector that works when nothing else
-                    // volunteers a loss.
+                val trackerConnected = isGlobalVpnConnected()
+                val attemptOwnerCurrent = adapter.isCurrentAutoModeTunnelOwner(protocol)
+                if (!trackerConnected || !attemptOwnerCurrent) {
+                    // A process-wide CONNECTED bit can describe a surviving VPN
+                    // stack after this Auto Mode tunnel has been replaced. Require
+                    // both the global signal and the exact admitted service owner.
+                    val lossReason = if (trackerConnected) {
+                        HistoryFailureReason.LOST_OWNER_REPLACED
+                    } else {
+                        HistoryFailureReason.LOST_PASSIVE
+                    }
+                    val lossMessage = if (trackerConnected) {
+                        "[AUTO] Active Auto Mode service owner no longer matches this tunnel"
+                    } else {
+                        "[AUTO] GlobalVpnTracker confirmed disconnected"
+                    }
                     reportArmedTunnelLoss(
-                        "[AUTO] GlobalVpnTracker confirmed disconnected",
+                        lossMessage,
                         watchedCandidate,
-                        HistoryFailureReason.LOST_PASSIVE,
+                        lossReason,
                         expectedEpoch = watcherEpoch,
                         expectedTunnelGeneration = tunnelGeneration,
                         expectedHandlerLease = lossHandlerLease,
