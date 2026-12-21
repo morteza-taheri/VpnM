@@ -692,7 +692,7 @@ class AutoModeReconnectTest {
     }
 
     @Test
-    fun defaultTwoReconnectsOnOneServerMoveToTheNextServer() = runBlocking {
+    fun defaultTwoReconnectsOnOneServerMoveToTheNextServer(): Unit = runBlocking {
         val servers = listOf(candidate("alpha"), candidate("beta"))
         val controller = controller(
             servers = servers,
