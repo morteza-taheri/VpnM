@@ -92,6 +92,7 @@ class AutoModeNextServerIdentityTest {
         serverProvider: suspend () -> List<AutoModeCandidate>,
     ) = AutoModeController(
         scope = scope,
+        maxAttemptsPerServer = { 2 },
         adapter = adapter,
         protocolPriorityProvider = { listOf(AutoModeProtocol.SOFTETHER_UDP) },
         serverProvider = serverProvider,
