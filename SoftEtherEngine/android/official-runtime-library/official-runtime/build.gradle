@@ -42,7 +42,11 @@ if (ndkHome == null || ndkHome.isBlank()) {
 def vcpkgRootNorm = vcpkgRoot.replace('\\', '/')
 def ndkHomeNorm = ndkHome.replace('\\', '/')
 def sourcePreparationScript = new File(vpnmRoot, 'SoftEtherEngine/patches/prepare_android_runtime_source.py')
+def hamcorePreparationScript = new File(vpnmRoot, 'SoftEtherEngine/patches/prepare_android_hamcore_asset.py')
 def pythonCommand = System.getProperty('os.name').toLowerCase().contains('windows') ? 'python' : 'python3'
+def generatedAssetDir = new File(buildDir, 'generated/softether-assets')
+def hamcoreAsset = new File(generatedAssetDir, 'hamcore.se2')
+def hamcoreManifest = new File(generatedAssetDir, 'hamcore.manifest.json')
 
 def prepareOfficialSource = tasks.register('prepareOfficialSoftEtherSource', Exec) {
     group = 'softether'
@@ -67,11 +71,30 @@ def prepareOfficialSource = tasks.register('prepareOfficialSoftEtherSource', Exe
     }
 }
 
-if (preparedSourceOverride == null) {
-    tasks.configureEach { task ->
-        if (task.name.startsWith('configureCMake')) {
-            task.dependsOn(prepareOfficialSource)
-        }
+def prepareOfficialHamcore = tasks.register('prepareOfficialHamcoreAsset', Exec) {
+    group = 'softether'
+    description = 'Builds the host hamcorebuilder from the prepared pinned source and generates the runtime AAR asset.'
+    inputs.file(new File(preparedUpstreamRoot, 'vpnm-softether-prepared.json'))
+    inputs.dir(new File(preparedUpstreamRoot, 'src/bin/hamcore'))
+    outputs.files(hamcoreAsset, hamcoreManifest)
+    if (preparedSourceOverride == null) {
+        dependsOn(prepareOfficialSource)
+    }
+    doFirst {
+        commandLine pythonCommand,
+            hamcorePreparationScript.absolutePath,
+            '--source', preparedUpstreamRoot.absolutePath,
+            '--build-dir', new File(buildDir, 'host-hamcore').absolutePath,
+            '--output', hamcoreAsset.absolutePath
+    }
+}
+
+tasks.configureEach { task ->
+    if (task.name.startsWith('configureCMake') && preparedSourceOverride == null) {
+        task.dependsOn(prepareOfficialSource)
+    }
+    if (task.name.startsWith('merge') && task.name.endsWith('Assets')) {
+        task.dependsOn(prepareOfficialHamcore)
     }
 }
 
@@ -138,7 +161,7 @@ android {
             // hamcore.se2 is generated from this exact upstream source by the
             // host hamcorebuilder in CI and staged directly into this library's assets.
             // The AAR therefore carries hamcore without depending on the consumer app.
-            assets.srcDirs = ['src/main/assets']
+            assets.srcDirs = ['src/main/assets', generatedAssetDir]
         }
     }
 
