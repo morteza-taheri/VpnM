@@ -34,15 +34,4 @@ internal object TunnelLossPolicy {
         lossReason == SERVER_CONFIRMED_FAILURE
 
     const val SERVER_CONFIRMED_FAILURE = "SERVER_CONFIRMED_FAILURE"
-
-    fun reconnectDialCountAfterLoss(
-        currentCount: Int,
-        origin: ConnectionOrigin,
-        lossReason: String,
-    ): Int {
-        if (origin != ConnectionOrigin.AUTO_RECONNECT || !isAmbiguous(lossReason)) {
-            return currentCount.coerceAtLeast(0)
-        }
-        return (currentCount - 1).coerceAtLeast(0)
-    }
 }
