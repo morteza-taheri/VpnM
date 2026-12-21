@@ -86,6 +86,7 @@ class VpnM24x10TaskTest {
                 protocolPriorityProvider = { profile },
                 serverProvider = { servers },
                 attemptTimeoutMsProvider = { 200 },
+                maxAttemptsPerServer = { 2 },
                 livenessProbeFactory = null,
                 // D-5: isolate the wedge ledger from the process-wide singleton.
                 wedgeTracker = WedgeTracker(),
@@ -126,6 +127,7 @@ class VpnM24x10TaskTest {
                 protocolPriorityProvider = { emptyList() },
                 serverProvider = { listOf(allProtocolsServer()) },
                 attemptTimeoutMsProvider = { 200 },
+                maxAttemptsPerServer = { 2 },
                 livenessProbeFactory = null,
             )
 
@@ -266,6 +268,7 @@ class VpnM24x10TaskTest {
                 protocolPriorityProvider = { profile },
                 serverProvider = { servers },
                 attemptTimeoutMsProvider = { 200 },
+                maxAttemptsPerServer = { 2 },
                 livenessProbeFactory = null,
                 // D-5: a fresh ledger per controller so WedgeTracker.process never leaks
                 // wedges across tests in the same JVM.
@@ -378,6 +381,7 @@ class VpnM24x10TaskTest {
                 serverProvider = { listOf(allProtocolsServer()) },
                 // The global tunnel state says a manual connect is mid-flight.
                 isTunnelBusy = { true },
+                maxAttemptsPerServer = { 2 },
                 // D-5: isolate the wedge ledger from the process-wide singleton.
                 wedgeTracker = WedgeTracker(),
             )
@@ -402,6 +406,7 @@ class VpnM24x10TaskTest {
                 protocolPriorityProvider = { listOf(AutoModeProtocol.SOFTETHER_TCP) },
                 serverProvider = { listOf(allProtocolsServer()) },
                 isTunnelBusy = { false },
+                maxAttemptsPerServer = { 2 },
                 // D-5: isolate the wedge ledger from the process-wide singleton.
                 wedgeTracker = WedgeTracker(),
             )
