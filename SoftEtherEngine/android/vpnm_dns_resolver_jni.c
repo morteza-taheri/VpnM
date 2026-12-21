@@ -70,7 +70,7 @@ static int vpnm_jni_dns_callback(void *opaque, const char *hostname,
     if (env_result == JNI_EDETACHED)
     {
         if ((*resolver->vm)->AttachCurrentThread(
-                resolver->vm, (void **)&env, NULL) != JNI_OK)
+                resolver->vm, (JNIEnv **)&env, NULL) != JNI_OK)
         {
             return -1;
         }
