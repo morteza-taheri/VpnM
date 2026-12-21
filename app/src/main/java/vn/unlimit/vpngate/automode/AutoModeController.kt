@@ -225,11 +225,12 @@ class AutoModeController(
      * Injected rather than read from [vn.unlimit.vpngate.utils.DataUtil]
      * directly for the same reason as [autoReconnectEnabled]: this class stays
      * free of Android/SharedPreferences types and remains JVM-unit-testable.
-     * Production supplies `{ du.getAutoMaxAttemptsPerServer() }`. The default
-     * `2` reproduces the pre-v1.0.88 behaviour (re-dial once, then rotate), so
-     * a caller that does not model the setting is unchanged.
+     * Production supplies `{ du.getAutoMaxAttemptsPerServer() }`. This provider
+     * is intentionally REQUIRED: the controller must never silently substitute
+     * the Settings default when a caller forgets to wire the persisted value.
+     * The value 2 belongs only to DataUtil's fresh-install preference default.
      */
-    private val maxAttemptsPerServer: () -> Int = { 2 },
+    private val maxAttemptsPerServer: () -> Int,
     /**
      * v1.0.42 (§1.6.35 / F2): whether ANY network is available at all.
      *
