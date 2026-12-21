@@ -61,9 +61,11 @@ jobs:
 
       - name: Verify upstream pin and run preparation contract tests
         run: |
-          expected="$(sed -n '/^\[upstream\]/,/^\[stable_comparison\]/p' SoftEtherEngine/UPSTREAM.lock | sed -n 's/^commit: "\{0,1\}\([0-9a-f]\{40\}\)"\{0,1\}$/\1/p')"
-          actual="$(git -C SoftEtherEngine/upstream rev-parse HEAD)"
-          test "$actual" = "$expected"
+          python3 SoftEtherEngine/patches/prepare_android_runtime_source.py \
+            --source SoftEtherEngine/upstream \
+            --output "$RUNNER_TEMP/softether-dry-run" \
+            --vpnm-root "$GITHUB_WORKSPACE" \
+            --dry-run
           python3 SoftEtherEngine/tests/test_prepare_android_runtime_source.py
 
       - name: Build host hamcorebuilder and generate AAR asset
