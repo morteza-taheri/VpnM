@@ -139,6 +139,6 @@ Reported SHA-256 values:
 | instrumentation-final.txt | `19886abbeeaaa41ecbcc46bee4f8590fe64c416a193172bfc47621743f2b2d40` |
 | tun-size-logcat.txt | `af2b530d055c73e6daf31ebf9e362f9b3a1db23dfb5a2c20f9049407873c6280` |
 | tun-size-wide-logcat.txt | `2508afe89e6193be80c18ea996a39d5b6f74668c6920f1cc842aed08a0f02c64` |
-| uninstall-authorized.txt | `40db05e6ad620e56fd613981af018edb5bfc14dab4220ae2251853311aa9fb` |
+| uninstall-authorized.txt (operator-supplied value is 62 hex characters; incomplete SHA-256) | `40db05e6ad620e56fd613981af018edb5bfc14dab4220ae2251853311aa9fb` |
 
-The raw evidence remains on the operator's workstation. This repository report records the supplied results and hashes; it does not claim that the raw files were uploaded to the repository.
+The raw evidence remains on the operator's workstation. This repository report records the supplied results and hash strings; it does not claim that the raw files were uploaded to the repository. **Hash integrity note:** the supplied `uninstall-authorized.txt` digest contains only 62 hexadecimal characters, so it is not a complete SHA-256 value and has not been represented as a verified 64-character digest. The operator can provide the corrected digest if exact hash verification is required.
