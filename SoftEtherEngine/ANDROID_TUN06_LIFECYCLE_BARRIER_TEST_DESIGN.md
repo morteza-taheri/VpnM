@@ -133,3 +133,23 @@ The lifecycle gate is independent of that pressure result. No production source 
 ## 10. Next implementation step
 
 Implement the guarded owner-close contract and the two-phase latch/barrier instrumentation test. Then run host/static checks and CI before producing a new API29 artifact. Do not request another physical test until the artifact is built, its DEX contents and hashes are verified, and the exact install/run commands are prepared.
+
+## 11. Implementation record — 2026-12-21
+
+**Status:** IMPLEMENTED / CI VERIFICATION IN PROGRESS / PHYSICAL RUN PENDING
+
+The first instrumentation implementation is now present:
+
+- `TunDescriptorProbeService.closeProbeTunAfterWorkerStopped(worker)` is a synchronized, fixture-only owner guard. It rejects a live worker before touching the owned `ParcelFileDescriptor`; the rejection path leaves the PFD reference unchanged.
+- `TunLifecycleBarrierProbeTest.workerMustStopAndJoinBeforeOwnerClosesTunDescriptor()` implements two bounded phases using `CountDownLatch`, `AtomicBoolean`, and timed `Thread.join`.
+- Phase A parks the worker before its next operation, sets stop before releasing the barrier, and asserts that no operation begins.
+- Phase B performs one full-length IPv4/UDP packet write on the borrowed real TUN FD, then holds the worker at a post-operation barrier. The test asserts that close is rejected while the worker remains alive and that the PFD/FD remain valid; after release and join, owner close must invalidate the borrowed FD.
+- The worker never closes the borrowed descriptor. Cleanup interrupts/releases workers and joins them before it closes or unbinds the owner. If a worker cannot be joined, the test deliberately preserves the owner and descriptor instead of racing a close.
+- The service's original no-worker close method remains for existing descriptor-only probes. The lifecycle test itself uses the guarded method for both successful closes.
+
+Commits:
+- `4c980c9c28585123e58018e281d3e11ed959a130` — guarded service close.
+- `6d278305d3a34f00f9861e3d391e508aa2279e70` — initial lifecycle instrumentation test.
+- `bb55f3a8bfc495c324138ede026bcdde51d86200` — remove unused local bookkeeping from the test.
+
+**Evidence boundary:** no production packet-pump, JNI, native SoftEther, TLS, or VPN-server code was modified. A passing instrumentation run will validate only this fixture's ownership/barrier contract, not the production worker. CI/API-matrix builds and DEX inspection must pass before issuing the physical test package. Physical acceptance remains pending until the operator supplies device output.
