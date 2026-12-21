@@ -275,6 +275,48 @@ class TunnelLivenessProbeTest {
     }
 
     @Test
+    fun staleProbeCompletionCannotPublishProofIntoReplacementGeneration() = runBlocking {
+        val firstEntered = CompletableDeferred<Unit>()
+        val releaseFirst = CompletableDeferred<Unit>()
+        val secondEntered = CompletableDeferred<Unit>()
+        val calls = java.util.concurrent.atomic.AtomicInteger()
+        val s = scope()
+        val p = TunnelLivenessProbe(
+            scope = s,
+            probeHost = "127.0.0.1",
+            probePort = 443,
+            connect = { _, _, _ ->
+                when (calls.incrementAndGet()) {
+                    1 -> {
+                        firstEntered.complete(Unit)
+                        withContext(NonCancellable) { releaseFirst.await() }
+                    }
+                    else -> {
+                        secondEntered.complete(Unit)
+                        awaitCancellation()
+                    }
+                }
+            },
+        )
+        p.start(AutoModeProtocol.OPENVPN_TCP)
+        try {
+            withTimeout(2_000L) { firstEntered.await() }
+            p.stop()
+            p.start(AutoModeProtocol.OPENVPN_TCP)
+            releaseFirst.complete(Unit)
+            withTimeout(2_000L) { secondEntered.await() }
+            assertFalse(
+                "a completion from the retired generation must not become proof for the replacement",
+                p.hasProof,
+            )
+        } finally {
+            releaseFirst.complete(Unit)
+            p.stop()
+            s.cancel()
+        }
+    }
+
+    @Test
     fun udpProtocolsUseDnsResponseProofAndNeverUseTcpConnect() = runBlocking {
         val udpCalls = java.util.Collections.synchronizedList(mutableListOf<Pair<String, Int>>())
         val tcpCalls = java.util.Collections.synchronizedList(mutableListOf<Pair<String, Int>>())
@@ -368,7 +410,8 @@ class TunnelLivenessProbeTest {
     }
 
     @Test
-    fun udpProbeFailureDoesNotFallBackToTcp() = runBlocking {
+    fun udpProbeFailureFallsBackToTcpForGeneralTunnelHealth() = runBlocking {
+        val udpCalls = java.util.Collections.synchronizedList(mutableListOf<String>())
         val tcpCalls = java.util.Collections.synchronizedList(mutableListOf<String>())
         val s = scope()
         val p = TunnelLivenessProbe(
@@ -377,13 +420,41 @@ class TunnelLivenessProbeTest {
             probePort = 53,
             intervalMs = 40L,
             connect = { host, _, _ -> tcpCalls += host },
+            connectUdp = { host, _, _ ->
+                udpCalls += host
+                throw java.io.IOException("UDP/53 filtered")
+            },
+        )
+        p.start(AutoModeProtocol.OPENVPN_UDP)
+        try {
+            assertTrue("TCP reachability through the UDP-based tunnel must prove general tunnel health", awaitProof(p))
+            assertEquals(listOf("127.0.0.1"), udpCalls.toList())
+            assertEquals(listOf("127.0.0.1"), tcpCalls.toList())
+        } finally {
+            p.stop()
+            s.cancel()
+        }
+    }
+
+    @Test
+    fun udpAndTcpProbeFailureDoesNotProduceProof() = runBlocking {
+        val tcpCalls = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val s = scope()
+        val p = TunnelLivenessProbe(
+            scope = s,
+            probeHost = "127.0.0.1",
+            probePort = 53,
+            connect = { host, _, _ ->
+                tcpCalls += host
+                throw java.io.IOException("TCP endpoint unavailable")
+            },
             connectUdp = { _, _, _ -> throw java.io.IOException("UDP endpoint blocked") },
         )
         p.start(AutoModeProtocol.OPENVPN_UDP)
         try {
             delay(200L)
-            assertFalse("a failed UDP response must not create proof", p.hasProof)
-            assertTrue("UDP failure must not be masked by a TCP success", tcpCalls.isEmpty())
+            assertFalse("failed UDP and TCP probes must not create proof", p.hasProof)
+            assertEquals(listOf("127.0.0.1"), tcpCalls.toList())
         } finally {
             p.stop()
             s.cancel()
