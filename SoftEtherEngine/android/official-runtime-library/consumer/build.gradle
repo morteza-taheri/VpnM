@@ -9,6 +9,33 @@ android {
     namespace 'vn.unlimit.softether.engine.consumer'
     compileSdk 36
 
+    sourceSets {
+        main {
+            java {
+                // Test-only orchestration, service and VpnM ownership fixtures
+                // belong to this isolated APK, never to the reusable runtime AAR.
+                srcDirs = ['src/main/java', '../../kotlin-core', '../../kotlin', '../../../../SoftEtherClient/src/main/java']
+                include '**/MainActivity.kt',
+                        '**/NativeSessionProbeService.kt',
+                        '**/TunDescriptorProbeService.kt',
+                        '**/OfficialSoftEtherNativeTunOperationsAdapter.kt',
+                        '**/OfficialSoftEtherTunCoordinator.kt',
+                        '**/OfficialSoftEtherLifecycleCoordinator.kt',
+                        '**/OfficialSoftEtherAndroidSessionOwner.kt',
+                        '**/OfficialSoftEtherNativeSessionLifecycleImpl.kt',
+                        '**/OfficialSoftEtherSocketProtector.kt',
+                        '**/OfficialSoftEtherDnsResolver.kt',
+                        '**/NetworkScopedDnsResolver.kt',
+                        '**/ScopedDnsNetworkState.kt',
+                        '**/ScopedDnsHostOverride.kt',
+                        '**/OfficialSoftEtherTestVpnService.kt',
+                        '**/NativeLifetimeRegistry.kt',
+                        '**/NativeLifetimeRegistryOfficialProcessLease.kt',
+                        '**/TunOwnershipCoordinator.kt'
+            }
+        }
+    }
+
     defaultConfig {
         applicationId 'vn.unlimit.softether.engine.consumer'
         // Android package segments cannot begin with a digit.
@@ -24,6 +51,8 @@ android {
 
 dependencies {
     implementation project(':official-runtime')
+    implementation project(':lease-contract')
+    implementation 'androidx.annotation:annotation:1.9.1'
     androidTestImplementation 'androidx.test:runner:1.6.2'
     androidTestImplementation 'androidx.test.ext:junit:1.2.1'
 }
