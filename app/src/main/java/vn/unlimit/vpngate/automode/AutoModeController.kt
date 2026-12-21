@@ -2091,17 +2091,25 @@ enum class AttemptOutcome {
             // neutral event; it does not erase the earlier CONNECTED record.
             val droppedProtocol = connectedProtocolForHistory
             val droppedNetworkSnapshot = connectedNetworkSnapshot
+            val droppedOrigin = (_state.value as? AutoModeState.Connected)?.origin ?: runOrigin
             connectedProtocolForHistory = null
             connectedNetworkSnapshot = null
             recordLoss(dropped, lossReason, droppedProtocol, droppedNetworkSnapshot)
 
-            // Must precede recovery admission: short-lived tunnels are quarantined
-            // before the next run filters its candidate/protocol list.
-            noteTunnelUptime(dropped, droppedProtocol)
+            // These armed loss sources prove that the local tunnel disappeared,
+            // not that the remote server caused it. Refund the reconnect dial that
+            // produced this now-lost session and rotate to another candidate; do
+            // not turn ambiguous network/OS evidence into a server penalty.
+            refundReconnectDialForAmbiguousLoss(dropped, droppedProtocol, droppedOrigin, lossReason)
+            if (TunnelLossPolicy.shouldQuarantine(lossReason)) {
+                noteTunnelUptime(dropped, droppedProtocol)
+            } else {
+                adapter.log("[AUTO] Loss cause is ambiguous ($lossReason); server/protocol quarantine not applied")
+            }
             // launchRecovery uses the same transitionLock. A concurrent Stop
             // after this point will see and cancel the owned recovery job; a Stop
             // before this point makes the epoch/state checks reject the callback.
-            launchRecovery(dropped, droppedProtocol, expectedEpoch)
+            launchRecovery(dropped, droppedProtocol, expectedEpoch, lossReason, droppedOrigin)
         }
     }
     /**
@@ -2115,6 +2123,24 @@ enum class AttemptOutcome {
      * is published, because [setState] clears [connectedAt] on leaving
      * Connected.
      */
+    private fun refundReconnectDialForAmbiguousLoss(
+        dropped: AutoModeCandidate?,
+        protocol: AutoModeProtocol?,
+        origin: ConnectionOrigin,
+        lossReason: String,
+    ) {
+        if (dropped == null || protocol == null) return
+        val key = "${serverKey(dropped)}|${protocol.id}"
+        synchronized(reconnectLock) {
+            val used = attemptsPerProtocol[key] ?: 0
+            val adjusted = TunnelLossPolicy.reconnectDialCountAfterLoss(used, origin, lossReason)
+            if (adjusted != used) {
+                if (adjusted == 0) attemptsPerProtocol.remove(key) else attemptsPerProtocol[key] = adjusted
+                adapter.log("[AUTO] Refunded reconnect dial for $key after ambiguous loss ($lossReason)")
+            }
+        }
+    }
+
     private fun noteTunnelUptime(
         dropped: AutoModeCandidate?,
         protocol: AutoModeProtocol?,
@@ -2146,10 +2172,18 @@ enum class AttemptOutcome {
     }
 
     /** Owned launch point for every Auto-Reconnect decision. */
-    private fun launchRecovery(dropped: AutoModeCandidate?, protocol: AutoModeProtocol?, epoch: Int) {
+    private fun launchRecovery(
+        dropped: AutoModeCandidate?,
+        protocol: AutoModeProtocol?,
+        epoch: Int,
+        lossReason: String,
+        droppedOrigin: ConnectionOrigin,
+    ) {
         synchronized(transitionLock) {
             recoveryJob?.cancel()
-            recoveryJob = scope.launch { onUnexpectedDisconnect(dropped, epoch, protocol) }
+            recoveryJob = scope.launch {
+                onUnexpectedDisconnect(dropped, epoch, protocol, lossReason, droppedOrigin)
+            }
         }
     }
 
@@ -2178,6 +2212,8 @@ enum class AttemptOutcome {
         droppedServer: AutoModeCandidate?,
         epoch: Int = sessionEpoch.get(),
         droppedProtocol: AutoModeProtocol? = null,
+        lossReason: String = HistoryFailureReason.UNKNOWN,
+        droppedOrigin: ConnectionOrigin = ConnectionOrigin.AUTO_CONNECT,
     ) {
         // The synchronous decision and its Disconnected publication must be
         // atomic with Stop/start. Otherwise an old recovery coroutine can pass
@@ -2290,7 +2326,7 @@ enum class AttemptOutcome {
         // Keep the dropped server first while its other enabled protocols
         // still have reconnect allowance. Exhausted protocols are filtered
         // individually in runAutoMode; skip the server only when none remain.
-        val rotateAway = false
+        val rotateAway = TunnelLossPolicy.shouldRotateAwayFromDroppedServer(lossReason)
         val tail = remaining.filterNot { serverKey(it) == droppedKey }
         // When the tail is empty, start a fresh candidate cycle.
         val exhausted = tail.isEmpty()
