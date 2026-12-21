@@ -35,6 +35,7 @@ object TunUdpRxqOverflowApi31 {
     private const val IPV4_ID_BASE = 0x5100
     private const val SMALL_RCVBUF = 4096
     private const val LARGE_RCVBUF = 262144
+    // Quiet-window duration after the concurrent producer has completed.
     private const val RECEIVE_TIMEOUT_MS = 150
     private const val CONCURRENT_TIMEOUT_MS = 12000
 
