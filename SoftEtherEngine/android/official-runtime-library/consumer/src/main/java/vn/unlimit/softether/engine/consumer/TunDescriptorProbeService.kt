@@ -45,6 +45,19 @@ class TunDescriptorProbeService : VpnService() {
         tunInterface = null
     }
 
+    /**
+     * Lifecycle-probe-only guard: the owner may close its PFD only after the
+     * borrowed-FD worker has terminated. A rejected close leaves ownership and
+     * descriptor state untouched.
+     */
+    @Synchronized
+    fun closeProbeTunAfterWorkerStopped(worker: Thread) {
+        check(!worker.isAlive) {
+            "Refusing to close probe TUN while borrowed-FD worker is alive"
+        }
+        closeProbeTun()
+    }
+
     @Synchronized
     fun isProbeTunOpen(): Boolean = tunInterface?.fileDescriptor?.valid() == true
 
