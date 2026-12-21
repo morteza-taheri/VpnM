@@ -681,6 +681,45 @@ class AutoModeReconnectTest {
     }
 
     @Test
+    fun defaultTwoReconnectsDoNotRestartAnExhaustedSingleServerCycle() = runBlocking {
+        // The production default is two reconnect dials per server/protocol.
+        // With one candidate and one enabled protocol, the initial dial plus
+        // two reconnects are allowed; the next loss must stop, not clear the
+        // allowance and dial the same endpoint for a fourth time.
+        val controller = controller(
+            servers = listOf(candidate("only-server")),
+            protocols = listOf(AutoModeProtocol.SOFTETHER_UDP),
+        )
+
+        controller.start()
+        controller.awaitConnected()
+        assertEquals(1, adapter.connects.count { it.first == "only-server" })
+
+        invokeArmedTunnelLost(controller)
+        awaitDialCount("only-server", AutoModeProtocol.SOFTETHER_UDP, 2)
+        controller.awaitConnected()
+
+        invokeArmedTunnelLost(controller)
+        awaitDialCount("only-server", AutoModeProtocol.SOFTETHER_UDP, 3)
+        controller.awaitConnected()
+
+        invokeArmedTunnelLost(controller)
+        val terminal = controller.awaitError()
+        assertEquals(AutoModeController.ERROR_RECONNECT_LIMIT, terminal.message)
+
+        // Allow any wrongly scheduled fresh-cycle job to become observable.
+        delay(300)
+        assertEquals(
+            "the default allowance is two reconnect dials; no fourth dial is permitted",
+            3,
+            adapter.connects.count { it.first == "only-server" && it.second == AutoModeProtocol.SOFTETHER_UDP },
+        )
+        assertTrue(
+            adapter.logs.any { it.contains("stopping instead of starting an unbounded fresh cycle") },
+        )
+    }
+
+    @Test
     fun successfulReconnectDoesNotResetThatProtocolRetryAllowance() = runBlocking {
         val servers = listOf(candidate("alpha"), candidate("beta"))
         val controller = controller(
