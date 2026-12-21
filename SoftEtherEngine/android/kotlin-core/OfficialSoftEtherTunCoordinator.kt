@@ -53,6 +53,7 @@ internal class OfficialSoftEtherTunCoordinator(
     private var tunReleasePending = false
 
     fun onSessionStarted(handle: Long): Boolean = synchronized(lock) {
+        // JNI exposes an opaque pointer bit pattern in jlong; only zero is the null-handle sentinel.
         if (handle == 0L || state != OfficialSoftEtherTunState.NO_SESSION) {
             return@synchronized false
         }
