@@ -88,3 +88,9 @@ internal object ProbeRouteEligibility {
         return runCatching { InetAddress.getByName(text.substringBefore('%')).address }.getOrNull()
     }
 }
+
+/** Route-filtered endpoints for one immutable VPN route snapshot. */
+internal data class ProbeTargets(
+    val tcp: List<Pair<String, Int>>,
+    val udp: List<Pair<String, Int>>,
+)
