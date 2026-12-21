@@ -171,6 +171,7 @@ class SoftEtherVpnService : VpnService() {
         // Extras
         const val EXTRA_CONFIG = "config"
         const val EXTRA_SESSION_OWNER_TOKEN = "vn.unlimit.softether.EXTRA_SESSION_OWNER_TOKEN"
+        const val EXTRA_AUTO_MODE_ATTEMPT_KEY = "vn.unlimit.vpngate.EXTRA_AUTO_MODE_ATTEMPT_KEY"
         const val EXTRA_EXPECTED_SESSION_OWNER_TOKEN = "vn.unlimit.softether.EXTRA_EXPECTED_SESSION_OWNER_TOKEN"
         private const val SESSION_OWNER_PREFS = "softether_session_owner"
         private const val SESSION_OWNER_KEY = "current_owner"
@@ -672,7 +673,7 @@ class SoftEtherVpnService : VpnService() {
                 val config = IntentCompat.getParcelableExtra(intent, EXTRA_CONFIG, ConnectionConfig::class.java)
 
                 if (config != null) {
-                    startVpn(config, requireNotNull(intent.getStringExtra(EXTRA_SESSION_OWNER_TOKEN)))
+                    startVpn(config, requireNotNull(intent.getStringExtra(EXTRA_SESSION_OWNER_TOKEN)), intent.getLongExtra(EXTRA_AUTO_MODE_ATTEMPT_KEY, 0L))
                 } else {
                     Log.e(TAG, "No configuration provided")
                     stopSelf()
@@ -744,7 +745,8 @@ class SoftEtherVpnService : VpnService() {
     @Volatile
     private var connectionJob: kotlinx.coroutines.Job? = null
 
-private fun startVpn(config: ConnectionConfig, ownerToken: String) {
+private fun startVpn(config: ConnectionConfig, ownerToken: String, autoModeAttemptKey: Long) {
+        // Zero denotes a manual/legacy launch without an Auto Mode correlation key.
         // 2026-11-28 (ported from upstream 9a7d17b): the default-network callback
         // is registered here, not in onCreate(). onCreate runs inside the
         // startForegroundService() deadline, and registering the callback is a

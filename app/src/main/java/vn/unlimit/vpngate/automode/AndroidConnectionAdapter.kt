@@ -412,7 +412,7 @@ class AndroidConnectionAdapter(
                 apps to SplitRoutingSettings.bypassCidrs(dataUtil, context)
             }
             withContext(Dispatchers.Default) {
-                prepareOpenVpnLaunch(conn, useUdp, excludedApps, bypassCidrs)
+                prepareOpenVpnLaunch(conn, useUdp, excludedApps, bypassCidrs, attemptKey)
             }
         } else {
             null
@@ -441,15 +441,15 @@ class AndroidConnectionAdapter(
                 currentProtocol = protocol
                 when (protocol) {
                     AutoModeProtocol.SOFTETHER_TCP -> connectSoftEther(
-                        conn, useTcp = true, preparedOptions = checkNotNull(preparedSoftEtherOptions),
+                        conn, useTcp = true, preparedOptions = checkNotNull(preparedSoftEtherOptions), attemptKey = attemptKey,
                     )
                     AutoModeProtocol.SOFTETHER_UDP -> connectSoftEther(
-                        conn, useTcp = false, preparedOptions = checkNotNull(preparedSoftEtherOptions),
+                        conn, useTcp = false, preparedOptions = checkNotNull(preparedSoftEtherOptions), attemptKey = attemptKey,
                     )
                     AutoModeProtocol.OPENVPN_TCP -> connectOpenVpn(conn, useUdp = false, preparedLaunch = preparedOpenVpnLaunch)
                     AutoModeProtocol.OPENVPN_UDP -> connectOpenVpn(conn, useUdp = true, preparedLaunch = preparedOpenVpnLaunch)
                     AutoModeProtocol.MS_SSTP -> connectSstp(
-                        conn, sstpAddress, bypassCidrs = checkNotNull(preparedSstpBypassCidrs),
+                        conn, sstpAddress, bypassCidrs = checkNotNull(preparedSstpBypassCidrs), attemptKey = attemptKey,
                     )
                     AutoModeProtocol.L2TP_IPSEC -> {
                         // L2TP/IPsec needs the OS Settings UI; not automatable in background.
@@ -1350,6 +1350,7 @@ class AndroidConnectionAdapter(
         conn: VPNGateConnection,
         useTcp: Boolean,
         preparedOptions: PreparedSoftEtherOptions,
+        attemptKey: Long?,
     ) {
         val vpnIntent = VpnService.prepare(context)
         if (vpnIntent != null) {
@@ -1445,6 +1446,7 @@ class AndroidConnectionAdapter(
             action = SoftEtherVpnService.ACTION_CONNECT
             putExtra(SoftEtherVpnService.EXTRA_CONFIG, config)
             putExtra(SoftEtherVpnService.EXTRA_SESSION_OWNER_TOKEN, ownerToken)
+            putExtra(SoftEtherVpnService.EXTRA_AUTO_MODE_ATTEMPT_KEY, attemptKey ?: 0L)
         }
         // The token is provisional until Android accepts the start dispatch. Never
         // leave a failed dispatch published as the adapter's current service owner.
@@ -1475,6 +1477,7 @@ class AndroidConnectionAdapter(
         useUdp: Boolean,
         excludedApps: List<ExcludedApp>?,
         bypassCidrs: List<String>,
+        attemptKey: Long?,
     ): (() -> Unit)? {
         // Auto Mode is cache-only for OpenVPN: profile acquisition belongs to
         // the explicit/manual connection flow. Never download a profile here.
@@ -1528,7 +1531,7 @@ class AndroidConnectionAdapter(
             try {
                 openVpnSessionOwnerToken = null
                 openVpnSessionOwnerToken =
-                    VPNLaunchHelper.startOpenVpnWithOwner(profile, context, null, true)
+                    VPNLaunchHelper.startOpenVpnWithOwner(profile, context, null, true, attemptKey ?: 0L)
                 if (openVpnSessionOwnerToken.isNullOrBlank()) {
                     throw IllegalStateException("OpenVPN launch did not return a session owner token")
                 }
@@ -1573,6 +1576,7 @@ class AndroidConnectionAdapter(
         conn: VPNGateConnection,
         resolvedAddress: String? = null,
         bypassCidrs: List<String>,
+        attemptKey: Long?,
     ) {
         if (VpnService.prepare(context) != null) {
             Log.w(TAG, "VPN permission not granted; cannot connect in background")
@@ -1597,6 +1601,7 @@ class AndroidConnectionAdapter(
         val ownerToken = java.util.UUID.randomUUID().toString()
         val intent = Intent(context, SstpVpnService::class.java).setAction(ACTION_VPN_CONNECT).apply {
             putExtra(SstpVpnService.EXTRA_SESSION_OWNER_TOKEN, ownerToken)
+            putExtra(SstpVpnService.EXTRA_AUTO_MODE_ATTEMPT_KEY, attemptKey ?: 0L)
         }
         // As with SoftEther, publish only after the start command has been
         // accepted by Android; a thrown dispatch must not leave a phantom owner.

@@ -107,12 +107,20 @@ public class VPNLaunchHelper {
      */
     public static String startOpenVpnWithOwner(VpnProfile startprofile, Context context,
                                                String startReason, boolean replace_running_vpn) {
+        return startOpenVpnWithOwner(startprofile, context, startReason, replace_running_vpn, 0L);
+    }
+
+    public static String startOpenVpnWithOwner(VpnProfile startprofile, Context context,
+                                               String startReason, boolean replace_running_vpn,
+                                               long autoModeAttemptKey) {
         String ownerToken = UUID.randomUUID().toString();
         Intent startVPN = startprofile.getStartServiceIntent(context, startReason, replace_running_vpn);
         if (startVPN == null)
             return null;
 
         startVPN.putExtra(OpenVPNService.EXTRA_SESSION_OWNER_TOKEN, ownerToken);
+        if (autoModeAttemptKey > 0L)
+            startVPN.putExtra(OpenVPNService.EXTRA_AUTO_MODE_ATTEMPT_KEY, autoModeAttemptKey);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O)
             context.startForegroundService(startVPN);
         else

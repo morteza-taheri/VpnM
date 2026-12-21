@@ -144,6 +144,7 @@ class SstpVpnService : VpnService() {
         private const val TRAFFIC_PREFS_SUFFIX = "_vpnm_non_openvpn_traffic"
         const val PREF_LAST_CONNECTION_ERROR = "vpnm.sstp.last_connection_error"
         const val EXTRA_SESSION_OWNER_TOKEN = "vpnm.sstp.EXTRA_SESSION_OWNER_TOKEN"
+        const val EXTRA_AUTO_MODE_ATTEMPT_KEY = "vn.unlimit.vpngate.EXTRA_AUTO_MODE_ATTEMPT_KEY"
         const val EXTRA_EXPECTED_SESSION_OWNER_TOKEN = "vpnm.sstp.EXTRA_EXPECTED_SESSION_OWNER_TOKEN"
         private const val SESSION_OWNER_KEY = "vpnm.sstp.current_session_owner"
 
@@ -388,11 +389,12 @@ class SstpVpnService : VpnService() {
         return when (action) {
             ACTION_VPN_CONNECT -> {
                 val requestedOwner = requireNotNull(intent?.getStringExtra(EXTRA_SESSION_OWNER_TOKEN))
+                val autoModeAttemptKey = intent?.getLongExtra(EXTRA_AUTO_MODE_ATTEMPT_KEY, 0L) ?: 0L
                 // onStartCommand runs on the main thread. Session replacement can
                 // legitimately wait for native/TUN teardown, so perform it on the
                 // service IO scope rather than blocking the main looper.
                 scope.launch {
-                    connectAfterPreviousTeardown(requestedOwner)
+                    connectAfterPreviousTeardown(requestedOwner, autoModeAttemptKey)
                 }
                 Service.START_STICKY
             }
@@ -514,7 +516,8 @@ class SstpVpnService : VpnService() {
         close()
     }
 
-    private suspend fun connectAfterPreviousTeardown(requestedOwner: String) {
+    private suspend fun connectAfterPreviousTeardown(requestedOwner: String, autoModeAttemptKey: Long) {
+        // Preserve attempt identity across the asynchronous replacement wait.
         connectCommandMutex.withLock {
         if (sessionTeardownFailed) {
             Log.e("SstpVpnService", "Rejecting SSTP connect: previous teardown failed and ownership is retained")

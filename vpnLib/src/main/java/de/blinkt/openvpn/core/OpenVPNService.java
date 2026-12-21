@@ -96,6 +96,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     public static final String ACTION_TEARDOWN_COMPLETE = "de.blinkt.openvpn.ACTION_TEARDOWN_COMPLETE";
     public static final String EXTRA_TEARDOWN_COMPLETED_OWNER_TOKEN = "de.blinkt.openvpn.EXTRA_TEARDOWN_COMPLETED_OWNER_TOKEN";
     public static final String EXTRA_SESSION_OWNER_TOKEN = "de.blinkt.openvpn.EXTRA_SESSION_OWNER_TOKEN";
+    public static final String EXTRA_AUTO_MODE_ATTEMPT_KEY = "vn.unlimit.vpngate.EXTRA_AUTO_MODE_ATTEMPT_KEY";
     public static final String EXTRA_EXPECTED_SESSION_OWNER_TOKEN = "de.blinkt.openvpn.EXTRA_EXPECTED_SESSION_OWNER_TOKEN";
     private static final String SESSION_OWNER_KEY = "vpnm.openvpn.current_session_owner";
     public static final String NOTIFICATION_CHANNEL_BG_ID = "openvpn_bg";
