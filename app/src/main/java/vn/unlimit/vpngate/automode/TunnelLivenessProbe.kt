@@ -153,9 +153,10 @@ private suspend fun connectProbeSocket(host: String, port: Int, timeoutMs: Int) 
  *
  * The probe is not a heartbeat the protocol already pays for, so it is kept
  * cheap and infrequent: [intervalMs] between probes and a short
- * [probeTimeoutMs] connect timeout. Nothing is sent over the established
- * connection beyond the handshake, and between probes this object performs no
- * I/O at all, so an idle user pays one small connect per interval.
+ * [probeTimeoutMs] timeout. TCP protocols perform a connect handshake; UDP
+ * protocols send one small DNS query and receive one bounded response. Between
+ * probes this object performs no I/O, so an idle user pays one small round trip
+ * per interval.
  *
  * ## Failure semantics
  *
@@ -361,7 +362,7 @@ class TunnelLivenessProbe(
          */
         const val DEFAULT_PROBE_HOST = "1.1.1.1"
 
-        /** TLS/HTTPS port, open on the probe host. */
+        /** TCP liveness port, open on the default anycast probe host. */
         const val DEFAULT_PROBE_PORT = 443
 
         /** Long enough to ride out a slow mobile link, short enough to retry. */
