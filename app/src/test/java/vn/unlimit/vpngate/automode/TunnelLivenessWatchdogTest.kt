@@ -128,6 +128,23 @@ class TunnelLivenessWatchdogTest {
     }
 
     @Test
+    fun repeatedNotApplicableRoundsNeverBecomeSilentLossAndWatchdogRemainsArmed() {
+        val wd = watchdog(timeoutMs = 1_000L, threshold = 1)
+        var now = 0L
+        wd.onProvenAlive(now)
+
+        repeat(20) {
+            now += 500L
+            wd.onNotApplicable(now)
+            assertEquals(0, wd.unhealthySamples)
+            assertFalse("NOT_APPLICABLE round $it must not report loss", wd.onSample(now + 500L))
+        }
+
+        now += 1_000L
+        assertTrue("watchdog remains armed after route eligibility returns", wd.onSample(now))
+    }
+
+    @Test
     fun resetForgetsEverything() {
         val wd = watchdog(timeoutMs = 1_000L, threshold = 1)
         wd.onProvenAlive(0L)

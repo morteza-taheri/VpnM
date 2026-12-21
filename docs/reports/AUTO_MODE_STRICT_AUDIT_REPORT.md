@@ -1355,3 +1355,18 @@ The audit branch remains separate from `main`; the most recent confirmed compari
 - Instrumentation run `50890946277` failed before tests could run: the hosted runner reported unavailable KVM/emulator support and unavailable Android SDK Platform 37, then encountered the same Kotlin compile error. It is not device/runtime test evidence.
 - The UDP no-eligible-TCP-fallback behavior and its regression test remain in the source; their execution is still blocked until the compile error is resolved.
 - No acceptance claim is made. Current head `6e497ed` has both Android CI and instrumentation workflow failures; a new run is required after this visibility correction.
+## 2026-12-22 — post-CI route-probe hardening
+
+### CI and instrumentation evidence on `d484194`
+
+- Android CI run `50892487208` (#3895) completed **success** on `d484194b2e15dda66363e21d4fe1a56558fb21fe`. Its job completed unit tests, routing/SoftEther/SSTP unit tests, app and SoftEther instrumentation compilation, Pro Debug APK assembly, ARM64 Android 8+ APK build, and Pro Release APK build.
+- Auto Mode instrumentation run `50892487238` (#156) completed **success** on the same commit. It ran exactly the two tests in `AutoModeMainLooperDispatchTest`: ordered main-looper teardown dispatch and rejected-post admission-gate release. It did not execute VPN connection, route inspector, or liveness-watchdog scenarios.
+- Therefore this CI milestone validates compilation and the existing JVM suites; the emulator instrumentation validates the MainLooper teardown dispatch only. Neither is physical-device tunnel validation.
+
+### Additional correctness gaps identified and addressed in source
+
+- `AndroidProbeRouteInspector` previously ignored Networks whose capabilities could not be read. If one owned VPN Network was readable while another Network was unclassifiable, selecting the readable one was not provably unique. New pure `OwnedVpnNetworkSelector` now rejects zero/multiple owned VPNs, unknown transport classification, and VPNs with unknown owner UID; tests cover each case and the exact-one-owned case.
+- The controller's `NOT_APPLICABLE` branch previously called `onProvenAlive`, which was semantically correct but obscured the distinction. The watchdog now exposes `onNotApplicable(now)` as an explicit neutral-evidence operation; controller uses it. A behavioral watchdog test feeds repeated route-ineligible rounds, proves no loss accumulates, then proves normal loss detection is still armed after eligibility returns.
+- The two-test emulator workflow is intentionally narrow and should not be described as broad Auto Mode integration coverage.
+
+**Validation pending:** the above source/test changes require a new Android CI and instrumentation run. No result from those runs is claimed here. The audit branch remains isolated from `main`; physical Redmi Note 10 validation is still required.

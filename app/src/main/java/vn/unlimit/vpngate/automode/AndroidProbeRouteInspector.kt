@@ -23,19 +23,22 @@ internal class AndroidProbeRouteInspector(context: Context) {
     fun eligibleTargets(): ProbeTargets? {
         if (Build.VERSION.SDK_INT < OwnedVpnDecision.MIN_SDK_FOR_OWNER_UID) return null
         val manager = connectivity ?: return null
-        val ownedNetworks = manager.allNetworks.filter { network ->
+        val networks = manager.allNetworks.toList()
+        val candidates = networks.map { network ->
             val capabilities = runCatching { manager.getNetworkCapabilities(network) }.getOrNull()
-                ?: return@filter false
-            if (!capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)) {
-                return@filter false
+            if (capabilities == null) {
+                OwnedVpnNetworkSelector.Candidate(hasVpnTransport = null, ownerUid = null)
+            } else {
+                val isVpn = capabilities.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN)
+                OwnedVpnNetworkSelector.Candidate(
+                    hasVpnTransport = isVpn,
+                    ownerUid = if (isVpn) VpnOwnerUidReader.read(capabilities, Build.VERSION.SDK_INT) else null,
+                )
             }
-            val ownerUid = VpnOwnerUidReader.read(capabilities, Build.VERSION.SDK_INT)
-                ?: return@filter false
-            ownerUid == Process.myUid()
         }
-        // Multiple matches are not a safe basis for choosing a route table.
-        if (ownedNetworks.size != 1) return null
-        val linkProperties = runCatching { manager.getLinkProperties(ownedNetworks.single()) }
+        // Unknown ownership, zero matches, or multiple owned VPNs all fail closed.
+        val ownedIndex = OwnedVpnNetworkSelector.selectIndex(candidates, Process.myUid()) ?: return null
+        val linkProperties = runCatching { manager.getLinkProperties(networks[ownedIndex]) }
             .getOrNull() ?: return null
         val routes = linkProperties.routes.mapNotNull { route ->
             val address = route.destination.address?.hostAddress ?: return@mapNotNull null

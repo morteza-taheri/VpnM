@@ -1818,7 +1818,7 @@ enum class AttemptOutcome {
                         // ownership/revocation checks active without spending the
                         // active silence budget. The probe re-reads routes on its
                         // next round, so a later handover can restore eligibility.
-                        wd.onProvenAlive(now)
+                        wd.onNotApplicable(now)
                     } else if (activeProbe.consumeProof()) {
                         wd.onProvenAlive(now)
                     } else if (now < graceUntil) {

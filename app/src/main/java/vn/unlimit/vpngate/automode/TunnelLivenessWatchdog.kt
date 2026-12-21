@@ -58,6 +58,15 @@ internal class TunnelLivenessWatchdog(
     }
 
     /**
+     * A probe round that cannot test any destination through this VPN is
+     * neutral evidence, not a failed sample. Refresh the silence baseline but
+     * leave the watchdog armed for later eligible rounds.
+     */
+    fun onNotApplicable(nowMs: Long) {
+        onProvenAlive(nowMs)
+    }
+
+    /**
      * Feed one sample taken at [nowMs].
      *
      * @return true exactly once when the tunnel should be considered lost.
