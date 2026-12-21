@@ -144,6 +144,15 @@ def prepare(source: pathlib.Path, output: pathlib.Path, vpnm_root: pathlib.Path,
     for filename, arguments in PATCH_STEPS:
         run_patch(python, vpnm_root, output, filename, arguments)
 
+    tls_verifier = vpnm_root / "SoftEtherEngine" / "tests" / "verify_android_tls_keylog_absent.py"
+    if not tls_verifier.is_file():
+        raise RuntimeError(f"required TLS key-log verifier is missing: {tls_verifier}")
+    subprocess.run(
+        [python, str(tls_verifier), "--upstream", "."],
+        cwd=output,
+        check=True,
+    )
+
     android_cpp = output / "SoftEtherVPN-Android" / "app" / "src" / "main" / "cpp"
     required_generated = (
         output / "src" / "Mayaqua" / "vpnm_socket_protector.c",
