@@ -79,6 +79,7 @@ class TunLifecycleBarrierProbeTest {
                 Log.i(TAG, "PHASE_A_EXIT ops=${operationsA.get()} stop=${stopA.get()} t=${SystemClock.elapsedRealtimeNanos()}")
             }, "tun-lifecycle-phase-a").apply { isDaemon = true }
             workers += workerA
+            boundOwner.registerProbeWorker(workerA)
             workerA.start()
             await(readyA, "phase A worker ready")
             Log.i(TAG, "PHASE_A_READY workerAlive=${workerA.isAlive} t=${SystemClock.elapsedRealtimeNanos()}")
@@ -118,6 +119,7 @@ class TunLifecycleBarrierProbeTest {
                 Log.i(TAG, "PHASE_B_EXIT stop=${stopB.get()} ops=${operationsB.get()} t=${SystemClock.elapsedRealtimeNanos()}")
             }, "tun-lifecycle-phase-b").apply { isDaemon = true }
             workers += workerB
+            boundOwner.registerProbeWorker(workerB)
             workerB.start()
             Log.i(TAG, "PHASE_B_WORKER_STARTED t=${SystemClock.elapsedRealtimeNanos()}")
             await(operationCompleted, "phase B operation completion")
