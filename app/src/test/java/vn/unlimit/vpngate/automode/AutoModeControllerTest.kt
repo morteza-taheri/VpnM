@@ -135,6 +135,13 @@ class AutoModeControllerTest {
 
         override suspend fun isOwnTunnelEstablished(): Boolean = ownTunnelEstablished
 
+        // In this fixture, true explicitly means the currently armed attempt owns
+        // the tunnel; production Android tests validate the real service token.
+        override suspend fun isOwnTunnelEstablishedForAttempt(
+            attemptKey: Long,
+            protocol: AutoModeProtocol,
+        ): Boolean = ownTunnelEstablished
+
         override suspend fun awaitNativeSlotRelease(timeoutMs: Long): Boolean {
             slotWaits++
             slotWaitTimeouts += timeoutMs
@@ -3838,7 +3845,7 @@ val sstp = AutoModeCandidate(
         assertEquals("own-tunnel", (s as AutoModeState.Connected).hostname)
         assertTrue(
             "Fix-1 must announce the recovery: ${adapter.logs}",
-            adapter.logs.any { it.contains("Tunnel came up despite NATIVE_BUSY") },
+            adapter.logs.any { it.contains("Exact attempt owner is established despite NATIVE_BUSY") },
         )
         assertFalse(
             "a live tunnel is not a wedge: ${adapter.logs}",
