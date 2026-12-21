@@ -390,3 +390,66 @@ Before installation, compare the downloaded APK hashes with the values above. If
 On execution, preserve the complete instrumentation output and Logcat covering TUN establishment, all five writes/receives, and interface teardown. A pass requires all five packet assertions and the duplicate quiet window to succeed. Any positive short write, missing/reordered/duplicated/truncated datagram, timeout, or owner-close failure is a failure to investigate—not a reason to retry packet suffixes or alter production code.
 
 No production packet-pump, SoftEther runtime, or TLS validation code was changed in this slice.
+
+
+## 14. Next implementation design — finite burst, receiver pressure, and lifecycle
+
+This section is a design checkpoint only. Do not add these tests to the APK currently being used for the physical size-sweep run. Keep the size-sweep result attributable to commit 2082a44989ea7c1387cfe252be48f3154b4ef208.
+
+### 14.1 Separate the three questions
+
+The next work must not conflate:
+1. **Finite burst ordering:** can a bounded set of packets be injected while the UDP receiver is not actively draining, then received in order after it resumes?
+2. **Receiver queue pressure:** at what point does the local UDP socket queue drop datagrams, and are those drops distinguishable from failed TUN writes?
+3. **Descriptor lifecycle:** can the test worker be stopped and joined before the Kotlin owner closes the TUN descriptor, without a stale-FD write?
+
+A UDP receive-queue overflow is not proof of TUN write backpressure. Record write return/exception and receiver delivery as separate observations.
+
+### 14.2 Conservative finite-burst prototype
+
+Start with a bounded, deliberately non-saturating batch:
+- 16 IPv4/UDP datagrams, each with a unique sequence and 128-byte payload.
+- Bind the receiver before TUN establishment; record the effective SO_RCVBUF returned by the platform.
+- Keep the receiver thread paused while the instrumentation thread performs one Os.write() per packet.
+- Record each write's sequence, requested IP length, returned byte count (or exception/errno), and monotonic timestamp.
+- Resume the receiver only after all write calls finish; drain with a bounded timeout and validate exact order, payload, source, and absence of extras.
+- Repeat a small number of times with fresh sequence ranges; never retry a packet or suffix after a write result.
+
+The first batch is a topology/ordering check, not a stress claim. If it loses a datagram, preserve the full write and receive trace and stop before increasing the batch.
+
+### 14.3 Explicit receiver-pressure characterization
+
+Only after the conservative batch is stable, run separate bounded tiers (for example 16, 64, then 256 datagrams) with payload size and effective receive-buffer size recorded. Do not make a universal no-loss assertion for a deliberately undersized socket queue. For each tier, report:
+- attempted packet count and unique sequence range;
+- each TUN write result/exception;
+- effective UDP receive-buffer size;
+- received sequence set and order;
+- missing and duplicate sequence IDs;
+- elapsed time and whether the receiver was paused or draining.
+
+Interpretation:
+- full-length TUN writes plus missing UDP datagrams indicate a downstream delivery/receiver-queue loss candidate, not a positive short write;
+- a TUN write exception or non-full return is a separate syscall result and must be preserved independently;
+- no loss at a tier only establishes that tier on this device/configuration, not a general queue-capacity guarantee.
+
+### 14.4 Lifecycle barrier test
+
+Use one dedicated writer thread and deterministic latches/barriers, not sleeps:
+1. Establish the test TUN and obtain the borrowed FD.
+2. Start a writer that signals beforeWrite, waits on a release latch, performs exactly one packet write, records its result, then signals afterWrite.
+3. Request stop while the writer is paused before the syscall.
+4. Release the writer and wait for its completion with a bounded timeout.
+5. Assert the worker has terminated before calling the Service owner's closeProbeTun().
+6. Verify the borrowed descriptor is invalid after owner close; unbind only after cleanup.
+
+Add a second barrier immediately after the syscall to verify that stop waits for result publication and worker exit, not merely syscall return. Repeat attach/write/stop/close with fresh service instances and unique packet IDs. A test must never close the PFD while a writer may still use the borrowed descriptor; intentionally racing close against a live syscall would violate the ownership contract rather than validate it.
+
+### 14.5 Evidence and stop conditions
+
+For all burst/lifecycle tests:
+- emit one structured log record per attempted packet and per received packet;
+- capture TUN establish/teardown and worker start/join/owner-close events;
+- stop on first missing, duplicate, reordered, truncated packet, non-full write, timeout, or failed join;
+- do not retry writes, suppress a failure, or modify the production packet pump to make the test pass.
+
+Only after the Kotlin-only burst and lifecycle evidence is stable should a test-only JNI single-write probe be considered. The JNI probe remains a separate gate and must never own or close the Java descriptor.
