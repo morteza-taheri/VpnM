@@ -261,7 +261,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
                 val prefix = negotiated.ipv4PrefixLength
                     ?: throw IllegalStateException("Negotiated IPv4 prefix is missing")
                 builder.addAddress(address, prefix)
-                    .addRoute("0.0.0.0", 0)
+                    .addRoute(InetAddress.getByName("0.0.0.0"), 0)
                 if (dns.isNotEmpty()) builder.addDnsServer(dns)
             }
             if (useIpv6) {
@@ -270,7 +270,7 @@ class OfficialSoftEtherTestVpnService : VpnService() {
                 val prefix = negotiated.ipv6PrefixLength
                     ?: throw IllegalStateException("Negotiated IPv6 prefix is missing")
                 builder.addAddress(address, prefix)
-                    .addRoute("::", 0)
+                    .addRoute(InetAddress.getByName("::"), 0)
                 if (dnsIpv6.isNotEmpty()) builder.addDnsServer(dnsIpv6)
             }
             // Serialize this initial metadata update with network callbacks.
