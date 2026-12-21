@@ -2936,7 +2936,7 @@ val sstp = AutoModeCandidate(
         )
 
         c.start()
-        c.awaitConnected()
+        c.awaitConnectedRun()
 
         val alphaBudgets = adapter.awaitedProtocolBudgets.take(2)
         assertEquals(
