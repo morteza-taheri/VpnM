@@ -163,3 +163,20 @@ Implemented on `feature/softether-native-engine` as a test-only Consumer fixture
 - Consumer manifest declares the fixture with `BIND_VPN_SERVICE` and the standard `android.net.VpnService` action.
 
 **Scope boundary:** this is only Gate B1 (real TUN establishment + descriptor validity + owner close). It does not yet write packets, prove packet delivery, test short writes, add JNI, or alter the production packet pump. The instrumentation test has been added but has **not** been built or run in this environment. The test opens the standard Android VPN consent screen if consent is missing; approve the prompt on-device and rerun instrumentation. It never attempts to bypass or auto-grant VPN consent.
+
+
+### 11.1 Follow-up hardening and verification boundary — 2026-12-21
+
+The initial fixture was tightened before handing it to device testing:
+
+- `establishProbeTun()` no longer returns the raw integer FD. Instrumentation receives a borrowed `java.io.FileDescriptor` handle only; the service retains the owning `ParcelFileDescriptor`.
+- The test now checks the live descriptor with `Os.fstat()` and `Os.fcntlInt(F_GETFD)`, then closes through the service owner and verifies the borrowed handle becomes invalid.
+- If VPN consent is missing, the test launches Android's standard VPN consent UI and stops with an explicit instruction to approve it and rerun. No consent bypass is attempted.
+- Manifest service declaration is isolated under `BIND_VPN_SERVICE`; no production SoftEther service or packet pump code was changed.
+
+Relevant latest commits on `feature/softether-native-engine`:
+- Service fixture: `6125ab46c9b94ea50b7c6197aa9c915cee3c84cc`.
+- Instrumentation probe: `07767e5af5eda54d3a21d54aa236545a1d3d2fcd`.
+- Manifest declaration: `98c0802946a740469e6a4b8c73dbe74a757bcb51`.
+
+**Verification status:** source files were re-fetched from GitHub after the edits, but no Gradle build or instrumentation execution has been performed here. A push-event workflow lookup for the latest documentation commit returned no runs; therefore there is no CI pass claim. Gate B1 remains **IMPLEMENTED / NOT BUILT / NOT RUN** until a successful Consumer build and on-device instrumentation result are recorded.
