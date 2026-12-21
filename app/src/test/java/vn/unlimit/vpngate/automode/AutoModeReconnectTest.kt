@@ -754,4 +754,46 @@ class AutoModeReconnectTest {
         assertEquals(2, adapter.connects.count { it.first == "alpha" })
     }
 
+
+    @Test
+    fun reconnectAllowanceIsReadLiveAndHonorsUpdatedThree() = runBlocking {
+        // Model the persisted Settings value changing while the singleton
+        // controller is already alive: the provider must be consulted again
+        // for each reconnect decision, not frozen at construction.
+        var configuredLimit = 1
+        val controller = controller(
+            servers = listOf(candidate("dynamic-limit")),
+            maxAttemptsPerServer = { configuredLimit },
+            protocols = listOf(AutoModeProtocol.SOFTETHER_UDP),
+        )
+
+        controller.start()
+        controller.awaitConnected()
+
+        // The stored value is 1: exactly one reconnect is permitted.
+        invokeArmedTunnelLost(controller)
+        awaitDialCount("dynamic-limit", AutoModeProtocol.SOFTETHER_UDP, 2)
+        controller.awaitConnected()
+
+        // Change the setting to 3 without rebuilding/restarting the controller.
+        configuredLimit = 3
+
+        // The two additional reconnects must now be admitted by the new value.
+        repeat(2) { index ->
+            invokeArmedTunnelLost(controller)
+            awaitDialCount("dynamic-limit", AutoModeProtocol.SOFTETHER_UDP, 3 + index)
+            controller.awaitConnected()
+        }
+
+        // Three reconnects have now been consumed under the updated setting.
+        invokeArmedTunnelLost(controller)
+        val terminal = controller.awaitError()
+        assertEquals(AutoModeController.ERROR_RECONNECT_LIMIT, terminal.message)
+        assertEquals(
+            "the live setting of 3 must allow three reconnect dials after the initial dial",
+            4,
+            adapter.connects.count { it.first == "dynamic-limit" && it.second == AutoModeProtocol.SOFTETHER_UDP },
+        )
+    }
+
 }
