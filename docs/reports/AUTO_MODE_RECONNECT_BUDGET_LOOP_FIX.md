@@ -135,3 +135,13 @@ The source changes and regression tests are committed to audit/auto-mode-strict-
 - Corrected the test to await the existing `controller.awaitConnected()` helper after observing beta's dial. This waits for the controller to settle and also verifies that the beta attempt actually completes successfully; no production retry logic was changed.
 - Test-only commit: `269a7e80ec396fd5899c8235590b7be71ba8744c`.
 - Required follow-up: rerun Android CI against this test synchronization fix. The #3653 run did not reach instrumentation compilation or APK assembly, so no installable artifact is available from that run. `main` remains untouched.
+
+
+## CI follow-up — JUnit test method return type (2026-12-21)
+
+- Android CI run #3665 (run ID `50777647492`) compiled production and test Kotlin sources and executed 1,797 tests, but the suite failed during JUnit class initialization.
+- The uploaded XML report (artifact ID `17427793353`) gives the exact validation error: `Method defaultTwoReconnectsOnOneServerMoveToTheNextServer() should be void`.
+- Root cause: after the prior synchronization change, the expression-bodied Kotlin test inferred the return type of `runBlocking` from its final expression. That inferred a non-`Unit` JVM return type, which JUnit 4 rejects for `@Test` methods.
+- Corrected the test signature to explicitly declare `: Unit`, preserving the wait-for-connected synchronization while ensuring the JVM method returns void.
+- Test-only commit: `ed579f67566d45cbce0bcc14702dd4d9a6cb9a63`.
+- Required follow-up: rerun Android CI. No production behavior changed; run #3665 did not reach downstream routing/SoftEther/SSTP tests, instrumentation compilation, or APK assembly. `main` remains untouched.
