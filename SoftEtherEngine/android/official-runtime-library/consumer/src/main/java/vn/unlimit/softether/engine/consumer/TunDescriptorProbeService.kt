@@ -5,6 +5,7 @@ import android.net.VpnService
 import android.os.Binder
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
+import android.util.Log
 import java.io.FileDescriptor
 
 /**
@@ -82,11 +83,18 @@ class TunDescriptorProbeService : VpnService() {
     }
 
     override fun onDestroy() {
-        closeProbeTun()
+        try {
+            closeProbeTun()
+        } catch (failure: IllegalStateException) {
+            // Fail safe: never close a descriptor that a borrowed worker may
+            // still access. The lifecycle probe logs this exceptional cleanup.
+            Log.e(TAG, "Preserving probe TUN because borrowed worker is still alive", failure)
+        }
         super.onDestroy()
     }
 
     private companion object {
         const val PROBE_MTU = 1400
+        const val TAG = "VpnMTunLifecycleProbe"
     }
 }
