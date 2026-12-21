@@ -123,6 +123,44 @@ class AttemptOwnershipLedgerTest {
         assertFalse(l.dispatchEngine(sstp, 5, "OTHER", "token"))
         assertFalse(l.dispatchEngine(sstp, 5, "MS_SSTP", ""))
     }
+    @Test fun adapterRegistersReceiptBeforeDispatchAndRequiresExactOwnerAcceptance() {
+        val source = java.io.File(
+            "src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt",
+        ).readText()
+        val register = source.indexOf("context.registerReceiver(admissionReceiver")
+        val dispatch = source.indexOf("withContext(Dispatchers.Main)", source.indexOf("val admissionReceipt"))
+        val await = source.indexOf("checkNotNull(admissionReceipt).await()")
+        val accept = source.indexOf("attemptOwnershipLedger.acceptEngineReceipt(")
+        assertTrue("receiver must be registered before Main-thread dispatch", register >= 0 && dispatch > register)
+        assertTrue("adapter must await a service receipt", await > dispatch)
+        assertTrue("adapter must validate and accept the exact receipt", accept > await)
+        assertTrue(source.contains("EXTRA_AUTO_MODE_ATTEMPT_KEY"))
+        assertTrue(source.contains("EXTRA_AUTO_MODE_PROTOCOL"))
+        assertTrue(source.contains("EXTRA_AUTO_MODE_SERVICE_OWNER"))
+    }
+
+    @Test fun allThreeServicesPublishAdmissionOnlyAfterOwnerCommit() {
+        val softEther = java.io.File(
+            "../SoftEtherClient/src/main/java/vn/unlimit/softether/SoftEtherVpnService.kt",
+        ).readText()
+        val sstp = java.io.File(
+            "../sstpClient/src/main/java/kittoku/osc/service/SstpVpnService.kt",
+        ).readText()
+        val openVpn = java.io.File(
+            "../vpnLib/src/main/java/de/blinkt/openvpn/core/OpenVPNService.java",
+        ).readText()
+
+        fun assertReceiptAfterAdmission(source: String, admission: String, receipt: String) {
+            val admittedAt = source.indexOf(admission)
+            val receiptAt = source.indexOf(receipt, admittedAt)
+            assertTrue("owner admission must exist", admittedAt >= 0)
+            assertTrue("receipt must be emitted after owner admission", receiptAt > admittedAt)
+        }
+        assertReceiptAfterAdmission(softEther, "if (!admitSessionOwner(ownerToken)", "publishAutoModeAdmission(autoModeAttemptKey")
+        assertReceiptAfterAdmission(sstp, "if (!admitSessionOwner(requestedOwner)", "sendBroadcast(Intent(ACTION_AUTO_MODE_ENGINE_ADMITTED)")
+        assertReceiptAfterAdmission(openVpn, "if (!admitSessionOwner(ownerToken))", "new Intent(ACTION_AUTO_MODE_ENGINE_ADMITTED)")
+    }
+
     @Test fun adapterWiresLedgerAtWatcherArmAndAllThreeEngineDispatches() {
         val source = java.io.File(
             "src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt",
