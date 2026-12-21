@@ -125,33 +125,40 @@ class AutoModeQuarantineTest {
     }
 
     @Test
-    fun `ambiguous loss refunds a successful reconnect dial before retry budget exhaustion`() = runBlocking {
+    fun `ambiguous loss does not refund a reconnect dial and rotates to alternatives`() = runBlocking {
         val alpha = candidate("alpha", "10.0.0.1")
-        val controller = controller(listOf(alpha), retryLimit = 1)
+        val beta = candidate("beta", "10.0.0.2")
+        val controller = controller(listOf(alpha, beta), retryLimit = 1)
+        val key = "10.0.0.1|alpha|SOFTETHER_UDP"
 
         controller.start()
         controller.awaitConnected()
-        assertEquals(ConnectionOrigin.AUTO_CONNECT, (controller.state.value as AutoModeState.Connected).origin)
 
-        // First unexpected loss starts the one permitted reconnect dial.
-        controller.onUnexpectedDisconnectForTests()
-        controller.awaitLossHandled()
-        controller.awaitConnected()
-        assertEquals(ConnectionOrigin.AUTO_RECONNECT, (controller.state.value as AutoModeState.Connected).origin)
-
-        // The reconnect did establish a tunnel. Its later ambiguous loss must
-        // refund that successful dial; otherwise retryLimit=1 would terminate
-        // Auto Mode before this next connection can be established.
-        controller.onUnexpectedDisconnectForTests()
-        controller.awaitLossHandled()
-        controller.awaitConnected()
-
-        assertTrue("Auto Mode must remain connected after the refunded dial", controller.state.value is AutoModeState.Connected)
-        assertTrue(
-            "the successful reconnect dial must be refunded; logs=${adapter.logs}",
-            adapter.logs.any { it.contains("Refunded reconnect dial") },
+        // A confirmed server fault permits one same-server reconnect.
+        controller.onUnexpectedDisconnectForTests(
+            lossReason = TunnelLossPolicy.SERVER_CONFIRMED_FAILURE,
         )
-        assertEquals(0, quarantine.strikesFor("10.0.0.1|alpha|SOFTETHER_UDP"))
+        val firstDeadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < firstDeadline && adapter.connects.count { it == "alpha" } < 2) {
+            delay(10)
+        }
+        assertEquals(2, adapter.connects.count { it == "alpha" })
+        delay(50)
+        controller.awaitConnected()
+
+        // The later ambiguous loss must not refund the dial already consumed.
+        // It must also avoid adding another quarantine strike and try beta.
+        controller.onUnexpectedDisconnectForTests()
+        val secondDeadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < secondDeadline && adapter.connects.count { it == "beta" } < 1) {
+            delay(10)
+        }
+        assertEquals(1, adapter.connects.count { it == "beta" })
+        delay(50)
+        controller.awaitConnected()
+
+        assertEquals(1, quarantine.strikesFor(key))
+        assertTrue(adapter.logs.none { it.contains("Refunded reconnect dial") })
     }
 
     @Test
