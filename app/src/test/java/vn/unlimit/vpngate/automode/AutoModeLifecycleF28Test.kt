@@ -96,6 +96,14 @@ class AutoModeLifecycleF28Test {
             return ownTunnelEstablished
         }
 
+        override suspend fun isOwnTunnelEstablishedForAttempt(
+            attemptKey: Long,
+            protocol: AutoModeProtocol,
+        ): Boolean {
+            calls += "isOwnTunnelEstablished"
+            return ownTunnelEstablished
+        }
+
         override fun log(message: String) {
             calls += "log:$message"
         }
