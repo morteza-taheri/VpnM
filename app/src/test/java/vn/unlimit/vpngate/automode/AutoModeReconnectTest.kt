@@ -132,6 +132,7 @@ class AutoModeReconnectTest {
         recoveryPauseDelayMs = recoveryPauseDelayMs,
         maxAttemptsPerServer = maxAttemptsPerServer,
         quarantine = quarantine,
+        isGlobalVpnConnected = { true },
         ambiguousLossBackoff = AmbiguousLossBackoff(baseDelayMs = 0L, maxDelayMs = 0L),
     )
 
@@ -162,12 +163,15 @@ class AutoModeReconnectTest {
      * exactly what `TunnelStateWatcher.onTunnelLost` does in production
      * (`TunnelStateWatcher.kt:322`/`:343`/`:42`).
      */
-    private suspend fun invokeArmedTunnelLost(controller: AutoModeController) {
+    private suspend fun invokeArmedTunnelLost(
+        controller: AutoModeController,
+        lossReason: String = HistoryFailureReason.UNKNOWN,
+    ) {
         // The armed path's decision is `onUnexpectedDisconnect(connectedCandidate)`.
         // `TunnelStateWatcher` cannot be class-loaded off-device, so the controller
         // exposes an internal seam that runs the identical decision; see
         // AutoModeController.onUnexpectedDisconnectForTests.
-        controller.onUnexpectedDisconnectForTests()
+        controller.onUnexpectedDisconnectForTests(lossReason = lossReason)
         // Let the launched coroutine reach its first suspension / decision point.
         delay(150)
     }
@@ -648,13 +652,13 @@ class AutoModeReconnectTest {
         assertEquals(AutoModeProtocol.SOFTETHER_UDP, adapter.connects.last().second)
 
         // UDP drops: its first reconnect is allowed and stays on alpha.
-        invokeArmedTunnelLost(controller)
+        invokeArmedTunnelLost(controller, TunnelLossPolicy.SERVER_CONFIRMED_FAILURE)
         awaitDialCount("alpha", AutoModeProtocol.SOFTETHER_UDP, 2)
         controller.awaitConnected()
 
         // UDP drops again: its allowance is now spent, so TCP on the SAME
         // server must be tried instead of moving to beta.
-        invokeArmedTunnelLost(controller)
+        invokeArmedTunnelLost(controller, TunnelLossPolicy.SERVER_CONFIRMED_FAILURE)
         awaitDialCount("alpha", AutoModeProtocol.SOFTETHER_TCP, 1)
         controller.awaitConnected()
 
@@ -679,13 +683,13 @@ class AutoModeReconnectTest {
 
         controller.start()
         controller.awaitConnected()
-        invokeArmedTunnelLost(controller)
+        invokeArmedTunnelLost(controller, TunnelLossPolicy.SERVER_CONFIRMED_FAILURE)
         awaitDialCount("alpha", AutoModeProtocol.SOFTETHER_UDP, 2)
         controller.awaitConnected()
 
         // The second drop exhausts alpha/UDP. With no other enabled protocol
         // on alpha, Auto Mode must skip alpha and reach beta.
-        invokeArmedTunnelLost(controller)
+        invokeArmedTunnelLost(controller, TunnelLossPolicy.SERVER_CONFIRMED_FAILURE)
         awaitDialCount("beta", AutoModeProtocol.SOFTETHER_UDP, 1)
         assertEquals(
             "alpha must not receive a third UDP dial",
@@ -712,14 +716,14 @@ class AutoModeReconnectTest {
 
         // Default setting 2 permits two reconnect dials after the initial dial.
         repeat(2) { index ->
-            invokeArmedTunnelLost(controller)
+            invokeArmedTunnelLost(controller, TunnelLossPolicy.SERVER_CONFIRMED_FAILURE)
             awaitDialCount("alpha", AutoModeProtocol.SOFTETHER_UDP, 2 + index)
             controller.awaitConnected()
         }
 
         // The next loss exhausts alpha/UDP, but must continue with beta rather
         // than publishing a terminal error for the whole Auto Connect run.
-        invokeArmedTunnelLost(controller)
+        invokeArmedTunnelLost(controller, TunnelLossPolicy.SERVER_CONFIRMED_FAILURE)
         awaitDialCount("beta", AutoModeProtocol.SOFTETHER_UDP, 1)
         assertEquals(
             "alpha must receive only its initial dial plus two configured reconnects",
@@ -748,15 +752,15 @@ class AutoModeReconnectTest {
         controller.awaitConnected()
         assertEquals(1, adapter.connects.count { it.first == "only-server" })
 
-        invokeArmedTunnelLost(controller)
+        invokeArmedTunnelLost(controller, TunnelLossPolicy.SERVER_CONFIRMED_FAILURE)
         awaitDialCount("only-server", AutoModeProtocol.SOFTETHER_UDP, 2)
         controller.awaitConnected()
 
-        invokeArmedTunnelLost(controller)
+        invokeArmedTunnelLost(controller, TunnelLossPolicy.SERVER_CONFIRMED_FAILURE)
         awaitDialCount("only-server", AutoModeProtocol.SOFTETHER_UDP, 3)
         controller.awaitConnected()
 
-        invokeArmedTunnelLost(controller)
+        invokeArmedTunnelLost(controller, TunnelLossPolicy.SERVER_CONFIRMED_FAILURE)
         val terminal = controller.awaitError()
         assertEquals(AutoModeController.ERROR_RECONNECT_LIMIT, terminal.message)
 
@@ -785,13 +789,13 @@ class AutoModeReconnectTest {
         controller.awaitConnected()
 
         // A successful reconnect still consumes one of the configured retries.
-        invokeArmedTunnelLost(controller)
+        invokeArmedTunnelLost(controller, TunnelLossPolicy.SERVER_CONFIRMED_FAILURE)
         awaitDialCount("alpha", AutoModeProtocol.SOFTETHER_UDP, 2)
         controller.awaitConnected()
 
         // The next loss must exhaust alpha/UDP and move to beta. A verified
         // tunnel must not silently reset the retry counter.
-        invokeArmedTunnelLost(controller)
+        invokeArmedTunnelLost(controller, TunnelLossPolicy.SERVER_CONFIRMED_FAILURE)
         awaitDialCount("beta", AutoModeProtocol.SOFTETHER_UDP, 1)
         assertEquals(2, adapter.connects.count { it.first == "alpha" })
     }
@@ -813,7 +817,7 @@ class AutoModeReconnectTest {
         controller.awaitConnected()
 
         // The stored value is 1: exactly one reconnect is permitted.
-        invokeArmedTunnelLost(controller)
+        invokeArmedTunnelLost(controller, TunnelLossPolicy.SERVER_CONFIRMED_FAILURE)
         awaitDialCount("dynamic-limit", AutoModeProtocol.SOFTETHER_UDP, 2)
         controller.awaitConnected()
 
@@ -822,13 +826,13 @@ class AutoModeReconnectTest {
 
         // The two additional reconnects must now be admitted by the new value.
         repeat(2) { index ->
-            invokeArmedTunnelLost(controller)
+            invokeArmedTunnelLost(controller, TunnelLossPolicy.SERVER_CONFIRMED_FAILURE)
             awaitDialCount("dynamic-limit", AutoModeProtocol.SOFTETHER_UDP, 3 + index)
             controller.awaitConnected()
         }
 
         // Three reconnects have now been consumed under the updated setting.
-        invokeArmedTunnelLost(controller)
+        invokeArmedTunnelLost(controller, TunnelLossPolicy.SERVER_CONFIRMED_FAILURE)
         val terminal = controller.awaitError()
         assertEquals(AutoModeController.ERROR_RECONNECT_LIMIT, terminal.message)
         assertEquals(
