@@ -330,3 +330,20 @@ These are upstream SoftEther sample APK compatibility artifacts, not the VpnM co
 The isolated JNI workflow reached its contract-test stage, then failed because `test_android_tun_service_contract.py` still asserted the old string overload for `VpnService.Builder.addRoute`. Updated the test to assert the new `InetAddress.getByName(...)` overload in commit `beae00da30b24416b40f45eba6df0f91ae4008f5`. This is a test expectation correction only; it does not relax the TUN ownership assertions.
 
 Await fresh JNI/Android CI runs on the corrected test. The consumer AAR/APK packaging and DEX boundary checks remain outstanding until those jobs pass. Physical-device, real-server, certificate-chain, and bidirectional packet-flow acceptance remain separate gates.
+
+
+## JNI pointer-type audit and successful packaging evidence (2026-12-22)
+
+The corrected route-contract revision `beae00da30b24416b40f45eba6df0f91ae4008f5` completed all four relevant workflows successfully:
+
+- Android CI run `50893368890`: `build-pro`, API 24 AAR build and API 29 AAR build all succeeded.
+- API 24 compatibility probe `50893368887` and API 29 comparison probe `50893368902` succeeded.
+- JNI build-inclusion POC `50893368858`: API 24, API 29 diagnostics-enabled and API 29 non-diagnostics jobs all succeeded.
+
+The Gradle AAR jobs verified the required native libraries (`libcedar.so`, `libmayaqua.so`, `libvpnm_softether_official.so`) and generated `assets/hamcore.se2`; checked the AAR manifest; rejected the test service and app-owned lifecycle/TUN fixture classes from AAR `classes.jar`; and checked that the test service is present in consumer DEX. The successful Android CI rerun `50893407481` on documentation commit `284b9eab8a6b8d339b6706f6087863155f222a20` independently completed both API 24/API 29 Gradle AAR jobs and `build-pro`. This remains build/package evidence, not real-server, device lifecycle or VPN data-plane acceptance.
+
+A review of the successful JNI job's compiler output found a VpnM-owned JNI type warning in `SoftEtherEngine/android/vpnm_dns_resolver_jni.c`: Android's `AttachCurrentThread` call was passed `(void **)&env`, while the Android NDK declaration expects `JNIEnv **`. The separate `JavaVM::GetEnv` call correctly retains `void **`. Corrected only the attach argument in commit `41652c99e795e4f5c32339c70ae60183e47dfb06`; added a source-contract regression in `SoftEtherEngine/tests/test_prepare_android_runtime_source.py` in commit `2a32385c39767dce54720f6072d6641fb33eef6a`. Fresh API24/API29 compatibility, JNI and Android CI workflows were triggered for the test commit; their final conclusions must be recorded after completion, not inferred from the earlier green runs.
+
+Other compiler warnings in the same JNI build included const-qualification warnings in the pinned upstream Android `se_cfg.c` and legacy assignment-condition warnings in Cedar. These are not the VpnM DNS JNI adapter warning fixed above; do not silence or patch upstream warnings without a source-level correctness review. The DNS JNI pointer correction does not change callback ownership, thread-attach/detach policy, DNS fail-closed behavior or the native clear lifetime barrier.
+
+All existing acceptance restrictions remain: TLS certificate validation stays enabled (`CheckServerCert=true`); no production VpnService/TUN path was changed; no claim is made for real-server authentication, DHCP, physical device routing or bidirectional tunnel traffic.
