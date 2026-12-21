@@ -16,10 +16,10 @@ import org.junit.Test
  * v1.0.87 — Auto Mode must stop re-dialling a server that connects and then
  * drops within seconds.
  *
- * The unit contract lives in [ServerQuarantineTest]; this test drives the real
- * controller so the *wiring* is covered: the uptime is recorded on the
- * production loss funnel, the candidate list is filtered before the run, and an
- * exhausted override list falls back to the provider instead of failing.
+ * The unit contract lives in [ServerQuarantineTest]. Controller regressions
+ * verify that ambiguous OS/network/probe losses do not create strikes or spend
+ * a successful reconnect dial, while an explicitly server-confirmed loss still
+ * reaches the quarantine ledger. A pre-quarantined list must remain recoverable.
  */
 class AutoModeQuarantineTest {
 
@@ -145,6 +145,26 @@ class AutoModeQuarantineTest {
             adapter.logs.any { it.contains("Refunded reconnect dial") },
         )
         assertEquals(0, quarantine.strikesFor("10.0.0.1|alpha|SOFTETHER_UDP"))
+    }
+
+    @Test
+    fun `explicit server confirmed loss still records quarantine strikes`() = runBlocking {
+        val alpha = candidate("alpha", "10.0.0.1")
+        val controller = controller(listOf(alpha), retryLimit = 2)
+        val key = "10.0.0.1|alpha|SOFTETHER_UDP"
+
+        controller.start()
+        controller.awaitConnected()
+        controller.onUnexpectedDisconnectForTests(
+            lossReason = TunnelLossPolicy.SERVER_CONFIRMED_FAILURE,
+        )
+        controller.awaitConnected()
+
+        controller.onUnexpectedDisconnectForTests(
+            lossReason = TunnelLossPolicy.SERVER_CONFIRMED_FAILURE,
+        )
+        assertEquals(2, quarantine.strikesFor(key))
+        assertTrue(quarantine.isQuarantined(key))
     }
 
     @Test
