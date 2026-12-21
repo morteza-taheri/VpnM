@@ -149,7 +149,7 @@ class TunnelLivenessProbeTest {
         ServerSocket(0).use { listener ->
             val s = scope()
             val p = probe(s, listener.localPort, intervalMs = 40L)
-            p.start(AutoModeProtocol.SOFTETHER_UDP)
+            p.start(AutoModeProtocol.SOFTETHER_TCP)
             assertTrue(awaitProof(p))
             p.stop()
             assertFalse("a stopped probe must forget its proof", p.hasProof)
