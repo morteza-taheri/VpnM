@@ -139,6 +139,11 @@ class AutoModeNativeBusyTest {
 
         override suspend fun isOwnTunnelEstablished(): Boolean = false
 
+        override suspend fun isOwnTunnelEstablishedForAttempt(
+            attemptKey: Long,
+            protocol: AutoModeProtocol,
+        ): Boolean = isOwnTunnelEstablished()
+
         override fun log(message: String) {
             logs += message
         }
