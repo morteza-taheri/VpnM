@@ -125,3 +125,13 @@ The source changes and regression tests are committed to audit/auto-mode-strict-
 - The compiler reported an unresolved test-helper call `c.awaitConnected()` in `AutoModeControllerTest.eachProtocolGetsItsOwnFreshTimeoutBudgetAndWalkContinuesToNextServer` (line 2939). The test class exposes `awaitConnectedRun()`; the production Auto Mode code was not implicated by this compile error.
 - Corrected only that test call to the existing helper in commit `4148459e8a942eedfbefba1576048feba8d0e323`. This is a test compilation repair, not a change to retry/timeout production behavior.
 - Required follow-up: rerun Android CI on the corrected head and inspect all unit-test outcomes. Do not treat the earlier Instrumentation success as a substitute for JVM unit tests or APK build. Physical acceptance remains pending.
+
+
+## CI follow-up — reconnect rotation assertion race (2026-12-21)
+
+- Android CI run #3653 (run ID `50774590355`) compiled the JVM tests and executed 1,815 tests: 1 failed, 1 skipped. The sole failure was `AutoModeReconnectTest.defaultTwoReconnectsOnOneServerMoveToTheNextServer`.
+- The uploaded `unit-test-reports` artifact (artifact ID `17427490624`) confirms the failure was the final assertion that expected the controller state to already be `Connecting` or `Connected` immediately after observing beta's dial.
+- This was a test synchronization defect: `FakeAdapter.connect()` increments the dial counter before the controller necessarily publishes the settled `Connected` state. The test had already observed beta's dial and verified alpha received exactly three dials (initial + two reconnects); it then sampled a transient state too early.
+- Corrected the test to await the existing `controller.awaitConnected()` helper after observing beta's dial. This waits for the controller to settle and also verifies that the beta attempt actually completes successfully; no production retry logic was changed.
+- Test-only commit: `269a7e80ec396fd5899c8235590b7be71ba8744c`.
+- Required follow-up: rerun Android CI against this test synchronization fix. The #3653 run did not reach instrumentation compilation or APK assembly, so no installable artifact is available from that run. `main` remains untouched.
