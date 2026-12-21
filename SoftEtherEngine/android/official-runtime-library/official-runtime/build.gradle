@@ -163,6 +163,9 @@ android {
             // host hamcorebuilder in CI and staged directly into this library's assets.
             // The AAR therefore carries hamcore without depending on the consumer app.
             assets.srcDirs = ['src/main/assets', generatedAssetDir]
+            // All native libraries must come from this Gradle externalNativeBuild.
+            // Ignore any manually staged/prebuilt jniLibs left by older POC workflows.
+            jniLibs.srcDirs = []
         }
     }
 
