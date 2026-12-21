@@ -82,7 +82,7 @@ object TunUdpRxqOverflowApi31 {
     private data class Metrics(
         val label: String,
         val requestedBuffer: Int,
-        val effectiveBuffer: Int,
+        val effectiveBuffer: String,
         val optionStatus: String,
         val received: MutableSet<Int> = linkedSetOf(),
         val arrival: MutableList<Int> = mutableListOf(),
@@ -102,7 +102,7 @@ object TunUdpRxqOverflowApi31 {
         val fd = Os.socket(OsConstants.AF_INET, OsConstants.SOCK_DGRAM, OsConstants.IPPROTO_UDP)
         try {
             Os.setsockoptInt(fd, SOL_SOCKET, OsConstants.SO_RCVBUF, requestedBuffer)
-            val effective = Os.getsockoptInt(fd, SOL_SOCKET, OsConstants.SO_RCVBUF)
+            val effective = "NOT_READABLE_PUBLIC_API"
             Os.setsockoptTimeval(fd, SOL_SOCKET, OsConstants.SO_RCVTIMEO, StructTimeval.fromMillis(RECEIVE_TIMEOUT_MS.toLong()))
             val optionStatus = try {
                 Os.setsockoptInt(fd, SOL_SOCKET, SO_RXQ_OVFL, 1)
@@ -240,7 +240,7 @@ object TunUdpRxqOverflowApi31 {
         val count = try {
             Os.recvmsg(fd, header, 0)
         } catch (failure: ErrnoException) {
-            if (failure.errno == OsConstants.EAGAIN || failure.errno == OsConstants.EWOULDBLOCK) return false
+            if (failure.errno == OsConstants.EAGAIN) return false
             throw failure
         }
         buffer.flip()
