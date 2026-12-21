@@ -1,5 +1,10 @@
 package vn.unlimit.vpngate.automode
 
+private const val ACTION_AUTO_MODE_ENGINE_ADMITTED = "vn.unlimit.vpngate.action.AUTO_MODE_ENGINE_ADMITTED"
+private const val EXTRA_AUTO_MODE_ATTEMPT_KEY = "vn.unlimit.vpngate.extra.AUTO_MODE_ATTEMPT_KEY"
+private const val EXTRA_AUTO_MODE_PROTOCOL = "vn.unlimit.vpngate.extra.AUTO_MODE_PROTOCOL"
+private const val EXTRA_AUTO_MODE_SERVICE_OWNER = "vn.unlimit.vpngate.extra.AUTO_MODE_SERVICE_OWNER"
+
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -428,6 +433,27 @@ class AndroidConnectionAdapter(
             log("[AUTO] Rejecting stale prepared connect (attempt=$attemptKey)")
             return
         }
+        val admissionReceipt = if (attemptKey != null) CompletableDeferred<Intent>() else null
+        val admissionReceiver = admissionReceipt?.let { receipt ->
+            object : BroadcastReceiver() {
+                override fun onReceive(context: Context, intent: Intent) {
+                    if (intent.action != ACTION_AUTO_MODE_ENGINE_ADMITTED) return
+                    if (intent.getLongExtra(EXTRA_AUTO_MODE_ATTEMPT_KEY, 0L) != attemptKey) return
+                    if (intent.getStringExtra(EXTRA_AUTO_MODE_PROTOCOL) != protocol.name) return
+                    receipt.complete(Intent(intent))
+                }
+            }
+        }
+        if (admissionReceiver != null) {
+            val filter = IntentFilter(ACTION_AUTO_MODE_ENGINE_ADMITTED)
+            if (Build.VERSION.SDK_INT >= 33) {
+                context.registerReceiver(admissionReceiver, filter, Context.RECEIVER_NOT_EXPORTED)
+            } else {
+                @Suppress("DEPRECATION")
+                context.registerReceiver(admissionReceiver, filter)
+            }
+        }
+        try {
         withContext(Dispatchers.Main) {
             // Publish protocol and its engine owner as one identity transition. Disconnect
             // callers may run on Dispatchers.Default while this Main-thread launch is in
@@ -457,6 +483,31 @@ class AndroidConnectionAdapter(
                     }
                 }
             }
+        }
+        if (attemptKey != null && activeControllerAttemptKey == attemptKey) {
+            val receipt = withTimeoutOrNull(dataUtil.getAutoModeTimeoutSeconds().toLong() * 1000L) {
+                checkNotNull(admissionReceipt).await()
+            } ?: throw IllegalStateException(
+                "Auto Mode service admission receipt timed out: attempt=$attemptKey protocol=$protocol",
+            )
+            val ownerToken = receipt.getStringExtra(EXTRA_AUTO_MODE_SERVICE_OWNER).orEmpty()
+            val slot = when (protocol) {
+                AutoModeProtocol.SOFTETHER_TCP, AutoModeProtocol.SOFTETHER_UDP -> AttemptOwnershipLedger.EngineSlot.SOFTETHER
+                AutoModeProtocol.MS_SSTP -> AttemptOwnershipLedger.EngineSlot.SSTP
+                AutoModeProtocol.OPENVPN_TCP, AutoModeProtocol.OPENVPN_UDP -> AttemptOwnershipLedger.EngineSlot.OPENVPN
+                AutoModeProtocol.L2TP_IPSEC -> throw IllegalStateException("L2TP has no service admission receipt")
+            }
+            if (ownerToken.isBlank() ||
+                !attemptOwnershipLedger.acceptEngineReceipt(slot, attemptKey, protocol.name, ownerToken)
+            ) {
+                throw IllegalStateException(
+                    "Rejected stale or mismatched service admission receipt: attempt=$attemptKey protocol=$protocol",
+                )
+            }
+            log("[AUTO] Service admitted owner: attempt=$attemptKey protocol=$protocol")
+        }
+        } finally {
+            admissionReceiver?.let { runCatching { context.unregisterReceiver(it) } }
         }
     }
 
