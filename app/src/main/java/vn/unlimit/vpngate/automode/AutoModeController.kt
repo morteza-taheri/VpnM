@@ -1811,6 +1811,14 @@ enum class AttemptOutcome {
                         // the watchdog baseline; on exit, fresh probes must prove
                         // life before another silence window can expire.
                         wd.onProvenAlive(now)
+                    } else if (activeProbe.consumeRouteNotApplicable()) {
+                        // No configured public endpoint currently has a winning
+                        // route through this exact VPN Network (or ownership is
+                        // unknown). This is NOT a failed probe: keep passive
+                        // ownership/revocation checks active without spending the
+                        // active silence budget. The probe re-reads routes on its
+                        // next round, so a later handover can restore eligibility.
+                        wd.onProvenAlive(now)
                     } else if (activeProbe.consumeProof()) {
                         wd.onProvenAlive(now)
                     } else if (now < graceUntil) {
