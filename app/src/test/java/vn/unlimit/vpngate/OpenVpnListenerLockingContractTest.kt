@@ -73,7 +73,7 @@ class OpenVpnListenerLockingContractTest {
             "updateStateString(String state, String msg, int resid, ConnectionStatus level, Intent intent)" to "listener.updateState",
             "newLogItem(LogItem logItem, boolean cachedLine, boolean enforceUnique)" to "listener.newLog",
             "updateByteCount(long in, long out)" to "listener.updateByteCount",
-            "notifyProfileVersionChanged(String uuid, int version, boolean changedInThisProcess)" to "listener.notifyProfileVersionChanged",
+            "public static void notifyProfileVersionChanged(String uuid, int version, boolean changedInThisProcess)" to "listener.notifyProfileVersionChanged",
         )
         contracts.forEach { (signature, callback) ->
             assertCallbackOutsideLock(source, signature, "synchronized (STATUS_LOCK)", callback)
