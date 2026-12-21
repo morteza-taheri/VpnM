@@ -1,6 +1,6 @@
 # TUN-06 Lifecycle Barrier Gate — Design and Acceptance
 
-**Status:** IMPLEMENTED / CI BUILD VERIFIED FOR INITIAL REVISION / REVISED GUARD REBUILD PENDING / NO PHYSICAL RESULT  
+**Status:** IMPLEMENTED / HARDENED API24+API29 CI VERIFIED / API29 ARM64 ARTIFACT VERIFIED / PHYSICAL RUN PENDING  
 **Branch:** `feature/softether-native-engine`  
 **Target:** Android 13 / SDK 33 / arm64-v8a, ADB serial `5585fecc`  
 **Related fixture:** `TunDescriptorProbeService`  
@@ -172,3 +172,20 @@ Commits:
 - `3322e3288054e3b2e3844334c1730cd8e5d1f3a4` — fail-safe service destruction.
 
 This is a fixture-level enforcement improvement, not a production SoftEther worker fix. The earlier successful CI artifact was built from commit `bb55f3a8bfc495c324138ede026bcdde51d86200`, before this hardening; it is **not** the package to use for physical acceptance. A fresh CI build and fresh APK hashes are required for the hardened revision.
+
+
+## 13. Hardened artifact verification — 2026-12-21
+
+The hardened lifecycle gate and the new API31+ UDP `SO_RXQ_OVFL` diagnostic are included together in the same API29 arm64 consumer artifact. The lifecycle fixture remains instrumentation-only; no production packet pump/JNI/TLS/native SoftEther code was changed.
+
+- Source commit: `3e6ace7679af7264a8b173a6bd95651c8bfbcfdb`.
+- JNI/API matrix run `50783869671`: all three jobs succeeded (API24, API29 diagnostics, API29 standard).
+- API24 compatibility run `50783869599`: success.
+- API29 comparison run `50783869718`: success.
+- Artifact ID: `17429598624` (`softether-official-runtime-api29-arm64-diagnostics`).
+- ZIP SHA-256: `3f80e960c5de4207450724153f19066bbc1eb3495c54a73148595e64aec91fc8`.
+- Consumer APK SHA-256: `f3366008398d01a5c7d743ce411c8c6dd6b6247c3723c5961891943ea6de41d5`.
+- AndroidTest APK SHA-256: `137587440420f15bfbb410e8803b08c90b023638004362d186ba1d4da8274e91`.
+- AndroidTest DEX inspection confirms the exact lifecycle test method and the new UDP overflow diagnostic test method/helper.
+
+**Physical acceptance remains pending.** The next run on `5585fecc` must execute both instrumentation tests. The lifecycle test result and UDP diagnostic result must be evaluated separately. The UDP diagnostic must report `rxqOption`, `rxqCounter`, `cmsgCount`, per-mode missing sequences, and sentinel status. If the kernel does not support or return the counter, classify exact loss location as inconclusive; do not label it zero drops. No production fix is authorized by this diagnostic alone.
