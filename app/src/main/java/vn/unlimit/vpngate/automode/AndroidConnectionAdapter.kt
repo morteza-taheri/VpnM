@@ -1369,7 +1369,7 @@ class AndroidConnectionAdapter(
                 }
             }.getOrNull()
             val tracker = GlobalVpnTracker.vpnState.value
-            tracker.status == VpnConnectionStatus.CONNECTED &&
+            tracker.status == vn.unlimit.vpngate.state.VpnConnectionStatus.CONNECTED &&
                 tracker.protocol == protocol.displayName &&
                 persistedOwner == expectedOwnerToken
         }
