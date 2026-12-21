@@ -79,7 +79,7 @@ Changes:
 - Malformed/duplicate observations no longer abort the first tier; the three receiver modes can all complete.
 - Each tier summary now includes `valid=true/false`.
 
-No production packet pump, JNI, TLS, or native SoftEther code was changed. This commit has not yet been physically tested. CI/build verification must precede issuing the corrected APKs.
+No production packet pump, JNI, TLS, or native SoftEther code was changed. This commit has not yet been physically tested. Corrected API29 diagnostic APKs have now been built in CI and their DEX contents and SHA-256 hashes verified; the physical API33 rerun remains pending.
 
 ## 6. Required next step
 
@@ -88,3 +88,33 @@ Build and verify the updated API31 diagnostic artifact, then rerun both:
 - `TunUdpRxqOverflowProbeTest`
 
 The corrected UDP run must emit summaries for `paused-small`, `paused-large`, and `concurrent-small`. Preserve the complete instrumentation output and logcat. Do not infer production packet-pump failure from this isolated socket-pressure probe.
+
+
+## 7. Corrected diagnostic artifact built and inspected — 2026-12-21
+
+The corrected source and test-entrypoint changes were included in the successful JNI/API matrix run **50789437897** (all three jobs succeeded: API24 arm64, API29 arm64 standard, and API29 arm64 diagnostics).
+
+Diagnostic artifact:
+- Artifact ID: `17432068444`
+- Artifact name: `softether-official-runtime-api29-arm64-diagnostics`
+- Artifact ZIP SHA-256: `7ed7ca2f4c98154d143b5947d0a8257e8499f817102326b0a37a9c0d8dd8bd4d`
+- Consumer APK SHA-256: `629123a1fc627ac8d330cb8c58b66a67d8c27dbe4006298beb24dbdb6d70e2f3`
+- AndroidTest APK SHA-256: `7ac6ad8018c8c32336c9557fbe066796783ff14342dfb9b5aca0da675b410956`
+
+The archive contains the consumer APK, AndroidTest APK, release AAR, and arm64 native libraries. The AndroidTest APK DEX was inspected and contains:
+- `TunUdpRxqOverflowApi31`
+- `TunUdpRxqOverflowProbeTest`
+- `TunLifecycleBarrierProbeTest`
+- the three-tier marker `paused-large`
+- `NOT_READABLE_PUBLIC_API`
+
+This verifies that the corrected diagnostic test classes are present in the built package. It does not establish runtime correctness; the physical API33 rerun is still required. The artifact was built as the API29 diagnostics variant and is intended for installation on the API33 test device; retain the existing API29 package IDs and use the standard Android VPN-consent UI if requested.
+
+### Physical rerun acceptance checklist
+
+1. Verify both APK hashes exactly before installation.
+2. Install the matching consumer and AndroidTest APK pair; do not mix APKs from different artifacts.
+3. Run `TunLifecycleBarrierProbeTest` and `TunUdpRxqOverflowProbeTest`.
+4. Confirm all three `TIER_SUMMARY` records appear: `paused-small`, `paused-large`, `concurrent-small`.
+5. Inspect `valid=true/false`, received/missing sequence IDs, malformed samples, `rxqOption`, `rxqCounter`, and sentinel status for each tier. A JUnit PASS alone is not sufficient.
+6. Preserve full instrumentation output and logcat. No VPN server is involved in this local TUN diagnostic.
