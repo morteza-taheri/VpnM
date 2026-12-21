@@ -290,3 +290,55 @@ require a VPNGate or real SoftEther server. Keep production packet-pump,
 JNI, TLS, and upstream Cedar/Mayaqua unchanged until the physical result
 localizes any remaining loss. CI success is build/package evidence only, not
 physical acceptance or proof of lossless delivery.
+
+
+## 16. Latest API29 RXQ artifact and JNI-handle revision — 2026-12-21
+
+The branch now includes the opaque nonzero JNI-handle correction:
+- `a5280b20b6b98a1cd96de0bb741dfb0b28106777`: helper guards reject only
+  `0L`, not all negative `jlong` values; unit tests cover sign-bit-set
+  nonzero handles and the zero sentinel.
+- `596ad43dc2a3c654b2c7b7f373c050e884cce15a`: documents the opaque-handle
+  contract at the coordinator boundary.
+
+Fresh dedicated build evidence for the revision:
+- JNI/API matrix run `50830429133`: all three jobs succeeded — API24 arm64
+  normal, API29 arm64 normal, and API29 arm64 diagnostic.
+- API24 official sample rerun `50830429136` (attempt 2): succeeded.
+- API29 official sample run `50830429235`: succeeded.
+- These jobs establish native compilation and consumer/instrumentation
+  packaging. They do not execute instrumentation on a physical device.
+
+Latest API29 diagnostic artifact:
+- Artifact ID: `17451531110`
+  (`softether-official-runtime-api29-arm64-diagnostics`).
+- Artifact ZIP SHA-256:
+  `fbff20220c00fe6b8c3ebe0197b4309126703b01960c69b44319e377cec55404`.
+- Consumer APK SHA-256:
+  `5aec575ba5c162e6ff39610acd4527692921d863d478d498311da1072d607b65`.
+- AndroidTest APK SHA-256:
+  `0a7ddde9f581a6c2ed54886ffca93643fcc0cd121b8be09554f7121536381500`.
+- ZIP includes the release AAR, consumer APK, AndroidTest APK and arm64
+  `libcedar.so`, `libmayaqua.so`, and `libvpnm_softether_official.so`.
+- The AndroidTest DEX contains `TunUdpRxqOverflowProbeTest` and the RXQ
+  diagnostic markers. The Kotlin helper handle unit tests belong to the
+  separate root `dns-tests` suite and are not expected inside this consumer
+  instrumentation APK.
+
+A matching physical test kit was assembled from this exact artifact:
+`VpnM-SoftEther-API29-RXQ-physical-test-kit-latest.zip`. Its README carries
+the artifact ID, source commit, install/instrumentation commands and APK hashes.
+Do not mix these APKs with the earlier artifact `17445976462`.
+
+Root Android CI run `50830429110` initially failed at the app unit-test stage:
+`MirrorValidationTest.mirrorDiscoveryAcceptsTheDirectoryPageAndItsOneValidLink`
+threw `NoSuchElementException` at line 673. The preceding
+`Split-routing and SoftEther unit tests` step succeeded. This is not evidence
+of a SoftEther native-build failure. The failed job was rerun as job
+`156891838364`; its rerun was still in progress when this section was written.
+Do not mark root CI green until that rerun completes.
+
+**Physical execution remains outstanding.** The Redmi Note 10 / Android 13 /
+API33 descriptor, lifecycle-barrier and strict RXQ tests have not been run
+from this environment. The artifact and test kit are ready for that device
+execution, but CI packaging is not a substitute for it.
