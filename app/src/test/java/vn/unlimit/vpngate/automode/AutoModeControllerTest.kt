@@ -377,6 +377,7 @@ class AutoModeControllerTest {
         serverProvider = serverProviderOverride ?: { servers },
         onSuccess = onSuccess,
         attemptTimeoutMsProvider = { timeout },
+        maxAttemptsPerServer = { 2 },
         reachabilityFilter = reachabilityFilter,
         activeRttProvider = activeRttProvider ?: { _, _ -> null },
         autoReconnectEnabled = autoReconnectEnabled,
