@@ -98,3 +98,29 @@ The runner invokes the complete `SoftEtherInvalidCertificateTest` class and requ
 
 Use a disposable test account. The private CA must not already be in Android's effective platform trust store; otherwise the first negative test is not a valid untrusted-chain test. The sample IPv4 address is documentation-only and must be replaced with the actual reachable server address.
 
+
+
+## Input-contract clarification from the instrumentation source review — 2026-12-21
+
+The real-server test's instrumentation arguments are not interchangeable:
+
+| Argument | Required meaning |
+|---|---|
+| `host` | DNS hostname stored in the SoftEther account CFG; also TLS SNI and certificate hostname identity |
+| `dns_ipv4` | Numeric IPv4 literal injected by the test DNS callback as the actual connection destination |
+| `port` | Reachable TCP listener port on that server |
+| `hub` | Exact virtual hub name |
+| `username` | Disposable password-authenticated user in that hub |
+| `password_file` | Must be exactly `vpnm-real-server-password.tmp`; the runner transfers the password through ADB stdin into app-private storage, not an instrumentation argument |
+| `tls_trust_source` | `custom-ca` or `platform`; certificate and hostname verification stay enabled |
+| `ca_der_base64` | Required only for `custom-ca`; forbidden in `platform` mode |
+
+Do not put the numeric IP into `host` merely because the server is reached by IP. The hostname must match the server certificate SAN; the callback maps that hostname to `dns_ipv4`. Conversely, do not put a DNS name into `dns_ipv4`.
+
+A previous instrumentation result reporting **Missing instrumentation argument: host** is a preflight/configuration failure. The test throws while reading required arguments, before native initialization, TCP connection, TLS, authentication, or DHCP. It therefore says nothing about whether the selected server is reachable or whether its credentials are correct.
+
+Use the checked-in `SoftEtherEngine/tools/run_real_server_probe.ps1` runner rather than manually assembling `am instrument -e` arguments. It validates the selected API/ABI, installs the matching APK pair, prompts for the disposable password without echoing it, transfers it through ADB stdin, supplies the required arguments, and checks the authentication/DHCP and teardown markers. Review its uninstall behavior before running; it removes only the selected API probe package and its instrumentation package.
+
+For the existing three local server instances, test one at a time only after confirming each is running and reachable from the phone over its configured TCP listener. For each instance, use its own exact hostname/TLS identity, numeric reachable IPv4, port, hub, disposable user, and matching CA trust input. A different server is useful only if its configuration is independently known; randomly switching public servers will not repair a missing or malformed instrumentation argument.
+
+This real-server probe is separate from the local TUN RXQ test. The RXQ test uses only a local UDP receiver and the Android TUN descriptor; no VPN server, hub, account, or server credential is read by it.
