@@ -1,7 +1,7 @@
 # SoftEther Official Runtime — Physical Acceptance Report
 
 Test date: 2026-12-21 (device local time)
-Target: Redmi Note 10 / 2201117TG, device serial `5585fecc`, Android SDK 33, ABI `arm64-v8a`
+Target: Redmi Note 11 / 2201117TG (codename `spes`), device serial `5585fecc`, Android SDK 33, ABI `arm64-v8a`
 Runtime source commit: `03e644bf5752f581d239c6c4675b6c782de4b35c`
 Artifact workflow run: `50680285804`
 Artifact: `softether-official-runtime-api29-arm64`
@@ -194,3 +194,8 @@ Important boundary: these standalone workflow runs were built from commit `50c01
 - Main VpnM Android CI at commit `819ad64e`: **PASS**.
 - Built-in HTTPS probe on physical device after the fix: **NOT YET RUN**.
 - Overall physical acceptance remains limited to the one previously documented real-server connect/TUN/HTTPS/disconnect cycle.
+
+
+### Device model identification correction
+
+The recorded hardware model `2201117TG` is Redmi Note 11 (codename `spes`), not Redmi Note 10. Xiaomi's own Redmi Note 11 user guide identifies model 2201117TG. The device identity line above is corrected; the original physical test observations, artifact hashes, and acceptance limits are unchanged.
