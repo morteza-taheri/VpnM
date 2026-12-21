@@ -137,12 +137,16 @@ private suspend fun connectProbeSocket(host: String, port: Int, timeoutMs: Int) 
  *
  * ## What this probes
  *
- * The transport follows the selected VPN protocol. TCP-based protocols use a
- * TCP connect to independent anycast endpoints on 443. UDP-based protocols
- * send a DNS query to independent resolver endpoints on UDP/53 and require a
- * matching DNS response; sending a datagram without a response is not proof.
- * Both probes use ordinary app sockets, which Android routes through the
- * active VpnService TUN interface.
+ * TCP-based protocols use a TCP connect to independent anycast endpoints
+ * on 443. UDP-based protocols first send a DNS query to independent resolver
+ * endpoints on UDP/53 and require a matching DNS response; sending a datagram
+ * without a response is not proof. Because UDP/53 is commonly filtered even
+ * when a tunnel is healthy, UDP protocols then fall back to the same TCP/443
+ * reachability checks. A TCP success proves general tunnel traffic, not inner
+ * UDP availability; failure of both transports is still only absence of proof
+ * and is subject to the watchdog's long silence window and hysteresis. Both
+ * probes use ordinary app sockets, which Android routes through the active
+ * VpnService TUN interface.
  *
  * This is transport-aware route evidence, not a direct VPN peer heartbeat:
  * it proves that traffic of the selected transport can traverse the tunnel to
@@ -278,6 +282,10 @@ class TunnelLivenessProbe(
             try {
                 while (isActive && myGeneration == generation) {
                     val alive = probeOnce()
+                    // A connector may complete concurrently with stop()/start().
+                    // Never publish proof from a retired generation into the
+                    // replacement tunnel's liveness state.
+                    if (!isActive || myGeneration != generation) break
                     if (alive) {
                         lastProofAtMs = System.nanoTime()
                     }
@@ -349,6 +357,26 @@ class TunnelLivenessProbe(
             } catch (_: IOException) {
                 // A filtered endpoint is not a verdict about the tunnel.
                 // Programming errors and fatal JVM errors are deliberately not swallowed.
+            }
+        }
+        // UDP/53 is frequently filtered by Wi-Fi, mobile carriers, captive
+        // networks, or VPN egress policy. A failed DNS probe therefore cannot
+        // condemn the tunnel: inner TCP traffic still traverses a UDP-based
+        // VPN's outer datagram transport. Use the independent TCP/443 targets
+        // as a general tunnel-health fallback. A successful TCP handshake is
+        // positive evidence that the tunnel still carries traffic; it does not
+        // claim that inner UDP/53 is available.
+        if (transport == ProbeTransport.UDP) {
+            for ((host, port) in tcpTargets) {
+                if (host.isBlank() || port <= 0 || port > 65535) continue
+                try {
+                    connect(host, port, probeTimeoutMs)
+                    return@withLock true
+                } catch (cancelled: CancellationException) {
+                    throw cancelled
+                } catch (_: IOException) {
+                    // Continue to the next independent TCP endpoint.
+                }
             }
         }
         false
