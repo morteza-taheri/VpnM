@@ -236,6 +236,7 @@ class AndroidConnectionAdapter(
     private val attemptIdentityLock = Any()
     // Never reset on disconnect: this tombstone rejects delayed arms from older attempts.
     private var highestControllerAttemptKey: Long = 0L
+    private val attemptOwnershipLedger = AttemptOwnershipLedger()
     @Volatile private var activeControllerAttemptKey: Long? = null
 
     @Volatile
@@ -288,6 +289,43 @@ class AndroidConnectionAdapter(
      * priority settings, the capability data is unchanged, and this says
      * nothing about whether L2TP works when the user starts it by hand.
      */
+    /**
+     * Mirror the service dispatch identity in the adapter ledger. This records only that
+     * Android accepted the start dispatch; it deliberately does NOT mean the service has
+     * admitted the owner or that a tunnel is ready.
+     */
+    private fun recordEngineDispatch(protocol: AutoModeProtocol, ownerToken: String) {
+        val attemptKey = activeControllerAttemptKey ?: return
+        val slot = when (protocol) {
+            AutoModeProtocol.SOFTETHER_TCP, AutoModeProtocol.SOFTETHER_UDP ->
+                AttemptOwnershipLedger.EngineSlot.SOFTETHER
+            AutoModeProtocol.MS_SSTP -> AttemptOwnershipLedger.EngineSlot.SSTP
+            AutoModeProtocol.OPENVPN_TCP, AutoModeProtocol.OPENVPN_UDP ->
+                AttemptOwnershipLedger.EngineSlot.OPENVPN
+            AutoModeProtocol.L2TP_IPSEC -> return
+        }
+        if (!attemptOwnershipLedger.dispatchEngine(slot, attemptKey, protocol.name, ownerToken)) {
+            throw IllegalStateException(
+                "Auto Mode ownership ledger rejected dispatch: attempt=$attemptKey protocol=$protocol",
+            )
+        }
+    }
+
+    private fun retireUndispatchedOwner(protocol: AutoModeProtocol, ownerToken: String?) {
+        if (ownerToken.isNullOrBlank()) return
+        val slot = when (protocol) {
+            AutoModeProtocol.SOFTETHER_TCP, AutoModeProtocol.SOFTETHER_UDP ->
+                AttemptOwnershipLedger.EngineSlot.SOFTETHER
+            AutoModeProtocol.MS_SSTP -> AttemptOwnershipLedger.EngineSlot.SSTP
+            AutoModeProtocol.OPENVPN_TCP, AutoModeProtocol.OPENVPN_UDP ->
+                AttemptOwnershipLedger.EngineSlot.OPENVPN
+            AutoModeProtocol.L2TP_IPSEC -> return
+        }
+        val record = attemptOwnershipLedger.snapshot().engineOwners[slot].orEmpty()
+            .firstOrNull { it.serviceOwnerToken == ownerToken } ?: return
+        attemptOwnershipLedger.completeEngineTeardown(slot, record.controllerAttemptKey, ownerToken)
+    }
+
     override fun canAutoConnect(protocol: AutoModeProtocol): Boolean = when (protocol) {
         AutoModeProtocol.L2TP_IPSEC -> false
         else -> true
@@ -882,6 +920,10 @@ class AndroidConnectionAdapter(
                 log("[AUTO] Rejecting stale watcher arm (attempt=$attemptKey, highWater=$highestControllerAttemptKey)")
                 return
             }
+            if (!attemptOwnershipLedger.beginAttempt(attemptKey)) {
+                log("[AUTO] Rejecting attempt key in ownership ledger (attempt=$attemptKey)")
+                return
+            }
             highestControllerAttemptKey = attemptKey
             activeControllerAttemptKey = attemptKey
             armTunnelWatch(protocol)
@@ -1406,10 +1448,12 @@ class AndroidConnectionAdapter(
         }
         // The token is provisional until Android accepts the start dispatch. Never
         // leave a failed dispatch published as the adapter's current service owner.
+        recordEngineDispatch(if (useTcp) AutoModeProtocol.SOFTETHER_TCP else AutoModeProtocol.SOFTETHER_UDP, ownerToken)
         try {
             startForegroundCompatible(intent, SoftEtherVpnService::class.java)
             softEtherSessionOwnerToken = ownerToken
         } catch (failure: Throwable) {
+            retireUndispatchedOwner(if (useTcp) AutoModeProtocol.SOFTETHER_TCP else AutoModeProtocol.SOFTETHER_UDP, ownerToken)
             if (softEtherSessionOwnerToken == ownerToken) softEtherSessionOwnerToken = null
             throw failure
         }
@@ -1488,11 +1532,13 @@ class AndroidConnectionAdapter(
                 if (openVpnSessionOwnerToken.isNullOrBlank()) {
                     throw IllegalStateException("OpenVPN launch did not return a session owner token")
                 }
+                recordEngineDispatch(if (useUdp) AutoModeProtocol.OPENVPN_UDP else AutoModeProtocol.OPENVPN_TCP, openVpnSessionOwnerToken!!)
                 GlobalVpnTracker.reportConnecting("OpenVPN", conn.hostName, conn.ip)
                 dataUtil.setBooleanSetting(DataUtil.LAST_CONNECT_USE_UDP, useUdp)
                 dataUtil.setStringSetting(DataUtil.LAST_CONNECT_METHOD, "openvpn")
                 dataUtil.lastVPNConnection = conn
             } catch (e: Exception) {
+                retireUndispatchedOwner(if (useUdp) AutoModeProtocol.OPENVPN_UDP else AutoModeProtocol.OPENVPN_TCP, openVpnSessionOwnerToken)
                 // This is a local launch failure, not a remote-server timeout.
                 Log.e(TAG, "OpenVPN service launch failed", e)
                 throw e
@@ -1554,10 +1600,12 @@ class AndroidConnectionAdapter(
         }
         // As with SoftEther, publish only after the start command has been
         // accepted by Android; a thrown dispatch must not leave a phantom owner.
+        recordEngineDispatch(AutoModeProtocol.MS_SSTP, ownerToken)
         try {
             startForegroundCompatible(intent, SstpVpnService::class.java)
             sstpSessionOwnerToken = ownerToken
         } catch (failure: Throwable) {
+            retireUndispatchedOwner(AutoModeProtocol.MS_SSTP, ownerToken)
             if (sstpSessionOwnerToken == ownerToken) sstpSessionOwnerToken = null
             throw failure
         }
