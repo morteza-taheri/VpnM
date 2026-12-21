@@ -95,7 +95,7 @@ class PrepareOfficialRuntimeSourceTests(unittest.TestCase):
         self.assertIn("externalNativeBuild", gradle)
         self.assertIn("prepareOfficialSoftEtherSource", gradle)
         self.assertIn("prepare_android_runtime_source.py", gradle)
-        self.assertNotIn("jniLibs.srcDirs", gradle)
+        self.assertIn("jniLibs.srcDirs = []", gradle)
         self.assertIn("SoftEtherEngine/upstream", gradle)
 
     def test_hamcore_is_a_gradle_generated_library_asset(self):
