@@ -99,7 +99,11 @@ object TunUdpRxqOverflowApi31 {
 
         fun summary(): String {
             val missing = (1..PACKET_COUNT).filterNot { it in received }
-            val valid = malformed == 0 && duplicates == 0
+            val valid = malformed == 0 && duplicates == 0 &&
+                fullDataWrites == PACKET_COUNT && sentinelWrites == 1 &&
+                (label != "concurrent-small" ||
+                    receiverStopReason == "SENTINEL" ||
+                    receiverStopReason == "IDLE_AFTER_PRODUCER_DONE")
             return "mode=$label valid=$valid expected=$PACKET_COUNT fullDataWrites=$fullDataWrites sentinelWrites=$sentinelWrites received=${received.size} missing=${missing.size} missingSeq=$missing duplicates=$duplicates malformed=$malformed malformedSamples=$malformedSamples requestedRcvBuf=$requestedBuffer effectiveRcvBuf=$effectiveBuffer rxqOption=$optionStatus rxqCounter=${overflowCounter ?: "NOT_OBSERVED"} cmsgCount=$cmsgCount sentinel=$sentinelSeen receiverStopReason=$receiverStopReason arrival=$arrival"
         }
     }
@@ -109,7 +113,11 @@ object TunUdpRxqOverflowApi31 {
         try {
             Os.setsockoptInt(fd, SOL_SOCKET, OsConstants.SO_RCVBUF, requestedBuffer)
             val effective = "NOT_READABLE_PUBLIC_API"
-            Os.setsockoptTimeval(fd, SOL_SOCKET, OsConstants.SO_RCVTIMEO, StructTimeval.fromMillis(RECEIVE_TIMEOUT_MS.toLong()))
+            // Keep recvmsg non-blocking so the concurrent receiver can always
+            // observe producer completion and terminate without closing a
+            // descriptor from another thread.
+            val currentFlags = Os.fcntlInt(fd, OsConstants.F_GETFL, 0)
+            Os.fcntlInt(fd, OsConstants.F_SETFL, currentFlags or OsConstants.O_NONBLOCK)
             val optionStatus = try {
                 Os.setsockoptInt(fd, SOL_SOCKET, SO_RXQ_OVFL, 1)
                 "ENABLED"
@@ -167,15 +175,23 @@ object TunUdpRxqOverflowApi31 {
             try {
                 ready.countDown()
                 val deadline = SystemClock.elapsedRealtime() + CONCURRENT_TIMEOUT_MS
+                var producerIdleSince: Long? = null
                 while (!metrics.sentinelSeen && SystemClock.elapsedRealtime() < deadline) {
                     val receivedDatagram = receiveOne(receiverFd, metrics, tier)
-                    // Before producer completion, an idle socket is only a gap
-                    // between writes. After completion, it is the bounded end
-                    // condition even when queue pressure dropped the sentinel.
-                    if (!receivedDatagram && producerDone.count == 0L) {
-                        metrics.receiverStopReason = "IDLE_AFTER_PRODUCER_DONE"
-                        break
+                    if (receivedDatagram) {
+                        producerIdleSince = null
+                    } else if (producerDone.count == 0L) {
+                        // Start the quiet window only after producer completion.
+                        // Any late-arriving packet resets it. Non-blocking recvmsg
+                        // ensures this loop can observe completion deterministically.
+                        val now = SystemClock.elapsedRealtime()
+                        if (producerIdleSince == null) producerIdleSince = now
+                        if (now - producerIdleSince >= RECEIVE_TIMEOUT_MS) {
+                            metrics.receiverStopReason = "IDLE_AFTER_PRODUCER_DONE"
+                            break
+                        }
                     }
+                    if (!receivedDatagram) SystemClock.sleep(1)
                 }
                 if (metrics.sentinelSeen) metrics.receiverStopReason = "SENTINEL"
                 if (metrics.receiverStopReason == "NOT_STARTED") metrics.receiverStopReason = "DEADLINE"
@@ -194,8 +210,9 @@ object TunUdpRxqOverflowApi31 {
             } finally {
                 producerDone.countDown()
             }
-            // Give the receiver deadline additional time for socket timeout and scheduling.
-            worker.join(CONCURRENT_TIMEOUT_MS.toLong() + 2000L)
+            // The receiver is non-blocking and has an internal deadline;
+            // keep join strictly outside that deadline.
+            worker.join(CONCURRENT_TIMEOUT_MS.toLong() + 3000L)
             if (worker.isAlive) {
                 worker.interrupt()
                 worker.join(1000)
