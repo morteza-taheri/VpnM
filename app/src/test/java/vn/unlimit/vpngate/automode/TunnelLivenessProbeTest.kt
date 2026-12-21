@@ -479,6 +479,34 @@ class TunnelLivenessProbeTest {
     }
 
     @Test
+    fun udpFailureWithoutAnyInTunnelTcpFallbackIsNotApplicable() = runBlocking {
+        val udpCalls = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val tcpCalls = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val s = scope()
+        val p = TunnelLivenessProbe(
+            scope = s,
+            targetProvider = { ProbeTargets(tcp = emptyList(), udp = listOf("1.1.1.1" to 53)) },
+            connect = { host, _, _ -> tcpCalls += host },
+            connectUdp = { host, _, _ ->
+                udpCalls += host
+                throw java.io.IOException("UDP/53 filtered")
+            },
+            intervalMs = 40L,
+        )
+        p.start(AutoModeProtocol.SOFTETHER_UDP)
+        try {
+            withTimeout(2_000L) {
+                while (!p.consumeRouteNotApplicable()) delay(10L)
+            }
+            assertEquals(listOf("1.1.1.1"), udpCalls.toList())
+            assertTrue("no eligible TCP fallback means no TCP socket may be opened", tcpCalls.isEmpty())
+            assertFalse("filtered UDP/53 without fallback is not proof of tunnel loss", p.consumeProof())
+        } finally {
+            p.stop()
+            s.cancel()
+        }
+    }
+    @Test
     fun udpAndTcpProbeFailureDoesNotProduceProof() = runBlocking {
         val tcpCalls = java.util.Collections.synchronizedList(mutableListOf<String>())
         val s = scope()

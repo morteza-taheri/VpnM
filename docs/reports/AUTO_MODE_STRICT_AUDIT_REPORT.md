@@ -1325,3 +1325,25 @@ The inspector is re-read before each probe round, not cached for the full connec
 - No current-head instrumentation or physical-device result is claimed.
 
 **Disposition:** route-aware destination filtering and explicit not-applicable watchdog handling are now implemented in source. Auto Mode remains **NOT ACCEPTED** until current-head CI, controller-level no-route regression, Android instrumentation, and physical-device validation complete.
+
+## 2026-12-21 — current-head CI failure triage and UDP no-fallback correction
+
+### CI evidence
+
+- Android CI run `50886697911` (workflow run #3884) completed **failure** on head `3f92caf7c73cc2b827974c57fead22f3b2d92cc7`.
+- The failure is a Kotlin visibility compile error, not a failing assertion: `TunnelLivenessProbe.kt:183:5` reports that the public constructor exposes the internal parameter type argument `ProbeTargets`. Unit tests did not start; downstream routing/SoftEther/SSTP tests, instrumentation compilation, and APK assembly were skipped.
+- Auto Mode Instrumentation run `50886514393` (#154) also completed **failure** on older source head `af61620404c84611e844d5200c757911d3181fe2`. It encountered the same Kotlin compile error before the requested instrumentation test could execute. The runner also reported emulator/KVM availability warnings; this run is not Android runtime evidence.
+- These failures supersede the earlier “in progress” status. No current-head CI or instrumentation PASS is claimed.
+
+### Corrective source change prepared
+
+- `TunnelLivenessProbe` is an app-internal implementation detail, so its class visibility is narrowed to `internal` rather than exporting the route-target implementation type through a public constructor.
+- UDP route semantics are tightened: after eligible UDP destinations fail, if the current route snapshot has no eligible TCP fallback destination, the round is now `NOT_APPLICABLE`, not `FAILED`. A UDP/53 filtering event cannot be treated as negative tunnel evidence when no independent in-tunnel transport can be tested.
+- A deterministic unit test covers one eligible UDP target, zero eligible TCP targets, UDP I/O failure, no TCP socket attempt, no positive proof, and the one-shot not-applicable signal.
+- Validation of these corrections is pending a new CI run. The older instrumentation run does not validate them.
+
+### Branch status
+
+The audit branch remains separate from `main`; the most recent confirmed comparison before this correction was 792 commits ahead and 0 behind. `main` remains untouched.
+
+**Disposition:** the previous CI failure has a specific compile-time cause and a narrow visibility fix. The UDP no-fallback false-negative is also corrected in source with a targeted regression test. Auto Mode remains **NOT ACCEPTED** until the new head's CI passes, controller behavior and Android route inspection are tested, and physical-device evidence is collected.

@@ -170,7 +170,7 @@ private suspend fun connectProbeSocket(host: String, port: Int, timeoutMs: Int) 
  * `false`, and the watchdog treats "no proof yet" as *not lost* rather than
  * dead, so a slow first probe cannot cause a spurious disconnect.
  */
-class TunnelLivenessProbe(
+internal class TunnelLivenessProbe(
     private val scope: CoroutineScope,
     private val probeHost: String = DEFAULT_PROBE_HOST,
     private val probePort: Int = DEFAULT_PROBE_PORT,
@@ -402,6 +402,9 @@ class TunnelLivenessProbe(
                     // Continue to the next independent TCP endpoint.
                 }
             }
+            // UDP/53 can be filtered independently of tunnel health. With no
+            // eligible TCP fallback, this round has no valid negative evidence.
+            if (fallbackTargets.isEmpty()) return@withLock ProbeAttemptResult.NOT_APPLICABLE
         }
         ProbeAttemptResult.FAILED
     }
