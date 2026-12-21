@@ -304,3 +304,17 @@ Not yet established:
 ## 11. Branch and safety policy
 
 All implementation remains on `feature/softether-native-engine`. The feature branch has historically diverged significantly from `main`; do not merge, rebase, force-push or sync it as part of this task. Keep `main`, `SoftEtherClient` and the existing production packet path unchanged until explicit acceptance gates pass.
+
+## CI follow-up: consumer compile boundary (2026-12-21)
+
+Android CI run `50887301933` checked out `aae1ad518eecd9963da0bb44f51a66dddd90f61b`. Both API 24 and API 29 Gradle jobs completed upstream source preparation and generated `hamcore.se2` (SHA-256 `6c2bcce6bc17ddaa856c4a37f05b22fc119a384a9627122f51be1660a6b4e9b8`), and the release AAR bundle task ran. Both consumer builds then failed at `:consumer:compileDebugKotlin`.
+
+Root causes observed in the compiler output:
+- `OfficialSoftEtherNegotiatedAddresses` and `OfficialSoftEtherNegotiatedAddressMapper` were declared Kotlin `internal` in the AAR module, so their properties and mapper were inaccessible to the consumer module. This is a module-visibility contract issue exposed by the intended AAR boundary, not a reason to move the consumer orchestration back into the AAR.
+- The test service called `VpnService.Builder.addRoute(String, Int)`; the portable API24-compatible overload is the `InetAddress` form.
+
+Corrective commits on `feature/softether-native-engine`:
+- `544b133809eff2bfa01090e74d85d020d4a2c081`: expose the negotiated-address value contract and mapper as public AAR API.
+- `ae37ca464e0434d084b01248ad12b57864afb6c8`: pass numeric route literals through `InetAddress` to the API-compatible Builder overload.
+
+These fixes are awaiting a fresh CI result. The prior run does **not** establish a successful consumer APK or instrumentation APK build, nor does hamcore generation establish JNI runtime or tunnel correctness. Keep the AAR/consumer boundary in place and re-run both API levels before any physical test. TLS certificate validation remains mandatory (`checkServerCert=true)); no production VpnService/TUN integration is authorized by this CI fix.
