@@ -29,6 +29,9 @@ class PrepareOfficialRuntimeSourceTests(unittest.TestCase):
         for filename, _ in MODULE.PATCH_STEPS:
             with self.subTest(patcher=filename):
                 self.assertTrue((patches / filename).is_file())
+        verifier = ROOT / "SoftEtherEngine/tests/verify_android_tls_keylog_absent.py"
+        self.assertTrue(verifier.is_file())
+        self.assertIn("verify_android_tls_keylog_absent.py", SCRIPT.read_text(encoding="utf-8"))
 
     def test_patch_order_preserves_dependency_and_lifecycle_order(self):
         names = [name for name, _ in MODULE.PATCH_STEPS]
