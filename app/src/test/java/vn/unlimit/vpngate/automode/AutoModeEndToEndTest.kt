@@ -103,6 +103,7 @@ class AutoModeEndToEndTest {
             // source of protocol order — there is no separate default protocol.
             protocolPriorityProvider = { listOf(AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_TCP) },
             serverProvider = { servers },
+            maxAttemptsPerServer = { 2 },
             emptyServerListMessage = { "Server list is empty. Please update the server list first." },
             attemptTimeoutMsProvider = { 200 },
             // Ranking must be driven by persisted behavioural samples. The
@@ -138,6 +139,7 @@ class AutoModeEndToEndTest {
             adapter = adapter,
             protocolPriorityProvider = { listOf(AutoModeProtocol.SOFTETHER_TCP) },
             serverProvider = { servers },
+            maxAttemptsPerServer = { 2 },
             attemptTimeoutMsProvider = { 200 },
             throughputHistoryProvider = { throughputSamples(servers) },
         )
@@ -169,6 +171,7 @@ class AutoModeEndToEndTest {
             adapter = adapter,
             protocolPriorityProvider = { listOf(AutoModeProtocol.SOFTETHER_TCP) },
             serverProvider = { emptyList() },
+            maxAttemptsPerServer = { 2 },
             emptyServerListMessage = { "Server list is empty. Please update the server list first." },
         )
 
@@ -201,6 +204,7 @@ class AutoModeEndToEndTest {
             adapter = adapter,
             protocolPriorityProvider = { listOf(AutoModeProtocol.SOFTETHER_TCP) },
             serverProvider = { servers },
+            maxAttemptsPerServer = { 2 },
             attemptTimeoutMsProvider = { 200 },
         )
 
@@ -315,6 +319,7 @@ class AutoModeEndToEndTest {
                     listOf(server("dual-protocol", 1_000_000L, seTcp = true, seUdp = true))
                 },
                 attemptTimeoutMsProvider = { 2_000L },
+                maxAttemptsPerServer = { 2 },
             )
     
             controller.start()
