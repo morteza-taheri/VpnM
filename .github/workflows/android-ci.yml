@@ -627,7 +627,23 @@ jobs:
           set -euo pipefail
           AAR="SoftEtherEngine/android/official-runtime-library/official-runtime/build/outputs/aar/official-runtime-release.aar"
           unzip -p "$AAR" classes.jar > "$RUNNER_TEMP/official-runtime-classes.jar"
-          if jar tf "$RUNNER_TEMP/official-runtime-classes.jar" | grep -E '(^|/)(OfficialSoftEtherTestVpnService|NativeLifetimeRegistry|NativeLifetimeRegistryOfficialProcessLease|TunOwnershipCoordinator)(\\$[^/]*)?\\.class
+          if jar tf "$RUNNER_TEMP/official-runtime-classes.jar" | grep -E 'OfficialSoftEtherTestVpnService.class|NativeLifetimeRegistry.class|NativeLifetimeRegistryOfficialProcessLease.class|TunOwnershipCoordinator.class'; then
+            echo "Test-only service or VpnM app-owned lifecycle/TUN classes leaked into the production-intended AAR." >&2
+            exit 1
+          fi
+
+          APK="$(find SoftEtherEngine/android/official-runtime-library/consumer/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$APK" && test -s "$APK"
+          unzip -l "$APK" | grep -E 'lib/arm64-v8a/lib(vpnm_softether_official|cedar|mayaqua)\.so'
+          unzip -l "$APK" | grep -F 'assets/hamcore.se2'
+          DEX_MATCH=0
+          for dex in $(unzip -Z1 "$APK" | grep 'classes.*dex$'); do
+            if unzip -p "$APK" "$dex" | strings | grep -Fq 'OfficialSoftEtherTestVpnService'; then
+              DEX_MATCH=1
+              break
+            fi
+          done
+          test "$DEX_MATCH" -eq 1
       - name: Upload Gradle-built official runtime artifacts
         uses: actions/upload-artifact@v7
         with:
