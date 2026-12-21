@@ -3641,17 +3641,21 @@ enum class AttemptOutcome {
                 // and watcher setup from the endpoint's dial timeout.
                 val fastTimeoutMs = attemptTimeoutMs()
                 val fastStartedAt = System.currentTimeMillis()
+                val fastDeadlineNanos = System.nanoTime() + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(fastTimeoutMs)
                 var fastOutcome: AttemptOutcome? = null
                 try {
-                    val fastDeadlineMs = fastStartedAt + fastTimeoutMs
                     val fastConnectCompleted = withTimeoutOrNull(
-                        (fastDeadlineMs - System.currentTimeMillis()).coerceAtLeast(0L),
+                        java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
+                            (fastDeadlineNanos - System.nanoTime()).coerceAtLeast(0L),
+                        ),
                     ) {
                         adapter.connect(fastServer, fastProtocol, fastAttemptKey)
                         true
                     } ?: false
                     ensureRunEpochCurrentOrCancel(runEpoch)
-                    val fastRemainingMs = (fastDeadlineMs - System.currentTimeMillis()).coerceAtLeast(0L)
+                    val fastRemainingMs = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
+                        (fastDeadlineNanos - System.nanoTime()).coerceAtLeast(0L),
+                    )
                     fastOutcome = if (fastConnectCompleted && fastRemainingMs > 0L) {
                         adapter.awaitArmedOutcome(fastAttemptKey, fastProtocol, fastRemainingMs).also {
                             ensureRunEpochCurrentOrCancel(runEpoch)
@@ -4120,9 +4124,12 @@ enum class AttemptOutcome {
                 // withTimeoutOrNull(0) skips connect() entirely and the controller
                 // can falsely record a server wedge for an endpoint never dialled.
                 val attemptStartedAt = System.currentTimeMillis()
-                val protocolDeadlineMs = attemptStartedAt + protocolTimeoutMs
+                val protocolDeadlineNanos = System.nanoTime() +
+                    java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(protocolTimeoutMs)
                 fun remainingProtocolBudgetMs(): Long =
-                    (protocolDeadlineMs - System.currentTimeMillis()).coerceAtLeast(0L)
+                    java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(
+                        (protocolDeadlineNanos - System.nanoTime()).coerceAtLeast(0L),
+                    )
                 lastAttemptStartedAt = attemptStartedAt
 
                 // Reconnect allowance is consumed at the actual protocol dial,
