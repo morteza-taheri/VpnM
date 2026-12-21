@@ -39,6 +39,10 @@ class PrepareOfficialRuntimeSourceTests(unittest.TestCase):
         self.assertLess(names.index("apply_android_session_teardown.py"),
                         names.index("apply_android_tun_fd_validation.py"))
         self.assertLess(names.index("apply_android_tun_fd_validation.py"),
+                        names.index("apply_android_packet_pump.py"))
+        self.assertLess(names.index("apply_android_packet_pump.py"),
+                        names.index("apply_android_cfg_no_banner.py"))
+        self.assertLess(names.index("apply_android_cfg_no_banner.py"),
                         names.index("apply_android_runtime_lifecycle.py"))
         self.assertLess(names.index("apply_android_connect_cancellation.py"),
                         names.index("apply_android_dhcp_fix.py"))
