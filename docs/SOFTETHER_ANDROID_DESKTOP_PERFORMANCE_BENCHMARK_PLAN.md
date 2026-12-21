@@ -129,3 +129,27 @@ No fixed percentage threshold is assigned yet: first obtain a reproducible basel
 As of this document, CI has built and packaged the isolated API29 arm64 official runtime and diagnostic consumer, but no physical Android RXQ/TUN acceptance result or controlled Android-versus-desktop throughput benchmark has been recorded. The Redmi Note 10 / Android 13 / API 33 remains the intended physical Android target.
 
 **Next gate:** pass the local TUN descriptor, lifecycle-barrier and strict RXQ diagnostics on the physical Android device; then establish the same-server/same-network desktop and Android baseline before changing Cedar queues, MSS, compression, or packet-pump behavior.
+
+
+## 9. Newly isolated high-priority candidate: downlink wake-up latency
+
+A direct read of the pinned upstream Android VLAN loop adds one important candidate to the performance investigation:
+
+- `VLanAndroid.h` defines `ANDROID_GETNEXT_TIMEOUT_MS = 10`.
+- In `VLanAndroid.c`, the data-plane worker calls `poll()` with a one-entry pollfd array containing only `v->TunFd` and `POLLIN`.
+- The loop then reads one TUN packet (if present), drains the Cedar IPC-to-TUN receive queues, and yields with `SleepThread(0)`.
+- A downlink packet arriving into the Cedar IPC receive queue does not itself make the TUN fd readable. The one-fd `poll()` therefore has no direct wake-up source for that event.
+
+**Implication:** during a downlink-only or mostly-downlink workload, a packet that arrives just after the worker enters `poll()` can wait for the timeout (up to 10 ms) before the next queue-drain pass. This is a scheduling/latency hypothesis from the source control flow, not a measured 10 ms floor for every packet and not proof of a hard throughput cap. Queue batching may still sustain high average goodput, but can increase burstiness and queue residence time.
+
+This deserves priority because the original complaint is low Android speed relative to desktop and this behavior is directionally asymmetric: uplink TUN traffic can wake the poll immediately, while Cedar downlink arrivals cannot.
+
+### Required proof before changing the loop
+
+1. Instrument (sampled counters, no per-packet log spam) time spent in `poll()`, timeout returns, TUN-readable wakeups, IPC queue depth before/after drain, blocks/bytes drained per pass, and time from IPC enqueue to TUN write.
+2. Compare downlink-only, uplink-only and full-duplex goodput/RTT on the same server/network.
+3. Add a controlled test that injects downlink blocks at known phases relative to the poll wait and measures enqueue-to-write latency distribution.
+4. If the delay is confirmed, evaluate a wake-up mechanism that can signal the packet worker when IPC receives downlink data (for example, a dedicated eventfd/pipe integrated with the queue producer), or a carefully bounded adaptive wait. Preserve the TUN read readiness path and avoid a permanent busy loop.
+5. Re-run lifecycle, RXQ, packet-integrity, CPU/GiB, battery and throughput tests. A latency improvement that causes high idle CPU or worse sustained goodput is not acceptable.
+
+Do not simply set the timeout to zero or remove the yield as a guessed optimization. The worker's wait strategy must be evaluated for both directions, CPU cost, and fairness.
