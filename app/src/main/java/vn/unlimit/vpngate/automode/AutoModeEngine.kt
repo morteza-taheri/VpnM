@@ -155,6 +155,8 @@ object AutoModeEngine {
                 // (device evidence: DEVICE_VERIFY_AUTOCONNECT_FIX_REPORT.md §5).
                 // `isActiveOrBusy` adds CONNECTED.
                 isTunnelBusy = { vn.unlimit.vpngate.state.GlobalVpnTracker.isActiveOrBusy },
+                // The passive connected watcher uses the same authoritative tracker in production.
+                isGlobalVpnConnected = { vn.unlimit.vpngate.state.GlobalVpnTracker.isConnected },
                 // BLOCK v1.0.80: OQ-7 asks a narrower question than isTunnelBusy —
                 // "is a connect/teardown IN FLIGHT", not "is a tunnel up". A
                 // CONNECTED tracker must not block an Auto-Reconnect: after a
