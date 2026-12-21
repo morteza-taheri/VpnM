@@ -624,5 +624,5 @@ jobs:
           path: |
             SoftEtherEngine/android/official-runtime-library/official-runtime/build/outputs/aar/*.aar
             SoftEtherEngine/android/official-runtime-library/consumer/build/outputs/apk/debug/*.apk
-            SoftEtherEngine/android/official-runtime-library/official-runtime/build/generated/softether-assets/hamcore.manifest.json
+            SoftEtherEngine/android/official-runtime-library/official-runtime/build/reports/softether/hamcore.manifest.json
             SoftEtherEngine/android/official-runtime-library/official-runtime/build/prepared-official-softether/vpnm-softether-prepared.json
