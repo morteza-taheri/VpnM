@@ -1,6 +1,6 @@
 # TUN-06 — Real Android TUN Descriptor Packet-Boundary Test Design
 
-**Status:** Gate B1 PASS on physical Android 13 / arm64 device; packet injection, UDP delivery, and packet-boundary stages not yet executed  
+**Status:** Gate B1 PASS on physical Android 13 / arm64 device; Gate B2 Kotlin-only packet-injection prototype committed and CI build pending; no physical packet test yet  
 **Target device:** Redmi Note 11 (model 2201117TG, codename `spes`) / Android 13 / SDK 33 / arm64-v8a  
 **Related acceptance evidence:** `PHYSICAL_ACCEPTANCE_REPORT_2026-12-21.md`  
 **Scope:** measure real Android `VpnService.Builder().establish()` descriptor write semantics; do not infer them from the host fake adapter.
@@ -11,7 +11,7 @@ The production-shared `VpnmPacketPumpDrain()` helper retains a BLOCK and advance
 
 The separate physical TUN descriptor report now records one successful real descriptor establishment/close instrumentation run. This still does not exercise controlled packet sizes, packet delivery, native syscall return values, or a short-write boundary.
 
-**Gate:** TUN-06 is partially implemented. Gate B1 (real descriptor establishment/ownership) is built and has passed on the physical target. Packet injection, JNI single-write measurement, receiver accounting, and short-write semantics remain unimplemented.
+**Gate:** TUN-06 is partially implemented. Gate B1 (real descriptor establishment/ownership) has passed on the physical target. Gate B2 now has a Kotlin-only prototype using one `Os.write()` and a local UDP receiver; its build and device execution remain pending. JNI syscall measurement, pressure tests, and broader short-write semantics remain unimplemented.
 
 ## 2. Relevant Linux/Android semantics to validate
 
@@ -231,3 +231,26 @@ Full operator evidence and SHA-256 values are recorded in [PHYSICAL_TUN_DESCRIPT
 **Disposition:** Gate B1 = **PASS on physical device**. This is not a packet-write test and does not establish UDP delivery, one-write-per-packet semantics, short-write behavior, JNI FD borrowing, or production packet-pump correctness. No production code changed.
 
 The supplied Logcat additionally contains a separate earlier `OfficialSoftEtherTestVpnService` start attempt that failed to reach configured state after a dummy start/stop action. It is documented separately in the physical report and must be reproduced in a controlled test before diagnosing or modifying production lifecycle code.
+
+
+### 11.4 Gate B2 — Kotlin-only single-packet delivery prototype committed
+
+Added `consumer/src/androidTest/java/vn/unlimit/softether/engine/consumer/TunPacketDeliveryProbeTest.kt` in commit `a752be010597f32da6fbc61f2cedffa6ac243d16`.
+
+The prototype:
+- Reuses the isolated `TunDescriptorProbeService` and requires already-granted VPN consent.
+- Opens a local UDP receiver on `0.0.0.0` with a bounded receive timeout.
+- Constructs one valid IPv4/UDP packet: source `10.203.0.2`, destination TUN-local address `10.203.0.1`, correct IPv4 header checksum, IPv4-legal zero UDP checksum, and a unique payload marker.
+- Calls `Os.write(fd, packet, 0, packet.size)` exactly once. There is no retry, suffix write, JNI helper, or production packet-pump involvement.
+- Requires full-length write result, exact source address/port and payload at the UDP receiver, then checks a bounded quiet window for an immediate duplicate.
+- Closes the TUN only through the Kotlin Service owner.
+
+This is intentionally a small topology-validation prototype, not yet the complete TUN-06 matrix. It does not test MTU boundaries, pressure, repeated lifecycle cycles, or positive short writes. The test source is committed but has not yet been built or run on the phone.
+
+CI runs triggered by this commit were observed in progress:
+- API29 comparison probe: [50747046287](https://github.com/morteza-taheri/VpnM/actions/runs/50747046287)
+- Official JNI API24/API29 build matrix: [50747046305](https://github.com/morteza-taheri/VpnM/actions/runs/50747046305)
+- API24 compatibility probe: [50747046312](https://github.com/morteza-taheri/VpnM/actions/runs/50747046312)
+- Root Android CI: [50747046266](https://github.com/morteza-taheri/VpnM/actions/runs/50747046266)
+
+**Acceptance boundary:** do not install a new artifact or claim B2 success until the dedicated API29 build has successfully compiled and packaged `consumer-debug-androidTest.apk`. Do not change production code based on the B2 prototype until physical packet-delivery evidence is captured.
