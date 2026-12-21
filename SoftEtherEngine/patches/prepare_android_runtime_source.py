@@ -25,6 +25,7 @@ PATCH_STEPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("apply_android_socket_protector.py", ("--upstream", ".", "--vpnm-root", "{vpnm_root}")),
     ("apply_android_session_teardown.py", ("--upstream", ".")),
     ("apply_android_tun_fd_validation.py", ("--upstream", ".")),
+    ("apply_android_packet_pump.py", ("--upstream", ".", "--vpnm-root", "{vpnm_root}")),
     ("apply_android_cfg_no_banner.py", ("--upstream", ".")),
     ("apply_android_cfg_runtime_probe.py", ("--upstream", ".")),
     ("apply_android_runtime_lifecycle.py", ("--upstream", ".")),
@@ -147,6 +148,7 @@ def prepare(source: pathlib.Path, output: pathlib.Path, vpnm_root: pathlib.Path,
     required_generated = (
         output / "src" / "Mayaqua" / "vpnm_socket_protector.c",
         output / "src" / "Mayaqua" / "vpnm_dns_resolver.c",
+        output / "src" / "Cedar" / "VLanAndroidPacketPump.h",
         android_cpp / "vpnm_socket_protector_jni.c",
         android_cpp / "vpnm_dns_resolver_jni.c",
     )
@@ -156,6 +158,9 @@ def prepare(source: pathlib.Path, output: pathlib.Path, vpnm_root: pathlib.Path,
 
     jni = android_cpp / "se_jni.c"
     network = output / "src" / "Mayaqua" / "Network.c"
+    vlandroid = output / "src" / "Cedar" / "VLanAndroid.c"
+    if "VpnmPacketPumpDrain" not in vlandroid.read_text(encoding="utf-8"):
+        raise RuntimeError("VpnM packet-pump adapter was not injected into VLanAndroid.c")
     manifest = {
         "upstream_commit": expected,
         "source_submodule": "SoftEtherEngine/upstream",
@@ -169,6 +174,8 @@ def prepare(source: pathlib.Path, output: pathlib.Path, vpnm_root: pathlib.Path,
             "se_jni.c": sha256(jni),
             "Network.c": sha256(network),
             "IPC.c": sha256(output / "src" / "Cedar" / "IPC.c"),
+            "VLanAndroid.c": sha256(vlandroid),
+            "VLanAndroidPacketPump.h": sha256(output / "src" / "Cedar" / "VLanAndroidPacketPump.h"),
         },
     }
     (output / "vpnm-softether-prepared.json").write_text(
