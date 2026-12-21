@@ -1,6 +1,6 @@
 # TUN-06 — Real Android TUN Descriptor Packet-Boundary Test Design
 
-**Status:** design proposal; implementation and device execution not yet started  
+**Status:** Gate B1 implemented and API29 Consumer + AndroidTest APKs built successfully in CI; on-device instrumentation and packet-boundary stages not yet executed  
 **Target device:** Redmi Note 11 (model 2201117TG, codename `spes`) / Android 13 / SDK 33 / arm64-v8a  
 **Related acceptance evidence:** `PHYSICAL_ACCEPTANCE_REPORT_2026-12-21.md`  
 **Scope:** measure real Android `VpnService.Builder().establish()` descriptor write semantics; do not infer them from the host fake adapter.
@@ -11,7 +11,7 @@ The production-shared `VpnmPacketPumpDrain()` helper retains a BLOCK and advance
 
 The physical acceptance report has one successful real tunnel + HTTPS + normal stop cycle. That does not exercise controlled packet sizes, native syscall return values, or a short-write boundary.
 
-**Gate:** TUN-06 remains NOT IMPLEMENTED / NOT RUN until the real descriptor probe below is implemented, built, and executed on the target Android device.
+**Gate:** TUN-06 is partially implemented. Gate B1 (real descriptor establishment/ownership) is built successfully; the actual descriptor test remains NOT RUN on the target device. Packet injection, JNI single-write measurement, receiver accounting, and short-write semantics remain unimplemented.
 
 ## 2. Relevant Linux/Android semantics to validate
 
@@ -151,7 +151,7 @@ The test should include an injected barrier immediately before the syscall and i
 
 ## 10. Acceptance status
 
-This file is a test design only. No TUN-06 code has been implemented by this document commit. No TUN-06 test has been run. The current physical result remains limited to one successful real SoftEther connect → HTTPS → normal disconnect cycle.
+This file began as a test design. Gate B1 has since been implemented in the isolated Consumer test package and successfully built in CI (see §11.2). No TUN descriptor instrumentation test has yet been executed on a physical device. The previously recorded physical SoftEther connect → HTTPS → normal disconnect cycle remains separate evidence and does not satisfy TUN-06.
 
 
 ## 11. First implementation slice — real descriptor ownership fixture
@@ -179,4 +179,32 @@ Relevant latest commits on `feature/softether-native-engine`:
 - Instrumentation probe: `07767e5af5eda54d3a21d54aa236545a1d3d2fcd`.
 - Manifest declaration: `98c0802946a740469e6a4b8c73dbe74a757bcb51`.
 
-**Verification status:** source files were re-fetched from GitHub after the edits, but no Gradle build or instrumentation execution has been performed here. A push-event workflow lookup for the latest documentation commit returned no runs; therefore there is no CI pass claim. Gate B1 remains **IMPLEMENTED / NOT BUILT / NOT RUN** until a successful Consumer build and on-device instrumentation result are recorded.
+**Verification status at implementation commit:** source files were re-fetched from GitHub; CI was still pending at that point. Subsequent CI evidence is recorded in §11.2. Gate B1 is now **IMPLEMENTED / BUILT / NOT RUN ON DEVICE**.
+
+
+### 11.2 CI build verification and API29 test artifact — 2026-12-21
+
+The Consumer fixture and instrumentation source at commit `07767e5af5eda54d3a21d54aa236545a1d3d2fcd` were included in the API29 standalone runtime build. All five relevant GitHub Actions jobs completed successfully:
+
+| Workflow run | Job(s) | Result |
+|---|---|---|
+| [SoftEther official JNI](https://github.com/morteza-taheri/VpnM/actions/runs/50739121282) | API24 arm64; API29 arm64; API29 diagnostics | SUCCESS (3/3) |
+| [Android compatibility API24](https://github.com/morteza-taheri/VpnM/actions/runs/50739121276) | API24 | SUCCESS |
+| [Android compatibility API29](https://github.com/morteza-taheri/VpnM/actions/runs/50739121292) | API29 | SUCCESS |
+
+The API29 standalone runtime workflow uploaded artifact `softether-official-runtime-api29-arm64` (artifact ID `17412675112`; expires 2027-01-04). Its ZIP contains:
+- `consumer-debug.apk` — debug Consumer app, 14,894,128 bytes.
+- `consumer-debug-androidTest.apk` — instrumentation APK, 924,937 bytes.
+- `official-runtime-release.aar` and arm64 native libraries.
+
+The AndroidTest APK was inspected after extraction; its DEX includes `TunDescriptorProbeTest` and `TunDescriptorProbeService`. This verifies that the test class is packaged in the generated instrumentation APK, not that Android has run it.
+
+SHA-256:
+- Consumer APK: `503dcbf32fe4c154a407f0b57aa7412e37e1520098a3b080ee046e4b4ecd60f9`.
+- AndroidTest APK: `78ab8186bd777b9063279e34d3a4d5e4a83c8a35095c7fd037e37393fbfb2bb8`.
+
+**What CI proves:** successful workflow completion and production of the API29 Consumer and AndroidTest artifacts with the probe test class packaged.
+
+**What CI does not prove:** installation, VPN consent, `VpnService.Builder.establish()` on the Redmi Note 11, FD validity/owner-close assertions at runtime, packet injection/delivery, syscall return behavior, or any change in production packet-pump correctness. The workflows build/package instrumentation; they do not execute this test on the user's phone.
+
+Next physical gate is B1 only: install both APKs, grant the Android VPN consent when prompted, and run `TunDescriptorProbeTest`. Do not proceed to packet/JNI work or alter the production packet pump until the device result is recorded.
