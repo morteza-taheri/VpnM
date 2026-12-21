@@ -190,3 +190,13 @@ Validation boundary:
 - Android CI run 50798453677 (run number 3702) is in progress; build-pro is still on the native Hev verification step, while unit tests and Auto Mode instrumentation compilation have not started yet.
 - Run 50798369917 did not return any jobs in the latest jobs query; it is not evidence of a passing run.
 - No test result or physical-device result is claimed for the latest behavioral tests.
+### TH-011 — probe routing is correctly included in the app tunnel, but its protocol parameter is not used
+
+- Severity: MEDIUM (coverage / misleading API contract).
+- Verified OpenVPN Builder allow-list wiring explicitly adds the VpnM package when allow-list mode is active, and its disallow-list path skips self-exclusion. Verified SoftEther TUN wiring filters the app's own package out of excludedApps before addDisallowedApplication. Thus the app-owned liveness socket is intended to traverse the TUN for these stacks rather than silently bypassing it.
+- TunnelLivenessProbe.start(protocol) accepts the selected protocol but the current implementation does not use that argument to select a transport, target, or evidence policy. Every protocol uses the same four public TCP/443 endpoints.
+- The implementation therefore provides a generic route reachability signal, not a protocol-specific health signal. It cannot establish that SoftEther UDP, OpenVPN UDP, SSTP, or a TCP VPN control/data session itself is healthy.
+- Test gap: the current probe unit tests use one loopback TCP listener (or a scripted connector) and do not assert per-protocol probe behavior. No UDP response/payload probe or mixed-transport negative control exists.
+- Additional documentation inconsistency: the DEFAULT_TARGETS comment says endpoints are on 443 or 53, while the actual list contains only port 443. The implementation currently has no UDP/53 or TCP/53 target.
+- Decision: retain self-routing (it is required for meaningful tunnel-path testing), but make the API explicit: either remove the unused protocol argument and name the signal generic route reachability, or implement an evidence strategy with separately validated transport probes. Do not call this protocol health until such evidence exists.
+
