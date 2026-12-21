@@ -66,13 +66,14 @@ class TunDescriptorProbeTest {
             val boundOwner = service ?: throw AssertionError("TUN probe Service binder returned no Service")
             owner = boundOwner
             boundOwner.establishProbeTun()
-            borrowedFd = boundOwner.borrowedFileDescriptor()
-            assertTrue("VpnService returned an invalid descriptor", borrowedFd.valid())
+            val fd = boundOwner.borrowedFileDescriptor()
+            borrowedFd = fd
+            assertTrue("VpnService returned an invalid descriptor", fd.valid())
             assertTrue("Service lost ownership of its ParcelFileDescriptor", boundOwner.isProbeTunOpen())
 
             // fstat + F_GETFD exercise the actual kernel descriptor, not a fake integer.
-            Os.fstat(borrowedFd)
-            val descriptorFlags = Os.fcntlInt(borrowedFd, OsConstants.F_GETFD, 0)
+            Os.fstat(fd)
+            val descriptorFlags = Os.fcntlInt(fd, OsConstants.F_GETFD, 0)
             assertTrue("FD_CLOEXEC was not set on the TUN descriptor", descriptorFlags >= 0)
             assertTrue("TUN descriptor was unexpectedly closed", boundOwner.isProbeTunOpen())
         } finally {
