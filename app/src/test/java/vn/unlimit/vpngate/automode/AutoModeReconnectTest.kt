@@ -60,8 +60,12 @@ class AutoModeReconnectTest {
         val failing = mutableSetOf<String>()
         /** Every connect() the controller actually invoked, with its protocol. */
         val connects = mutableListOf<Pair<String?, AutoModeProtocol>>()
+        @Volatile var ownerCurrent = true
+
+        override fun isCurrentAutoModeTunnelOwner(protocol: AutoModeProtocol): Boolean = ownerCurrent
 
         override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol) {
+            ownerCurrent = true
             logs += "connect:${candidate.hostname}"
             connects += candidate.hostname to protocol
         }
@@ -877,6 +881,31 @@ class AutoModeReconnectTest {
         assertEquals(
             listOf("alpha", "beta", "alpha"),
             adapter.connects.map { it.first },
+        )
+    }
+
+    @Test
+    fun watcherDetectsOwnerReplacementEvenWhenGlobalTrackerStillReportsConnected() = runBlocking {
+        val controller = controller(
+            servers = listOf(candidate("alpha"), candidate("beta")),
+            maxAttemptsPerServer = { 1 },
+            protocols = listOf(AutoModeProtocol.SOFTETHER_UDP),
+        )
+
+        controller.start()
+        controller.awaitConnected()
+        assertEquals(listOf("alpha"), adapter.connects.map { it.first })
+
+        // The global tracker remains CONNECTED (the injected production signal is
+        // fixed true), but the exact service owner for this Auto Mode attempt is gone.
+        adapter.ownerCurrent = false
+        awaitDialCount("beta", AutoModeProtocol.SOFTETHER_UDP, 1)
+        controller.awaitConnected()
+
+        assertEquals(listOf("alpha", "beta"), adapter.connects.map { it.first })
+        assertTrue(
+            "owner replacement must be the loss trigger, not a global disconnected bit",
+            adapter.logs.any { it.contains("service owner no longer matches") },
         )
     }
 
