@@ -5760,4 +5760,26 @@ val sstp = AutoModeCandidate(
         run.cancel()
     }
 
+
+
+    @Test
+    fun routeNotApplicableRefreshesWatchdogInsteadOfCountingSilentLoss() {
+        val controllerSource = sourceOf("src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt")
+        val watcherBody = controllerSource.substringAfter("private fun startConnectedWatcher(")
+            .substringBefore("\\n    /**\\n     * BLOCK v1.0.80")
+        val noRoute = watcherBody.indexOf("activeProbe.consumeRouteNotApplicable()")
+        val proof = watcherBody.indexOf("activeProbe.consumeProof()")
+        val sample = watcherBody.indexOf("wd.onSample(now)")
+        assertTrue("no-route state must be handled before positive proof and silence sampling", noRoute >= 0 && noRoute < proof && proof < sample)
+        assertTrue(
+            "no-route is not a failed probe: it refreshes the watchdog baseline",
+            watcherBody.substring(noRoute, proof).contains("wd.onProvenAlive(now)"),
+        )
+
+        val engineSource = sourceOf("src/main/java/vn/unlimit/vpngate/automode/AutoModeEngine.kt")
+        assertTrue("production must use the Android owned-VPN route inspector",
+            engineSource.contains("AndroidProbeRouteInspector(app)") &&
+                engineSource.contains("targetProvider = probeRouteInspector::eligibleTargets"))
+    }
+
 }
