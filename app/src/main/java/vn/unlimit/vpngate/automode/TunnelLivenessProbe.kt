@@ -179,6 +179,10 @@ class TunnelLivenessProbe(
     /** Injectable suspendable connector keeps cancellation/target iteration deterministic in tests. */
     private val connect: suspend (String, Int, Int) -> Unit = ::connectProbeSocket,
     private val connectUdp: suspend (String, Int, Int) -> Unit = ::connectProbeDnsUdp,
+    /** Re-read the exact app-owned VPN route table before every probe round. */
+    private val targetProvider: () -> ProbeTargets? = {
+        ProbeTargets(DEFAULT_TARGETS, DEFAULT_UDP_TARGETS)
+    },
 ) {
     /**
      * BLOCK v1.0.81 (review finding #2): every endpoint a probe may use.
@@ -229,7 +233,13 @@ class TunnelLivenessProbe(
     private var consumedProofAtMs: Long = TunnelLivenessWatchdog.NO_PROOF
 
     private val running = AtomicBoolean(false)
+    private val routeNotApplicable = AtomicBoolean(false)
     private var job: Job? = null
+
+    /** True once when the latest round had no provably in-tunnel destination. */
+    fun consumeRouteNotApplicable(): Boolean = routeNotApplicable.getAndSet(false)
+
+    private enum class ProbeAttemptResult { ALIVE, FAILED, NOT_APPLICABLE }
 
     /**
      * BLOCK v1.0.81 (review finding #6): identifies the CURRENT loop.
@@ -281,13 +291,15 @@ class TunnelLivenessProbe(
         job = scope.launch(Dispatchers.IO) {
             try {
                 while (isActive && myGeneration == generation) {
-                    val alive = probeOnce()
+                    val result = probeOnce()
                     // A connector may complete concurrently with stop()/start().
                     // Never publish proof from a retired generation into the
                     // replacement tunnel's liveness state.
                     if (!isActive || myGeneration != generation) break
-                    if (alive) {
-                        lastProofAtMs = System.nanoTime()
+                    when (result) {
+                        ProbeAttemptResult.ALIVE -> lastProofAtMs = System.nanoTime()
+                        ProbeAttemptResult.NOT_APPLICABLE -> routeNotApplicable.set(true)
+                        ProbeAttemptResult.FAILED -> Unit
                     }
                     // BLOCK v1.0.81 (review finding #1): a failed probe retries
                     // quickly instead of waiting a whole interval.
@@ -306,7 +318,7 @@ class TunnelLivenessProbe(
                     // Retrying after [PROBE_RETRY_MS] bounds the gap caused by
                     // one failure to `timeout + retry` (5 s), which the 30 s
                     // silence window absorbs with a wide margin.
-                    delay(if (alive) intervalMs else PROBE_RETRY_MS)
+                    delay(if (result == ProbeAttemptResult.ALIVE) intervalMs else PROBE_RETRY_MS)
                 }
             } finally {
                 // Check the generation and clear the flag under the same monitor
@@ -329,6 +341,7 @@ class TunnelLivenessProbe(
         running.set(false)
         lastProofAtMs = TunnelLivenessWatchdog.NO_PROOF
         consumedProofAtMs = TunnelLivenessWatchdog.NO_PROOF
+        routeNotApplicable.set(false)
         activeTransport = ProbeTransport.TCP
     }
 
@@ -338,10 +351,20 @@ class TunnelLivenessProbe(
      * Returns false on any failure, which is the normal state while the network
      * is down and must not throw.
      */
-    private suspend fun probeOnce(): Boolean = probeLock.withLock {
+    private suspend fun probeOnce(): ProbeAttemptResult = probeLock.withLock {
         val transport = activeTransport
-        val targets = if (transport == ProbeTransport.UDP) udpTargets else tcpTargets
-        for ((host, port) in targets) {
+        val selected = if (probeHost == DEFAULT_PROBE_HOST && probePort == DEFAULT_PROBE_PORT) {
+            runCatching { targetProvider() }.getOrNull()
+                ?: return@withLock ProbeAttemptResult.NOT_APPLICABLE
+        } else {
+            ProbeTargets(tcp = tcpTargets, udp = udpTargets)
+        }
+        val primaryTargets = if (transport == ProbeTransport.UDP) selected.udp else selected.tcp
+        val fallbackTargets = if (transport == ProbeTransport.UDP) selected.tcp else emptyList()
+        if (primaryTargets.isEmpty() && fallbackTargets.isEmpty()) {
+            return@withLock ProbeAttemptResult.NOT_APPLICABLE
+        }
+        for ((host, port) in primaryTargets) {
             if (host.isBlank() || port <= 0 || port > 65535) continue
             try {
                 if (transport == ProbeTransport.UDP) {
@@ -349,7 +372,7 @@ class TunnelLivenessProbe(
                 } else {
                     connect(host, port, probeTimeoutMs)
                 }
-                return@withLock true
+                return@withLock ProbeAttemptResult.ALIVE
             } catch (cancelled: CancellationException) {
                 // Cancellation is a lifecycle signal, not a failed endpoint.
                 // Propagate it immediately; never walk the remaining targets.
@@ -367,11 +390,11 @@ class TunnelLivenessProbe(
         // positive evidence that the tunnel still carries traffic; it does not
         // claim that inner UDP/53 is available.
         if (transport == ProbeTransport.UDP) {
-            for ((host, port) in tcpTargets) {
+            for ((host, port) in fallbackTargets) {
                 if (host.isBlank() || port <= 0 || port > 65535) continue
                 try {
                     connect(host, port, probeTimeoutMs)
-                    return@withLock true
+                    return@withLock ProbeAttemptResult.ALIVE
                 } catch (cancelled: CancellationException) {
                     throw cancelled
                 } catch (_: IOException) {
@@ -379,7 +402,7 @@ class TunnelLivenessProbe(
                 }
             }
         }
-        false
+        ProbeAttemptResult.FAILED
     }
 
     companion object {
