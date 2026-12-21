@@ -11,9 +11,63 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import java.net.DatagramPacket
+import java.net.DatagramSocket
 import java.net.InetSocketAddress
 import java.net.Socket
+import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+import kotlinx.coroutines.withContext
+
+
+/**
+ * A UDP DNS request/response round trip. Sending a datagram alone is not proof:
+ * UDP has no handshake, so the response must carry our transaction id and the
+ * DNS response bit before it is accepted as liveness evidence.
+ */
+private suspend fun connectProbeDnsUdp(host: String, port: Int, timeoutMs: Int) {
+    withContext(Dispatchers.IO) {
+        val transactionId = nextDnsTransactionId()
+        val query = buildDnsQuery(transactionId)
+        DatagramSocket().use { socket ->
+            socket.soTimeout = timeoutMs.coerceAtLeast(1)
+            socket.connect(InetSocketAddress(host, port))
+            socket.send(DatagramPacket(query, query.size))
+            val responseBytes = ByteArray(512)
+            val response = DatagramPacket(responseBytes, responseBytes.size)
+            socket.receive(response)
+            if (response.length < 12) throw IOException("DNS response header is truncated")
+            val responseId = ((responseBytes[0].toInt() and 0xff) shl 8) or
+                (responseBytes[1].toInt() and 0xff)
+            val flags = ((responseBytes[2].toInt() and 0xff) shl 8) or
+                (responseBytes[3].toInt() and 0xff)
+            if (responseId != transactionId || (flags and 0x8000) == 0) {
+                throw IOException("DNS response does not match the liveness query")
+            }
+        }
+    }
+}
+
+private val dnsTransactionIds = AtomicInteger(0x4d00)
+
+private fun nextDnsTransactionId(): Int = dnsTransactionIds.getAndIncrement() and 0xffff
+
+private fun buildDnsQuery(transactionId: Int): ByteArray {
+    // Standard recursive A query for example.com. A response is accepted even
+    // when it carries NXDOMAIN: the response itself proves a working UDP path.
+    val qname = byteArrayOf(7, 101, 120, 97, 109, 112, 108, 101, 3, 99, 111, 109, 0)
+    val query = ByteArray(12 + qname.size + 4)
+    query[0] = (transactionId ushr 8).toByte()
+    query[1] = transactionId.toByte()
+    query[2] = 0x01 // recursion desired
+    query[5] = 0x01 // QDCOUNT = 1
+    qname.copyInto(query, destinationOffset = 12)
+    val questionEnd = 12 + qname.size
+    query[questionEnd + 1] = 0x01 // QTYPE = A
+    query[questionEnd + 3] = 0x01 // QCLASS = IN
+    return query
+}
 
 /**
  * Perform a bounded TCP connect while making cancellation close the underlying
@@ -70,15 +124,17 @@ private suspend fun connectProbeSocket(host: String, port: Int, timeoutMs: Int) 
  *
  * ## What this probes
  *
- * A TCP connect to a stable, well-known anycast endpoint, opened from the
- * app's default network. Because Android routes a normal socket through the
- * active VpnService tun interface, a successful connect+close is a full round
- * trip: tun -> encrypted transport -> VPN server -> internet and back. A
- * black-holed path cannot produce it.
+ * The transport follows the selected VPN protocol. TCP-based protocols use a
+ * TCP connect to independent anycast endpoints on 443. UDP-based protocols
+ * send a DNS query to independent resolver endpoints on UDP/53 and require a
+ * matching DNS response; sending a datagram without a response is not proof.
+ * Both probes use ordinary app sockets, which Android routes through the
+ * active VpnService TUN interface.
  *
- * The probe is therefore protocol-agnostic: identical for SoftEther (TCP and
- * NAT-T/UDP), OpenVPN, and SSTP, which is exactly the coverage the watchdog
- * needs and exactly what the per-stack signals lack.
+ * This is transport-aware route evidence, not a direct VPN peer heartbeat:
+ * it proves that traffic of the selected transport can traverse the tunnel to
+ * an independent endpoint. It must not be interpreted as proof that the remote
+ * VPN server itself is healthy.
  *
  * ## Cost control
  *
@@ -104,6 +160,7 @@ class TunnelLivenessProbe(
     private val intervalMs: Long = DEFAULT_INTERVAL_MS,
     /** Injectable suspendable connector keeps cancellation/target iteration deterministic in tests. */
     private val connect: suspend (String, Int, Int) -> Unit = ::connectProbeSocket,
+    private val connectUdp: suspend (String, Int, Int) -> Unit = ::connectProbeDnsUdp,
 ) {
     /**
      * BLOCK v1.0.81 (review finding #2): every endpoint a probe may use.
@@ -125,12 +182,22 @@ class TunnelLivenessProbe(
      * used — an override means "probe exactly this", never "probe this and
      * also the internet".
      */
-    private val targets: List<Pair<String, Int>> =
+    private val tcpTargets: List<Pair<String, Int>> =
         if (probeHost == DEFAULT_PROBE_HOST && probePort == DEFAULT_PROBE_PORT) {
             DEFAULT_TARGETS
         } else {
             listOf(probeHost to probePort)
         }
+
+    private val udpTargets: List<Pair<String, Int>> =
+        if (probeHost == DEFAULT_PROBE_HOST && probePort == DEFAULT_PROBE_PORT) {
+            DEFAULT_UDP_TARGETS
+        } else {
+            listOf(probeHost to probePort)
+        }
+
+    @Volatile
+    private var activeTransport: ProbeTransport = ProbeTransport.TCP
 
     /**
      * Monotonic timestamp of the last successful round trip, or
@@ -189,6 +256,7 @@ class TunnelLivenessProbe(
     @Synchronized
     fun start(protocol: AutoModeProtocol) {
         if (!running.compareAndSet(false, true)) return
+        activeTransport = protocol.probeTransport
         val myGeneration = ++generation
         lastProofAtMs = TunnelLivenessWatchdog.NO_PROOF
         consumedProofAtMs = TunnelLivenessWatchdog.NO_PROOF
@@ -239,25 +307,32 @@ class TunnelLivenessProbe(
         running.set(false)
         lastProofAtMs = TunnelLivenessWatchdog.NO_PROOF
         consumedProofAtMs = TunnelLivenessWatchdog.NO_PROOF
+        activeTransport = ProbeTransport.TCP
     }
 
     /**
-     * One connect+close round trip, trying each target in turn.
+     * One transport-matched round trip, trying independent targets in turn.
      *
      * Returns false on any failure, which is the normal state while the network
      * is down and must not throw.
      */
     private suspend fun probeOnce(): Boolean = probeLock.withLock {
+        val transport = activeTransport
+        val targets = if (transport == ProbeTransport.UDP) udpTargets else tcpTargets
         for ((host, port) in targets) {
             if (host.isBlank() || port <= 0 || port > 65535) continue
             try {
-                connect(host, port, probeTimeoutMs)
+                if (transport == ProbeTransport.UDP) {
+                    connectUdp(host, port, probeTimeoutMs)
+                } else {
+                    connect(host, port, probeTimeoutMs)
+                }
                 return@withLock true
             } catch (cancelled: CancellationException) {
                 // Cancellation is a lifecycle signal, not a failed endpoint.
                 // Propagate it immediately; never walk the remaining targets.
                 throw cancelled
-            } catch (_: java.io.IOException) {
+            } catch (_: IOException) {
                 // A filtered endpoint is not a verdict about the tunnel.
                 // Programming errors and fatal JVM errors are deliberately not swallowed.
             }
@@ -302,6 +377,14 @@ class TunnelLivenessProbe(
             "8.8.8.8" to 443,
             "9.9.9.9" to 443,
             "1.0.0.1" to 443,
+        )
+
+        /** Independent DNS resolvers used only by UDP-based VPN protocols. */
+        val DEFAULT_UDP_TARGETS: List<Pair<String, Int>> = listOf(
+            "1.1.1.1" to 53,
+            "8.8.8.8" to 53,
+            "9.9.9.9" to 53,
+            "1.0.0.1" to 53,
         )
 
         /**
