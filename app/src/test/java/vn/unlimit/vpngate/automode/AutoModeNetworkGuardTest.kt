@@ -126,6 +126,7 @@ class AutoModeNetworkGuardTest {
         wedgeTracker: WedgeTracker = WedgeTracker(),
     ) = AutoModeController(
         scope = scope,
+        maxAttemptsPerServer = { 2 },
         adapter = adapter,
         protocolPriorityProvider = { listOf(AutoModeProtocol.SOFTETHER_UDP) },
         serverProvider = { servers },
@@ -221,6 +222,7 @@ class AutoModeNetworkGuardTest {
         val candidate = server("s1")
         val c = AutoModeController(
             scope = scope,
+            maxAttemptsPerServer = { 2 },
             adapter = adapter,
             protocolPriorityProvider = { listOf(AutoModeProtocol.SOFTETHER_UDP) },
             serverProvider = { listOf(candidate) },
@@ -352,6 +354,7 @@ class AutoModeNetworkGuardTest {
         val candidate = server("s1")
         val c = AutoModeController(
             scope = scope,
+            maxAttemptsPerServer = { 2 },
             adapter = adapter,
             protocolPriorityProvider = {
                 listOf(AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_TCP)
