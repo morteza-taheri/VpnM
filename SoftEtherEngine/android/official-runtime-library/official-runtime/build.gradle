@@ -46,7 +46,7 @@ def hamcorePreparationScript = new File(vpnmRoot, 'SoftEtherEngine/patches/prepa
 def pythonCommand = System.getProperty('os.name').toLowerCase().contains('windows') ? 'python' : 'python3'
 def generatedAssetDir = new File(buildDir, 'generated/softether-assets')
 def hamcoreAsset = new File(generatedAssetDir, 'hamcore.se2')
-def hamcoreManifest = new File(generatedAssetDir, 'hamcore.manifest.json')
+def hamcoreManifest = new File(buildDir, 'reports/softether/hamcore.manifest.json')
 
 def prepareOfficialSource = tasks.register('prepareOfficialSoftEtherSource', Exec) {
     group = 'softether'
@@ -87,7 +87,8 @@ def prepareOfficialHamcore = tasks.register('prepareOfficialHamcoreAsset', Exec)
             hamcorePreparationScript.absolutePath,
             '--source', preparedUpstreamRoot.absolutePath,
             '--build-dir', new File(buildDir, 'host-hamcore').absolutePath,
-            '--output', hamcoreAsset.absolutePath
+            '--output', hamcoreAsset.absolutePath,
+            '--manifest-output', hamcoreManifest.absolutePath
     }
 }
 
