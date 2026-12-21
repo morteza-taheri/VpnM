@@ -85,12 +85,13 @@ The source preparation pipeline currently composes these already-audited patches
 3. Copy and install fail-closed socket and forward-DNS callback gates; patch Mayaqua socket/DNS call sites.
 4. Correct VLan-before-SESSION teardown ordering.
 5. Validate TUN fd attachment and return explicit JNI success/failure.
-6. CFG banner and official account-load bridge adjustments.
-7. Make partial Mayaqua/Cedar initialization safely releasable.
-8. Add safe-boundary native connect cancellation.
-9. Add bounded native diagnostics (only compile-gated diagnostics where intended).
-10. Fix DHCP broadcast UDP pseudo-header checksum and half-connection client floor.
-11. Add DHCP and native cleanup diagnostics.
+6. Replace the Android IPC-to-TUN drain with the production-shared, host-tested packet-pump helper while preserving IPv4 preference, partial-write offsets, EINTR retry, EAGAIN backpressure and fatal/detach cleanup.
+7. CFG banner and official account-load bridge adjustments.
+8. Make partial Mayaqua/Cedar initialization safely releasable.
+9. Add safe-boundary native connect cancellation.
+10. Add bounded native diagnostics (only compile-gated diagnostics where intended).
+11. Fix DHCP broadcast UDP pseudo-header checksum and half-connection client floor.
+12. Add DHCP and native cleanup diagnostics.
 
 The individual patch scripts and fixture tests remain the source of truth for each patch. Do not replace them with one opaque source diff. The pipeline manifest makes the exact order and patched-source hashes reviewable.
 
@@ -270,7 +271,9 @@ Implemented in the feature branch:
 - The isolated Kotlin session owner, lifecycle coordinator, account CFG mapper, negotiated-address mapper, DNS and socket callback adapters exist as prototype components.
 - The official JNI CI previously built API24/API29 arm64 native outputs, packaged an AAR/consumer APK and verified JNI exports.
 - A new `prepare_android_runtime_source.py` pipeline now verifies the submodule commit, copies it to a disposable build tree, applies the existing patch scripts in order and emits a source manifest.
-- The `:official-runtime` Gradle module is being changed from prebuilt `jniLibs` packaging to `externalNativeBuild` from the prepared pinned source.
+- The `:official-runtime` Gradle module now uses `externalNativeBuild` from the prepared pinned source; prebuilt `jniLibs` are explicitly excluded.
+- The Gradle source pipeline also generates `hamcore.se2` with the host `hamcorebuilder` and packages it as a generated AAR asset.
+- The packet-pump patcher and native helper are included in the prepared source; a native harness is part of the CI gate.
 - The test VPN service declaration has been moved out of the AAR manifest and into the consumer test application manifest.
 
 Not yet established:
