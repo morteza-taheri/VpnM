@@ -1021,3 +1021,34 @@ Consequently, the service start Intents carry an opaque engine owner token but n
 This also means that a runtime ledger entry must be staged as DISPATCHED before service dispatch, then transitioned only by a matching service receipt. It must not claim engine ownership merely because the Android start API returned.
 
 **Disposition unchanged:** AM-015 OPEN / Auto Mode NOT ACCEPTED. This is a source-level finding; no production code was changed.
+
+
+## 2026-12-21 — AM-015 service admission receipt implementation
+
+The source-level implementation has now advanced beyond the earlier review checkpoint above. The following commits are on `audit/auto-mode-strict-audit`:
+
+- `acd0f5d` — propagate the controller attempt key through the adapter into SoftEther, SSTP, and OpenVPN start requests.
+- `113fe71` — define a common package-scoped admission receipt contract and emit a positive receipt from each service only after its exact service owner token has been committed.
+- `0d0e0ea` — register the adapter receiver before service dispatch, await the receipt, and transition the matching ledger entry from `DISPATCHED` to `ACCEPTED` only when attempt key, protocol, and service owner token match.
+- `3131612` — add source-contract tests for receiver-before-dispatch ordering and receipt-after-owner-commit ordering in all three services.
+
+### Receipt semantics
+
+The receipt is an admission acknowledgement, not a tunnel-ready/connected signal. Its tuple is:
+- positive controller attempt key;
+- exact protocol/transport name;
+- opaque service owner token.
+
+SoftEther emits after native/resource admission and durable owner commit. SSTP emits after its replacement-teardown wait and owner commit. OpenVPN emits on its command worker after profile/permission checks and owner commit. The adapter registers its receiver before dispatch to avoid losing a fast service receipt, then validates the full tuple through `AttemptOwnershipLedger.acceptEngineReceipt()`.
+
+### Validation status and limitations
+
+- Android CI for the latest test commit `3131612`: run #3555 is pending; no pass is claimed.
+- Auto Mode Android instrumentation run #107 is running against production receipt wiring at `0d0e0ea`; at the last inspection it was still setting up Android SDK/NDK and had not yet reached emulator tests.
+- The source-contract tests were committed but have not yet been observed passing on the latest commit.
+- No local Gradle build, APK build, or physical-device test was run in this environment.
+- Negative/refusal receipts are not yet implemented for every service-side admission failure. Those paths currently resolve by the adapter's bounded receipt timeout rather than a typed immediate refusal.
+- The adapter currently rejects a receipt if its controller attempt is no longer active. The late-admission/late-stop interleaving still needs deterministic service-level tests and exact-token cleanup proof; receipt plumbing alone does not close that race.
+- Service-side compare-before-stop remains a separate acceptance gate; this work does not replace each engine's existing owner-token stop checks.
+
+**Disposition:** AM-015 remains OPEN; Auto Mode remains NOT ACCEPTED. `main` remains untouched. The latest branch comparison is 629 commits ahead and 0 behind `main`.
