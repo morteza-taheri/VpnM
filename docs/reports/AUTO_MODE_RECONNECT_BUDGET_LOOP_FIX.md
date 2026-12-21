@@ -145,3 +145,12 @@ The source changes and regression tests are committed to audit/auto-mode-strict-
 - Corrected the test signature to explicitly declare `: Unit`, preserving the wait-for-connected synchronization while ensuring the JVM method returns void.
 - Test-only commit: `ed579f67566d45cbce0bcc14702dd4d9a6cb9a63`.
 - Required follow-up: rerun Android CI. No production behavior changed; run #3665 did not reach downstream routing/SoftEther/SSTP tests, instrumentation compilation, or APK assembly. `main` remains untouched.
+
+## CI follow-up — run #3670 exposed an unresolved reconnect regression (2026-12-21)
+
+- Android CI run #3670 (run ID `50781211932`, head `ed579f67566d45cbce0bcc14702dd4d9a6cb9a63`) compiled the JVM suite but failed its sole reconnect regression: `AutoModeReconnectTest.defaultTwoReconnectsOnOneServerMoveToTheNextServer`.
+- The uploaded `unit-test-reports` artifact (artifact ID `17429926467`) reports that the controller ended in `Error(message=ERROR_RECONNECT_LIMIT)` while the test was waiting for `Connected`. All downstream Routing/SoftEther/SSTP tests, instrumentation compilation, and APK assembly were skipped.
+- This is NOT classified as a harmless assertion race: the observed terminal state is a real controller terminal and the test's intended invariant is that beta must be attempted after alpha/UDP consumes its allowance. The exact execution trace was not included in the XML report.
+- The test helper now includes the attempted dial list and the last 80 controller log messages in its timeout exception, so the next CI report will expose the controller's decision path rather than only its final state.
+- Diagnostic-only test commit: `c3d67f1d3b29304985f0b9af2eea58751d60e9da`. No production logic was changed by this diagnostic commit.
+- Required follow-up: rerun Android CI, inspect the enriched failure if it persists, then fix the production cause (or correct the test fixture only if the trace proves the fixture is invalid). Do not claim the reconnect rotation fix is validated. No APK is available from #3670. `main` remains untouched.
