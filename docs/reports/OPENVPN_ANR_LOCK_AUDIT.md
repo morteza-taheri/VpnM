@@ -35,9 +35,13 @@ app/src/test/java/vn/unlimit/vpngate/OpenVpnListenerLockingContractTest.kt check
 
 ## Validation and remaining work
 
-- Android CI run #3572 failed before tests completed because the pre-existing Auto Mode adapter file had four Kotlin constants placed before its import declarations. The import order was corrected in commit 1805b93. The #3572 failure was a compile-order error, not a test assertion against the ANR changes. Current CI is tracked in the latest branch run; no pass is claimed.
-- No local Gradle build was performed.
-- No APK was installed and no physical-device retest was performed by the assistant.
+- Android CI run #3572 exposed an import-order compile error in the pre-existing Auto Mode adapter; corrected in commit 1805b93.
+- Android CI run #3583 compiled production sources but failed compiling the new Kotlin contract test because its function declaration omitted `()`. Corrected in commit bd15ea2.
+- Android CI run #3584 then reported three failures in source-contract tests that still expected pre-attempt-aware Auto Mode/SSTP call signatures. Those expectations were updated to the current signatures without removing assertions.
+- Android CI run #3588 passed on exact head `b6353758e000242e08203d17ee8ef847d5d75dc6`: `:app:testProDebugUnitTest`, routingCore, SoftEtherClient and SSTP unit tests, app instrumentation-test compilation, SoftEther instrumentation-test compilation, Debug APK assembly, and signed Release APK assembly all succeeded.
+- CI #3588 uploaded `vpnm-pro-arm64-android8-release-apk` (artifact ID 17415055347), `vpnm-pro-arm64-android8-debug-apk` (17414321587), and `unit-test-reports` (17414082119). The Release artifact ZIP SHA-256 is `9de9ecf3192bb999f8dc728850dc8f1c5adc4bbe32da198b31497cf7bfe7e39e` (this is the artifact ZIP digest, not the APK file digest).
+- Important boundary: instrumentation tests were compiled, not executed on a physical Android device in CI. No device retest was performed by the assistant.
+- Review remains open for ordering of the initial `ByteCountListener` callback versus a concurrent byte-count update; do not claim callback ordering is proven by the current source-contract test.
 - Physical acceptance remains pending: repeat server-list search, OpenVPN connect/stop/reconnect, and repeated list refresh while monitoring UI responsiveness and fresh ANR traces.
 
 Tracking issue: https://github.com/morteza-taheri/VpnM/issues/28.
