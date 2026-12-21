@@ -18,6 +18,15 @@
         <service
             android:name=".NativeSessionProbeService"
             android:exported="false" />
+        <!-- Test-only real Android TUN descriptor fixture. No SoftEther session is started. -->
+        <service
+            android:name=".TunDescriptorProbeService"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+        </service>
         <activity
             android:name=".MainActivity"
             android:exported="true">
