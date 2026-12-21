@@ -125,16 +125,30 @@ Do not infer Android packet atomicity from desktop /dev/net/tun, the fake host a
 
 Never include passwords, private keys, or credential-bearing instrumentation arguments in the report.
 
-## 11. Current acceptance decision
+## 11. Current acceptance decision (refreshed 2026-12-21)
 
-- **Official SoftEther JNI build matrix: PASS** — commit `581177017c7accc2aa303f7e80e77a6dd631f23c`, workflow run [50678515856](https://github.com/morteza-taheri/VpnM/actions/runs/50678515856); all three jobs succeeded: API24 arm64, API29 arm64, and API29 arm64 diagnostics. The run uploaded the AAR, consumer APK, instrumentation APK, and JNI artifacts as [softether-official-runtime-api29-arm64](https://github.com/morteza-taheri/VpnM/actions/runs/50678515856/artifacts/17387711187) (18,599,835 bytes; artifact ZIP SHA-256 `b4f9f776bff1db4ae36b7b1f11cf0f9155f87b09377032d877cc2ee4ebccdd73`).
-- **API24 compatibility probe: PASS** — commit `581177017c7accc2aa303f7e80e77a6dd631f23c`, workflow run [50678515901](https://github.com/morteza-taheri/VpnM/actions/runs/50678515901).
-- **API29 comparison probe: PASS** — commit `581177017c7accc2aa303f7e80e77a6dd631f23c`, workflow run [50678515873](https://github.com/morteza-taheri/VpnM/actions/runs/50678515873).
-- **Android VpnService source/ownership contract: PASS on commit 5811770** — the CI log explicitly reports the isolated VpnService session/configure/establish/attach ordering, borrowed-FD ownership, fail-safe stop-before-release, timestamped TUN close boundary, underlay callback revision ordering, and socket protect/bind lock as guarded. The later clarification that names the log field `ownershipReleased` is being rechecked by the workflow triggered for the newer branch head.
-- **Full Android CI / app unit tests and APK packaging: IN PROGRESS** — workflow run [50678515867](https://github.com/morteza-taheri/VpnM/actions/runs/50678515867) had passed the isolated DNS/socket tests, Android DNS adapter compilation, patched Hev native build, OpenSSL header build, and split-routing/SoftEther unit tests; the broad app unit-test step was still running at last inspection. A newer Android CI run for the documentation-updated branch head was queued as [50680381011](https://github.com/morteza-taheri/VpnM/actions/runs/50680381011).
-- **Latest `ownershipReleased` trace label and matching assertion: CI RECHECK IN PROGRESS** — source/test commit `03e644bf5752f581d239c6c4675b6c782de4b35c` is being checked by JNI build run [50680285804](https://github.com/morteza-taheri/VpnM/actions/runs/50680285804), API24 probe [50680285795](https://github.com/morteza-taheri/VpnM/actions/runs/50680285795), and API29 probe [50680286215](https://github.com/morteza-taheri/VpnM/actions/runs/50680286215); all were still in progress at last inspection.
-- **Host packet-pump harness: PASS** — 10 deterministic PP cases recorded in ANDROID_PACKET_PUMP_NATIVE_TEST_HARNESS.md.
-- **Physical TUN attach, browser traffic, repeated stop and FD close timing: NOT RUN** in this environment.
-- **Real Android TUN packet-boundary behavior under short writes: NOT RUN**; dedicated probe remains required.
+- **Official SoftEther JNI build matrix: PASS** — source/test commit `03e644bf5752f581d239c6c4675b6c782de4b35c`, workflow run [50680285804](https://github.com/morteza-taheri/VpnM/actions/runs/50680285804). All three jobs succeeded: API24 arm64, API29 arm64, and API29 arm64 diagnostics. All source-contract checks, production-shared packet-pump host tests, pinned official Cedar/Mayaqua/JNI builds, Release TLS-keylog checks, AAR/consumer packaging checks, and isolated VpnService manifest/composition checks passed.
+- **Current API29 physical-test package: available** — artifact [softether-official-runtime-api29-arm64](https://github.com/morteza-taheri/VpnM/actions/runs/50680285804/artifacts/17388670376), 18,599,547 bytes; artifact ZIP SHA-256 `05b14e5da867a9a1d28d64c8b10261f7ba23f7aaa5ad97a36ac540ce6532a229`. This artifact belongs to commit `03e644bf5752f581d239c6c4675b6c782de4b35c`; the later commits up to branch head `6770ba6355029a769c55d017a01f100571d5b5ad` changed documentation only, not the tested runtime code.
+- **API24 compatibility probe: PASS** — workflow run [50680285795](https://github.com/morteza-taheri/VpnM/actions/runs/50680285795), one job succeeded.
+- **API29 comparison probe: PASS** — workflow run [50680286215](https://github.com/morteza-taheri/VpnM/actions/runs/50680286215), one job succeeded.
+- **Latest full Android CI: PASS** — branch-head commit `6770ba6355029a769c55d017a01f100571d5b5ad`, workflow run [50680501472](https://github.com/morteza-taheri/VpnM/actions/runs/50680501472). The build-pro job passed isolated socket/DNS lifecycle tests, split-routing and SoftEther unit tests, full Unit tests, instrumentation APK compilation, and Pro Debug/Release ARM64 APK packaging. Instrumentation artifact: [softether-instrumentation-apks](https://github.com/morteza-taheri/VpnM/actions/runs/50680501472/artifacts/17388143759), 25,431,359 bytes; SHA-256 `9c59c348c1ebb431b2504a8e1101071b13bd94de85009a41aab1d346d066a1db`. This is the main app's instrumentation artifact; use the dedicated consumer artifact above for isolated SoftEther TUN acceptance.
+- **Host packet-pump harness: PASS** — 10 deterministic PP cases recorded in ANDROID_PACKET_PUMP_NATIVE_TEST_HARNESS.md. This is not Android kernel packet-boundary proof.
+- **Physical TUN attach, browser traffic, repeated stop and FD close timing: NOT RUN** — ready for the Redmi Note 10 Android 13 / SDK 33 / arm64-v8a.
+- **Real Android TUN packet-boundary behavior under short writes: NOT RUN / NOT IMPLEMENTED** — a dedicated real-TUN test seam remains required; do not mark this gate passed based on browser traffic or host tests.
 
-The native API24/API29 build milestone is closed. The full Android app CI and latest trace-label recheck remain pending. Android TUN physical acceptance remains open until the device report is completed. This document does not authorize merging to main.
+The API24/API29 native build milestone, latest trace-label contract recheck, and full Android CI are closed as PASS. Physical Android TUN acceptance remains open until the device report is completed. This document does not authorize merging to main.
+
+## 12. Device execution package and operator sequence
+
+Use the dedicated API29 consumer artifact from run 50680285804, not the older artifact from run 50678515856 and not the main VpnM app APK. Extract the ZIP and identify the consumer APK and its matching androidTest APK. Install both on the target arm64 device. Expected package IDs are `vn.unlimit.softether.engine.consumer.api29` and `vn.unlimit.softether.engine.consumer.api29.test`; instrumentation runner is `androidx.test.runner.AndroidJUnitRunner`.
+
+Before connecting to a server, run the offline native lifecycle instrumentation test. Then launch the consumer Activity and perform TUN-01/TUN-02. Use a permitted disposable test account, standard TLS validation, and a TLS hostname that matches the server certificate. Never pass or log a password in a shell command or report; enter it only in the test Activity UI. The real-server instrumentation test is a separate no-TUN test and requires `host`, `dns_ipv4`, `port`, `hub`, `username`, and a private one-time password handoff file named `vpnm-real-server-password.tmp`; do not run it with incomplete arguments or a real account password in command history.
+
+Recommended offline instrumentation command (after both APKs are installed):
+```powershell
+adb shell am instrument -w -r -e class vn.unlimit.softether.engine.consumer.SoftEtherHeadlessRuntimeTest vn.unlimit.softether.engine.consumer.api29.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+For the TUN test, open the consumer Activity and fill the server fields locally on the device. Keep TLS mode at **Standard validation**. Approve Android VPN consent, wait for the six ordered startup markers in section 5, then use **Open HTTPS probe through VPN**. Stop only through **Stop test tunnel** and retain the matching close-boundary logs. Do not run repeated cycles after any `FAILED_RETAINED` marker; stop and preserve diagnostics.
+
+The exact current device commands and pass criteria are in sections 3–8 above. TUN-06 remains a separate open engineering task and must not be represented as passed by this sequence.
