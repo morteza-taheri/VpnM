@@ -1,6 +1,6 @@
 # Android TUN UDP Receiver Queue Overflow Diagnostic Design
 
-**Status:** IMPLEMENTED / API24+API29 CI BUILDS VERIFIED / API29 ARM64 ARTIFACT VERIFIED / PHYSICAL API33 RUN PENDING  
+**Status:** IMPLEMENTED / API24+API29 CI BUILDS VERIFIED / API29 ARM64 ARTIFACT VERIFIED / FIRST PHYSICAL API33 RUN COMPLETE BUT INCONCLUSIVE / CORRECTED API33 RERUN PENDING  
 **Branch:** `feature/softether-native-engine`  
 **Related physical evidence:** `PHYSICAL_TUN_UDP_RECEIVER_PRESSURE_REPORT_2026-12-21.md`
 
@@ -64,7 +64,7 @@ The API-31 helper is a separate class, loaded reflectively only after `Build.VER
 - **Receiver scheduling/buffer sensitivity:** loss is materially reduced by larger effective receive buffer or concurrent draining. This supports a receiver queue/scheduling bottleneck, but only the overflow counter localizes kernel socket-queue drops.
 - **Loss persists with zero overflow counter:** do not attribute loss to the UDP socket queue; investigate the TUN-to-stack path and packet format/routing next.
 - **Counter unsupported or absent:** result is INCONCLUSIVE for exact loss point. Keep the sequence metrics and do not report zero overflow.
-- A successful test run means the diagnostic completed and collected valid measurements, not that delivery was lossless.
+- A successful JUnit run means the diagnostic completed its configured measurements, not that delivery was lossless. Inspect each tier's `valid=true/false`; a completed run can still contain invalid/malformed observations and must then be reported as inconclusive for that tier.
 - This is a local test harness only. It does not validate the production SoftEther packet pump, JNI, or native transport.
 
 ## 7. Production-change gate
