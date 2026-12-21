@@ -150,6 +150,12 @@ class AutoModeController(
      */
     private val isTunnelBusy: () -> Boolean = { false },
     /**
+     * Whether the process-wide VPN tracker currently confirms an active tunnel.
+     * Injected because the connected watcher must be deterministic in JVM tests;
+     * production wires the real GlobalVpnTracker signal in AutoModeEngine.
+     */
+    private val isGlobalVpnConnected: () -> Boolean = { true },
+    /**
      * BLOCK v1.0.80: "SOMEONE ELSE is connecting right now", decided by identity.
      *
      * Two earlier attempts at this gate were wrong on the device, in opposite
@@ -176,12 +182,6 @@ class AutoModeController(
      * and that blocked the reconnect too (measured on device). Only CONNECTING —
      * someone dialling something new — may block.
      */
-    /**
-     * Whether the process-wide VPN tracker currently confirms an active tunnel.
-     * Injected because the connected watcher must be deterministic in JVM tests;
-     * production wires the real GlobalVpnTracker signal in AutoModeEngine.
-     */
-    private val isGlobalVpnConnected: () -> Boolean = { true },
     private val isConnectingToAnotherServer: (AutoModeCandidate?) -> Boolean = { false },
     /**
      * BLOCK v1.0.80: how long after a tunnel comes up the liveness watchdog must
