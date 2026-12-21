@@ -53,6 +53,7 @@ def prepareOfficialSource = tasks.register('prepareOfficialSoftEtherSource', Exe
     description = 'Copies the pinned SoftEther submodule and applies VpnM Android patches to a disposable build-directory source tree.'
     inputs.file(new File(vpnmRoot, 'SoftEtherEngine/UPSTREAM.lock'))
     inputs.dir(upstreamSubmodule)
+    inputs.file(new File(vpnmRoot, 'SoftEtherEngine/android/official-runtime-library/consumer/src/main/cpp/VLanAndroidPacketPump.h'))
     inputs.files(fileTree(new File(vpnmRoot, 'SoftEtherEngine/patches')) { include '*.py' })
     outputs.dir(preparedUpstreamRoot)
     doFirst {
