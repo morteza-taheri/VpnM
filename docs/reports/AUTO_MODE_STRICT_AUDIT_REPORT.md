@@ -1123,3 +1123,41 @@ A second test-isolation defect was visible in the first failure's log: the fake 
 - This report records CI/JUnit evidence and source changes only. It does not claim a local Gradle build, a physical-device test, or acceptance of Auto Mode.
 
 **Disposition:** retry-budget CI failure triaged; corrected tests and deterministic passive-tracker injection await fresh CI and instrumentation results. Auto Mode remains NOT ACCEPTED until those results and the remaining strict-audit gates are complete.
+
+
+## 2026-12-21 — exact attempt adoption, watcher pinning, and monotonic deadlines
+
+### Confirmed changes on `audit/auto-mode-strict-audit`
+
+The earlier UID-only adoption gap was closed in the controller and Android adapter:
+
+- `c6561ad` adds `isOwnTunnelEstablishedForAttempt(attemptKey, protocol)` and uses it for both NATIVE_BUSY adoption and the post-timeout fallback. A surviving VPN belonging to this app is no longer sufficient evidence that the current attempt succeeded.
+- `9667874` implements the Android-side exact check: OS-level VPN ownership plus a revalidation of active controller attempt, protocol, accepted service owner, persisted owner token, and connected tracker state.
+- `0e9e15b`, `b37431d`, `60faec7`, and `1f0da93` correct the ambiguous-loss expectation and align the native-busy/lifecycle fakes with the new attempt-scoped contract.
+
+A second race was then confirmed in the connected watcher: it captured protocol and tunnel generation, but called an adapter method that resolved the *currently active* attempt key. If a replacement attempt reused the same protocol while an old watcher was still executing, the old watcher could accidentally validate the replacement's owner. The fix now:
+
+- carries the successful attempt key through both fast-path and normal success publication;
+- records the retry key when the successful tunnel came from the native-slot retry, and the effective ownership key when a timeout/NATIVE_BUSY fallback adopts a tunnel;
+- passes that immutable key into `startConnectedWatcher`;
+- checks `isCurrentAutoModeTunnelOwner(attemptKey, protocol)` on each passive watcher iteration;
+- implements the Android overload by comparing the captured key with `activeControllerAttemptKey` under `attemptIdentityLock` before reusing the full service-owner validation.
+
+The controller also now uses a monotonic `System.nanoTime()` deadline for the per-protocol timeout in both the known-good fast path and normal protocol loop. Wall-clock `attemptStartedAt` remains available for durable history timestamps; it is no longer used to calculate the attempt's remaining budget. This prevents a user/system wall-clock adjustment from extending or prematurely expiring a dial budget.
+
+### CI status at this checkpoint
+
+- Auto Mode Android Instrumentation run #143 on `9667874c752d853167d33180d5b2d732dc5e5f8e`: **success**.
+- Android CI run #3832 on `1f0da936563ff69dd3ee6ceb949b88bfa1097a95`: remained in progress at the last poll; its later state must be checked before making any pass/fail claim.
+- The watcher-pinning commit `8ba799009612e3cee91d297537d48e5ce053650a` and monotonic-deadline commit `30d859000bc9076a915c3c211931750b48ff508c` each triggered newer workflow runs. At the last poll, Android CI run #3834 was pending and Auto Mode Instrumentation run #145 was queued on `30d8590`. The intermediate runs were cancelled by subsequent pushes; cancellation is not a test result.
+- Branch comparison after these source commits: 772 commits ahead, 0 behind `main`. `main` was not modified.
+
+### Remaining acceptance gates
+
+- Await Android CI and Auto Mode instrumentation for the current source head; inspect failed job logs and JUnit XML if either fails.
+- Add/verify a regression test proving a watcher pinned to attempt A rejects replacement attempt B even when the protocol is identical.
+- Complete the UDP liveness-probe review. The current DNS/UDP probe can false-negative when UDP/53 is filtered; a probe failure must not be treated as conclusive proof of tunnel death without independent evidence. Any fallback must have a documented transport contract and deterministic tests, not merely send a datagram and call it alive.
+- Review asynchronous probe-result identity across session, attempt, protocol attempt, network generation, and probe generation.
+- Run the physical Auto Connect protocol-selection tests on the Redmi Note 10. No physical validation is claimed by this source/CI checkpoint.
+
+**Disposition:** the UID-only tunnel-adoption gap, watcher attempt-key drift, and wall-clock attempt-deadline defects have source-level fixes committed. Auto Mode remains **NOT ACCEPTED** pending current-head CI, regression coverage, UDP probe audit, and physical-device evidence.
