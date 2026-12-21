@@ -58,6 +58,48 @@ class TunnelLivenessProbeTest {
     }
 
     @Test
+    fun noInTunnelTargetsAreNotTreatedAsFailedProbeAndNoSocketIsOpened() = runBlocking {
+        val attempts = java.util.concurrent.atomic.AtomicInteger()
+        val s = scope()
+        val p = TunnelLivenessProbe(
+            scope = s,
+            targetProvider = { ProbeTargets(tcp = emptyList(), udp = emptyList()) },
+            connect = { _, _, _ -> attempts.incrementAndGet() },
+        )
+        p.start(AutoModeProtocol.OPENVPN_TCP)
+        try {
+            withTimeout(2_000L) {
+                while (!p.consumeRouteNotApplicable()) delay(10L)
+            }
+            assertEquals("a bypassed/no-route target must never be probed", 0, attempts.get())
+            assertFalse("no route is not positive liveness proof", p.consumeProof())
+        } finally {
+            p.stop()
+            s.cancel()
+        }
+    }
+
+    @Test
+    fun unknownVpnNetworkOwnershipIsNotApplicableRatherThanLost() = runBlocking {
+        val s = scope()
+        val p = TunnelLivenessProbe(
+            scope = s,
+            targetProvider = { null },
+            connect = { _, _, _ -> throw AssertionError("must not open a socket without owned routes") },
+        )
+        p.start(AutoModeProtocol.SOFTETHER_UDP)
+        try {
+            withTimeout(2_000L) {
+                while (!p.consumeRouteNotApplicable()) delay(10L)
+            }
+            assertFalse(p.consumeProof())
+        } finally {
+            p.stop()
+            s.cancel()
+        }
+    }
+
+    @Test
     fun noProofIsReportedBeforeTheFirstProbeCompletes() = runBlocking {
         ServerSocket(0).use { listener ->
             val s = scope()
