@@ -2907,6 +2907,9 @@ val sstp = AutoModeCandidate(
      */
     @Test
     fun eachProtocolGetsItsOwnFreshTimeoutBudgetAndWalkContinuesToNextServer() = runBlocking {
+        // Read #1 is the run's diagnostic snapshot; reads #2 and #3 must be
+        // fresh, independent budgets for UDP and TCP respectively. Read #4 is
+        // the next server's UDP attempt after alpha times out on both protocols.
         val reads = java.util.concurrent.atomic.AtomicInteger(0)
         val budgets = listOf(500L, 700L, 1_300L)
         val c = controller(
