@@ -1,6 +1,6 @@
 # TUN-06 — Real Android TUN Descriptor Packet-Boundary Test Design
 
-**Status:** Gate B1 implemented and API29 Consumer + AndroidTest APKs built successfully in CI; on-device instrumentation and packet-boundary stages not yet executed  
+**Status:** Gate B1 PASS on physical Android 13 / arm64 device; packet injection, UDP delivery, and packet-boundary stages not yet executed  
 **Target device:** Redmi Note 11 (model 2201117TG, codename `spes`) / Android 13 / SDK 33 / arm64-v8a  
 **Related acceptance evidence:** `PHYSICAL_ACCEPTANCE_REPORT_2026-12-21.md`  
 **Scope:** measure real Android `VpnService.Builder().establish()` descriptor write semantics; do not infer them from the host fake adapter.
@@ -9,9 +9,9 @@
 
 The production-shared `VpnmPacketPumpDrain()` helper retains a BLOCK and advances an offset after a positive short `write()`. The deterministic host harness verifies that state machine under scripted writes. It does not establish whether Android's real VPN TUN descriptor can return a positive short count for one packet, or whether a subsequent write would be interpreted as a second packet.
 
-The physical acceptance report has one successful real tunnel + HTTPS + normal stop cycle. That does not exercise controlled packet sizes, native syscall return values, or a short-write boundary.
+The separate physical TUN descriptor report now records one successful real descriptor establishment/close instrumentation run. This still does not exercise controlled packet sizes, packet delivery, native syscall return values, or a short-write boundary.
 
-**Gate:** TUN-06 is partially implemented. Gate B1 (real descriptor establishment/ownership) is built successfully; the actual descriptor test remains NOT RUN on the target device. Packet injection, JNI single-write measurement, receiver accounting, and short-write semantics remain unimplemented.
+**Gate:** TUN-06 is partially implemented. Gate B1 (real descriptor establishment/ownership) is built and has passed on the physical target. Packet injection, JNI single-write measurement, receiver accounting, and short-write semantics remain unimplemented.
 
 ## 2. Relevant Linux/Android semantics to validate
 
@@ -30,7 +30,7 @@ A public Android 13 kernel source tree for `android_kernel_xiaomi_spes` was insp
 
 In that reference `tun.c`, `tun_chr_write_iter()` calls `tun_get_user()`. Successful packet paths return the original `total_len`; packet-copy paths use `copy_from_iter_full()`; validation/copy/allocation failures return negative errors. No positive-short success return was found in the inspected function. This supports the expectation that a normal successful packet write on this kernel family is all-or-error, not stream-style partial progress.
 
-**Handset identity is now captured (2026-12-21):** `ro.product.device=spes`; fingerprint `Redmi/spesn_global/spesn:13/TKQ1.221114.001/V14.0.2.0.TGKMIXM:user/release-keys`; `uname -r=4.19.157-perf-g6f616c5d6762`; `/proc/version` reports the same release, vendor builder `builder@pangu-build-component-vendor-91402-cggt2-wj5t0-g376b`, clang 10.0.7, and build timestamp `Sat May 27 12:14:46 UTC 2023`. This matches the `spes` device family and Linux 4.19.157 base version of the inspected public tree. **It does not prove exact source provenance:** the vendor `-perf-...` release suffix has not been mapped to a public Git commit/configuration or reproducible build. The source analysis therefore remains family-level corroboration, not proof of the exact installed kernel implementation or real descriptor syscall result. The device identity capture gate is complete; the real TUN descriptor probe is still required. The previously requested identity commands were:
+**Handset identity is now captured (2026-12-21):** `ro.product.device=spes`; fingerprint `Redmi/spesn_global/spesn:13/TKQ1.221114.001/V14.0.2.0.TGKMIXM:user/release-keys`; `uname -r=4.19.157-perf-g6f616c5d6762`; `/proc/version` reports the same release, vendor builder `builder@pangu-build-component-vendor-91402-cggt2-wj5t0-g376b`, clang 10.0.7, and build timestamp `Sat May 27 12:14:46 UTC 2023`. This matches the `spes` device family and Linux 4.19.157 base version of the inspected public tree. **It does not prove exact source provenance:** the vendor `-perf-...` release suffix has not been mapped to a public Git commit/configuration or reproducible build. The source analysis therefore remains family-level corroboration, not proof of the exact installed kernel implementation or real descriptor syscall result. The device identity capture gate is complete. The real TUN descriptor probe has now passed; packet-level behavior remains unmeasured. The previously requested identity commands were:
 
 ```sh
 adb shell uname -r
@@ -151,7 +151,7 @@ The test should include an injected barrier immediately before the syscall and i
 
 ## 10. Acceptance status
 
-This file began as a test design. Gate B1 has since been implemented in the isolated Consumer test package and successfully built in CI (see §11.2). No TUN descriptor instrumentation test has yet been executed on a physical device. The previously recorded physical SoftEther connect → HTTPS → normal disconnect cycle remains separate evidence and does not satisfy TUN-06.
+This file began as a test design. Gate B1 has since been implemented, built in CI, and passed on the physical device (see §11.3 and `PHYSICAL_TUN_DESCRIPTOR_PROBE_REPORT_2026-12-21.md`). Packet injection and packet-boundary behavior remain untested.
 
 
 ## 11. First implementation slice — real descriptor ownership fixture
@@ -179,7 +179,7 @@ Relevant latest commits on `feature/softether-native-engine`:
 - Instrumentation probe: `07767e5af5eda54d3a21d54aa236545a1d3d2fcd`.
 - Manifest declaration: `98c0802946a740469e6a4b8c73dbe74a757bcb51`.
 
-**Verification status at implementation commit:** source files were re-fetched from GitHub; CI was still pending at that point. Subsequent CI evidence is recorded in §11.2. Gate B1 is now **IMPLEMENTED / BUILT / NOT RUN ON DEVICE**.
+**Verification status at implementation commit:** source files were re-fetched from GitHub; CI was still pending at that point. Subsequent CI and physical evidence are recorded in §11.2 and §11.3. Gate B1 is now **IMPLEMENTED / BUILT / PHYSICAL PASS**.
 
 
 ### 11.2 CI build verification and API29 test artifact — 2026-12-21
@@ -207,4 +207,27 @@ SHA-256:
 
 **What CI does not prove:** installation, VPN consent, `VpnService.Builder.establish()` on the Redmi Note 11, FD validity/owner-close assertions at runtime, packet injection/delivery, syscall return behavior, or any change in production packet-pump correctness. The workflows build/package instrumentation; they do not execute this test on the user's phone.
 
-Next physical gate is B1 only: install both APKs, grant the Android VPN consent when prompted, and run `TunDescriptorProbeTest`. Do not proceed to packet/JNI work or alter the production packet pump until the device result is recorded.
+Gate B1 is now physically PASS. Do not infer packet semantics from this result or alter the production packet pump; proceed to the Kotlin-only packet injection + UDP receiver prototype described in §9.
+
+
+### 11.3 Physical Gate B1 result — 2026-12-21
+
+The operator executed `TunDescriptorProbeTest` on ADB serial `5585fecc`, Android SDK 33 / arm64-v8a. Both APK SHA-256 values matched the CI artifact hashes. After the user explicitly authorized uninstalling only the two conflicting-signature test packages, both APKs installed successfully. Android VPN consent was granted through the standard UI; TLS validation was not weakened.
+
+Final instrumentation output:
+
+```text
+vn.unlimit.softether.engine.consumer.TunDescriptorProbeTest:.
+
+Time: 0.102
+
+OK (1 test)
+```
+
+Logcat records creation of `tun0`, assignment of `10.203.0.1/32`, establishment by `vn.unlimit.softether.engine.consumer.api29`, interface removal, and VPN interface removal. The instrumentation assertions cover live FD validity, `fstat`, `F_GETFD`, continued Service ownership, owner-driven close, and invalidation of the borrowed descriptor.
+
+Full operator evidence and SHA-256 values are recorded in [PHYSICAL_TUN_DESCRIPTOR_PROBE_REPORT_2026-12-21.md](PHYSICAL_TUN_DESCRIPTOR_PROBE_REPORT_2026-12-21.md).
+
+**Disposition:** Gate B1 = **PASS on physical device**. This is not a packet-write test and does not establish UDP delivery, one-write-per-packet semantics, short-write behavior, JNI FD borrowing, or production packet-pump correctness. No production code changed.
+
+The supplied Logcat additionally contains a separate earlier `OfficialSoftEtherTestVpnService` start attempt that failed to reach configured state after a dummy start/stop action. It is documented separately in the physical report and must be reproduced in a controlled test before diagnosing or modifying production lifecycle code.
