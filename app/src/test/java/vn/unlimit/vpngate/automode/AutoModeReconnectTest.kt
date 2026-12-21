@@ -118,6 +118,7 @@ class AutoModeReconnectTest {
         /** v1.0.88: how many dials one server gets before Auto Mode moves on. */
         maxAttemptsPerServer: () -> Int = { 2 },
         protocols: List<AutoModeProtocol> = listOf(AutoModeProtocol.SOFTETHER_UDP),
+        quarantine: ServerQuarantine = ServerQuarantine(),
     ) = AutoModeController(
         scope = scope,
         adapter = adapter,
@@ -130,6 +131,7 @@ class AutoModeReconnectTest {
         reconnectInitialDelayMs = reconnectInitialDelayMs,
         recoveryPauseDelayMs = recoveryPauseDelayMs,
         maxAttemptsPerServer = maxAttemptsPerServer,
+        quarantine = quarantine,
     )
 
     /** Wait until the controller settles in [AutoModeState.Connected] with no run active. */
@@ -697,6 +699,10 @@ class AutoModeReconnectTest {
         val controller = controller(
             servers = servers,
             protocols = listOf(AutoModeProtocol.SOFTETHER_UDP),
+            // This regression isolates the reconnect allowance. Rapid-drop
+            // quarantine is a separate policy and must not mask the two
+            // reconnect dials this test is specifically verifying.
+            quarantine = ServerQuarantine(stableUptimeMs = 0L),
         )
 
         controller.start()
