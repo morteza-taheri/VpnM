@@ -1,6 +1,6 @@
 # TUN-06 Lifecycle Barrier Gate — Design and Acceptance
 
-**Status:** DESIGN REVIEWED / IMPLEMENTATION PENDING / NO PHYSICAL RESULT  
+**Status:** IMPLEMENTED / CI BUILD VERIFIED FOR INITIAL REVISION / REVISED GUARD REBUILD PENDING / NO PHYSICAL RESULT  
 **Branch:** `feature/softether-native-engine`  
 **Target:** Android 13 / SDK 33 / arm64-v8a, ADB serial `5585fecc`  
 **Related fixture:** `TunDescriptorProbeService`  
@@ -128,7 +128,7 @@ A JUnit PASS proves only this isolated test fixture's lifecycle contract. It doe
 
 The preceding physical receiver-pressure probe completed with JUnit PASS but measured 315/336 missing UDP datagrams (6.25% delivery). It used synchronous instrumentation-thread writes and had no background writer. The result is an end-to-end delivery deficit under paused-receiver conditions; it does not establish socket-queue overflow location and does not justify production packet-pump changes.
 
-The lifecycle gate is independent of that pressure result. No production source should be changed to make either probe pass.
+The lifecycle gate is independent of that pressure result. No production packet pump, JNI, native SoftEther, TLS, or VPN-server source was changed to make either probe pass.
 
 ## 10. Next implementation step
 
@@ -153,3 +153,22 @@ Commits:
 - `bb55f3a8bfc495c324138ede026bcdde51d86200` — remove unused local bookkeeping from the test.
 
 **Evidence boundary:** no production packet-pump, JNI, native SoftEther, TLS, or VPN-server code was modified. A passing instrumentation run will validate only this fixture's ownership/barrier contract, not the production worker. CI/API-matrix builds and DEX inspection must pass before issuing the physical test package. Physical acceptance remains pending until the operator supplies device output.
+
+
+## 12. Guard hardening after code review — 2026-12-21
+
+A post-build code review found that the first guard could be bypassed by calling the fixture's legacy `closeProbeTun()` directly while a worker was alive. The test used the guarded method, but the owner itself did not enforce the invariant across every close path. This was corrected:
+
+- The fixture now tracks the registered borrowed-FD worker.
+- `registerProbeWorker(worker)` must run before the worker starts and only one worker can occupy the lifecycle slot.
+- The ordinary `closeProbeTun()` now refuses to close while the registered worker is alive, so the legacy close route cannot bypass the barrier.
+- `closeProbeTunAfterWorkerStopped(worker)` verifies that the supplied Thread is the exact registered worker and that it has terminated before delegating to owner close.
+- `onDestroy()` fails safe: if a worker is still alive it logs and preserves the descriptor rather than closing underneath it.
+- Both Phase A and Phase B register their worker with the owner before starting it.
+
+Commits:
+- `8e397a2d59e1074402197ec5197beacb3eaa8399` — register worker and reject legacy close while it is alive.
+- `d7d7307b0b44cf4a91a4143e2a825a5635112357` — register both test workers with owner.
+- `3322e3288054e3b2e3844334c1730cd8e5d1f3a4` — fail-safe service destruction.
+
+This is a fixture-level enforcement improvement, not a production SoftEther worker fix. The earlier successful CI artifact was built from commit `bb55f3a8bfc495c324138ede026bcdde51d86200`, before this hardening; it is **not** the package to use for physical acceptance. A fresh CI build and fresh APK hashes are required for the hardened revision.
