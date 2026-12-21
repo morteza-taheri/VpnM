@@ -1043,8 +1043,8 @@ SoftEther emits after native/resource admission and durable owner commit. SSTP e
 
 ### Validation status and limitations
 
-- Android CI for the latest test commit `3131612`: run #3555 is pending; no pass is claimed.
-- Auto Mode Android instrumentation run #107 is running against production receipt wiring at `0d0e0ea`; at the last inspection it was still setting up Android SDK/NDK and had not yet reached emulator tests.
+- Android CI run #3555 for `3131612` was cancelled when the subsequent documentation commit triggered a replacement run. Android CI run #3556 is now pending on the latest HEAD `43764c2`; the preceding production-code run #3554 is still in progress. No pass is claimed.
+- Auto Mode Android instrumentation run #107 is running against production receipt wiring at `0d0e0ea`; at the last inspection it was still installing Android SDK/NDK and had not yet reached emulator tests.
 - The source-contract tests were committed but have not yet been observed passing on the latest commit.
 - No local Gradle build, APK build, or physical-device test was run in this environment.
 - Negative/refusal receipts are not yet implemented for every service-side admission failure. Those paths currently resolve by the adapter's bounded receipt timeout rather than a typed immediate refusal.
