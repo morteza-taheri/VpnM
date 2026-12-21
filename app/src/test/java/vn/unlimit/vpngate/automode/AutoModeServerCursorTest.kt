@@ -69,6 +69,7 @@ class AutoModeServerCursorTest {
         scope: CoroutineScope,
     ) = AutoModeController(
         scope = scope,
+        maxAttemptsPerServer = { 2 },
         adapter = adapter,
         protocolPriorityProvider = { listOf(AutoModeProtocol.SOFTETHER_TCP) },
         serverProvider = { servers },
