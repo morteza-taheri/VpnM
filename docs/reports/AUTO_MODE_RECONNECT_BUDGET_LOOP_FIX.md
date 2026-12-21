@@ -100,7 +100,7 @@ A separate server-level timeout quarantine was independent of both Settings valu
 
 ### Fix
 
-Commit: 18cdaa9f575e635900961b5c8ea0b5facd834199
+Commits: 18cdaa9f575e635900961b5c8ea0b5facd834199, fa46870ba60505b4ec5c2c25c376ea6d6257fefe
 
 - A fresh explicit user start now clears the wedge ledger alongside the reconnect counters.
 - Internal Auto-Reconnect/recovery runs do not call this reset, so exclusions remain effective within the active Auto Mode session and cannot create a reconnect loop.
@@ -109,7 +109,7 @@ Commit: 18cdaa9f575e635900961b5c8ea0b5facd834199
 
 ### Regression coverage
 
-Commits: bea1b35f8a387f8c61e5f706d7be7e52bc080df0, f019872f69c98aac46e910e776c015d7f8164463, b5f878be3d64f1ee993889b55e66a1cf8379330a
+Commits: bea1b35f8a387f8c61e5f706d7be7e52bc080df0, f019872f69c98aac46e910e776c015d7f8164463, b5f878be3d64f1ee993889b55e66a1cf8379330a, b512a66b31f80725722e87c3637211f14f7d502a
 
 - eachProtocolGetsItsOwnFreshTimeoutBudgetAndWalkContinuesToNextServer: scripts two different timeout values for UDP and TCP on the same server, asserts each receives its own full per-protocol budget, and verifies the next server is attempted after both fail.
 - freshUserStartClearsOldTimeoutExclusions: verifies that a second explicit user start can dial a server again after a prior timeout; only the new session's strike remains.
