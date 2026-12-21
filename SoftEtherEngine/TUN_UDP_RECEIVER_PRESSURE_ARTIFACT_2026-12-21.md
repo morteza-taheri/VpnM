@@ -54,4 +54,30 @@ A missing datagram is a measured delivery deficit, not proof of a specific kerne
 
 This is Kotlin instrumentation only. It does not test JNI, production packet-pump behavior, positive short writes, sustained high-rate load, repeated lifecycle, or a real VPN server. Do not change production code based on this result alone.
 
-**Status:** SOURCE COMMITTED / API24+API29 CI SUCCESS / API29 ARTIFACT DOWNLOADED AND HASHED / TEST CLASS AND METHOD VERIFIED IN DEX / PHYSICAL RUN PENDING.
+## Physical result — 2026-12-21
+
+Physical execution completed on device `5585fecc` (Android SDK 33, `arm64-v8a`) with the verified APKs above. The final filtered instrumentation result was:
+
+```text
+vn.unlimit.softether.engine.consumer.TunUdpReceiverPressureProbeTest:.
+
+Time: 0.932
+
+OK (1 test)
+```
+
+This is a characterization PASS, not a lossless-delivery PASS. Requested receive buffer was `4096` bytes and effective buffer was `8192` bytes in every tier. Every TUN write returned `156/156` bytes; no short or failed writes were logged.
+
+| Tier | Expected | Full writes | Received | Missing | Arrival order |
+|---|---:|---:|---:|---:|---|
+| 1 | 16 | 16 | 7 | 9 (`8..16`) | `[1..7]` |
+| 2 | 64 | 64 | 7 | 57 (`24..80`) | `[17..23]` |
+| 3 | 256 | 256 | 7 | 249 (`88..336`) | `[81..87]` |
+
+Across all tiers: 336 packets written, 21 received, 315 missing. Duplicates, out-of-order, malformed, and unexpected datagrams were all `0`. Every observed datagram had source `10.203.0.2:42004` and payload length `128`.
+
+The first install attempt failed with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`; installation stopped until separate explicit authorization limited to the two API29 test packages was provided. Consent was granted only through the standard Android VPN consent UI. TLS policy remained Standard validation. No VPN server was used.
+
+Full report: [PHYSICAL_TUN_UDP_RECEIVER_PRESSURE_REPORT_2026-12-21.md](PHYSICAL_TUN_UDP_RECEIVER_PRESSURE_REPORT_2026-12-21.md)
+
+**Status:** SOURCE COMMITTED / API24+API29 CI SUCCESS / API29 ARTIFACT DOWNLOADED AND HASHED / TEST CLASS AND METHOD VERIFIED IN DEX / PHYSICAL RUN COMPLETE — JUnit PASS, CHARACTERIZATION COMPLETE, DELIVERY NOT LOSSLESS (315/336 missing). No production code changed; lifecycle barrier remains the next gate.

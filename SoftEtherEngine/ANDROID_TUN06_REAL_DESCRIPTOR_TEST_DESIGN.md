@@ -1,6 +1,6 @@
 # TUN-06 — Real Android TUN Descriptor Packet-Boundary Test Design
 
-**Status:** Gate B1 PASS; Gate B2 single-packet Kotlin TUN-to-local-UDP delivery PASS; Gate B3 packet-size sweep PASS through MTU 1400; finite-burst PASS; bounded UDP receiver-pressure probe SOURCE / CI / API29 ARTIFACT VERIFIED (physical run pending); lifecycle and JNI gates remain pending  
+**Status:** Gate B1 PASS; Gate B2 single-packet Kotlin TUN-to-local-UDP delivery PASS; Gate B3 packet-size sweep PASS through MTU 1400; finite-burst PASS; bounded UDP receiver-pressure characterization PHYSICAL PASS (JUnit) with measured delivery deficits (315/336 missing); lifecycle and JNI gates remain pending  
 **Target device:** Redmi Note 11 (model 2201117TG, codename `spes`) / Android 13 / SDK 33 / arm64-v8a  
 **Related acceptance evidence:** `PHYSICAL_ACCEPTANCE_REPORT_2026-12-21.md`  
 **Scope:** measure real Android `VpnService.Builder().establish()` descriptor write semantics; do not infer them from the host fake adapter.
@@ -597,4 +597,36 @@ The API29 artifact `softether-official-runtime-api29-arm64` (ID `17424021294`) w
 
 See [TUN_UDP_RECEIVER_PRESSURE_ARTIFACT_2026-12-21.md](TUN_UDP_RECEIVER_PRESSURE_ARTIFACT_2026-12-21.md) for the complete install/run handoff and interpretation rules.
 
-**Current state:** SOURCE COMMITTED / API24+API29 CI SUCCESS / API29 ARTIFACT DOWNLOADED AND HASHED / TEST CLASS AND METHOD VERIFIED IN DEX / PHYSICAL RUN PENDING. No production code or JNI was changed. If installation reports `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, stop; do not uninstall either test package without separate explicit authorization for this artifact. Physical execution must use the exact APK hashes above and standard Android VPN consent if prompted. Preserve full instrumentation output, `VpnMTunPressureProbe` Logcat, and TUN interface add/remove lines.
+### 15.4 Physical pressure characterization result — 2026-12-21
+
+Physical execution completed on device `5585fecc` with the verified APKs above. The final filtered instrumentation result was:
+
+```text
+vn.unlimit.softether.engine.consumer.TunUdpReceiverPressureProbeTest:.
+
+Time: 0.932
+
+OK (1 test)
+```
+
+The initial install failed with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`; installation stopped until separate explicit authorization limited to the two API29 test packages was provided. Consent was obtained only through the standard Android VPN consent UI. TLS policy remained Standard validation, and no VPN server was used.
+
+Measured tier results:
+
+| Tier | Expected | Full writes | Received | Missing | Arrival order | Duplicates / out-of-order / malformed / unexpected |
+|---|---:|---:|---:|---:|---|---|
+| 1 | 16 | 16 | 7 | 9 (`8..16`) | `[1..7]` | `0 / 0 / 0 / 0` |
+| 2 | 64 | 64 | 7 | 57 (`24..80`) | `[17..23]` | `0 / 0 / 0 / 0` |
+| 3 | 256 | 256 | 7 | 249 (`88..336`) | `[81..87]` | `0 / 0 / 0 / 0` |
+
+- Requested receive buffer: `4096` bytes; Android-reported effective buffer: `8192` bytes in every tier.
+- Every TUN write returned `156/156` bytes. No short or failed write was logged.
+- Observed source for every received datagram: `10.203.0.2:42004`; payload length: `128`.
+- Totals: 336 packets written, 21 received, 315 missing (6.25% end-to-end delivery).
+- System Logcat records `tun0`, `10.203.0.1/32`, MTU `1400`, VPN establishment under OwnerUid `10356`, interface removal, and `1 tests, 0 failed, 0 ignored`.
+
+**Disposition:** bounded receiver-pressure characterization = **PHYSICAL PASS for JUnit/measurement completion**, with **delivery NOT lossless** (9/16, 57/64, and 249/256 missing per tier). This is an end-to-end delivery deficit under the configured paused-receiver and effective-buffer conditions, not proof of a specific kernel socket-queue overflow count; no `SO_RXQ_OVFL` counter exists in this probe. It does not test JNI, production packet-pump behavior, positive short writes, sustained/unbounded load, repeated lifecycle, or real server connectivity. No production code changed.
+
+Full report: [PHYSICAL_TUN_UDP_RECEIVER_PRESSURE_REPORT_2026-12-21.md](PHYSICAL_TUN_UDP_RECEIVER_PRESSURE_REPORT_2026-12-21.md)
+
+**Current state:** SOURCE COMMITTED / API24+API29 CI SUCCESS / API29 ARTIFACT DOWNLOADED AND HASHED / TEST CLASS AND METHOD VERIFIED IN DEX / PHYSICAL PRESSURE CHARACTERIZATION COMPLETE — JUnit PASS, DELIVERY NOT LOSSLESS (315/336 missing). Next gate: lifecycle worker-stop/join/descriptor-close with latch/barrier synchronization. No production code or JNI was changed.
