@@ -1,6 +1,6 @@
 # TUN-06 — Real Android TUN Descriptor Packet-Boundary Test Design
 
-**Status:** Gate B1 PASS; Gate B2 single-packet Kotlin TUN-to-local-UDP delivery PASS; Gate B3 packet-size sweep PASS on physical Android 13 / arm64 device through exact MTU 1400; finite-burst/receiver-pressure, lifecycle, and JNI gates remain pending  
+**Status:** Gate B1 PASS; Gate B2 single-packet Kotlin TUN-to-local-UDP delivery PASS; Gate B3 packet-size sweep PASS through MTU 1400; finite-burst PASS; bounded UDP receiver-pressure probe source committed (CI / physical run pending); lifecycle and JNI gates remain pending  
 **Target device:** Redmi Note 11 (model 2201117TG, codename `spes`) / Android 13 / SDK 33 / arm64-v8a  
 **Related acceptance evidence:** `PHYSICAL_ACCEPTANCE_REPORT_2026-12-21.md`  
 **Scope:** measure real Android `VpnService.Builder().establish()` descriptor write semantics; do not infer them from the host fake adapter.
@@ -544,3 +544,47 @@ The full physical report, operator-supplied evidence hashes, installation histor
 **Disposition:** conservative finite-burst gate = **PHYSICAL PASS** for this 16-packet batch on this device/configuration. This does not measure high-pressure queue capacity, general losslessness, TUN backpressure, positive short writes, JNI behavior, production packet-pump correctness, repeated lifecycle safety, or real server connectivity. No production code changed.
 
 Next: design and implement a separate bounded receiver-pressure characterization. Keep syscall results and UDP delivery accounting independent. The lifecycle barrier remains a separate gate. Do not change production packet-pump behavior based on this result alone.
+
+
+## 15. Bounded UDP receiver-pressure characterization — source committed
+
+Added `TunUdpReceiverPressureProbeTest.kt` on `feature/softether-native-engine`:
+
+`SoftEtherEngine/android/official-runtime-library/consumer/src/androidTest/java/vn/unlimit/softether/engine/consumer/TunUdpReceiverPressureProbeTest.kt`
+
+The test is deliberately scoped to the **local UDP receiver queue / downstream delivery observation**, not to production packet-pump pressure or proof of TUN write backpressure.
+
+### 15.1 Test shape
+
+- Uses the existing isolated `TunDescriptorProbeService` and a real Android `VpnService` TUN descriptor (MTU 1400).
+- Requires prior Android VPN consent; it does not bypass consent or connect to a VPN server.
+- Creates a fresh local UDP receiver for each tier and requests a 4096-byte receive buffer. It records the effective value reported by Android; the requested value must not be mistaken for the actual kernel setting.
+- Keeps the receiver bound but does not call `receive()` during each tier's write batch.
+- Runs three bounded tiers: 16, 64, and 256 IPv4/UDP packets. Each packet has a deterministic 128-byte payload and a unique sequence marker / IPv4 ID.
+- Performs exactly one synchronous `Os.write()` per complete IP packet and records requested/returned length plus monotonic start/end timestamps.
+- A negative write exception or positive short return fails immediately. The test never retries, splits, or resumes a packet.
+- After the batch, drains the receiver for up to a 5-second overall bound, ending after a 250 ms idle window. It records each received sequence, arrival order, source, payload length, and per-tier summary including missing sequence IDs.
+- Duplicate, malformed, or unexpected/cross-tier datagrams invalidate the observation. Missing datagrams are intentionally recorded as a measurement rather than automatically failing the test.
+
+### 15.2 Interpretation boundary
+
+The primary independent counters are:
+1. complete TUN writes (per syscall); and
+2. UDP datagrams observed by the local receiver (per datagram).
+
+A successful full-length TUN write does **not** prove the corresponding UDP datagram was enqueued or delivered to the receiver. Conversely, an observed delivery deficit does not by itself identify the exact loss point. This Kotlin-level probe has no kernel `SO_RXQ_OVFL` counter and therefore cannot claim a definitive socket-queue overflow count; it measures the end-to-end difference between successful TUN injection and local UDP reception under the configured receiver pause/buffer conditions.
+
+A test runner result of `OK (1 test)` means the bounded characterization completed without malformed, duplicate, unexpected datagrams or incomplete TUN writes. It does **not** mean that all datagrams were delivered: missing counts are part of the result and must be interpreted from `PRESSURE_TIER_SUMMARY` for each tier.
+
+This test does not exercise JNI, the production packet pump, native SoftEther, positive short-write handling, sustained/high-rate traffic, or repeated descriptor lifecycle. The writer is synchronous on the instrumentation thread; there is no background writer to race descriptor close in this gate.
+
+### 15.3 Physical run safety
+
+- Keep TLS settings untouched; this test has no TLS or VPN-server dependency.
+- If VPN consent is missing, obtain it only through Android's standard consent UI, then rerun the filtered test.
+- If APK installation reports `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, stop. Do not uninstall either package without separate explicit authorization naming the exact packages.
+- Do not clear VpnM Pro data or remove unrelated packages.
+- Capture the complete instrumentation output, `VpnMTunPressureProbe` Logcat, and TUN interface add/remove lines.
+- Stop and preserve evidence on any install failure, TUN write error, positive short write, malformed packet, duplicate, unexpected packet, or timeout.
+
+**Current state:** source committed; GitHub Actions build verification and artifact inspection are pending. No production code or JNI was changed. Physical execution must wait for the exact CI artifact and hash verification.
