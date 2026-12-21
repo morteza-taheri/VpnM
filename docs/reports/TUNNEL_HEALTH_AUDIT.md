@@ -1,0 +1,116 @@
+# Tunnel Health Audit
+
+- Repository: `morteza-taheri/VpnM`
+- Audit branch: `audit/auto-mode-strict-audit`
+- Date: 2026-12-21
+- Scope: shared tunnel liveness, protocol-state bridge, Auto Mode loss decision, and UI terminal-state propagation.
+- Status: source audit in progress; no production health-policy change in this report.
+- Production branch: untouched.
+
+## Verified repository state
+
+- Audit branch compares as 690 commits ahead and 0 behind `main`; merge base is `30bd7c798ecf2a3606bc6ff29888da8761e09be5`.
+- The SSTP teardown correction is present in `4184a4b992eabf7cb715bbf8d44d71e441b19f63`.
+- The SSTP teardown source-contract regression is present in `1b6e1bd19bcc85dfd940096b3074a45ca398e04c`.
+- CI for prior Auto Mode commit `427a0c57ed13b82c1e12d6a7b435c5a318b28d7d`: Android CI PASS and Auto Mode Android Instrumentation PASS.
+- Android CI for SSTP teardown commit `4184a4b` was still running at the time of this audit. No result is inferred from the earlier commit.
+- No physical-device validation of the SSTP fix has been performed.
+
+## Architecture observed
+
+1. Protocol stacks publish stack-specific lifecycle signals.
+2. `TunnelStateWatcher` bridges SoftEther, OpenVPN, and SSTP events and associates terminal events with the stack that actually reported CONNECTED.
+3. `TunnelLivenessProbe` runs a shared active socket probe while Auto Mode owns a connected tunnel.
+4. `TunnelLivenessWatchdog` applies a 30-second silence window and three consecutive unhealthy samples.
+5. `AutoModeController.reportArmedTunnelLoss` arbitrates OS callback, passive tracker poll, and active liveness loss under the session/tunnel ownership lock; it records the loss and applies protocol-specific quarantine/recovery.
+6. `AutoModeViewModel.combineAutoModeState` intentionally lets an Auto Mode-owned CONNECTING state dominate a disconnected global tracker. Therefore, a stale controller CONNECTING state is visible as a stale UI CONNECTING state; the ViewModel is not currently a terminal-state repair mechanism.
+
+## Findings
+
+### TH-001 — The active probe proves TCP transport reachability, not application-level internet health
+
+- Severity: HIGH (semantic/diagnostic correctness).
+- File: `app/src/main/java/vn/unlimit/vpngate/automode/TunnelLivenessProbe.kt`.
+- Evidence: `connectProbeSocket` performs only `Socket.connect(InetSocketAddress(...), timeoutMs)`, then closes the socket. It sends no TLS ClientHello, validates no certificate, sends no HTTP request, and reads no application response.
+- The code and comments currently describe this as a completed end-to-end round trip / proof that the tunnel can carry traffic. The evidence is narrower: a TCP handshake completed to one of the configured IP:443 endpoints.
+- Consequence: the probe cannot distinguish a TCP listener that accepts connections but does not serve an application from a working HTTPS endpoint. It also cannot establish UDP transport health.
+- Required correction: name and log the current result as TCP transport reachability until an application-level probe is implemented. A stronger probe should use bounded TLS verification and a bounded, minimal application response, with independent endpoint fallback and explicit endpoint/SNI identity. Do not disable certificate validation to make the probe pass.
+- Required tests: local TLS server with trusted test certificate; successful handshake + valid response; TCP accept followed by no TLS response; invalid certificate; timeout; endpoint fallback; cancellation during handshake/read.
+
+### TH-002 — Existing loopback tests do not exercise application data transfer
+
+- Severity: HIGH (test coverage gap).
+- File: `app/src/test/java/vn/unlimit/vpngate/automode/TunnelLivenessProbeTest.kt`.
+- Evidence: tests use `ServerSocket` as the endpoint and assert that a connect produces proof. The listener does not accept/read a request or write a response. The “path stops carrying traffic” test closes the listening socket and observes later connection failure.
+- Consequence: these tests validate TCP connect behavior only. They do not prove payload transfer, TLS, HTTP, response parsing, or a black-holed established connection.
+- Required correction: replace or supplement the loopback fixture with an accepting server that performs a bounded protocol exchange. Keep the existing socket-connect tests but label them as transport-level tests.
+
+### TH-003 — A shared TCP probe is being used to make protocol-specific loss/quarantine decisions
+
+- Severity: HIGH (classification correctness).
+- Files: `TunnelLivenessProbe.kt`, `AutoModeController.kt`.
+- Evidence: the probe's `start(protocol)` accepts a protocol but does not use it to choose a transport-specific health test. All protocols use the same TCP/443 target set. A watchdog loss is passed into `reportArmedTunnelLoss` with the currently connected protocol, and `noteTunnelUptime` quarantines that server/protocol pair.
+- Consequence: a policy that blocks outbound TCP/443 while permitting another useful transport can be misclassified as failure of a SoftEther UDP/NAT-T, OpenVPN UDP, or SSTP session. The shared probe can be useful evidence that the default IP path is degraded, but it is not proof that the selected VPN transport itself failed.
+- Required correction: separate (a) generic application-route health from (b) protocol-session health. Generic probe failure must not by itself create a server/protocol penalty or quarantine unless a second independent signal establishes that the selected session is unusable. Prefer protocol-specific active evidence where it is technically meaningful; retain passive stack/OS terminal events as authoritative session-loss evidence.
+- Required tests: a UDP-session fixture with TCP probe targets deliberately blocked but a protocol-relevant path alive; verify no protocol penalty from generic probe failure alone. Also test a genuine protocol loss while generic internet probe endpoints remain reachable.
+
+### TH-004 — The watchdog is seeded with a synthetic proof at CONNECTED
+
+- Severity: MEDIUM (semantics and observability).
+- File: `AutoModeController.startConnectedWatcher`.
+- Evidence: immediately after tunnel-up, the controller calls `watchdog.onProvenAlive(watcherStartedAtMs)` before the first probe has succeeded.
+- Consequence: this is a deliberate startup grace baseline, not an observed proof of data-plane health. The distinction is not represented in the watchdog API or logs.
+- Required correction: represent startup grace explicitly (for example, an initial-observation state/deadline) rather than naming the CONNECTED callback a proof of life. The first real probe success should be the first positive data-plane evidence.
+- Required tests: no first probe success within startup grace; first success after grace; no false loss during the configured ramp-up window; loss threshold begins only after the intended startup policy.
+
+### TH-005 — Doze/screen-off deliberately suspends active loss verdicts
+
+- Severity: MEDIUM (known limitation, not necessarily a defect).
+- File: `AutoModeController.startConnectedWatcher`.
+- Evidence: while `isScreenOffOrDeviceIdle()` is true, the watchdog baseline is refreshed every poll. Passive OS and stack events remain active.
+- Consequence: a silent black-hole can remain undetected while the device is idle/screen-off. This is an explicit false-positive avoidance tradeoff, but it must be visible in diagnostics and acceptance criteria.
+- Required correction: document the limitation and measure detection after the device becomes interactive. Do not remove the Doze guard without device evidence; doing so risks disconnecting healthy background tunnels.
+
+### TH-006 — UI correctly preserves controller CONNECTING, but cannot repair a missing terminal transition
+
+- Severity: HIGH when teardown fails or callback delivery is lost.
+- Files: `AutoModeController.kt`, `AutoModeViewModel.kt`.
+- Evidence: `combineAutoModeState` returns the Auto Mode state unchanged when it is `Connecting`, even when `GlobalVpnTracker` is `DISCONNECTED`. The SSTP device report showed exactly this split: service no longer running while the UI remained CONNECTING.
+- Consequence: the UI can remain stuck if the controller's attempt coroutine exits/cancels without publishing a terminal Auto Mode state. This is not fixed by changing the display combiner to prefer the tracker: a tunnel may legitimately be between service callbacks, and the tracker is not the owner of Auto Mode attempt state.
+- Required correction: enforce a controller-level terminalization invariant: every admitted attempt must resolve exactly once to Connected, Error, Disconnected/cancelled-by-user, or an explicit teardown-unconfirmed state. Add an attempt-scoped finalizer that may publish only if it still owns the active attempt/session epoch. Do not let a stale attempt overwrite a newer run.
+- Required tests: SSTP timeout + service onDestroy; owner-retained teardown; successful teardown with late callback; cancellation by Stop; replacement attempt races; assert state is never left Connecting after the owning attempt has terminally completed.
+
+## Required four-state acceptance matrix
+
+Run independently for SoftEther TCP, SoftEther UDP/NAT-T, OpenVPN TCP, OpenVPN UDP, and SSTP where supported:
+
+| Scenario | Expected protocol module signal | Expected shared health evidence | Expected Auto Mode action |
+|---|---|---|---|
+| Healthy and idle | Session remains established | Successful active application probe; traffic counters may remain zero | Keep Connected; do not require user payload |
+| Healthy and carrying traffic | Session remains established; byte counters advance | Probe succeeds; real traffic is independently observed | Keep Connected; throughput history may qualify separately |
+| Session reports connected but data path is black-holed | Stack may remain CONNECTED | Repeated application probes fail; passive loss may be absent | Mark health degraded, then declare loss only after corroborated policy threshold; teardown and recover |
+| Server/session actually disconnects | Stack terminal event or OS revocation | Probe may fail or may still reach public internet via a different route | Treat stack/owner-correlated event as session loss; recover without confusing generic internet reachability |
+
+Additional negative controls:
+- Public probe endpoints blocked while another application destination works.
+- TCP/443 blocked while UDP traffic remains usable.
+- DNS unavailable while direct-IP route remains usable.
+- VPN server control channel alive but user-plane forwarding black-holed.
+- Physical uplink loss and recovery.
+- Screen-off/Doze followed by screen-on.
+- Stale loss callback from a previous protocol after a new protocol connects.
+- Third-party/manual VPN present; Auto Mode must not claim or tear it down.
+
+## Next implementation sequence
+
+1. Preserve the current SSTP teardown fix and finish its CI validation; then run the targeted Auto Mode instrumentation workflow for the new commit. Do not claim physical validation.
+2. Add attempt-scoped terminalization in the controller and deterministic tests before changing the UI combiner.
+3. Split generic route reachability from protocol-specific session health and prevent a generic TCP probe failure from directly charging/quarantining a UDP protocol.
+4. Upgrade the probe to verified TLS + bounded application response, retaining multiple independently operated targets and strict timeouts. Never accept all certificates.
+5. Add the four-state and negative-control tests; only then run physical tests on the Redmi Note 10 using isolated protocol rounds and the repository's Auto Connect/server database path.
+
+## Acceptance boundary
+
+A passing JVM suite proves controller policy only. Android instrumentation proves service/lifecycle wiring in its test environment. Only physical tests with the selected protocol, confirmed tunnel routing, and actual traffic prove the device path. Keep those three evidence classes separate.
+
+No production code is changed by this report. The audit branch remains separate from `main` and the OpenVPN audit branch.
