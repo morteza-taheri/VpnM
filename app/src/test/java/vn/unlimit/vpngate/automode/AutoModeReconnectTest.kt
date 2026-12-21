@@ -64,6 +64,11 @@ class AutoModeReconnectTest {
 
         override fun isCurrentAutoModeTunnelOwner(protocol: AutoModeProtocol): Boolean = ownerCurrent
 
+        override suspend fun isOwnTunnelEstablishedForAttempt(
+            attemptKey: Long,
+            protocol: AutoModeProtocol,
+        ): Boolean = ownerCurrent
+
         override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol) {
             ownerCurrent = true
             logs += "connect:${candidate.hostname}"
@@ -395,13 +400,12 @@ class AutoModeReconnectTest {
         val originalEpoch = controller.sessionEpochForTests()
         val originalTunnelGeneration = controller.tunnelGenerationForTests()
 
-        // First loss is valid and causes a reconnect inside the SAME session.
-        // The controller may still expose the old Connected state immediately
-        // after scheduling recovery, so wait for the second dial before waiting
-        // for the replacement tunnel to become Connected.
+        // UNKNOWN is ambiguous by policy, so recovery rotates to beta instead
+        // of immediately redialling alpha. Wait for that replacement dial before
+        // checking the stale callback from alpha.
         val originalDial = adapter.connects.last()
         controller.onUnexpectedDisconnectForTests(originalEpoch, originalTunnelGeneration)
-        awaitDialCount(originalDial.first!!, originalDial.second, 2)
+        awaitDialCount("beta", originalDial.second, 1)
         controller.awaitConnected()
         val replacementGeneration = controller.tunnelGenerationForTests()
         assertTrue("a successful reconnect must receive a new tunnel identity", replacementGeneration > originalTunnelGeneration)
