@@ -168,7 +168,7 @@ class AutoModeDisconnectScopeTest {
         assertEquals(true, openVpnPrepareStart >= 0 && openVpnPrepareEnd > openVpnPrepareStart)
         val openVpnPrepare = source.substring(openVpnPrepareStart, openVpnPrepareEnd)
         val profileStore = openVpnPrepare.indexOf("ProfileManager.setTemporaryProfile(context, profile)")
-        val openVpnLaunch = openVpnPrepare.indexOf("VPNLaunchHelper.startOpenVpnWithOwner(profile, context, null, true)")
+        val openVpnLaunch = openVpnPrepare.indexOf("VPNLaunchHelper.startOpenVpnWithOwner(profile, context, null, true,")
         val openVpnPublish = openVpnPrepare.indexOf("GlobalVpnTracker.reportConnecting(\"OpenVPN\"")
         assertEquals(
             "OpenVPN profile storage and service launch must precede CONNECTING publication",
