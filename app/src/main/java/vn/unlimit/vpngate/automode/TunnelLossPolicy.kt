@@ -11,11 +11,12 @@ import vn.unlimit.vpngate.history.HistoryFailureReason
  * - LOST_PASSIVE: the global VPN tracker observed no active VPN;
  * - LOST_SILENT: a generic transport-matched route probe stopped receiving proof.
  *
- * None identifies a remote server fault. A reconnect dial that produced a
- * successfully established tunnel is therefore refunded for these causes,
- * the dropped candidate is rotated behind alternatives, and quarantine is not
- * updated. A future server-attributable detector must introduce an explicit
- * non-ambiguous reason and test it before it can penalize a server.
+ * None identifies a remote server fault. For these causes, the dropped
+ * candidate is rotated behind alternatives and quarantine is not updated.
+ * Retry allowance is still charged for every reconnect dial that actually
+ * occurs; ambiguity is not permission to redial forever. A future
+ * server-attributable detector must introduce an explicit non-ambiguous reason
+ * and test it before it can penalize a server.
  */
 internal object TunnelLossPolicy {
     fun isAmbiguous(lossReason: String): Boolean = !isServerFaultEvidence(lossReason)
