@@ -275,6 +275,9 @@ Implemented in the feature branch:
 - The Gradle source pipeline also generates `hamcore.se2` with the host `hamcorebuilder` and packages it as a generated AAR asset.
 - The packet-pump patcher and native helper are included in the prepared source; a native harness is part of the CI gate.
 - The test VPN service declaration has been moved out of the AAR manifest and into the consumer test application manifest.
+- The current POC AAR source set still compiles `NativeLifetimeRegistry`, `NativeLifetimeRegistryOfficialProcessLease` and `TunOwnershipCoordinator` from `SoftEtherClient` solely to support its test-service fixture. Those are app-side classes and would duplicate classes already present in VpnM if this AAR were added to the production app. The test-service implementation itself is also still compiled into the AAR although it is no longer registered by the AAR manifest.
+
+**Production-integration blocker:** before adding this AAR to VpnM, move the test service and its legacy-registry/TUN fixture dependencies into the consumer test application (or a dedicated test-support module), remove the `SoftEtherClient` source roots from the AAR, and expose only a small intentional engine API. Do not resolve this by renaming or duplicating the production registry; the official backend must use the existing process-wide lease implementation when it is finally composed by the app.
 
 Not yet established:
 
@@ -292,7 +295,8 @@ Not yet established:
 3. Add a dedicated CI job for the Gradle-driven source build at API24 and API29; retain the existing CMake/API and VpnM regression workflows until the new path is green.
 4. Verify the AAR contains exactly the expected native libraries, JNI symbols, hamcore asset, and no VPN service declaration.
 5. Keep the consumer test VPN service as the only test harness and prove its start/stop lifecycle on the physical device.
-6. Only then create a production adapter around the existing VpnM service contracts. Do not yet change the production connection path.
+6. Move the current test service and its `SoftEtherClient` source dependencies out of the AAR, and verify the AAR has no duplicate VpnM app classes.
+7. Only then create a production adapter around the existing VpnM service contracts. Do not yet change the production connection path.
 
 ## 11. Branch and safety policy
 
