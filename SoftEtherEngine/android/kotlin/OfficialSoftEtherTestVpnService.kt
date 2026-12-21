@@ -152,7 +152,6 @@ class OfficialSoftEtherTestVpnService : VpnService() {
         serviceStatus = when (tlsMode) {
             TLS_MODE_STANDARD -> "TLS_STANDARD_VALIDATION"
             TLS_MODE_CUSTOM_CA -> "TLS_CUSTOM_CA_VALIDATION"
-            TLS_MODE_INSECURE -> "TLS_INSECURE_VALIDATION_DISABLED"
             else -> "TLS_INVALID_MODE"
         }
         Log.i(TAG, "TLS policy selected: $tlsMode")
