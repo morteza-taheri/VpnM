@@ -70,7 +70,7 @@ class TunnelLivenessProbeTest {
         ServerSocket(0).use { listener ->
             val s = scope()
             val p = probe(s, listener.localPort)
-            p.start(AutoModeProtocol.SOFTETHER_UDP)
+            p.start(AutoModeProtocol.SOFTETHER_TCP)
             try {
                 assertTrue(
                     "probe should report a completed round trip",
@@ -167,7 +167,7 @@ class TunnelLivenessProbeTest {
             val p = probe(s, listener.localPort, intervalMs = 40L)
             p.start(AutoModeProtocol.SOFTETHER_UDP)
             // Repeated starts must not create overlapping loops.
-            repeat(5) { p.start(AutoModeProtocol.SOFTETHER_UDP) }
+            repeat(5) { p.start(AutoModeProtocol.SOFTETHER_TCP) }
             try {
                 assertTrue(awaitProof(p))
             } finally {
@@ -271,6 +271,53 @@ class TunnelLivenessProbeTest {
     }
 
     @Test
+    fun udpProtocolsUseDnsResponseProofAndNeverUseTcpConnect() = runBlocking {
+        val udpCalls = java.util.Collections.synchronizedList(mutableListOf<Pair<String, Int>>())
+        val tcpCalls = java.util.Collections.synchronizedList(mutableListOf<Pair<String, Int>>())
+        val s = scope()
+        val p = TunnelLivenessProbe(
+            scope = s,
+            probeHost = "127.0.0.1",
+            probePort = 53,
+            intervalMs = 40L,
+            connect = { host, port, _ -> tcpCalls += host to port },
+            connectUdp = { host, port, _ -> udpCalls += host to port },
+        )
+        p.start(AutoModeProtocol.SOFTETHER_UDP)
+        try {
+            assertTrue("a matching UDP DNS response should produce proof", awaitProof(p))
+            assertTrue("UDP protocol must not use TCP connect", tcpCalls.isEmpty())
+            assertEquals(listOf("127.0.0.1" to 53), udpCalls.toList())
+        } finally {
+            p.stop()
+            s.cancel()
+        }
+    }
+
+    @Test
+    fun udpProbeFailureDoesNotFallBackToTcp() = runBlocking {
+        val tcpCalls = java.util.Collections.synchronizedList(mutableListOf<String>())
+        val s = scope()
+        val p = TunnelLivenessProbe(
+            scope = s,
+            probeHost = "127.0.0.1",
+            probePort = 53,
+            intervalMs = 40L,
+            connect = { host, _, _ -> tcpCalls += host },
+            connectUdp = { _, _, _ -> throw java.io.IOException("UDP endpoint blocked") },
+        )
+        p.start(AutoModeProtocol.OPENVPN_UDP)
+        try {
+            delay(200L)
+            assertFalse("a failed UDP response must not create proof", p.hasProof)
+            assertTrue("UDP failure must not be masked by a TCP success", tcpCalls.isEmpty())
+        } finally {
+            p.stop()
+            s.cancel()
+        }
+    }
+
+    @Test
     fun anUnreachableEndpointNeverClaimsProof() = runBlocking {
         val listener = ServerSocket(0)
         val port = listener.localPort
@@ -295,6 +342,8 @@ class TunnelLivenessProbeTest {
         assertTrue(TunnelLivenessProbe.DEFAULT_PROBE_HOST.isNotBlank())
         assertTrue(TunnelLivenessProbe.DEFAULT_PROBE_PORT in 1..65535)
         assertTrue(TunnelLivenessProbe.DEFAULT_PROBE_TIMEOUT_MS > 0)
+        assertTrue(TunnelLivenessProbe.DEFAULT_UDP_TARGETS.isNotEmpty())
+        assertTrue(TunnelLivenessProbe.DEFAULT_UDP_TARGETS.all { it.second == 53 })
         // A healthy tunnel must always have time to deliver the next proof
         // before the watchdog's silence window expires, otherwise a good
         // tunnel would be declared lost between two probes.
