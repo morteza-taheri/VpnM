@@ -5212,51 +5212,21 @@ enum class AttemptOutcome {
 }
 
 /**
- * FIX-3: a process-scoped ledger of servers whose attempt left this application's own
- * native operation unresolved — a "wedge".
+ * Session-scoped ledger of servers whose connection attempt timed out without
+ * establishing a tunnel ("wedged" for this Auto Mode session).
  *
- * ## The defect this exists to close
+ * A strike is recorded only for TIMED_OUT, and at most once per server per run.
+ * NATIVE_BUSY is an app-wide admission refusal and NATIVE_ERROR is a fast protocol
+ * verdict; neither is treated as evidence that the server itself wedged.
  *
- * Device evidence (V4) showed Auto Mode re-dialling the same server
- * (`vpn333205800`) on every run and wedging the native slot on every run. The existing
- * guards bound one *run*: the per-server retry budget and the NATIVE_BUSY retry count both
- * stop the run. Nothing carried that knowledge into the *next* run, so a fresh press
- * re-entered the same trap. With FIX-2 in place the slot is reclaimed, but the *server* is
- * still re-selected — Auto Mode ranks by quality, and the wedging server is often the
- * best-ranked one — so the user simply wedges again on the next press.
+ * Two timeout strikes exclude that server for the remainder of the ACTIVE Auto Mode
+ * session. Internal recovery/continuation runs retain the ledger so the same unstable
+ * endpoint is not selected repeatedly. An explicit user start begins a new session and
+ * clears the ledger; a verified tunnel also clears the corresponding server's strike.
  *
- * ## Scope and lifetime
- *
- * Process-scoped by design: [process] is the instance production uses, so an exclusion
- * survives every run within the session. It is deliberately **not** persisted — a restart
- * is a clean slate, and a server that wedged before a network change deserves a fresh
- * chance.
- *
- * ## What a wedge is, and what it is not
- *
- * A wedge is recorded only on Auto Mode's **terminal give-up** for a server: the run
- * stopped with [AutoModeController.ERROR_NATIVE_UNRESOLVED] because this application's own
- * native operation never resolved. It is **not** recorded for a TIMED_OUT rotation — the
- * ordinary "the server did not come up" outcome, which already has its own recovery
- * (rotate to the next candidate) and whose health genuinely is in question. It is cleared
- * by a **verified tunnel**, because a tunnel proves the server does not wedge.
- *
- * ## Known limitation (stated, not hidden)
- *
- * The first NATIVE_BUSY of a run can be caused by a leftover operation belonging to an
- * *earlier* server, so the first wedge can in principle be attributed to the wrong
- * candidate. The ledger is therefore deliberately conservative — two strikes,
- * session-scoped, cleared on success — rather than a permanent ban.
- *
- * Declared at file scope rather than nested in [AutoModeController] because it is a
- * *collaborator* the controller is handed, not part of the controller's own contract: the
- * controller takes it as a constructor parameter, production passes [process], and a test
- * passes its own instance.
- *
- * Public, not `internal`, on purpose: it appears in [AutoModeController]'s constructor
- * signature, and every other type in that signature (`AutoModeState`, `TunnelLivenessProbe`,
- * `ReachabilityGate`, …) is public. This is an application module, so there is no ABI to
- * protect.
+ * The production controller receives the shared [process] instance. Tests may inject
+ * isolated instances. This collaborator is public because it appears in the public
+ * AutoModeController constructor signature.
  */
 class WedgeTracker {
     private val wedges =
