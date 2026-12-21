@@ -169,6 +169,9 @@ object TunUdpRxqOverflowApi31 {
                 val deadline = SystemClock.elapsedRealtime() + CONCURRENT_TIMEOUT_MS
                 while (!metrics.sentinelSeen && SystemClock.elapsedRealtime() < deadline) {
                     val receivedDatagram = receiveOne(receiverFd, metrics, tier)
+                    // Before producer completion, an idle socket is only a gap
+                    // between writes. After completion, it is the bounded end
+                    // condition even when queue pressure dropped the sentinel.
                     if (!receivedDatagram && producerDone.count == 0L) {
                         metrics.receiverStopReason = "IDLE_AFTER_PRODUCER_DONE"
                         break
