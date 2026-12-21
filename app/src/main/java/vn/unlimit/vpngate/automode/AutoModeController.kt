@@ -2114,15 +2114,11 @@ enum class AttemptOutcome {
         }
     }
     /**
-     * v1.0.87 — record how long the lost tunnel actually lived.
-     *
-     * The recovery policy counts *failed attempts*, and an unstable server never
-     * produces one: it reaches CONNECTED, resets the counter, then dies. Uptime
-     * is the only signal that distinguishes "the server dropped us after 12 s"
-     * from "we had a three-hour session and the phone changed network", so it is
-     * what the quarantine ledger records. Must run BEFORE the Disconnected state
-     * is published, because [setState] clears [connectedAt] on leaving
-     * Connected.
+     * Record uptime only after [TunnelLossPolicy] has admitted explicit
+     * server-attributable evidence. Generic OS revocation, tracker loss and
+     * transport-probe silence do not reach this function. Must run BEFORE the
+     * Disconnected state is published, because [setState] clears [connectedAt]
+     * on leaving Connected.
      */
     private fun refundReconnectDialForAmbiguousLoss(
         dropped: AutoModeCandidate?,
@@ -2202,7 +2198,8 @@ enum class AttemptOutcome {
      *  4. publish [AutoModeState.Disconnected] once the follow-up decision is
      *     known, so a consumer that observes Disconnected is guaranteed to be
      *     observing a settled decision rather than the 2 s window before one;
-     *  5. OQ-3 settle delay, then seed [pendingReconnectServer] and re-run.
+     *  5. OQ-3 settle delay, then either prioritize a server after confirmed
+     *     server evidence or move an ambiguously dropped server behind alternatives.
      *
      * @param droppedServer the candidate Auto Mode was connected to (may be null
      *   if the success record was somehow unavailable — then the reconnect simply
@@ -2347,9 +2344,9 @@ enum class AttemptOutcome {
                 rotateAway -> tail + listOf(droppedServer)
                 else -> listOf(droppedServer) + tail
             }
-            // Ambiguous losses have no reconnect target: the dropped candidate
-            // is excluded from this pass. Confirmed server faults keep the
-            // dropped server as the priority target for remaining protocols.
+            // Ambiguous losses have no priority target: the dropped candidate
+            // remains eligible but is ordered after alternatives. Confirmed
+            // server faults keep it as the priority target for remaining protocols.
             pendingReconnectServer = if (rotateAway) null else droppedServer
             pendingReconnectAvoidServerKey = if (rotateAway) droppedKey else null
             runOrigin = ConnectionOrigin.AUTO_RECONNECT
@@ -3713,9 +3710,9 @@ enum class AttemptOutcome {
         val qualitySortedByQuality = throughputRanked
             .withActiveRtt(priorities)
             .sortedForAutoConnect(history, runNetworkType, wifiSsidHistory = exactWifiHistory)
-        // An unexpected drop seeds its server as the recovery target. Preserve
-        // that target at the head after quality sorting so the remaining
-        // protocols on that server are tested before a different server.
+        // Recovery ordering is applied AFTER quality sorting: confirmed server
+        // faults prioritize the dropped server; ambiguous losses move it behind
+        // alternatives without removing it from the global allowance check.
         val qualitySorted = when {
             runOriginForThisRun == ConnectionOrigin.AUTO_RECONNECT && reconnectTarget != null -> {
                 val targetKey = serverKey(reconnectTarget)
