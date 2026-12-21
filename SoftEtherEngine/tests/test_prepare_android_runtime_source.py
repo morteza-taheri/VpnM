@@ -45,6 +45,21 @@ class PrepareOfficialRuntimeSourceTests(unittest.TestCase):
         self.assertLess(names.index("apply_android_dhcp_fix.py"),
                         names.index("apply_android_native_cleanup_diagnostics.py"))
 
+    def test_dirty_source_status_is_visible_to_the_preparation_guard(self):
+        with tempfile.TemporaryDirectory() as temp:
+            source = pathlib.Path(temp) / "source"
+            source.mkdir()
+            subprocess.run(["git", "init", str(source)], check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            subprocess.run(["git", "-C", str(source), "config", "user.email", "test@example.invalid"], check=True)
+            subprocess.run(["git", "-C", str(source), "config", "user.name", "Test"], check=True)
+            (source / "README").write_text("pinned baseline", encoding="utf-8")
+            subprocess.run(["git", "-C", str(source), "add", "README"], check=True)
+            subprocess.run(["git", "-C", str(source), "commit", "-m", "baseline"],
+                           check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            (source / "untracked.patch").write_text("unreviewed edit", encoding="utf-8")
+            self.assertIn("untracked.patch", MODULE.source_status(source))
+
     def test_wrong_source_revision_is_rejected_before_output_is_touched(self):
         with tempfile.TemporaryDirectory() as temp:
             temp_root = pathlib.Path(temp)
