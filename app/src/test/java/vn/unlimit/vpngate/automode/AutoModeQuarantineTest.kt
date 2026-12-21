@@ -86,10 +86,13 @@ class AutoModeQuarantineTest {
         error("never reached Connected; last=${state.value}")
     }
 
-    private suspend fun AutoModeController.flap() {
-        awaitConnected()
-        onUnexpectedDisconnectForTests()
-        delay(150)
+    private suspend fun AutoModeController.awaitLossHandled() {
+        val deadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < deadline) {
+            if (state.value !is AutoModeState.Connected) return
+            delay(10)
+        }
+        error("loss callback was not handled; state=${state.value}")
     }
 
     @Test
@@ -105,6 +108,7 @@ class AutoModeQuarantineTest {
         // The test seam emits an UNKNOWN/ambiguous loss, matching the rule that
         // a tunnel disappearing is not by itself proof of a remote server fault.
         controller.onUnexpectedDisconnectForTests()
+        controller.awaitLossHandled()
         controller.awaitConnected()
 
         assertEquals("beta", adapter.connects.last())
@@ -130,6 +134,7 @@ class AutoModeQuarantineTest {
 
         // First unexpected loss starts the one permitted reconnect dial.
         controller.onUnexpectedDisconnectForTests()
+        controller.awaitLossHandled()
         controller.awaitConnected()
         assertEquals(ConnectionOrigin.AUTO_RECONNECT, (controller.state.value as AutoModeState.Connected).origin)
 
@@ -137,6 +142,7 @@ class AutoModeQuarantineTest {
         // refund that successful dial; otherwise retryLimit=1 would terminate
         // Auto Mode before this next connection can be established.
         controller.onUnexpectedDisconnectForTests()
+        controller.awaitLossHandled()
         controller.awaitConnected()
 
         assertTrue("Auto Mode must remain connected after the refunded dial", controller.state.value is AutoModeState.Connected)
@@ -158,6 +164,7 @@ class AutoModeQuarantineTest {
         controller.onUnexpectedDisconnectForTests(
             lossReason = TunnelLossPolicy.SERVER_CONFIRMED_FAILURE,
         )
+        controller.awaitLossHandled()
         controller.awaitConnected()
 
         controller.onUnexpectedDisconnectForTests(
