@@ -1,6 +1,6 @@
 # Android TUN UDP Receiver Queue Overflow Diagnostic Design
 
-**Status:** IMPLEMENTED / API24+API29 CI BUILDS VERIFIED / API29 ARM64 ARTIFACT VERIFIED / FIRST PHYSICAL API33 RUN COMPLETE BUT INCONCLUSIVE / CORRECTED API33 RERUN PENDING  
+**Status:** IMPLEMENTED / API24+API29 CI BUILDS VERIFIED / CORRECTED API29 DIAGNOSTIC ARTIFACT BUILT AND DEX-INSPECTED / FIRST PHYSICAL API33 RUN INCONCLUSIVE / CORRECTED API33 RERUN PENDING  
 **Branch:** `feature/softether-native-engine`  
 **Related physical evidence:** `PHYSICAL_TUN_UDP_RECEIVER_PRESSURE_REPORT_2026-12-21.md`
 
@@ -148,3 +148,19 @@ the 256 data datagrams plus one sentinel, with eight datagrams delivered to
 the receiver (seven data datagrams and the sentinel). Because the first run's
 payload parser was defective, treat that arithmetic as a strong consistency
 check, not as a substitute for the corrected three-mode rerun.
+
+
+## 11. Corrected diagnostic artifact — 2026-12-21
+
+The parser fix (`57099fe16b0eed50ae778183a398cf5d54556ba0`) and the test-entrypoint change (`df1a47a3abec89f02878bff7f819264e6297731c`) were included in JNI/API matrix run `50789437897`; API24, API29 standard, and API29 diagnostics jobs all succeeded.
+
+The API29 diagnostics artifact is `17432068444` (`softether-official-runtime-api29-arm64-diagnostics`), ZIP SHA-256:
+`7ed7ca2f4c98154d143b5947d0a8257e8499f817102326b0a37a9c0d8dd8bd4d`.
+
+Extracted APK hashes:
+- Consumer: `629123a1fc627ac8d330cb8c58b66a67d8c27dbe4006298beb24dbdb6d70e2f3`
+- AndroidTest: `7ac6ad8018c8c32336c9557fbe066796783ff14342dfb9b5aca0da675b410956`
+
+The AndroidTest APK DEX was inspected and contains `TunUdpRxqOverflowApi31`, `TunUdpRxqOverflowProbeTest`, `TunLifecycleBarrierProbeTest`, the `paused-large` tier marker, and the explicit `NOT_READABLE_PUBLIC_API` effective-buffer marker. This establishes that the corrected diagnostic classes are packaged, not that the physical measurements are valid.
+
+**Next gate:** install this matching APK pair on the API33 Redmi Note 10, run lifecycle and RXQ tests, and retain all three tier summaries plus full logcat. No VPN server is used by this local TUN diagnostic. Do not modify production packet pump/JNI/native SoftEther until the corrected measurements localize the loss.
