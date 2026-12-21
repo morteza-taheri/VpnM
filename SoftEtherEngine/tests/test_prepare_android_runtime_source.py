@@ -118,6 +118,8 @@ class PrepareOfficialRuntimeSourceTests(unittest.TestCase):
         self.assertIn("hamcorebuilder", source)
         self.assertIn("--manifest-output", source)
         self.assertIn("upstream_commit", source)
+        self.assertIn("AUTHORS.TXT", source)
+        self.assertIn("authors.txt", source)
         self.assertIn("sha256", source)
 
     def test_runtime_aar_does_not_register_a_competing_vpn_service(self):
