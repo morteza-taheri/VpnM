@@ -1325,6 +1325,56 @@ class AndroidConnectionAdapter(
         }
 
     /**
+     * Confirms that the exact service owner admitted for the current Auto Mode
+     * attempt still owns the selected engine. GlobalVpnTracker is checked as an
+     * additional protocol/state guard, but its process-wide CONNECTED bit alone
+     * is insufficient when another stack survives a replacement.
+     */
+    override fun isCurrentAutoModeTunnelOwner(protocol: AutoModeProtocol): Boolean =
+        synchronized(attemptIdentityLock) {
+            val attemptKey = activeControllerAttemptKey ?: return@synchronized false
+            if (currentProtocol != protocol) return@synchronized false
+
+            val slot = when (protocol) {
+                AutoModeProtocol.SOFTETHER_TCP, AutoModeProtocol.SOFTETHER_UDP ->
+                    AttemptOwnershipLedger.EngineSlot.SOFTETHER
+                AutoModeProtocol.OPENVPN_TCP, AutoModeProtocol.OPENVPN_UDP ->
+                    AttemptOwnershipLedger.EngineSlot.OPENVPN
+                AutoModeProtocol.MS_SSTP -> AttemptOwnershipLedger.EngineSlot.SSTP
+                AutoModeProtocol.L2TP_IPSEC -> return@synchronized false
+            }
+            val expectedOwnerToken = when (slot) {
+                AttemptOwnershipLedger.EngineSlot.SOFTETHER -> softEtherSessionOwnerToken
+                AttemptOwnershipLedger.EngineSlot.OPENVPN -> openVpnSessionOwnerToken
+                AttemptOwnershipLedger.EngineSlot.SSTP -> sstpSessionOwnerToken
+            }?.takeIf { it.isNotBlank() } ?: return@synchronized false
+
+            val acceptedOwner = attemptOwnershipLedger.snapshot().engineOwners[slot].orEmpty()
+                .any { owner ->
+                    owner.controllerAttemptKey == attemptKey &&
+                        owner.protocol == protocol.name &&
+                        owner.serviceOwnerToken == expectedOwnerToken &&
+                        owner.phase == AttemptOwnershipLedger.LifecyclePhase.ACCEPTED
+                }
+            if (!acceptedOwner) return@synchronized false
+
+            val persistedOwner = runCatching {
+                when (slot) {
+                    AttemptOwnershipLedger.EngineSlot.SOFTETHER ->
+                        SoftEtherVpnService.getPersistedSessionOwnerToken(context)
+                    AttemptOwnershipLedger.EngineSlot.OPENVPN ->
+                        OpenVPNService.getPersistedSessionOwnerToken(context)
+                    AttemptOwnershipLedger.EngineSlot.SSTP ->
+                        SstpVpnService.getPersistedSessionOwnerToken(context)
+                }
+            }.getOrNull()
+            val tracker = GlobalVpnTracker.vpnState.value
+            tracker.status == VpnConnectionStatus.CONNECTED &&
+                tracker.protocol == protocol.displayName &&
+                persistedOwner == expectedOwnerToken
+        }
+
+    /**
      * v1.0.32 (AUTOCONNECT-FIX-2): diagnostic read of the Global Tunnel State.
      *
      * Used only to print the tracker's opinion next to
