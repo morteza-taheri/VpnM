@@ -708,6 +708,8 @@ enum class AttemptOutcome {
 
         const val ERROR_NO_SERVER = "no_compatible_server"
         const val ERROR_TEARDOWN_UNCONFIRMED = "vpn_teardown_unconfirmed"
+        /** A run ended exceptionally while it still owned a CONNECTING state. */
+        const val ERROR_ATTEMPT_ABORTED = "auto_mode_attempt_aborted"
 
         /** BLOCK v1.0.75 (D-2): every candidate of this session has been tried. */
         const val ERROR_NO_MORE_UNTRIED = "no_more_untried_servers"
@@ -986,6 +988,39 @@ enum class AttemptOutcome {
             if (expectedJob != null && job === expectedJob) job = null
         }
     }
+
+    /**
+     * A coroutine completion handler is the final safety net for paths that
+     * escape the run loop before publishing a terminal state (including an
+     * unexpected exception in teardown/recovery). It is deliberately narrow:
+     * only the still-current job, epoch and CONNECTING state may be repaired.
+     * Normal returns and explicit Stop are untouched.
+     */
+    private fun terminalizeUnexpectedRunCompletion(
+        expectedRunEpoch: Int,
+        expectedJob: Job?,
+        cause: Throwable?,
+    ) {
+        if (cause == null || expectedJob == null) return
+        synchronized(transitionLock) {
+            if (job !== expectedJob || !isRunEpochCurrentLocked(expectedRunEpoch)) return
+            if (_state.value is AutoModeState.Connecting) {
+                adapter.log(
+                    "[AUTO] Run completed exceptionally while CONNECTING; publishing terminal error " +
+                        "(" + cause.javaClass.simpleName + ")",
+                )
+                setStateForRun(expectedRunEpoch, AutoModeState.Error(ERROR_ATTEMPT_ABORTED))
+            }
+            if (job === expectedJob) job = null
+        }
+    }
+
+    @androidx.annotation.VisibleForTesting
+    internal fun terminalizeUnexpectedRunCompletionForTests(
+        expectedRunEpoch: Int,
+        expectedJob: Job?,
+        cause: Throwable?,
+    ) = terminalizeUnexpectedRunCompletion(expectedRunEpoch, expectedJob, cause)
 
     @androidx.annotation.VisibleForTesting
     internal fun clearRunJobIfOwnedForTests(expectedJob: Job?) = clearRunJobIfOwned(expectedJob)
@@ -3283,6 +3318,12 @@ enum class AttemptOutcome {
             sessionEpoch.get() to runOrigin
         }
         val thisRunJob = currentCoroutineContext()[Job]
+        // Last-resort terminalization: every admitted run must leave CONNECTING
+        // if its coroutine completes exceptionally. Stop/Start invalidate the epoch
+        // or replace the job first, so a stale completion cannot overwrite a newer run.
+        thisRunJob?.invokeOnCompletion { cause ->
+            terminalizeUnexpectedRunCompletion(runEpoch, thisRunJob, cause)
+        }
         // v1.0.54 (§1.6.46) PART 1 / R-1: `skipInFlight` is NOT cleared here.
         // This coroutine is the replacement run a Connected-branch skip
         // published, and until its first `setState` the machine still reads
