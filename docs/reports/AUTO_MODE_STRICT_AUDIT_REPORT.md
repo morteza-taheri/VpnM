@@ -1043,7 +1043,7 @@ SoftEther emits after native/resource admission and durable owner commit. SSTP e
 
 ### Validation status and limitations
 
-- Android CI run #3555 for `3131612` was cancelled when the subsequent documentation commit triggered a replacement run. Android CI run #3556 is now pending on the latest HEAD `43764c2`; the preceding production-code run #3554 is still in progress. No pass is claimed.
+- Android CI run #3555 (`3131612`) and run #3556 (`43764c2`) were cancelled by subsequent pushes. The latest documentation-only HEAD has no associated CI run listed. Android CI run #3554 remains in progress on production-code commit `0d0e0ea`; no pass is claimed for the receipt implementation.
 - Auto Mode Android instrumentation run #107 is running against production receipt wiring at `0d0e0ea`; at the last inspection it was still installing Android SDK/NDK and had not yet reached emulator tests.
 - The source-contract tests were committed but have not yet been observed passing on the latest commit.
 - No local Gradle build, APK build, or physical-device test was run in this environment.
