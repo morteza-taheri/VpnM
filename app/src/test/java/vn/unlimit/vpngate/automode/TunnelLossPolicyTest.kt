@@ -55,7 +55,7 @@ class TunnelLossPolicyTest {
 
     @Test
     fun nonAmbiguousLossKeepsExistingServerPenaltyAndRetryAccounting() {
-        val explicitServerFailure = "SERVER_SIDE_FAILURE"
+        val explicitServerFailure = TunnelLossPolicy.SERVER_CONFIRMED_FAILURE
 
         assertFalse(TunnelLossPolicy.isAmbiguous(explicitServerFailure))
         assertTrue(TunnelLossPolicy.shouldQuarantine(explicitServerFailure))
