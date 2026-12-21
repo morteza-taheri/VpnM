@@ -488,3 +488,28 @@ Final-run Logcat records `tun0` creation, address `10.203.0.1/32`, VPN establish
 
 **Disposition:** Gate B3 = **PHYSICAL PASS** for the five tested legal packet sizes through the exact MTU boundary on this device. The initial consent-precondition failure is recorded as setup, not the final result. This does not test above-MTU rejection, receiver pressure, burst ordering, repeated lifecycle, JNI borrowed-FD behavior, positive short writes, or production packet-pump correctness. No production code changed.
 
+
+
+### 14.6 Conservative finite-burst probe implementation — committed; CI/physical run pending
+
+Added `TunPacketFiniteBurstProbeTest.kt` in commit [15d24bff6555248efa31e1a27a022f52c0f7049c](https://github.com/morteza-taheri/VpnM/commit/15d24bff6555248efa31e1a27a022f52c0f7049c).
+
+The test implements the first conservative batch from §14.2:
+
+- Binds a local UDP receiver before TUN establishment and does not call `receive()` until all writes complete.
+- Requests a 256 KiB receive buffer and records the effective value reported by the platform.
+- Injects 16 IPv4/UDP packets, each with a 128-byte payload, unique IPv4 identification and sequence-tagged deterministic content.
+- Makes exactly one `Os.write()` call per complete packet; records requested/returned lengths and monotonic timestamps in Logcat.
+- Resumes the receiver after the batch and verifies all 16 datagrams in sequence, including exact payload, length, source address and source port.
+- Uses a bounded receive timeout and a 300 ms post-drain duplicate window.
+- Remains Kotlin-only and isolated from JNI, SoftEther native runtime, and production packet-pump code.
+
+Instrumentation filter:
+
+```sh
+adb shell am instrument -w -e class vn.unlimit.softether.engine.consumer.TunPacketFiniteBurstProbeTest vn.unlimit.softether.engine.consumer.api29.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+The source commit is verified on `feature/softether-native-engine`. At the time of this documentation update, no GitHub Actions run was returned for this commit, so the test is **SOURCE COMMITTED / CI NOT YET VERIFIED / PHYSICAL RUN PENDING**. Do not install or execute it until a matching API29 Consumer + AndroidTest artifact is built and its hashes are recorded. If installation reports a signature mismatch, stop; do not uninstall packages without explicit authorization. If consent is required, use only Android's standard consent UI and retain Standard TLS validation.
+
+A pass will establish only that this 16-packet bounded burst is fully written and received in order on the tested device/configuration while the application receiver is paused. It will not establish queue capacity under stress, general losslessness, TUN write backpressure, JNI behavior, or production packet-pump correctness.
