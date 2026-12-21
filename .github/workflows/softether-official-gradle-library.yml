@@ -1,0 +1,161 @@
+name: SoftEther Official Runtime Gradle Library
+
+on:
+  push:
+    branches:
+      - feature/softether-native-engine
+    paths:
+      - "SoftEtherEngine/**"
+      - "docs/SOFTETHER_NATIVE_ENGINE_IMPLEMENTATION_ARCHITECTURE_2026-12-21.md"
+      - ".github/workflows/softether-official-gradle-library.yml"
+  pull_request:
+    branches:
+      - feature/softether-native-engine
+    paths:
+      - "SoftEtherEngine/**"
+      - "docs/SOFTETHER_NATIVE_ENGINE_IMPLEMENTATION_ARCHITECTURE_2026-12-21.md"
+      - ".github/workflows/softether-official-gradle-library.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  gradle-native-aar:
+    name: Gradle source build (API ${{ matrix.api }}, arm64-v8a)
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        api: [24, 29]
+    env:
+      ANDROID_HOME: ${{ env.ANDROID_HOME }}
+      ANDROID_SDK_ROOT: ${{ env.ANDROID_HOME }}
+      VCPKG_OVERLAY_TRIPLETS: ${{ github.workspace }}/SoftEtherEngine/vcpkg-triplets
+    steps:
+      - name: Checkout VpnM and pinned upstream submodule
+        uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Set up JDK 25
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "25"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install pinned Android SDK packages
+        run: |
+          sdkmanager "platform-tools" "platforms;android-36" "build-tools;36.0.0" "ndk;30.0.16248370" "cmake;4.1.2"
+          echo "ANDROID_NDK_HOME=$ANDROID_HOME/ndk/30.0.16248370" >> "$GITHUB_ENV"
+
+      - name: Install host native build prerequisites
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential autoconf autoconf-archive automake libtool libtool-bin pkg-config libssl-dev libsodium-dev zlib1g-dev libncurses-dev libreadline-dev ninja-build
+
+      - name: Verify upstream pin and run preparation contract tests
+        run: |
+          expected="$(sed -n '/^\[upstream\]/,/^\[stable_comparison\]/p' SoftEtherEngine/UPSTREAM.lock | sed -n 's/^commit: "\{0,1\}\([0-9a-f]\{40\}\)"\{0,1\}$/\1/p')"
+          actual="$(git -C SoftEtherEngine/upstream rev-parse HEAD)"
+          test "$actual" = "$expected"
+          python3 SoftEtherEngine/tests/test_prepare_android_runtime_source.py
+
+      - name: Build host hamcorebuilder and generate AAR asset
+        run: |
+          cmake -S SoftEtherEngine/upstream -B "$RUNNER_TEMP/softether-host-build" -G Ninja \
+            -DCMAKE_BUILD_TYPE=RelWithDebInfo -DOQS_ENABLE=OFF
+          cmake --build "$RUNNER_TEMP/softether-host-build" --target hamcorebuilder --parallel 2
+          mkdir -p SoftEtherEngine/android/official-runtime-library/consumer/src/main/assets
+          "$RUNNER_TEMP/softether-host-build/src/hamcorebuilder/hamcorebuilder" \
+            SoftEtherEngine/android/official-runtime-library/consumer/src/main/assets/hamcore.se2 \
+            SoftEtherEngine/upstream/src/bin/hamcore
+          test -s SoftEtherEngine/android/official-runtime-library/consumer/src/main/assets/hamcore.se2
+
+      - name: Bootstrap pinned vcpkg
+        run: |
+          git init "$RUNNER_TEMP/vcpkg"
+          git -C "$RUNNER_TEMP/vcpkg" remote add origin https://github.com/microsoft/vcpkg.git
+          git -C "$RUNNER_TEMP/vcpkg" fetch --depth 1 origin c424a39c3297a88fd83c6c797fcc3be932afed2a
+          git -C "$RUNNER_TEMP/vcpkg" checkout --detach FETCH_HEAD
+          "$RUNNER_TEMP/vcpkg/bootstrap-vcpkg.sh" -disableMetrics
+          echo "VCPKG_ROOT=$RUNNER_TEMP/vcpkg" >> "$GITHUB_ENV"
+
+      - name: Build AAR, consumer APK and instrumentation APK from Gradle native sources
+        working-directory: SoftEtherEngine/android/official-runtime-library
+        run: |
+          ./gradlew --no-daemon \
+            :official-runtime:assembleRelease \
+            :consumer:assembleDebug \
+            :consumer:assembleDebugAndroidTest \
+            -PsoftetherApiLevel=${{ matrix.api }} \
+            -PsoftetherPocApiLevel=api${{ matrix.api }}
+
+      - name: Verify AAR native libraries, hamcore asset and manifest boundary
+        working-directory: SoftEtherEngine/android/official-runtime-library
+        run: |
+          AAR="official-runtime/build/outputs/aar/official-runtime-release.aar"
+          test -s "$AAR"
+          unzip -l "$AAR" > "$RUNNER_TEMP/aar-contents.txt"
+          for entry in \
+            "jni/arm64-v8a/libvpnm_softether_official.so" \
+            "jni/arm64-v8a/libcedar.so" \
+            "jni/arm64-v8a/libmayaqua.so" \
+            "assets/hamcore.se2"; do
+            grep -F "$entry" "$RUNNER_TEMP/aar-contents.txt"
+          done
+          unzip -p "$AAR" AndroidManifest.xml > "$RUNNER_TEMP/aar-manifest.xml"
+          if grep -aF "OfficialSoftEtherTestVpnService" "$RUNNER_TEMP/aar-manifest.xml"; then
+            echo "The runtime AAR must not register a VPN service." >&2
+            exit 1
+          fi
+
+      - name: Verify JNI exports and Release TLS-keylog exclusion
+        working-directory: SoftEtherEngine/android/official-runtime-library
+        run: |
+          AAR="official-runtime/build/outputs/aar/official-runtime-release.aar"
+          mkdir -p "$RUNNER_TEMP/aar-native"
+          unzip -o "$AAR" "jni/arm64-v8a/*" -d "$RUNNER_TEMP/aar-native"
+          JNI_LIB="$RUNNER_TEMP/aar-native/jni/arm64-v8a/libvpnm_softether_official.so"
+          test -s "$JNI_LIB"
+          LLVM="$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin"
+          "$LLVM/llvm-nm" -D --defined-only "$JNI_LIB" > "$RUNNER_TEMP/jni-symbols.txt"
+          for symbol in \
+            Java_org_softether_android_SeNative_nativeInitMayaqua \
+            Java_org_softether_android_SeNative_nativeInitCedar \
+            Java_org_softether_android_SeNative_nativeConnect \
+            Java_org_softether_android_SeNative_nativeDisconnect \
+            Java_org_softether_android_SeNative_nativeSetTunFd \
+            Java_vn_unlimit_softether_engine_OfficialSoftEtherSocketProtector_nativeInstall \
+            Java_vn_unlimit_softether_engine_OfficialSoftEtherDnsResolver_nativeInstall; do
+            grep -F "$symbol" "$RUNNER_TEMP/jni-symbols.txt"
+          done
+          if "$LLVM/llvm-strings" "$JNI_LIB" | grep -E 'SSL_KEYLOG_(BEGIN|END)|(^|[^[:alnum:]_])keylog_cb_func([^[:alnum:]_]|$)'; then
+            echo "TLS key-log marker leaked into the Release JNI library." >&2
+            exit 1
+          fi
+
+      - name: Verify test service remains consumer-only
+        working-directory: SoftEtherEngine/android/official-runtime-library
+        run: |
+          APK="$(find consumer/build/outputs/apk/debug -maxdepth 1 -name '*.apk' -print -quit)"
+          test -n "$APK" && test -s "$APK"
+          unzip -l "$APK" | grep -E 'lib/arm64-v8a/lib(vpnm_softether_official|cedar|mayaqua)\.so'
+          unzip -l "$APK" | grep -F 'assets/hamcore.se2'
+          unzip -p "$APK" classes.dex | strings | grep -F 'OfficialSoftEtherTestVpnService'
+
+      - name: Upload Gradle-built runtime artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: softether-official-gradle-api${{ matrix.api }}-arm64
+          if-no-files-found: error
+          path: |
+            SoftEtherEngine/android/official-runtime-library/official-runtime/build/outputs/aar/*.aar
+            SoftEtherEngine/android/official-runtime-library/consumer/build/outputs/apk/debug/*.apk
+            SoftEtherEngine/android/official-runtime-library/consumer/src/main/assets/hamcore.se2
+            SoftEtherEngine/android/official-runtime-library/official-runtime/build/prepared-official-softether/vpnm-softether-prepared.json
