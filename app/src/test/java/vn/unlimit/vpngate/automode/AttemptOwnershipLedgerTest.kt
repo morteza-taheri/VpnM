@@ -123,4 +123,17 @@ class AttemptOwnershipLedgerTest {
         assertFalse(l.dispatchEngine(sstp, 5, "OTHER", "token"))
         assertFalse(l.dispatchEngine(sstp, 5, "MS_SSTP", ""))
     }
+    @Test fun adapterWiresLedgerAtWatcherArmAndAllThreeEngineDispatches() {
+        val source = java.io.File(
+            "src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt",
+        ).readText()
+        assertTrue(source.contains("attemptOwnershipLedger.beginAttempt(attemptKey)"))
+        assertTrue(source.contains("private fun recordEngineDispatch("))
+        assertTrue(source.contains("recordEngineDispatch(if (useTcp) AutoModeProtocol.SOFTETHER_TCP"))
+        assertTrue(source.contains("recordEngineDispatch(if (useUdp) AutoModeProtocol.OPENVPN_UDP"))
+        assertTrue(source.contains("recordEngineDispatch(AutoModeProtocol.MS_SSTP"))
+        assertTrue(source.contains("attemptOwnershipLedger.dispatchEngine(slot, attemptKey, protocol.name, ownerToken)"))
+        assertTrue(source.contains("retireUndispatchedOwner("))
+    }
+
 }
