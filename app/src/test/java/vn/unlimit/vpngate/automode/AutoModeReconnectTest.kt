@@ -188,19 +188,20 @@ class AutoModeReconnectTest {
         controller.awaitConnected()
         assertNotNull("precondition: a tunnel is owned", controller.state.value)
 
-        val beforeAlpha = adapter.connects.count { it.first == "alpha" }
-        // The first reconnect must continue with the dropped protocol on the
-        // same server while that protocol still has retry allowance.
-        invokeArmedTunnelLost(controller)
+        val dropped = adapter.connects.last()
+        val beforeDropped = adapter.connects.count { it == dropped }
+        // This test isolates the same-server retry path, so provide explicit
+        // server-fault evidence rather than an ambiguous UNKNOWN loss.
+        invokeArmedTunnelLost(controller, TunnelLossPolicy.SERVER_CONFIRMED_FAILURE)
 
         val deadline = System.currentTimeMillis() + 5_000
         while (System.currentTimeMillis() < deadline) {
-            if (adapter.connects.count { it.first == "alpha" } > beforeAlpha) break
+            if (adapter.connects.count { it == dropped } > beforeDropped) break
             delay(10)
         }
         assertTrue(
-            "expected the same server/protocol to be retried first; connects=${adapter.connects}",
-            adapter.connects.count { it.first == "alpha" } > beforeAlpha,
+            "expected the dropped server/protocol to be retried first; connects=${adapter.connects}",
+            adapter.connects.count { it == dropped } > beforeDropped,
         )
         assertTrue(
             "expected the reconnect log line; logs=${adapter.logs}",
