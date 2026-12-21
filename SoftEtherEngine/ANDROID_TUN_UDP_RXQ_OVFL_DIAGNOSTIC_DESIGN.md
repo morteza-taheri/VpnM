@@ -1,6 +1,6 @@
 # Android TUN UDP Receiver Queue Overflow Diagnostic Design
 
-**Status:** DESIGN COMPLETE / IMPLEMENTATION PENDING / NO NEW PHYSICAL RESULT  
+**Status:** IMPLEMENTED / API24+API29 CI BUILDS VERIFIED / API29 ARM64 ARTIFACT VERIFIED / PHYSICAL API33 RUN PENDING  
 **Branch:** `feature/softether-native-engine`  
 **Related physical evidence:** `PHYSICAL_TUN_UDP_RECEIVER_PRESSURE_REPORT_2026-12-21.md`
 
@@ -22,7 +22,7 @@ Distinguish these possibilities without changing production code:
 The test must report these separately:
 - TUN writes requested/returned;
 - expected, received, missing, duplicate, out-of-order, malformed sequence IDs;
-- requested and effective `SO_RCVBUF`;
+- requested `SO_RCVBUF`; effective size is explicitly reported as `NOT_READABLE_PUBLIC_API` because `Os.getsockoptInt` is hidden from the public app SDK;
 - whether `SO_RXQ_OVFL` was successfully enabled;
 - cumulative overflow counter values observed in ancillary data;
 - whether a post-drain sentinel exposed a final counter update;
@@ -41,7 +41,7 @@ The test must report these separately:
 
 Use a raw UDP socket created with `android.system.Os.socket(AF_INET, SOCK_DGRAM, IPPROTO_UDP)` and close it deterministically in `finally`.
 
-1. On API 31+, set `SO_RCVBUF` to the tier's requested value and read back the effective value.
+1. On API 31+, set `SO_RCVBUF` to the tier's requested value. The public app SDK does not expose `Os.getsockoptInt`; the test reports the effective value as `NOT_READABLE_PUBLIC_API` rather than using a hidden API or guessing.
 2. Enable `SO_RXQ_OVFL` with `Os.setsockoptInt(fd, SOL_SOCKET, 40, 1)`.
 3. If enabling the option returns `ENOPROTOOPT` or another unsupported-option error, mark the overflow counter **UNSUPPORTED** and preserve the sequence-loss characterization; do not silently treat missing ancillary data as zero drops.
 4. Bind to IPv4 loopback and discover the ephemeral port with `Os.getsockname`.
@@ -49,14 +49,14 @@ Use a raw UDP socket created with `android.system.Os.socket(AF_INET, SOCK_DGRAM,
 6. Run three controlled receiver modes:
    - **Paused / small queue:** bind receiver but do not call recv during the burst; request 4096 bytes and record effective value.
    - **Paused / larger queue:** same burst and packet rate with a larger requested receive buffer (for example 64 KiB, subject to kernel cap).
-   - **Concurrent drain:** same burst while a dedicated receiver loop drains using `Os.poll` + `Os.recvmsg`.
+   - **Concurrent drain:** same burst while a dedicated receiver thread drains with `Os.recvmsg` and a bounded `SO_RCVTIMEO`.
 7. For each received datagram, parse the sequence ID and all returned ancillary messages. Record the latest unsigned 32-bit `SO_RXQ_OVFL` counter.
 8. Send one uniquely marked sentinel after the data drain and receive it with `recvmsg`; capture the final cumulative counter if supplied.
 9. Compare results across modes. Do not use timing sleeps as synchronization; use latches/barriers and monotonic deadlines.
 
 ## 5. API 24/29 safety
 
-The API-31 classes must not be referenced from a test class that the API-24/29 runner eagerly verifies. Prefer a separate API-31-only helper loaded reflectively after checking `Build.VERSION.SDK_INT >= 31`, or an equivalent isolated source-set arrangement. Keep existing API24/API29 builds compiling and ensure their test discovery does not resolve `StructMsghdr` / `StructCmsghdr`.
+The API-31 helper is a separate class, loaded reflectively only after `Build.VERSION.SDK_INT >= 31`. The test entrypoint itself has no direct `StructMsghdr`/`StructCmsghdr` references. API24 and API29 compatibility builds completed successfully for this revision.
 
 ## 6. Interpretation rules
 
@@ -77,7 +77,29 @@ Do not modify `VLanAndroidPacketPump.h`, JNI, or native SoftEther packet deliver
 
 Only then choose a targeted production fix, if the evidence points to production code. If the diagnostic localizes loss to the test receiver's queue, fix the test/consumer drain behavior rather than changing the production TUN packet pump.
 
-## 8. References
+## 8. Implementation and CI evidence — 2026-12-21
+
+Implemented in:
+- `TunUdpRxqOverflowProbeTest.kt` — API guard and reflective helper loading.
+- `TunUdpRxqOverflowApi31.kt` — raw UDP receiver, `SO_RXQ_OVFL`, three receiver modes, deterministic packet IDs, ancillary counter parsing, and sentinel observation.
+
+Source commit: `3e6ace7679af7264a8b173a6bd95651c8bfbcfdb`.
+
+CI:
+- JNI/API matrix run `50783869671`: all three jobs succeeded (API24, API29 diagnostics, API29 standard).
+- API24 compatibility run `50783869599`: success.
+- API29 comparison run `50783869718`: success.
+
+Verified API29 arm64 artifact:
+- Artifact ID: `17429598624` (`softether-official-runtime-api29-arm64-diagnostics`).
+- ZIP SHA-256: `3f80e960c5de4207450724153f19066bbc1eb3495c54a73148595e64aec91fc8`.
+- Consumer APK SHA-256: `f3366008398d01a5c7d743ce411c8c6dd6b6247c3723c5961891943ea6de41d5`.
+- AndroidTest APK SHA-256: `137587440420f15bfbb410e8803b08c90b023638004362d186ba1d4da8274e91`.
+- DEX inspection confirmed both `TunLifecycleBarrierProbeTest.workerMustStopAndJoinBeforeOwnerClosesTunDescriptor` and `TunUdpRxqOverflowProbeTest.comparesSocketOverflowCounterAcrossReceiverModes`, plus the API31 helper and `RXQ_OVFL_DIAGNOSTIC_RESULT` marker.
+
+The artifact includes the native arm64 SoftEther libraries and both APKs. CI/package verification is complete; **no new physical API33 result exists yet**. The physical test must determine whether `SO_RXQ_OVFL` is supported and whether its counter is actually returned by this device's kernel. A successful JUnit run is diagnostic completion, not proof of lossless delivery.
+
+## 9. References
 
 - Android `StructMsghdr` API (added API 31): https://developer.android.com/reference/android/system/StructMsghdr
 - Android `StructCmsghdr` API (added API 31): https://developer.android.com/reference/android/system/StructCmsghdr
