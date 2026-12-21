@@ -165,7 +165,7 @@ class TunnelLivenessProbeTest {
         ServerSocket(0).use { listener ->
             val s = scope()
             val p = probe(s, listener.localPort, intervalMs = 40L)
-            p.start(AutoModeProtocol.SOFTETHER_UDP)
+            p.start(AutoModeProtocol.SOFTETHER_TCP)
             // Repeated starts must not create overlapping loops.
             repeat(5) { p.start(AutoModeProtocol.SOFTETHER_TCP) }
             try {
