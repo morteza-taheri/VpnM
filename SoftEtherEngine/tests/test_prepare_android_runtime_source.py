@@ -98,6 +98,20 @@ class PrepareOfficialRuntimeSourceTests(unittest.TestCase):
         self.assertNotIn("jniLibs.srcDirs", gradle)
         self.assertIn("SoftEtherEngine/upstream", gradle)
 
+    def test_hamcore_is_a_gradle_generated_library_asset(self):
+        gradle = (ROOT / "SoftEtherEngine/android/official-runtime-library/official-runtime/build.gradle").read_text(encoding="utf-8")
+        script = ROOT / "SoftEtherEngine/patches/prepare_android_hamcore_asset.py"
+        self.assertTrue(script.is_file())
+        self.assertIn("prepareOfficialHamcoreAsset", gradle)
+        self.assertIn("prepare_android_hamcore_asset.py", gradle)
+        self.assertIn("generated/softether-assets", gradle)
+        self.assertIn("assets.srcDirs", gradle)
+        source = script.read_text(encoding="utf-8")
+        self.assertIn("--target", source)
+        self.assertIn("hamcorebuilder", source)
+        self.assertIn("upstream_commit", source)
+        self.assertIn("sha256", source)
+
     def test_runtime_aar_does_not_register_a_competing_vpn_service(self):
         library_manifest = (ROOT / "SoftEtherEngine/android/official-runtime-library/official-runtime/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
         consumer_manifest = (ROOT / "SoftEtherEngine/android/official-runtime-library/consumer/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
