@@ -2966,6 +2966,9 @@ val sstp = AutoModeCandidate(
         // Pressing Auto Connect again is a new operator session. The old process-wide
         // wedge must not silently blacklist the only candidate before this new run.
         c.onButtonPressed()
+        withTimeout(5_000) {
+            while (adapter.connects.count { it.first == "fresh-session-server" } < 2) delay(10)
+        }
         val second = c.awaitTerminal()
         assertEquals(AutoModeController.ERROR_NO_SERVER, (second as AutoModeState.Error).message)
         assertEquals(
