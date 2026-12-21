@@ -39,8 +39,8 @@ if (ndkHome == null || ndkHome.isBlank()) {
     )
 }
 
-def vcpkgRootNorm = vcpkgRoot.replace('\\\\', '/')
-def ndkHomeNorm = ndkHome.replace('\\\\', '/')
+def vcpkgRootNorm = vcpkgRoot.replace('\\', '/')
+def ndkHomeNorm = ndkHome.replace('\\', '/')
 def sourcePreparationScript = new File(vpnmRoot, 'SoftEtherEngine/patches/prepare_android_runtime_source.py')
 def pythonCommand = System.getProperty('os.name').toLowerCase().contains('windows') ? 'python' : 'python3'
 
@@ -89,10 +89,10 @@ android {
         externalNativeBuild {
             cmake {
                 arguments += [
-                    "-DSE_UPSTREAM_ROOT=${preparedUpstreamRoot.absolutePath.replace('\\\\', '/')}",
+                    "-DSE_UPSTREAM_ROOT=${preparedUpstreamRoot.absolutePath.replace('\\', '/')}",
                     "-DVCPKG_TARGET_TRIPLET=${vcpkgTriplet}",
-                    "-DVCPKG_MANIFEST_DIR=${preparedUpstreamRoot.absolutePath.replace('\\\\', '/')}",
-                    "-DVCPKG_OVERLAY_TRIPLETS=${overlayTriplets.absolutePath.replace('\\\\', '/')}",
+                    "-DVCPKG_MANIFEST_DIR=${preparedUpstreamRoot.absolutePath.replace('\\', '/')}",
+                    "-DVCPKG_OVERLAY_TRIPLETS=${overlayTriplets.absolutePath.replace('\\', '/')}",
                     "-DCMAKE_TOOLCHAIN_FILE=${vcpkgRootNorm}/scripts/buildsystems/vcpkg.cmake",
                     "-DVCPKG_CHAINLOAD_TOOLCHAIN_FILE=${ndkHomeNorm}/build/cmake/android.toolchain.cmake",
                     "-DANDROID_NDK=${ndkHomeNorm}",
