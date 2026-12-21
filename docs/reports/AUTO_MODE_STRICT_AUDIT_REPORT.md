@@ -1149,8 +1149,8 @@ The controller also now uses a monotonic `System.nanoTime()` deadline for the pe
 
 - Auto Mode Android Instrumentation run #143 on `9667874c752d853167d33180d5b2d732dc5e5f8e`: **success**.
 - Android CI run #3832 on `1f0da936563ff69dd3ee6ceb949b88bfa1097a95`: remained in progress at the last poll; its later state must be checked before making any pass/fail claim.
-- The watcher-pinning commit `8ba799009612e3cee91d297537d48e5ce053650a` and monotonic-deadline commit `30d859000bc9076a915c3c211931750b48ff508c` each triggered newer workflow runs. At the last poll, Android CI run #3834 was pending and Auto Mode Instrumentation run #145 was queued on `30d8590`. The intermediate runs were cancelled by subsequent pushes; cancellation is not a test result.
-- Branch comparison after these source commits: 772 commits ahead, 0 behind `main`. `main` was not modified.
+- The watcher-pinning commit `8ba799009612e3cee91d297537d48e5ce053650a` and monotonic-deadline commit `30d859000bc9076a915c3c211931750b48ff508c` triggered newer workflow runs. Android CI run #3852 (run ID `50865714419`) on `30d8590` was cancelled by the subsequent documentation push; Auto Mode Instrumentation run #146 (run ID `50865714402`) was in progress at the last poll. The intermediate runs were cancelled by subsequent pushes; cancellation is not a test result.
+- Branch comparison after the source commits: 772 commits ahead, 0 behind `main`; after this report update, the branch is 773 commits ahead and 0 behind. `main` was not modified.
 
 ### Remaining acceptance gates
 
