@@ -340,6 +340,8 @@ class AutoModeController(
      * its own clock.
      */
     private val quarantine: ServerQuarantine = ServerQuarantine(),
+    /** Session-wide pacing for repeated short-lived ambiguous tunnel losses. */
+    private val ambiguousLossBackoff: AmbiguousLossBackoff = AmbiguousLossBackoff(),
     /** Recent real-download rates keyed by host/protocol for the current physical network. */
     private val throughputHistoryProvider: suspend (NetworkType) -> Map<String, ThroughputRankingSample> = { emptyMap() },
 ) {
@@ -2093,6 +2095,13 @@ enum class AttemptOutcome {
             val droppedProtocol = connectedProtocolForHistory
             val droppedNetworkSnapshot = connectedNetworkSnapshot
             val droppedOrigin = (_state.value as? AutoModeState.Connected)?.origin ?: runOrigin
+            val droppedUptimeMs = connectedAt.takeIf { it > 0L }
+                ?.let { (System.currentTimeMillis() - it).coerceAtLeast(0L) } ?: 0L
+            val ambiguousRecoveryDelayMs = if (TunnelLossPolicy.isAmbiguous(lossReason)) {
+                ambiguousLossBackoff.recordLoss(droppedUptimeMs)
+            } else {
+                0L
+            }
             connectedProtocolForHistory = null
             connectedNetworkSnapshot = null
             recordLoss(dropped, lossReason, droppedProtocol, droppedNetworkSnapshot)
@@ -2110,7 +2119,7 @@ enum class AttemptOutcome {
             // launchRecovery uses the same transitionLock. A concurrent Stop
             // after this point will see and cancel the owned recovery job; a Stop
             // before this point makes the epoch/state checks reject the callback.
-            launchRecovery(dropped, droppedProtocol, expectedEpoch, lossReason)
+            launchRecovery(dropped, droppedProtocol, expectedEpoch, lossReason, ambiguousRecoveryDelayMs)
         }
     }
     /**
@@ -2174,11 +2183,12 @@ enum class AttemptOutcome {
         protocol: AutoModeProtocol?,
         epoch: Int,
         lossReason: String,
+        minimumRecoveryDelayMs: Long,
     ) {
         synchronized(transitionLock) {
             recoveryJob?.cancel()
             recoveryJob = scope.launch {
-                onUnexpectedDisconnect(dropped, epoch, protocol, lossReason)
+                onUnexpectedDisconnect(dropped, epoch, protocol, lossReason, minimumRecoveryDelayMs)
             }
         }
     }
@@ -2210,6 +2220,7 @@ enum class AttemptOutcome {
         epoch: Int = sessionEpoch.get(),
         droppedProtocol: AutoModeProtocol? = null,
         lossReason: String = HistoryFailureReason.UNKNOWN,
+        minimumRecoveryDelayMs: Long = 0L,
     ) {
         // The synchronous decision and its Disconnected publication must be
         // atomic with Stop/start. Otherwise an old recovery coroutine can pass
@@ -2275,7 +2286,7 @@ enum class AttemptOutcome {
             adapter.log(
                 "[AUTO] Unexpected disconnect: ${droppedServer?.hostname ?: droppedServer?.ip ?: "unknown"}; " +
                     (if (plan.paused) "pausing before recovery" else "reconnecting") +
-                    " (attempt ${plan.consecutiveFailures}/$RECONNECT_MAX_ATTEMPTS, delay ${plan.delayMs}ms" +
+                    " (attempt ${plan.consecutiveFailures}/$RECONNECT_MAX_ATTEMPTS, delay ${maxOf(plan.delayMs, minimumRecoveryDelayMs)}ms" +
                     (if (protocolKey != null) ", ${droppedProtocol?.id} attempt $attemptsOnDropped/$perProtocolLimit" else "") +
                     ")",
             )
@@ -2301,7 +2312,7 @@ enum class AttemptOutcome {
 
         // Let the native slot unwind before redialling. This belongs to the
         // owned recoveryJob and is cancelled by stop()/disconnectNow().
-        kotlinx.coroutines.delay(plan.delayMs)
+        kotlinx.coroutines.delay(maxOf(plan.delayMs, minimumRecoveryDelayMs))
 
         // Re-validate everything that could have changed during the backoff.
         if (epoch != sessionEpoch.get()) {
@@ -2623,6 +2634,7 @@ enum class AttemptOutcome {
             recoveryJob?.cancel()
             recoveryJob = null
             recoveryPolicy.reset()
+            ambiguousLossBackoff.clear()
             // BLOCK v1.0.77 (REQ-ORIGIN-001): an ended run owns no tunnel, so the
             // persisted origin is cleared here rather than left to age into a lie.
             persistOrigin(null, null)
@@ -2802,6 +2814,7 @@ enum class AttemptOutcome {
         // runs do not pass through this method and retain the current exclusions.
         wedgeTracker.reset()
         recoveryPolicy.reset()
+        ambiguousLossBackoff.clear()
         pendingReconnectServer = null
         pendingReconnectAvoidServerKey = null
     }
@@ -2835,6 +2848,7 @@ enum class AttemptOutcome {
             recoveryJob?.cancel()
             recoveryJob = null
             recoveryPolicy.reset()
+            ambiguousLossBackoff.clear()
             // v1.0.87: an explicit disconnect ends the session, including its
             // quarantine memory. A user who stops Auto Mode and starts it again is
             // asking for a fresh attempt, not for the servers a previous session
