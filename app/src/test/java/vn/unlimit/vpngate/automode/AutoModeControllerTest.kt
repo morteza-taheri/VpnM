@@ -4062,7 +4062,7 @@ val sstp = AutoModeCandidate(
         val lockAt = body.indexOf("synchronized(transitionLock)")
         val epochGuardAt = body.indexOf("isRunEpochCurrentLocked(expectedRunEpoch)")
         val generationAt = body.indexOf("connectedTunnelGeneration.incrementAndGet()")
-        val watcherAt = body.indexOf("startConnectedWatcher(protocol, tunnelGeneration)")
+        val watcherAt = body.indexOf("startConnectedWatcher(protocol, tunnelGeneration, attemptKey)")
 
         assertTrue("success publication must be serialized with Stop", lockAt >= 0)
         assertTrue("run epoch must be checked under transitionLock", epochGuardAt > lockAt)
