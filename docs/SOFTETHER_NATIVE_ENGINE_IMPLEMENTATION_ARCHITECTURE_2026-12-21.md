@@ -1,0 +1,296 @@
+# VpnM Official SoftEther Engine — Implementation Architecture
+
+**Date:** 2026-12-21  
+**Target branch:** `feature/softether-native-engine`  
+**Upstream:** `SoftEtherVPN/SoftEtherVPN` at `5be682bda753b65a24b9ee87edf336a105a9a87a`  
+**Status:** Architecture is now implementation-oriented. A Gradle source-build path and disposable upstream preparation pipeline have been started. Production backend integration remains disabled.
+
+## 1. Executive architecture decision
+
+Build the official Cedar/Mayaqua client as a real Android Library (AAR) from the pinned official source. Keep all VpnM changes outside the tracked upstream submodule. Compile the official core and VpnM JNI adapters into the same Android native build, then package the JNI library and its shared dependencies into the AAR.
+
+The existing `SoftEtherClient` remains the live/reference backend until the new engine passes the full acceptance gates. The new AAR must not register a second `VpnService`; only the existing VpnM service may own the VPN permission, TUN descriptor, routing policy, notifications and foreground-service lifecycle.
+
+No changes to `main`, no merge/rebase of the diverged feature branch, and no production backend switch are part of this phase.
+
+## 2. Physical module and responsibility map
+
+```text
+VpnM application
+  UI / Auto Mode / server selection / profile storage
+                       |
+             SoftEtherBackend API
+                       |
+          Existing SoftEtherVpnService
+          - sole VpnService owner
+          - Builder / split routes / allowed apps
+          - selected physical Network
+          - NativeLifetimeRegistry lease
+          - TunOwnershipCoordinator / PFD
+                       |
+            OfficialSoftEtherEngine AAR
+            - Kotlin engine/session adapter
+            - account-CFG mapping
+            - lifecycle coordinator
+            - negotiated address projection
+            - DNS + socket callback owners
+                       |
+             JNI: libvpnm_softether_official.so
+             - native session handles
+             - cancellation / status / TUN fd
+             - socket and DNS callback bridges
+                       |
+             libcedar.so + libmayaqua.so
+             - official SoftEther protocol core
+             - official Android VLan packet pump
+                       |
+       one VpnService-owned TUN descriptor (borrowed by VLanAndroid)
+```
+
+The native data plane is deliberately not a series of Kotlin packet copies. Once the official backend owns a session, the official `VLanAndroidThread` is the only packet pump for that TUN. The legacy `TunTerminal` / `ConnectionController` packet pump must not be started for the same session.
+
+### 2.1 Repository module ownership
+
+| Path | Responsibility | Must not do |
+|---|---|---|
+| `SoftEtherEngine/upstream` | Immutable, pinned upstream source provenance | Receive direct VpnM patches or be built as a moving branch |
+| `SoftEtherEngine/patches` | Anchor-checked patch scripts and source preparation | Silently edit the tracked submodule |
+| `SoftEtherEngine/android/official-runtime/CMakeLists.txt` | Native Android target: Cedar, Mayaqua and VpnM JNI | Build a second VPN service or a second packet pump |
+| `SoftEtherEngine/android/kotlin-core` | Platform-neutral CFG, lifecycle, lease and address contracts | Depend on Android framework types |
+| `SoftEtherEngine/android/kotlin` | Android DNS, socket and native-session adapters | Own a second service/TUN |
+| `SoftEtherEngine/android/lease-contract` | Process-wide native ownership contract | Implement app-specific service policy |
+| `SoftEtherEngine/android/official-runtime-library/official-runtime` | Production-intended AAR module and native artifact packaging | Contribute a competing `VpnService` declaration |
+| `SoftEtherEngine/android/official-runtime-library/consumer` | Test-only host APK, instrumentation and VPN fixtures | Become a runtime dependency of VpnM |
+| `SoftEtherClient` | Existing implementation, fallback and behavioral reference | Run alongside official VLan pump on the same TUN |
+
+## 3. Native build and packaging pipeline
+
+### 3.1 Source provenance and patch isolation
+
+1. Read the exact commit from `SoftEtherEngine/UPSTREAM.lock`.
+2. Verify the checked-out submodule HEAD equals that commit.
+3. Copy the source to a disposable directory under the Gradle module's `build/` directory. Exclude Git metadata and generated build state.
+4. Apply the ordered VpnM patch set to that disposable copy. Each patcher must fail if an expected source anchor is missing or duplicated.
+5. Write `vpnm-softether-prepared.json` with the source commit, patch order and hashes of important patched source files.
+6. Build only from the disposable copy. Never build a patched tree from the tracked submodule path.
+
+The initial preparation script is `SoftEtherEngine/patches/prepare_android_runtime_source.py`. It deliberately rejects an upstream pin mismatch before deleting or writing the generated output directory.
+
+### 3.2 Ordered Android patch set
+
+The source preparation pipeline currently composes these already-audited patches in a fixed order:
+
+1. API 24 UTF-8 / OpenSSL CMake compatibility.
+2. Disable TLS traffic-secret key logging.
+3. Copy and install fail-closed socket and forward-DNS callback gates; patch Mayaqua socket/DNS call sites.
+4. Correct VLan-before-SESSION teardown ordering.
+5. Validate TUN fd attachment and return explicit JNI success/failure.
+6. CFG banner and official account-load bridge adjustments.
+7. Make partial Mayaqua/Cedar initialization safely releasable.
+8. Add safe-boundary native connect cancellation.
+9. Add bounded native diagnostics (only compile-gated diagnostics where intended).
+10. Fix DHCP broadcast UDP pseudo-header checksum and half-connection client floor.
+11. Add DHCP and native cleanup diagnostics.
+
+The individual patch scripts and fixture tests remain the source of truth for each patch. Do not replace them with one opaque source diff. The pipeline manifest makes the exact order and patched-source hashes reviewable.
+
+### 3.3 Toolchain and dependency lock
+
+| Input | Initial target |
+|---|---|
+| Official source | commit `5be682bda753b65a24b9ee87edf336a105a9a87a` |
+| Primary ABI | `arm64-v8a` |
+| Minimum supported Android | API 24 |
+| API matrix | API 24 and API 29 native compile/package |
+| Android NDK | `30.0.16248370` |
+| CMake | `4.1.2` |
+| JDK | 25 in current official JNI CI |
+| vcpkg | commit `c424a39c3297a88fd83c6c797fcc3be932afed2a` |
+| Native dependencies | OpenSSL 3.5.10, libsodium 1.0.22, zlib 1.4 |
+| vcpkg overlays | `SoftEtherEngine/vcpkg-triplets` |
+
+API 24 and API 29 use distinct triplets. Additional ABIs are not enabled until their vcpkg triplets, build artifacts and device/emulator tests are available.
+
+### 3.4 Native outputs
+
+The VpnM-owned CMake entry point builds:
+
+- `libvpnm_softether_official.so` — JNI bridge, official JNI session API and VpnM callback bridges;
+- `libcedar.so` — official Cedar protocol/session core;
+- `libmayaqua.so` — official Mayaqua transport, TLS and platform layer.
+
+The AAR must package all required shared libraries for the selected ABI. CI must inspect ELF dependencies and dynamic symbols, not merely check that three files exist. Every JNI symbol used by Kotlin must be present in the packaged JNI library. Release outputs must not contain TLS key-log markers or diagnostic-only code unless explicitly built for diagnostics.
+
+The official `hamcorebuilder` generates `hamcore.se2` from the same pinned source. That asset must be included in the AAR (not only in the consumer APK), because a consuming application must be able to initialize the runtime without depending on the test app.
+
+### 3.5 Gradle boundary
+
+The standalone build is `SoftEtherEngine/android/official-runtime-library`. The `:official-runtime` module is an Android Library with `externalNativeBuild.cmake` pointing to the VpnM-owned CMake entry point. It must compile the prepared pinned source during the Gradle build rather than consume manually staged/prebuilt `jniLibs`.
+
+The `:consumer` application is a test harness only. Test-only services, including `OfficialSoftEtherTestVpnService`, are declared by the consumer manifest. The AAR manifest contributes only network permissions required by the library and does not declare a VPN service or special-use foreground service.
+
+## 4. Runtime lifecycle and ownership
+
+### 4.1 Process runtime
+
+Cedar/Mayaqua initialization is process-global, not per VPN session. A process-wide runtime owner must:
+
+- acquire the same process lease used by VpnM's existing native lifetime registry;
+- load the JNI library and configure the hamcore/cache paths;
+- initialize Mayaqua, then Cedar, then create the Cedar instance;
+- seed the effective Android platform trust anchors before creating sessions;
+- retain ownership while any session, native worker, callback or borrowed TUN fd exists;
+- release Cedar/Mayaqua only after every session and callback gate has been fully torn down.
+
+A normal disconnect must not call `nativeRelease()` if the process runtime is still intended to serve a later session.
+
+### 4.2 Session start
+
+The required start sequence is:
+
+1. Existing VpnM service validates the request and selects a validated non-VPN underlay `Network`.
+2. Acquire the process-wide native lease; refuse overlap with a legacy/native owner.
+3. Prepare runtime and verify hamcore.
+4. Install socket-protection callback and DNS callback before native connection startup.
+5. Build a validated official SoftEther account CFG from VpnM's selected server/profile. Anonymous authentication must use the official anonymous mode; password modes must use the official CFG parser/hash/encryption routines.
+6. Preserve the DNS hostname as the TLS identity while resolving the destination through the selected physical Network. Do not invent an upstream `ServerIPv4` option.
+7. Call `nativeConnect()` on a cancellable worker. Keep the returned native handle owned even if cancellation races the return.
+8. Poll status with a bounded deadline. Do not treat mere TCP/TLS establishment as a configured VPN session.
+9. Project Cedar-negotiated IPv4/IPv6 addresses, masks/prefixes, gateways, DNS and routes into VpnM's existing Builder policy.
+10. Establish exactly one TUN through the existing service's TUN ownership coordinator.
+11. Attach the borrowed TUN fd to the native VLan adapter. The Java `ParcelFileDescriptor` remains the owner.
+12. Mark the backend connected only after TUN attach and all required configuration succeed.
+
+### 4.3 Socket and DNS callbacks
+
+**Socket protection:** the native callback must call VpnService.protect(fd) and bind that exact socket to the currently selected physical Network before the first network operation. Both steps must succeed. No callback or no selected underlay means fail closed. Never hold the callback-gate mutex while entering JNI/Kotlin or performing Android network operations.
+
+**DNS:** forward DNS must use the selected physical Network's `getAllByName()` equivalent through a bounded executor and deadline. A network-generation token is checked before dispatch and before accepting the result. Results from a previous Wi-Fi/mobile network are discarded. No libc fallback and no process-wide `bindProcessToNetwork()`.
+
+Callback gates are lifetime barriers, not worker-stop operations. Native worker stop/join must happen first.
+
+### 4.4 Session stop
+
+The required stop sequence is:
+
+1. Stop new application/session work and mark teardown requested.
+2. Request native cancellation if connect is still in progress.
+3. Call native disconnect and confirm Cedar Session worker stop.
+4. Stop/join VLanAndroid packet-pump and IPv6 workers while their SESSION/PacketAdapter dependencies remain alive.
+5. Confirm the JNI disconnect barrier returned success.
+6. Clear DNS callback gate and wait for in-flight DNS callbacks.
+7. Clear socket callback gate and wait for in-flight socket callbacks.
+8. Close resolver/executor and release callback global references only after successful clear.
+9. Release the service-owned TUN descriptor only after native packet-pump join.
+10. Release the native session handle and process lease only after all preceding ownership obligations are satisfied.
+11. Release process-global Cedar/Mayaqua only when the runtime owner is shutting down and no session remains.
+
+Any failed join/clear/close confirmation enters a retained failure state. It must retain the objects that a native thread could still reference; it must not close the TUN early or permit a second native session to overlap.
+
+## 5. TUN and packet path
+
+The official `VLanAndroidThread` is the packet pump:
+
+- TUN fd → VLanAndroid → Cedar IPC/PacketAdapter → SoftEther session → protected underlay sockets.
+- SoftEther session → Cedar IPC/PacketAdapter → VLanAndroid → same TUN fd → Android routing.
+
+The VpnM service owns the PFD. Native code borrows only the integer fd. Native `VLanAndroidFree()` must join the worker but must not close the Java-owned descriptor.
+
+The existing service's Builder remains authoritative for:
+- split routes and bypass routes;
+- allowed/disallowed applications;
+- VPN DNS servers;
+- MTU and IPv4/IPv6 enablement;
+- underlying network behavior and service state.
+
+The first adapter release should use one native packet pump and preserve the existing service's route policy. It must not start legacy send/receive loops on the official session. It must not create a second TUN to make the POC easier.
+
+## 6. TLS and identity policy
+
+- `CheckServerCert=true` is mandatory for normal and custom-CA sessions.
+- The effective Android platform trust anchors are copied into Cedar before session creation.
+- Explicit user-selected custom CA certificates are validated before insertion.
+- The VpnM endpoint fingerprint remains the stable identity reference; exact full-certificate pinning can be used with the official core's saved-certificate mechanism once the certificate mapping is reviewed.
+- A self-signed/untrusted first-use endpoint requires an explicit user action. Auto Mode must never silently trust a new certificate.
+- The DNS hostname used for TLS identity remains separate from a numeric destination IP used for physical-network resolution.
+- The insecure test mode is isolated to the acceptance consumer, requires explicit confirmation, and must never be a production default or an Auto Mode fallback.
+- TLS key logging must be absent from Release libraries.
+
+## 7. Engine API boundary
+
+The production-facing Kotlin API should be independent of the legacy SoftEtherClient controller and UI models. A minimal target contract is:
+
+```kotlin
+interface SoftEtherEngine {
+    suspend fun prepareRuntime(): RuntimeResult
+    suspend fun connect(request: SoftEtherConnectRequest): SoftEtherSession
+    suspend fun disconnect(sessionId: SessionId): TeardownResult
+    fun observe(sessionId: SessionId): Flow<SoftEtherSessionSnapshot>
+}
+
+interface SoftEtherSession {
+    val id: SessionId
+    val state: StateFlow<SoftEtherSessionState>
+    suspend fun awaitConfigured(): NegotiatedVpnConfiguration
+    suspend fun attachTun(tun: BorrowedTunDescriptor): AttachResult
+    suspend fun stop(): TeardownResult
+}
+```
+
+The exact API should be finalized against VpnM's existing controller and service contracts before the first production call site is changed. The API must not expose raw native pointers as ordinary positive integers; opaque native handles are valid whenever nonzero and must be wrapped in an owned session object.
+
+The engine reports protocol phase and structured failure; VpnM owns retries and server rotation. Set the native retry count to zero where required so there is one retry owner. Auto Mode remains the owner of server selection.
+
+## 8. Test architecture and release gates
+
+| Gate | Test target | Evidence required |
+|---|---|---|
+| Source preparation | Python patcher tests | Exact pin, deterministic patch order, fail on anchor mismatch, tracked submodule unchanged |
+| Native compile | CMake + NDK + vcpkg | API24/API29 arm64 builds from generated source |
+| JNI/package | AAR and consumer APK | all shared libraries, JNI exports, hamcore asset, manifest ownership |
+| CFG bridge | instrumentation/offline native parser | anonymous/password modes, CFG round-trip, secret handling |
+| Lifecycle | Kotlin + native tests | partial init failure, connect cancellation, worker joins, callback barriers, retained cleanup |
+| Socket protection | native + device tests | TCP4/TCP6 and ephemeral UDP4/UDP6 callbacks before network use; protect+bind same fd |
+| DNS | JVM + Android + device | network generation, bounded queue, timeout, handover, no libc fallback |
+| TUN | instrumentation + physical device | attach success, borrowed fd, exactly one packet pump, no premature close |
+| Real server | configured SoftEther test endpoint | certificate validation, authentication, DHCP/configuration and status=connected |
+| Data plane | physical Android | bidirectional TCP/UDP traffic, DNS, IPv4/IPv6, split routing and no leaks |
+| Reliability | physical stress | cancellation at every phase, reconnect, handover, repeated start/stop, process death |
+| Performance | matched release builds | Android legacy vs official vs official desktop, repeated throughput/latency/CPU/memory/thermal data |
+| Rollout | app integration | feature flag, same VpnService, rollback, no main merge before acceptance |
+
+A successful compile, APK packaging, offline CFG probe or one successful native connection is not evidence of an end-to-end VPN. Physical device routing and bidirectional traffic remain mandatory.
+
+## 9. Current implementation checkpoint (2026-12-21)
+
+Implemented in the feature branch:
+
+- The official source remains pinned at `5be682b...`.
+- A VpnM-owned CMake entry point already builds the separate `vpnm_softether_official` JNI target against official Cedar/Mayaqua.
+- The isolated Kotlin session owner, lifecycle coordinator, account CFG mapper, negotiated-address mapper, DNS and socket callback adapters exist as prototype components.
+- The official JNI CI previously built API24/API29 arm64 native outputs, packaged an AAR/consumer APK and verified JNI exports.
+- A new `prepare_android_runtime_source.py` pipeline now verifies the submodule commit, copies it to a disposable build tree, applies the existing patch scripts in order and emits a source manifest.
+- The `:official-runtime` Gradle module is being changed from prebuilt `jniLibs` packaging to `externalNativeBuild` from the prepared pinned source.
+- The test VPN service declaration has been moved out of the AAR manifest and into the consumer test application manifest.
+
+Not yet established:
+
+- The new Gradle-driven source build has not yet passed CI.
+- The hamcore asset must be verified inside the AAR.
+- The new source-preparation script has not yet been run against a complete local submodule checkout in this session.
+- The existing test service remains a test fixture and is not wired to the production `SoftEtherVpnService`.
+- No real-server authentication/DHCP, physical TUN data path, or physical-device bidirectional traffic has been certified.
+- No production backend switch is authorized.
+
+## 10. Immediate implementation sequence
+
+1. Make the Gradle Android Library build Cedar/Mayaqua/JNI from the disposable pinned source and package all native dependencies.
+2. Move hamcore generation into the AAR build artifact and verify the asset path.
+3. Add a dedicated CI job for the Gradle-driven source build at API24 and API29; retain the existing CMake/API and VpnM regression workflows until the new path is green.
+4. Verify the AAR contains exactly the expected native libraries, JNI symbols, hamcore asset, and no VPN service declaration.
+5. Keep the consumer test VPN service as the only test harness and prove its start/stop lifecycle on the physical device.
+6. Only then create a production adapter around the existing VpnM service contracts. Do not yet change the production connection path.
+
+## 11. Branch and safety policy
+
+All implementation remains on `feature/softether-native-engine`. The feature branch has historically diverged significantly from `main`; do not merge, rebase, force-push or sync it as part of this task. Keep `main`, `SoftEtherClient` and the existing production packet path unchanged until explicit acceptance gates pass.
