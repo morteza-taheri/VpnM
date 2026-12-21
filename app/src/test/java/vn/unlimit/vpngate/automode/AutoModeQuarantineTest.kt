@@ -72,6 +72,7 @@ class AutoModeQuarantineTest {
         serverProvider = { servers },
         attemptTimeoutMsProvider = { 500 },
         autoReconnectEnabled = { true },
+        ambiguousLossBackoff = AmbiguousLossBackoff(baseDelayMs = 1L, maxDelayMs = 2L),
         reconnectInitialDelayMs = 0L,
         recoveryPauseDelayMs = 50L,
         quarantine = quarantine,
