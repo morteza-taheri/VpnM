@@ -62,6 +62,17 @@ def source_commit(source: pathlib.Path) -> str:
     return result.stdout.strip()
 
 
+def source_status(source: pathlib.Path) -> str:
+    result = subprocess.run(
+        ["git", "-C", str(source), "status", "--porcelain", "--untracked-files=all"],
+        check=True,
+        text=True,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
+    return result.stdout.strip()
+
+
 def run_patch(
     python: str,
     vpnm_root: pathlib.Path,
@@ -99,6 +110,12 @@ def prepare(source: pathlib.Path, output: pathlib.Path, vpnm_root: pathlib.Path,
         raise RuntimeError(
             f"upstream pin mismatch: expected {expected}, found {actual}; "
             "refusing to patch an unreviewed source revision"
+        )
+    dirty = source_status(source)
+    if dirty:
+        raise RuntimeError(
+            "tracked upstream submodule is not clean; refusing to copy unreviewed local changes:\n"
+            + dirty
         )
 
     required = (
@@ -175,6 +192,9 @@ def main() -> int:
     actual = source_commit(args.source.resolve())
     if actual != expected:
         raise RuntimeError(f"upstream pin mismatch: expected {expected}, found {actual}")
+    dirty = source_status(args.source.resolve())
+    if dirty:
+        raise RuntimeError("tracked upstream submodule is not clean:\\n" + dirty)
     if args.dry_run:
         for name, _ in PATCH_STEPS:
             if not (args.vpnm_root / "SoftEtherEngine" / "patches" / name).is_file():
