@@ -176,6 +176,12 @@ class AutoModeController(
      * and that blocked the reconnect too (measured on device). Only CONNECTING —
      * someone dialling something new — may block.
      */
+    /**
+     * Whether the process-wide VPN tracker currently confirms an active tunnel.
+     * Injected because the connected watcher must be deterministic in JVM tests;
+     * production wires the real GlobalVpnTracker signal in AutoModeEngine.
+     */
+    private val isGlobalVpnConnected: () -> Boolean = { true },
     private val isConnectingToAnotherServer: (AutoModeCandidate?) -> Boolean = { false },
     /**
      * BLOCK v1.0.80: how long after a tunnel comes up the liveness watchdog must
@@ -1737,7 +1743,7 @@ enum class AttemptOutcome {
             while (currentCoroutineContext().isActive) {
                 kotlinx.coroutines.delay(1000)
                 if (_state.value !is AutoModeState.Connected) break
-                if (!GlobalVpnTracker.isConnected) {
+                if (!isGlobalVpnConnected()) {
                     // A-4 (path B): passive 1 s poll. Deliberately still a poll
                     // — it is the only detector that works when nothing else
                     // volunteers a loss.
