@@ -107,3 +107,44 @@ The artifact includes the native arm64 SoftEther libraries and both APKs. CI/pac
 - Android libcore native conversion of `msg_control`: https://android.googlesource.com/platform/libcore/+/refs/heads/main/luni/src/main/native/NetworkUtilities.cpp
 - Linux `SO_RXQ_OVFL` semantics: https://man7.org/linux/man-pages/man7/socket.7.html
 - Linux UAPI numeric constants (`SOL_SOCKET=1`, `SO_RXQ_OVFL=40`): https://github.com/torvalds/linux/blob/master/include/uapi/asm-generic/socket.h
+
+
+## 10. Physical API33 result and parser defect — 2026-12-21
+
+The first Redmi Note 10 / Android 13 run completed the lifecycle test but the
+RXQ test stopped in `paused-small`:
+
+- 256 full-length TUN writes;
+- `rxqOption=ENABLED`;
+- `rxqCounter=249`, `cmsgCount=1`;
+- 8 receive operations were classified malformed, zero were accepted as
+  payloads, and the sentinel was not recognized;
+- `paused-large` and `concurrent-small` did not run.
+
+Source inspection identified a deterministic parser defect in the API31 helper:
+it called `buffer.flip()` after `Os.recvmsg()`. Android libcore's native
+`recvmsg` implementation writes received bytes directly into the
+`ByteBuffer` backing storage; it does not advance the Java buffer position.
+Consequently, the position remained zero, `flip()` set the limit to zero, and
+the subsequent copy produced an empty byte array for every received datagram.
+This explains the eight malformed observations and the unrecognized sentinel;
+it does not invalidate the kernel's separately delivered ancillary counter.
+
+The implementation now copies exactly the syscall-returned byte count from
+`buffer.array()`, without flipping the buffer. It also records bounded
+malformed samples (length, source, flags, and payload prefix) if parsing still
+fails. Malformed/duplicate observations no longer abort the first tier; all
+three modes are allowed to complete and each summary includes `valid=true/false`.
+This is still diagnostic-only code. No production packet pump, JNI, TLS, or
+native SoftEther code was changed.
+
+Relevant Android platform source:
+- `NetworkUtilities.cpp`, especially `getScopedBytesFromByteBuffer` and
+  `convertStructMsghdrAndmsghdr`: https://android.googlesource.com/platform/libcore/+/master/luni/src/main/native/NetworkUtilities.cpp
+- `StructMsghdr` public API: https://developer.android.com/reference/android/system/StructMsghdr
+
+The counter value 249 is consistent with 249 kernel socket-queue drops from
+the 256 data datagrams plus one sentinel, with eight datagrams delivered to
+the receiver (seven data datagrams and the sentinel). Because the first run's
+payload parser was defective, treat that arithmetic as a strong consistency
+check, not as a substitute for the corrected three-mode rerun.
