@@ -124,6 +124,7 @@ def prepare(source: pathlib.Path, output: pathlib.Path, vpnm_root: pathlib.Path,
         source / "SoftEtherVPN-Android" / "CMakeLists.txt",
         source / "SoftEtherVPN-Android" / "app" / "src" / "main" / "cpp" / "se_jni.c",
         source / "src" / "bin" / "hamcore",
+        source / "AUTHORS.TXT",
     )
     missing = [str(path) for path in required if not path.exists()]
     if missing:
@@ -143,6 +144,12 @@ def prepare(source: pathlib.Path, output: pathlib.Path, vpnm_root: pathlib.Path,
 
     for filename, arguments in PATCH_STEPS:
         run_patch(python, vpnm_root, output, filename, arguments)
+
+    # Upstream's root CMakeLists.txt copies AUTHORS.TXT into the source hamcore
+    # directory during configure. Materialize the exact same file now so both
+    # host and Android CMake configurations remain read-only with respect to
+    # the prepared source tree.
+    shutil.copyfile(output / "AUTHORS.TXT", output / "src" / "bin" / "hamcore" / "authors.txt")
 
     tls_verifier = vpnm_root / "SoftEtherEngine" / "tests" / "verify_android_tls_keylog_absent.py"
     if not tls_verifier.is_file():
