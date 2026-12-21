@@ -18,7 +18,6 @@ import java.net.Socket
 import java.io.IOException
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
-import kotlinx.coroutines.withContext
 
 
 /**
@@ -27,25 +26,39 @@ import kotlinx.coroutines.withContext
  * DNS response bit before it is accepted as liveness evidence.
  */
 private suspend fun connectProbeDnsUdp(host: String, port: Int, timeoutMs: Int) {
-    withContext(Dispatchers.IO) {
-        val transactionId = nextDnsTransactionId()
-        val query = buildDnsQuery(transactionId)
-        DatagramSocket().use { socket ->
-            socket.soTimeout = timeoutMs.coerceAtLeast(1)
-            socket.connect(InetSocketAddress(host, port))
-            socket.send(DatagramPacket(query, query.size))
-            val responseBytes = ByteArray(512)
-            val response = DatagramPacket(responseBytes, responseBytes.size)
-            socket.receive(response)
-            if (response.length < 12) throw IOException("DNS response header is truncated")
-            val responseId = ((responseBytes[0].toInt() and 0xff) shl 8) or
-                (responseBytes[1].toInt() and 0xff)
-            val flags = ((responseBytes[2].toInt() and 0xff) shl 8) or
-                (responseBytes[3].toInt() and 0xff)
-            if (responseId != transactionId || (flags and 0x8000) == 0) {
-                throw IOException("DNS response does not match the liveness query")
+    val socket = DatagramSocket()
+    try {
+        coroutineScope {
+            val probeJob = async(Dispatchers.IO) {
+                val transactionId = nextDnsTransactionId()
+                val query = buildDnsQuery(transactionId)
+                socket.soTimeout = timeoutMs.coerceAtLeast(1)
+                socket.connect(InetSocketAddress(host, port))
+                socket.send(DatagramPacket(query, query.size))
+                val responseBytes = ByteArray(512)
+                val response = DatagramPacket(responseBytes, responseBytes.size)
+                socket.receive(response)
+                if (response.length < 12) throw IOException("DNS response header is truncated")
+                val responseId = ((responseBytes[0].toInt() and 0xff) shl 8) or
+                    (responseBytes[1].toInt() and 0xff)
+                val flags = ((responseBytes[2].toInt() and 0xff) shl 8) or
+                    (responseBytes[3].toInt() and 0xff)
+                if (responseId != transactionId || (flags and 0x8000) == 0) {
+                    throw IOException("DNS response does not match the liveness query")
+                }
+            }
+            try {
+                probeJob.await()
+            } catch (cancelled: CancellationException) {
+                // DatagramSocket.receive() is blocking; closing the socket is
+                // what makes stop() release the IO worker immediately.
+                runCatching { socket.close() }
+                probeJob.cancel()
+                throw cancelled
             }
         }
+    } finally {
+        runCatching { socket.close() }
     }
 }
 
