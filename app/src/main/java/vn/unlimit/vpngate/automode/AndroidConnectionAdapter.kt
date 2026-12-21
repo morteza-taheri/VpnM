@@ -1447,6 +1447,7 @@ class AndroidConnectionAdapter(
             putExtra(SoftEtherVpnService.EXTRA_CONFIG, config)
             putExtra(SoftEtherVpnService.EXTRA_SESSION_OWNER_TOKEN, ownerToken)
             putExtra(SoftEtherVpnService.EXTRA_AUTO_MODE_ATTEMPT_KEY, attemptKey ?: 0L)
+            putExtra(SoftEtherVpnService.EXTRA_AUTO_MODE_PROTOCOL, if (useTcp) AutoModeProtocol.SOFTETHER_TCP.name else AutoModeProtocol.SOFTETHER_UDP.name)
         }
         // The token is provisional until Android accepts the start dispatch. Never
         // leave a failed dispatch published as the adapter's current service owner.
@@ -1531,7 +1532,7 @@ class AndroidConnectionAdapter(
             try {
                 openVpnSessionOwnerToken = null
                 openVpnSessionOwnerToken =
-                    VPNLaunchHelper.startOpenVpnWithOwner(profile, context, null, true, attemptKey ?: 0L)
+                    VPNLaunchHelper.startOpenVpnWithOwner(profile, context, null, true, attemptKey ?: 0L, if (useUdp) AutoModeProtocol.OPENVPN_UDP.name else AutoModeProtocol.OPENVPN_TCP.name)
                 if (openVpnSessionOwnerToken.isNullOrBlank()) {
                     throw IllegalStateException("OpenVPN launch did not return a session owner token")
                 }
@@ -1602,6 +1603,7 @@ class AndroidConnectionAdapter(
         val intent = Intent(context, SstpVpnService::class.java).setAction(ACTION_VPN_CONNECT).apply {
             putExtra(SstpVpnService.EXTRA_SESSION_OWNER_TOKEN, ownerToken)
             putExtra(SstpVpnService.EXTRA_AUTO_MODE_ATTEMPT_KEY, attemptKey ?: 0L)
+            putExtra(SstpVpnService.EXTRA_AUTO_MODE_PROTOCOL, AutoModeProtocol.MS_SSTP.name)
         }
         // As with SoftEther, publish only after the start command has been
         // accepted by Android; a thrown dispatch must not leave a phantom owner.

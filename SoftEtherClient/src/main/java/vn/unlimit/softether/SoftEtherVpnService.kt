@@ -171,7 +171,10 @@ class SoftEtherVpnService : VpnService() {
         // Extras
         const val EXTRA_CONFIG = "config"
         const val EXTRA_SESSION_OWNER_TOKEN = "vn.unlimit.softether.EXTRA_SESSION_OWNER_TOKEN"
-        const val EXTRA_AUTO_MODE_ATTEMPT_KEY = "vn.unlimit.vpngate.EXTRA_AUTO_MODE_ATTEMPT_KEY"
+        const val EXTRA_AUTO_MODE_ATTEMPT_KEY = "vn.unlimit.vpngate.extra.AUTO_MODE_ATTEMPT_KEY"
+        const val EXTRA_AUTO_MODE_PROTOCOL = "vn.unlimit.vpngate.extra.AUTO_MODE_PROTOCOL"
+        const val ACTION_AUTO_MODE_ENGINE_ADMITTED = "vn.unlimit.vpngate.action.AUTO_MODE_ENGINE_ADMITTED"
+        const val EXTRA_AUTO_MODE_SERVICE_OWNER = "vn.unlimit.vpngate.extra.AUTO_MODE_SERVICE_OWNER"
         const val EXTRA_EXPECTED_SESSION_OWNER_TOKEN = "vn.unlimit.softether.EXTRA_EXPECTED_SESSION_OWNER_TOKEN"
         private const val SESSION_OWNER_PREFS = "softether_session_owner"
         private const val SESSION_OWNER_KEY = "current_owner"
@@ -673,7 +676,7 @@ class SoftEtherVpnService : VpnService() {
                 val config = IntentCompat.getParcelableExtra(intent, EXTRA_CONFIG, ConnectionConfig::class.java)
 
                 if (config != null) {
-                    startVpn(config, requireNotNull(intent.getStringExtra(EXTRA_SESSION_OWNER_TOKEN)), intent.getLongExtra(EXTRA_AUTO_MODE_ATTEMPT_KEY, 0L))
+                    startVpn(config, requireNotNull(intent.getStringExtra(EXTRA_SESSION_OWNER_TOKEN)), intent.getLongExtra(EXTRA_AUTO_MODE_ATTEMPT_KEY, 0L), intent.getStringExtra(EXTRA_AUTO_MODE_PROTOCOL).orEmpty())
                 } else {
                     Log.e(TAG, "No configuration provided")
                     stopSelf()
@@ -745,7 +748,15 @@ class SoftEtherVpnService : VpnService() {
     @Volatile
     private var connectionJob: kotlinx.coroutines.Job? = null
 
-private fun startVpn(config: ConnectionConfig, ownerToken: String, autoModeAttemptKey: Long) {
+private fun publishAutoModeAdmission(attemptKey: Long, protocol: String, ownerToken: String) {
+        if (attemptKey <= 0L || protocol.isBlank() || ownerToken.isBlank()) return
+        sendBroadcast(Intent(ACTION_AUTO_MODE_ENGINE_ADMITTED).setPackage(packageName)
+            .putExtra(EXTRA_AUTO_MODE_ATTEMPT_KEY, attemptKey)
+            .putExtra(EXTRA_AUTO_MODE_PROTOCOL, protocol)
+            .putExtra(EXTRA_AUTO_MODE_SERVICE_OWNER, ownerToken))
+    }
+
+    private fun startVpn(config: ConnectionConfig, ownerToken: String, autoModeAttemptKey: Long, autoModeProtocol: String) {
         // Zero denotes a manual/legacy launch without an Auto Mode correlation key.
         // 2026-11-28 (ported from upstream 9a7d17b): the default-network callback
         // is registered here, not in onCreate(). onCreate runs inside the
@@ -872,6 +883,7 @@ private fun startVpn(config: ConnectionConfig, ownerToken: String, autoModeAttem
             Log.e(TAG, "Refusing SoftEther start because its owner token could not be committed")
             return
         }
+        publishAutoModeAdmission(autoModeAttemptKey, autoModeProtocol, ownerToken)
         // Replace any prior session's notification action immediately after owner
         // admission; its PendingIntent is now bound to this exact logical session.
         runCatching { updateNotification(getString(R.string.softether_connecting), true) }

@@ -96,7 +96,10 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     public static final String ACTION_TEARDOWN_COMPLETE = "de.blinkt.openvpn.ACTION_TEARDOWN_COMPLETE";
     public static final String EXTRA_TEARDOWN_COMPLETED_OWNER_TOKEN = "de.blinkt.openvpn.EXTRA_TEARDOWN_COMPLETED_OWNER_TOKEN";
     public static final String EXTRA_SESSION_OWNER_TOKEN = "de.blinkt.openvpn.EXTRA_SESSION_OWNER_TOKEN";
-    public static final String EXTRA_AUTO_MODE_ATTEMPT_KEY = "vn.unlimit.vpngate.EXTRA_AUTO_MODE_ATTEMPT_KEY";
+    public static final String EXTRA_AUTO_MODE_ATTEMPT_KEY = "vn.unlimit.vpngate.extra.AUTO_MODE_ATTEMPT_KEY";
+    public static final String EXTRA_AUTO_MODE_PROTOCOL = "vn.unlimit.vpngate.extra.AUTO_MODE_PROTOCOL";
+    public static final String ACTION_AUTO_MODE_ENGINE_ADMITTED = "vn.unlimit.vpngate.action.AUTO_MODE_ENGINE_ADMITTED";
+    public static final String EXTRA_AUTO_MODE_SERVICE_OWNER = "vn.unlimit.vpngate.extra.AUTO_MODE_SERVICE_OWNER";
     public static final String EXTRA_EXPECTED_SESSION_OWNER_TOKEN = "de.blinkt.openvpn.EXTRA_EXPECTED_SESSION_OWNER_TOKEN";
     private static final String SESSION_OWNER_KEY = "vpnm.openvpn.current_session_owner";
     public static final String NOTIFICATION_CHANNEL_BG_ID = "openvpn_bg";
@@ -950,6 +953,8 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
          */
         String requestedOwnerToken = intent != null
                 ? intent.getStringExtra(EXTRA_SESSION_OWNER_TOKEN) : null;
+        long autoModeAttemptKey = intent != null ? intent.getLongExtra(EXTRA_AUTO_MODE_ATTEMPT_KEY, 0L) : 0L;
+        String autoModeProtocol = intent != null ? intent.getStringExtra(EXTRA_AUTO_MODE_PROTOCOL) : null;
         if (mProfile != null && mProfile == vp &&
                 (intent == null || (noReplaceRequested &&
                         (requestedOwnerToken == null || requestedOwnerToken.trim().isEmpty())))) {
@@ -982,6 +987,14 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             VpnStatus.logError("Rejecting OpenVPN start because owner admission failed");
             if (mSessionOwnerToken == null && mManagement == null) stopSelf(startId);
             return;
+        }
+
+        if (autoModeAttemptKey > 0L && autoModeProtocol != null && !autoModeProtocol.trim().isEmpty()) {
+            Intent receipt = new Intent(ACTION_AUTO_MODE_ENGINE_ADMITTED).setPackage(getPackageName());
+            receipt.putExtra(EXTRA_AUTO_MODE_ATTEMPT_KEY, autoModeAttemptKey);
+            receipt.putExtra(EXTRA_AUTO_MODE_PROTOCOL, autoModeProtocol);
+            receipt.putExtra(EXTRA_AUTO_MODE_SERVICE_OWNER, ownerToken);
+            sendBroadcast(receipt);
         }
 
         mIsUserDisconnect = false;

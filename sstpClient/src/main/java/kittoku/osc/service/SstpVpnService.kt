@@ -144,7 +144,10 @@ class SstpVpnService : VpnService() {
         private const val TRAFFIC_PREFS_SUFFIX = "_vpnm_non_openvpn_traffic"
         const val PREF_LAST_CONNECTION_ERROR = "vpnm.sstp.last_connection_error"
         const val EXTRA_SESSION_OWNER_TOKEN = "vpnm.sstp.EXTRA_SESSION_OWNER_TOKEN"
-        const val EXTRA_AUTO_MODE_ATTEMPT_KEY = "vn.unlimit.vpngate.EXTRA_AUTO_MODE_ATTEMPT_KEY"
+        const val EXTRA_AUTO_MODE_ATTEMPT_KEY = "vn.unlimit.vpngate.extra.AUTO_MODE_ATTEMPT_KEY"
+        const val EXTRA_AUTO_MODE_PROTOCOL = "vn.unlimit.vpngate.extra.AUTO_MODE_PROTOCOL"
+        const val ACTION_AUTO_MODE_ENGINE_ADMITTED = "vn.unlimit.vpngate.action.AUTO_MODE_ENGINE_ADMITTED"
+        const val EXTRA_AUTO_MODE_SERVICE_OWNER = "vn.unlimit.vpngate.extra.AUTO_MODE_SERVICE_OWNER"
         const val EXTRA_EXPECTED_SESSION_OWNER_TOKEN = "vpnm.sstp.EXTRA_EXPECTED_SESSION_OWNER_TOKEN"
         private const val SESSION_OWNER_KEY = "vpnm.sstp.current_session_owner"
 
@@ -390,11 +393,12 @@ class SstpVpnService : VpnService() {
             ACTION_VPN_CONNECT -> {
                 val requestedOwner = requireNotNull(intent?.getStringExtra(EXTRA_SESSION_OWNER_TOKEN))
                 val autoModeAttemptKey = intent?.getLongExtra(EXTRA_AUTO_MODE_ATTEMPT_KEY, 0L) ?: 0L
+                val autoModeProtocol = intent?.getStringExtra(EXTRA_AUTO_MODE_PROTOCOL).orEmpty()
                 // onStartCommand runs on the main thread. Session replacement can
                 // legitimately wait for native/TUN teardown, so perform it on the
                 // service IO scope rather than blocking the main looper.
                 scope.launch {
-                    connectAfterPreviousTeardown(requestedOwner, autoModeAttemptKey)
+                    connectAfterPreviousTeardown(requestedOwner, autoModeAttemptKey, autoModeProtocol)
                 }
                 Service.START_STICKY
             }
@@ -516,7 +520,7 @@ class SstpVpnService : VpnService() {
         close()
     }
 
-    private suspend fun connectAfterPreviousTeardown(requestedOwner: String, autoModeAttemptKey: Long) {
+    private suspend fun connectAfterPreviousTeardown(requestedOwner: String, autoModeAttemptKey: Long, autoModeProtocol: String) {
         // Preserve attempt identity across the asynchronous replacement wait.
         connectCommandMutex.withLock {
         if (sessionTeardownFailed) {
@@ -574,6 +578,12 @@ class SstpVpnService : VpnService() {
             }) {
                 Log.e("SstpVpnService", "SSTP connect refused: owner token could not be committed")
                 return@withLock
+            }
+            if (autoModeAttemptKey > 0L && autoModeProtocol.isNotBlank()) {
+                sendBroadcast(Intent(ACTION_AUTO_MODE_ENGINE_ADMITTED).setPackage(packageName)
+                    .putExtra(EXTRA_AUTO_MODE_ATTEMPT_KEY, autoModeAttemptKey)
+                    .putExtra(EXTRA_AUTO_MODE_PROTOCOL, autoModeProtocol)
+                    .putExtra(EXTRA_AUTO_MODE_SERVICE_OWNER, requestedOwner))
             }
             mWasConnected = false
             currentConnectedIp = ""
