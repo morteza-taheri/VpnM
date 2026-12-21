@@ -427,6 +427,16 @@ class AutoModeController(
         suspend fun isOwnTunnelEstablished(): Boolean = false
 
         /**
+         * Confirms OS-level VPN ownership AND the exact accepted service owner for
+         * the supplied controller attempt. A VPN owned by this app is not enough:
+         * it may belong to a previous attempt or another engine session.
+         */
+        suspend fun isOwnTunnelEstablishedForAttempt(
+            attemptKey: Long,
+            protocol: AutoModeProtocol,
+        ): Boolean = false
+
+        /**
          * Whether the exact service owner admitted for the active Auto Mode attempt
          * still owns [protocol]. This is stronger than a process-wide VPN-connected
          * bit: another protocol or a replacement session must not keep this watcher
@@ -4307,6 +4317,7 @@ enum class AttemptOutcome {
                 // inside nativeConnectWithHub, which is bounded by 5 x attemptTimeoutMs and
                 // measured 18.9 s. The run therefore died 27 ms before the native operation
                 // returned on its own. The slot release is observable, so it is waited for.
+                var ownershipAttemptKey = attemptKey
                 if (outcome == AttemptOutcome.NATIVE_BUSY) {
                     // F.29 §8.4: our own previous native operation still held the
                     // slot, so the server was never contacted. NEUTRAL, no counter,
@@ -4345,9 +4356,9 @@ enum class AttemptOutcome {
                     // block after the protocol loop sets Connected, calls onSuccess and starts
                     // the connected watcher. No wedge is recorded, because the endpoint did
                     // not fail — our own operation succeeded.
-                    if (adapter.isOwnTunnelEstablished()) {
+                    if (adapter.isOwnTunnelEstablishedForAttempt(attemptKey, protocol)) {
                         adapter.log(
-                            "[AUTO] Tunnel came up despite NATIVE_BUSY; treating attempt as " +
+                            "[AUTO] Exact attempt owner is established despite NATIVE_BUSY; treating attempt as " +
                                     "connected",
                         )
                         connectedProtocol = protocol
@@ -4502,6 +4513,7 @@ enum class AttemptOutcome {
                         return
                     }
                     val retryAttemptKey = nextAttemptKey()
+                    ownershipAttemptKey = retryAttemptKey
                     adapter.armTunnelWatch(retryAttemptKey, protocol)
                     val retryConnectCompleted: Boolean
                     try {
@@ -4582,9 +4594,9 @@ enum class AttemptOutcome {
                 // reported and yet the attempt was classified as failed
                 // (DEVICE_VERIFY_AUTOCONNECT_FIX_REPORT.md §7). Root cause STILL
                 // UNKNOWN; these lines exist so the next device run can place it.
-                val ownTunnelUp = adapter.isOwnTunnelEstablished()
+                val ownTunnelUp = adapter.isOwnTunnelEstablishedForAttempt(ownershipAttemptKey, protocol)
                 if (ownTunnelUp) {
-                    adapter.log("[AUTO] Tunnel is established (notification missed); treating attempt as connected")
+                    adapter.log("[AUTO] Exact attempt tunnel is established (notification missed); treating attempt as connected")
                     connectedProtocol = protocol
                     break
                 }
