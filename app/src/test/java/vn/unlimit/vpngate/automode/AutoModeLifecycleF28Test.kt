@@ -131,6 +131,7 @@ class AutoModeLifecycleF28Test {
         onSuccess: (AutoModeCandidate, AutoModeProtocol) -> Unit = { _, _ -> },
     ) = AutoModeController(
         scope = scope,
+        maxAttemptsPerServer = { 2 },
         adapter = adapter,
         protocolPriorityProvider = { listOf(protocol) },
         serverProvider = { servers },
@@ -271,6 +272,7 @@ class AutoModeLifecycleF28Test {
         val observed = CopyOnWriteArrayList<String>()
         val c = AutoModeController(
             scope = scope,
+            maxAttemptsPerServer = { 2 },
             adapter = adapter,
             protocolPriorityProvider = { listOf(AutoModeProtocol.SOFTETHER_UDP) },
             serverProvider = { listOf(server("slow.example.com")) },
