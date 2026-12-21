@@ -920,7 +920,16 @@ class SstpVpnService : VpnService() {
         // very coroutine responsible for closing SSTP clients and terminals.
         val stoppingController = controller
         controller = null
-        val teardownJob = stoppingController?.kill(false, null)
+        // ACTION_VPN_DISCONNECT clears [controller] before its asynchronous
+        // Controller.kill() job finishes. That job calls closeIfCurrent(), which
+        // can trigger onDestroy() from inside the teardown coroutine itself.
+        // Prefer the already-published teardown job so we never cancel the
+        // service scope while that child is still closing terminals/retiring
+        // its owner. Cancelling the parent from onDestroy at that point turns
+        // a successful cleanup into JobCancellationException and withholds the
+        // owner-correlated completion signal.
+        val pendingTeardown = sessionTeardownJob?.takeIf { it.isActive }
+        val teardownJob = pendingTeardown ?: stoppingController?.kill(false, null)
         if (teardownJob != null) {
             teardownJob.invokeOnCompletion {
                 scope.cancel()
