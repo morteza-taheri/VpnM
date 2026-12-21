@@ -9,13 +9,16 @@ public class PropertiesService {
 
     private static final String DOWNLOADED_DATA_KEY = "downloaded_data";
     private static final String UPLOADED_DATA_KEY = "uploaded_data";
+    private static final Object PREFS_LOCK = new Object();
     private static SharedPreferences prefs;
 
-    private synchronized static SharedPreferences getPrefs(Context context) {
-        if (prefs == null) {
-            prefs = PreferenceManager.getDefaultSharedPreferences(context);
+    private static SharedPreferences getPrefs(Context context) {
+        synchronized (PREFS_LOCK) {
+            if (prefs == null) {
+                prefs = PreferenceManager.getDefaultSharedPreferences(context);
+            }
+            return prefs;
         }
-        return prefs;
     }
 
     public static long getDownloaded(Context context) {
