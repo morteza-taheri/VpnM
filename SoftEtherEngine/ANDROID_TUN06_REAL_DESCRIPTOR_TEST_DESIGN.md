@@ -1,6 +1,6 @@
 # TUN-06 — Real Android TUN Descriptor Packet-Boundary Test Design
 
-**Status:** Gate B1 PASS on physical Android 13 / arm64 device; Gate B2 Kotlin-only packet-injection prototype committed and CI build pending; no physical packet test yet  
+**Status:** Gate B1 PASS on physical Android 13 / arm64 device; Gate B2 Kotlin-only packet-injection prototype BUILT AND PACKAGED in API29 CI; physical packet-delivery test pending  
 **Target device:** Redmi Note 11 (model 2201117TG, codename `spes`) / Android 13 / SDK 33 / arm64-v8a  
 **Related acceptance evidence:** `PHYSICAL_ACCEPTANCE_REPORT_2026-12-21.md`  
 **Scope:** measure real Android `VpnService.Builder().establish()` descriptor write semantics; do not infer them from the host fake adapter.
@@ -11,7 +11,7 @@ The production-shared `VpnmPacketPumpDrain()` helper retains a BLOCK and advance
 
 The separate physical TUN descriptor report now records one successful real descriptor establishment/close instrumentation run. This still does not exercise controlled packet sizes, packet delivery, native syscall return values, or a short-write boundary.
 
-**Gate:** TUN-06 is partially implemented. Gate B1 (real descriptor establishment/ownership) has passed on the physical target. Gate B2 now has a Kotlin-only prototype using one `Os.write()` and a local UDP receiver; its build and device execution remain pending. JNI syscall measurement, pressure tests, and broader short-write semantics remain unimplemented.
+**Gate:** TUN-06 is partially implemented. Gate B1 (real descriptor establishment/ownership) has passed on the physical target. Gate B2 now has a Kotlin-only prototype using one `Os.write()` and a local UDP receiver; its API29 instrumentation APK has been successfully built and its DEX verified to contain the test class. Physical device execution remains pending. JNI syscall measurement, pressure tests, and broader short-write semantics remain unimplemented.
 
 ## 2. Relevant Linux/Android semantics to validate
 
@@ -254,3 +254,32 @@ CI runs triggered by this commit were observed in progress:
 - Root Android CI: [50747046266](https://github.com/morteza-taheri/VpnM/actions/runs/50747046266)
 
 **Acceptance boundary:** do not install a new artifact or claim B2 success until the dedicated API29 build has successfully compiled and packaged `consumer-debug-androidTest.apk`. Do not change production code based on the B2 prototype until physical packet-delivery evidence is captured.
+
+
+### 11.5 Gate B2 CI build and APK inspection — 2026-12-21
+
+The dedicated official JNI workflow for commit `a752be010597f32da6fbc61f2cedffa6ac243d16` completed successfully in run [50747046305](https://github.com/morteza-taheri/VpnM/actions/runs/50747046305). The API29 arm64 job ran the standalone Gradle task:
+
+```sh
+:official-runtime:assembleRelease :consumer:assembleDebug :consumer:assembleDebugAndroidTest
+```
+
+The job also completed the official Cedar/Mayaqua/JNI build, release symbol and TLS-keylog checks, AAR/APK packaging checks, and artifact upload. The API29 non-diagnostic artifact is:
+
+- Name: `softether-official-runtime-api29-arm64`
+- Artifact ID: `17414293489`
+- Workflow run: [50747046305](https://github.com/morteza-taheri/VpnM/actions/runs/50747046305)
+- Artifact SHA-256: `07ff650329d834ab5afde843668e59bb51eeafc2cbe3575e6d0c809ad31e9891`
+- Expiration: 2027-01-04
+
+The downloaded ZIP was inspected locally. It contains the consumer APK, AndroidTest APK, release AAR, and all three arm64 native libraries. The AndroidTest APK DEX was inspected and explicitly contains:
+- `vn.unlimit.softether.engine.consumer.TunPacketDeliveryProbeTest`
+- `TunPacketDeliveryProbeTest$oneTunWriteDeliversExactlyOneLocalUdpDatagram$connection$1`
+
+Extracted APK SHA-256:
+- Consumer APK: `dca152299f27e5d82c126755e280006ada9e3b5fc88a54785d9fcac17203b750`
+- AndroidTest APK: `7fe81b8d95aae1f0236cdff6a218ed76549b454eabfcb2d9ffde4690be3c8b4d`
+
+The API29 comparison build [50747046287](https://github.com/morteza-taheri/VpnM/actions/runs/50747046287) also succeeded. Root Android CI run [50747046266](https://github.com/morteza-taheri/VpnM/actions/runs/50747046266) was cancelled and is not counted as a pass.
+
+**Updated acceptance boundary:** Gate B2 is now **SOURCE COMMITTED / API29 ANDROIDTEST COMPILED / APK CONTENT VERIFIED**. It is not yet a physical packet-delivery PASS. No packet has yet been injected on the handset using this test, and no production packet-pump code was changed.
