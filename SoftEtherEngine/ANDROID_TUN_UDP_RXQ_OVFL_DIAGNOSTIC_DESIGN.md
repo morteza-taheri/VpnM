@@ -164,3 +164,16 @@ Extracted APK hashes:
 The AndroidTest APK DEX was inspected and contains `TunUdpRxqOverflowApi31`, `TunUdpRxqOverflowProbeTest`, `TunLifecycleBarrierProbeTest`, the `paused-large` tier marker, and the explicit `NOT_READABLE_PUBLIC_API` effective-buffer marker. This establishes that the corrected diagnostic classes are packaged, not that the physical measurements are valid.
 
 **Next gate:** install this matching APK pair on the API33 Redmi Note 10, run lifecycle and RXQ tests, and retain all three tier summaries plus full logcat. No VPN server is used by this local TUN diagnostic. Do not modify production packet pump/JNI/native SoftEther until the corrected measurements localize the loss.
+
+
+## 12. Concurrent-tier timeout analysis and correction — 2026-12-21
+
+The corrected physical API33 rerun produced valid `paused-small` and `paused-large` summaries but timed out in `concurrent-small`. Source inspection found that the receiver waited for the sentinel or a 12-second deadline, while the caller also joined for exactly 12 seconds. If the sentinel is dropped, the worker waits until its deadline; the caller can observe it still alive at the same deadline boundary. The previous code did not record the worker exit reason or partial concurrent metrics, so the physical log cannot distinguish a dropped sentinel from deadline/scheduler boundary behavior.
+
+The diagnostic-only correction in commit `6634329f46c7cef22526737f1af7112ecf44832c`:
+- signals producer completion independently of sentinel receipt;
+- permits the receiver to exit after one bounded idle timeout after producer completion, even if the sentinel was lost;
+- gives `join()` 2 seconds beyond the receiver deadline;
+- records receiver stop reason and exact data/sentinel TUN write counts in tier summaries and failure messages.
+
+This avoids treating sentinel delivery as the only completion signal and avoids sharing the exact same deadline between worker and join. The physical concurrent tier must be rerun to validate the correction. This remains a test-harness fix; it does not justify changing production packet pump/JNI/native SoftEther code.
