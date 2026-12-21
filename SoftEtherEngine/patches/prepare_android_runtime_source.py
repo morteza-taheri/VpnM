@@ -121,6 +121,7 @@ def prepare(source: pathlib.Path, output: pathlib.Path, vpnm_root: pathlib.Path,
 
     required = (
         source / "src" / "Cedar" / "CMakeLists.txt",
+        source / "src" / "libhamcore" / "CMakeLists.txt",
         source / "SoftEtherVPN-Android" / "CMakeLists.txt",
         source / "SoftEtherVPN-Android" / "app" / "src" / "main" / "cpp" / "se_jni.c",
         source / "src" / "bin" / "hamcore",
