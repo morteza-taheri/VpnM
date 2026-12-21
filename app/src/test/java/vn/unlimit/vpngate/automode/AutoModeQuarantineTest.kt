@@ -172,12 +172,21 @@ class AutoModeQuarantineTest {
         controller.onUnexpectedDisconnectForTests(
             lossReason = TunnelLossPolicy.SERVER_CONFIRMED_FAILURE,
         )
-        controller.awaitLossHandled()
+        val firstDeadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < firstDeadline && quarantine.strikesFor(key) < 1) {
+            delay(10)
+        }
+        assertEquals(1, quarantine.strikesFor(key))
+        delay(50)
         controller.awaitConnected()
 
         controller.onUnexpectedDisconnectForTests(
             lossReason = TunnelLossPolicy.SERVER_CONFIRMED_FAILURE,
         )
+        val secondDeadline = System.currentTimeMillis() + 5_000
+        while (System.currentTimeMillis() < secondDeadline && quarantine.strikesFor(key) < 2) {
+            delay(10)
+        }
         assertEquals(2, quarantine.strikesFor(key))
         assertTrue(quarantine.isQuarantined(key))
     }
