@@ -18,15 +18,22 @@ import vn.unlimit.vpngate.history.HistoryFailureReason
  * non-ambiguous reason and test it before it can penalize a server.
  */
 internal object TunnelLossPolicy {
-    fun isAmbiguous(lossReason: String): Boolean =
-        lossReason == HistoryFailureReason.LOST_EXTERNAL ||
-            lossReason == HistoryFailureReason.LOST_PASSIVE ||
-            lossReason == HistoryFailureReason.LOST_SILENT
+    fun isAmbiguous(lossReason: String): Boolean = !isServerFaultEvidence(lossReason)
 
-    fun shouldQuarantine(lossReason: String): Boolean = !isAmbiguous(lossReason)
+    /**
+     * Quarantine is fail-closed: only an explicit server-attributable verdict
+     * may penalize a candidate. UNKNOWN and future loss reasons stay neutral
+     * until their evidence contract is reviewed.
+     */
+    fun shouldQuarantine(lossReason: String): Boolean = isServerFaultEvidence(lossReason)
 
     fun shouldRotateAwayFromDroppedServer(lossReason: String): Boolean =
         isAmbiguous(lossReason)
+
+    private fun isServerFaultEvidence(lossReason: String): Boolean =
+        lossReason == SERVER_CONFIRMED_FAILURE
+
+    const val SERVER_CONFIRMED_FAILURE = "SERVER_CONFIRMED_FAILURE"
 
     fun reconnectDialCountAfterLoss(
         currentCount: Int,
