@@ -141,7 +141,11 @@ def prepare(source: pathlib.Path, output: pathlib.Path, vpnm_root: pathlib.Path,
     network = output / "src" / "Mayaqua" / "Network.c"
     manifest = {
         "upstream_commit": expected,
-        "source_submodule": str(source),
+        "source_submodule": "SoftEtherEngine/upstream",
+        "patch_sha256": {
+            name: sha256(vpnm_root / "SoftEtherEngine" / "patches" / name)
+            for name, _ in PATCH_STEPS
+        },
         "patch_order": [name for name, _ in PATCH_STEPS],
         "sha256": {
             "se_jni.c": sha256(jni),
