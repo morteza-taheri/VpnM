@@ -269,6 +269,7 @@
     <string name="auto_mode_error_no_enabled_protocol">هیچ پروتکلی فعال نیست. لطفاً حداقل یک پروتکل را در اولویت پروتکل اتصال خودکار فعال کنید.</string>
     <string name="auto_mode_error_no_server">اتصال به هیچ سرور قابل‌دستیابی ممکن نشد.</string>
     <string name="auto_mode_error_teardown_unconfirmed">قطع اتصال قبلی VPN تأیید نشد. پیش از تلاش دوباره، سرویس VPN یا برنامه را راه‌اندازی مجدد کنید.</string>
+    <string name="auto_mode_error_attempt_aborted">تلاش اتصال به‌طور غیرمنتظره متوقف شد. حالت خودکار این تلاش را ایمن پایان داد؛ برای تلاش دوباره ضربه بزنید.</string>
     <string name="auto_mode_error_generic">حالت خودکار ناموفق بود. برای تلاش مجدد ضربه بزنید.</string>
     <string name="auto_mode_error_vpn_permission">حالت خودکار به مجوز VPN نیاز دارد. لطفاً اجازه دهید و دوباره تلاش کنید.</string>
     <string name="auto_mode_try_next_server">امتحان سرور بعدی</string>
