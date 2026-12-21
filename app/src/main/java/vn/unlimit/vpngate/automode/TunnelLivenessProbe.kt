@@ -366,11 +366,10 @@ class TunnelLivenessProbe(
         /**
          * Independent targets, tried in order, success on the first round trip.
          *
-         * All are anycast/public resolvers reachable on 443 or 53 from
-         * effectively any network, and none is operated by the VPN provider, so
-         * a probe through the tunnel is a genuine end-to-end path test. Several
-         * are listed so that one filtered address cannot make every tunnel look
-         * dead (review finding #2).
+         * These TCP endpoints are independent anycast/public services on 443.
+         * UDP-based protocols use [DEFAULT_UDP_TARGETS] instead. Several
+         * endpoints are listed so one filtered address cannot make every tunnel
+         * look dead (review finding #2).
          */
         val DEFAULT_TARGETS: List<Pair<String, Int>> = listOf(
             "1.1.1.1" to 443,
