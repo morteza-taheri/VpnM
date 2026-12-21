@@ -1344,6 +1344,13 @@ class AndroidConnectionAdapter(
         }
     }
 
+    override fun isCurrentAutoModeTunnelOwner(attemptKey: Long, protocol: AutoModeProtocol): Boolean =
+        synchronized(attemptIdentityLock) {
+            activeControllerAttemptKey == attemptKey &&
+                currentProtocol == protocol &&
+                isCurrentAutoModeTunnelOwner(protocol)
+        }
+
     override fun isCurrentAutoModeTunnelOwner(protocol: AutoModeProtocol): Boolean =
         synchronized(attemptIdentityLock) {
             val attemptKey = activeControllerAttemptKey ?: return@synchronized false
