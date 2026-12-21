@@ -1,6 +1,6 @@
 # TUN-06 — Real Android TUN Descriptor Packet-Boundary Test Design
 
-**Status:** Gate B1 PASS; Gate B2 single-packet Kotlin TUN-to-local-UDP delivery PASS on physical Android 13 / arm64 device; expanded packet-boundary, pressure, lifecycle, and JNI gates remain pending  
+**Status:** Gate B1 PASS; Gate B2 single-packet Kotlin TUN-to-local-UDP delivery PASS on physical Android 13 / arm64 device; size-sweep test SOURCE/CI/APK VERIFIED and awaiting physical execution; pressure, lifecycle, and JNI gates remain pending  
 **Target device:** Redmi Note 11 (model 2201117TG, codename `spes`) / Android 13 / SDK 33 / arm64-v8a  
 **Related acceptance evidence:** `PHYSICAL_ACCEPTANCE_REPORT_2026-12-21.md`  
 **Scope:** measure real Android `VpnService.Builder().establish()` descriptor write semantics; do not infer them from the host fake adapter.
@@ -333,7 +333,7 @@ Proceed in this order:
 The next implementation slice should be the Kotlin size-sweep test, still isolated from production code and still using one write per packet.
 
 
-## 13. Kotlin packet-size sweep implementation — CI pending
+## 13. Kotlin packet-size sweep implementation — CI and APK verified; physical run pending
 
 Added `TunPacketSizeSweepProbeTest.kt` in commit `2082a44989ea7c1387cfe252be48f3154b4ef208`.
 
@@ -345,4 +345,48 @@ The new instrumentation test is isolated in the Consumer androidTest source set 
 - checks full-length write return, source address/port, exact payload length/content, ordered receipt of all five datagrams, and no additional datagram during a bounded 300 ms quiet window;
 - closes the TUN through the Kotlin Service owner.
 
-This is still a Kotlin-only measurement. It does not test above-MTU behavior, receiver pressure, JNI, short writes, or production packet-pump behavior. The test source has been committed; API24/API29 and official JNI CI runs triggered by this commit are currently pending/in progress. Do not install or claim this size sweep passed until the API29 AndroidTest APK is rebuilt, inspected, and the filtered test is executed on the physical device.
+### 13.1 CI results and artifact verification — 2026-12-21
+
+The following workflows for commit `2082a44989ea7c1387cfe252be48f3154b4ef208` completed:
+
+| Workflow | Run | Result |
+|---|---:|---|
+| SoftEther official Android API24 compatibility | [50752233139](https://github.com/morteza-taheri/VpnM/actions/runs/50752233139) | SUCCESS |
+| SoftEther official Android API29 comparison | [50752232974](https://github.com/morteza-taheri/VpnM/actions/runs/50752232974) | SUCCESS |
+| SoftEther official JNI build matrix | [50752232976](https://github.com/morteza-taheri/VpnM/actions/runs/50752232976) | SUCCESS — API24, API29, and API29 diagnostics jobs |
+| Root Android CI | [50752233040](https://github.com/morteza-taheri/VpnM/actions/runs/50752233040) | CANCELLED; not counted as a pass |
+
+The API29 standalone runtime artifact is:
+- Name: `softether-official-runtime-api29-arm64`
+- Artifact ID: `17417580477`
+- Workflow run: [50752232976](https://github.com/morteza-taheri/VpnM/actions/runs/50752232976)
+- ZIP SHA-256: `4e32847256fd41e556a189649580c80dbab4040d877d120030799ec7b4c12670`
+- Expiration: 2027-01-04
+
+The downloaded ZIP was inspected and contains:
+- `consumer-debug.apk`
+- `consumer-debug-androidTest.apk`
+- `official-runtime-release.aar`
+- arm64 `libcedar.so`, `libmayaqua.so`, and `libvpnm_softether_official.so`
+
+Extracted APK SHA-256:
+- Consumer APK: `a888a1a62ce552847d8953cb10c13c21570180da00a8dde0c316e8497daf3081`
+- AndroidTest APK: `7949c0d0a63cf9097609019defbeab59524717deff482a12115613a1c5baefb9`
+
+The AndroidTest APK DEX was inspected; `TunPacketSizeSweepProbeTest` is present in `classes3.dex`. This confirms the filtered test class is packaged in the instrumentation APK. The API29 comparison artifact (ID `17417701011`) is a separate upstream SoftEther app APK and is **not** the VpnM Consumer instrumentation package; do not use it for this test.
+
+### 13.2 Physical execution handoff
+
+The test is now **SOURCE COMMITTED / API24+API29 CI SUCCESS / API29 CONSUMER AND ANDROIDTEST APK VERIFIED**. Physical execution has not yet been reported. This remains a Kotlin-only measurement and does not test above-MTU behavior, receiver pressure, JNI, short writes, or production packet-pump behavior.
+
+Run only this filtered test on the already-consented API29 Consumer package:
+
+```sh
+adb shell am instrument -w -e class vn.unlimit.softether.engine.consumer.TunPacketSizeSweepProbeTest vn.unlimit.softether.engine.consumer.api29.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Before installation, compare the downloaded APK hashes with the values above. If Android reports a signature conflict, stop and report it; do not uninstall either package without explicit authorization. If the package installs cleanly, no VPN consent reset should be necessary, but if Android presents the standard consent UI, approve it normally. Keep TLS certificate validation unchanged.
+
+On execution, preserve the complete instrumentation output and Logcat covering TUN establishment, all five writes/receives, and interface teardown. A pass requires all five packet assertions and the duplicate quiet window to succeed. Any positive short write, missing/reordered/duplicated/truncated datagram, timeout, or owner-close failure is a failure to investigate—not a reason to retry packet suffixes or alter production code.
+
+No production packet-pump, SoftEther runtime, or TLS validation code was changed in this slice.
