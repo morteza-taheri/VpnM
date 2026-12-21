@@ -5,6 +5,7 @@ import android.net.VpnService
 import android.os.Binder
 import android.os.IBinder
 import android.os.ParcelFileDescriptor
+import java.io.FileDescriptor
 
 /**
  * Test-only owner of a real Android VpnService TUN descriptor.
@@ -36,6 +37,10 @@ class TunDescriptorProbeService : VpnService() {
     }
 
     @Synchronized
+    fun borrowedFileDescriptor(): FileDescriptor =
+        tunInterface?.fileDescriptor ?: throw IllegalStateException("Probe TUN is not established")
+
+    @Synchronized
     fun closeProbeTun() {
         tunInterface?.close()
         tunInterface = null
@@ -47,7 +52,7 @@ class TunDescriptorProbeService : VpnService() {
     override fun onBind(intent: Intent?): IBinder? {
         // Preserve the system VPN binding contract; ordinary in-app binds get
         // the test-only local binder used by instrumentation.
-        return if (intent?.action == SERVICE_INTERFACE) super.onBind(intent) else localBinder
+        return if (intent?.action == VpnService.SERVICE_INTERFACE) super.onBind(intent) else localBinder
     }
 
     override fun onDestroy() {
