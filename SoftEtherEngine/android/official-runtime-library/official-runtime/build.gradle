@@ -54,7 +54,7 @@ def prepareOfficialSource = tasks.register('prepareOfficialSoftEtherSource', Exe
     inputs.file(new File(vpnmRoot, 'SoftEtherEngine/UPSTREAM.lock'))
     inputs.dir(upstreamSubmodule)
     inputs.files(fileTree(new File(vpnmRoot, 'SoftEtherEngine/patches')) { include '*.py' })
-    outputs.file(new File(preparedUpstreamRoot, 'vpnm-softether-prepared.json'))
+    outputs.dir(preparedUpstreamRoot)
     doFirst {
         if (preparedSourceOverride != null) {
             throw new GradleException('prepareOfficialSoftEtherSource must not run when softetherPreparedUpstreamRoot is supplied.')
