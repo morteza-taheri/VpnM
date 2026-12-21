@@ -218,3 +218,17 @@ Validation boundary:
 - Additional behavioral regression: AutoModeQuarantineTest now runs a one-server scenario with retryLimit=1, allows an AUTO_RECONNECT tunnel to establish, injects a second ambiguous loss, and asserts the controller reconnects again because the established reconnect dial was refunded. This catches the actual exhaustion failure, not just the pure policy arithmetic.
 - Additional test commit: e6f6523.
 - CI refresh: the test commit had not yet produced a workflow run in the GitHub API response; run 3722 for the earlier controller-policy commit remained without job data. Validation is therefore still pending, not passed.
+### TH-013 — active liveness probe now follows the VPN protocol transport
+
+- Severity: HIGH (false-positive tunnel loss for UDP protocols).
+- Root cause: AutoModeProtocol already exposes probeTransport (UDP for SOFTETHER_UDP and OPENVPN_UDP; TCP for SOFTETHER_TCP, OPENVPN_TCP and MS_SSTP), but TunnelLivenessProbe.start(protocol) ignored the argument and always used TCP/443. Thus TCP/443 filtering could make an otherwise usable UDP tunnel appear dead.
+- Production change: TunnelLivenessProbe now selects endpoints using protocol.probeTransport. TCP protocols retain independent anycast TCP/443 connect probes. UDP protocols send a real DNS A query to independent resolver IPs on UDP/53 and accept proof only after receiving a response with the matching transaction ID and DNS QR bit. A UDP send alone is not accepted as proof. The UDP socket is explicitly closed on coroutine cancellation so stop() does not strand a blocking receive worker.
+- Test coverage: existing loopback TCP tests now explicitly use TCP protocols; new tests assert UDP protocols call the UDP connector and never TCP, a failed UDP probe never falls back to TCP, a real local UDP responder with a matching DNS response produces proof, and a mismatched DNS transaction ID is rejected.
+- Expected effect: when TCP/443 is filtered but the UDP/53 resolver path works through the tunnel, SOFTETHER_UDP / OPENVPN_UDP no longer lose liveness solely because the TCP probe failed. TCP-based protocols retain their TCP-specific signal.
+- Limitation: UDP/53 DNS response is still a generic route-level signal, not a heartbeat from the VPN server. If all configured UDP/53 resolvers are blocked while the VPN's own UDP service remains usable, a false negative remains possible. A future stronger design would use protocol-native peer acknowledgements where available or require independent corroboration before destructive recovery.
+
+### TH-013 validation status
+
+- Commits: a473552 (protocol-matched probe transport), c30b172 (UDP transport selection tests), f60ec65 (cancellable UDP socket), 76ff9f5 and d3b1e69 (real UDP response and mismatch tests/import), plus test cleanup commits 12ba96a and 4039070.
+- GitHub Actions for earlier probe commits were cancelled by newer pushes (runs 50800384820, 50800661035); latest Android CI run 50800685463 (run 3734) was pending when checked. Cancellation is not a test failure or pass; no green result is claimed.
+- The controller policy fix and transport-aware probe are committed on audit/auto-mode-strict-audit only. No main/OpenVPN branch changes and no physical-device result are claimed.
