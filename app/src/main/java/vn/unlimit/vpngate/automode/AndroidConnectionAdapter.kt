@@ -1,10 +1,5 @@
 package vn.unlimit.vpngate.automode
 
-private const val ACTION_AUTO_MODE_ENGINE_ADMITTED = "vn.unlimit.vpngate.action.AUTO_MODE_ENGINE_ADMITTED"
-private const val EXTRA_AUTO_MODE_ATTEMPT_KEY = "vn.unlimit.vpngate.extra.AUTO_MODE_ATTEMPT_KEY"
-private const val EXTRA_AUTO_MODE_PROTOCOL = "vn.unlimit.vpngate.extra.AUTO_MODE_PROTOCOL"
-private const val EXTRA_AUTO_MODE_SERVICE_OWNER = "vn.unlimit.vpngate.extra.AUTO_MODE_SERVICE_OWNER"
-
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -50,6 +45,11 @@ import vn.unlimit.vpngate.utils.OpenVpnAuthDefaults
 import vn.unlimit.vpngate.utils.SplitRoutingSettings
 import java.io.ByteArrayInputStream
 import java.io.InputStreamReader
+
+private const val ACTION_AUTO_MODE_ENGINE_ADMITTED = "vn.unlimit.vpngate.action.AUTO_MODE_ENGINE_ADMITTED"
+private const val EXTRA_AUTO_MODE_ATTEMPT_KEY = "vn.unlimit.vpngate.extra.AUTO_MODE_ATTEMPT_KEY"
+private const val EXTRA_AUTO_MODE_PROTOCOL = "vn.unlimit.vpngate.extra.AUTO_MODE_PROTOCOL"
+private const val EXTRA_AUTO_MODE_SERVICE_OWNER = "vn.unlimit.vpngate.extra.AUTO_MODE_SERVICE_OWNER"
 
 
 /**
