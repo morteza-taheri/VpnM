@@ -2768,7 +2768,7 @@ val sstp = AutoModeCandidate(
             .substringBefore("\n    }")
         assertTrue(
             "the funnel must be the single production dispatch site",
-            funnelBody.contains("launchRecovery(dropped, droppedProtocol, expectedEpoch)"),
+            funnelBody.contains("launchRecovery(dropped, droppedProtocol, expectedEpoch, lossReason, ambiguousRecoveryDelayMs)"),
         )
     }
 
@@ -2862,7 +2862,7 @@ val sstp = AutoModeCandidate(
         }
         assertTrue(
             "the funnel must dispatch the follow-up through the owned recovery job",
-            body.contains("launchRecovery(dropped, droppedProtocol, expectedEpoch)"),
+            body.contains("launchRecovery(dropped, droppedProtocol, expectedEpoch, lossReason, ambiguousRecoveryDelayMs)"),
         )
     }
 
