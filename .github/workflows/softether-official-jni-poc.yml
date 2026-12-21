@@ -389,7 +389,7 @@ jobs:
             grep -aF "$class" "$RUNNER_TEMP/consumer-dex/all.dex"
           done
 
-      - name: Upload standalone AAR, consumer APK and native libraries
+      - name: Upload Gradle-built AAR and consumer APK
         uses: actions/upload-artifact@v4
         with:
           name: softether-official-runtime-api${{ matrix.api }}-arm64${{ matrix.artifact_suffix }}
@@ -397,6 +397,5 @@ jobs:
             vpnm/SoftEtherEngine/android/official-runtime-library/official-runtime/build/outputs/aar/*.aar
             vpnm/SoftEtherEngine/android/official-runtime-library/consumer/build/outputs/apk/debug/*.apk
             vpnm/SoftEtherEngine/android/official-runtime-library/consumer/build/outputs/apk/androidTest/debug/*.apk
-            ${{ runner.temp }}/official-runtime-libs/jni/**
           if-no-files-found: error
           retention-days: 14
