@@ -46,6 +46,8 @@ def main() -> int:
                         help="host CMake build directory")
     parser.add_argument("--output", type=pathlib.Path, required=True,
                         help="hamcore.se2 destination inside the runtime AAR assets")
+    parser.add_argument("--manifest-output", type=pathlib.Path, required=True,
+                        help="build-provenance manifest destination outside packaged assets")
     parser.add_argument("--cmake", default=os.environ.get("CMAKE_EXECUTABLE", "cmake"))
     parser.add_argument("--generator", default="Ninja")
     parser.add_argument("--parallel", type=int, default=2)
@@ -54,6 +56,7 @@ def main() -> int:
     source = args.source.resolve()
     build_dir = args.build_dir.resolve()
     output = args.output.resolve()
+    manifest_output = args.manifest_output.resolve()
     prepared_manifest = source / "vpnm-softether-prepared.json"
     hamcore_source = source / "src" / "bin" / "hamcore"
     if not prepared_manifest.is_file():
@@ -97,7 +100,8 @@ def main() -> int:
         "sha256": sha256(output),
         "size_bytes": output.stat().st_size,
     }
-    output.with_name("hamcore.manifest.json").write_text(
+    manifest_output.parent.mkdir(parents=True, exist_ok=True)
+    manifest_output.write_text(
         json.dumps(asset_manifest, indent=2, sort_keys=True) + "\n",
         encoding="utf-8",
     )
