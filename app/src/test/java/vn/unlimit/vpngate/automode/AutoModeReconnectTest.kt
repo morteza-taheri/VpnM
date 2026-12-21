@@ -420,7 +420,13 @@ class AutoModeReconnectTest {
     @Test
     fun t4_recoveryPausesThenResumesInsteadOfStopping() = runBlocking {
         val servers = listOf(candidate("alpha"))
-        val controller = controller(servers = servers, recoveryPauseDelayMs = 100L)
+        val controller = controller(
+            servers = servers,
+            recoveryPauseDelayMs = 100L,
+            // This test isolates the session-wide backoff policy. Keep the
+            // independent per-server/protocol allowance above its loss count.
+            maxAttemptsPerServer = { AutoModeController.RECONNECT_MAX_ATTEMPTS + 2 },
+        )
 
         controller.start()
         controller.awaitConnected()
@@ -539,7 +545,12 @@ class AutoModeReconnectTest {
     @Test
     fun t7_manualStartResetsReconnectBudget() = runBlocking {
         val servers = listOf(candidate("alpha"))
-        val controller = controller(servers = servers)
+        val controller = controller(
+            servers = servers,
+            // This test isolates the session-wide recovery counter and its
+            // user-start reset, not the separate per-protocol retry cap.
+            maxAttemptsPerServer = { AutoModeController.RECONNECT_MAX_ATTEMPTS + 2 },
+        )
 
         // First run via the user button so the whole test uses one entry point.
         controller.onButtonPressed()
