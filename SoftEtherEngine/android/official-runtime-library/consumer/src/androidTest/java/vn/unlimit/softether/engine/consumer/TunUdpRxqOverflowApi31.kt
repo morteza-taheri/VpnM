@@ -99,12 +99,27 @@ object TunUdpRxqOverflowApi31 {
 
         fun summary(): String {
             val missing = (1..PACKET_COUNT).filterNot { it in received }
+            val receiverExitedCleanly = label != "concurrent-small" ||
+                receiverStopReason == "SENTINEL" ||
+                receiverStopReason == "IDLE_AFTER_PRODUCER_DONE"
+            // A tier is valid only when every expected sequence is either
+            // received exactly once or explicitly accounted as socket-queue
+            // loss by SO_RXQ_OVFL. Missing packets without a matching kernel
+            // counter are inconclusive, not a successful measurement.
+            val lossAccountingValid = when {
+                missing.isEmpty() -> overflowCounter == null || overflowCounter == 0L
+                optionStatus != "ENABLED" -> false
+                else -> overflowCounter == missing.size.toLong()
+            }
             val valid = malformed == 0 && duplicates == 0 &&
                 fullDataWrites == PACKET_COUNT && sentinelWrites == 1 &&
-                (label != "concurrent-small" ||
-                    receiverStopReason == "SENTINEL" ||
-                    receiverStopReason == "IDLE_AFTER_PRODUCER_DONE")
-            return "mode=$label valid=$valid expected=$PACKET_COUNT fullDataWrites=$fullDataWrites sentinelWrites=$sentinelWrites received=${received.size} missing=${missing.size} missingSeq=$missing duplicates=$duplicates malformed=$malformed malformedSamples=$malformedSamples requestedRcvBuf=$requestedBuffer effectiveRcvBuf=$effectiveBuffer rxqOption=$optionStatus rxqCounter=${overflowCounter ?: "NOT_OBSERVED"} cmsgCount=$cmsgCount sentinel=$sentinelSeen receiverStopReason=$receiverStopReason arrival=$arrival"
+                receiverExitedCleanly && lossAccountingValid
+            val lossAccounting = when {
+                !lossAccountingValid -> "UNATTRIBUTED_OR_INCONSISTENT"
+                missing.isEmpty() -> "NO_LOSS"
+                else -> "SO_RXQ_OVFL_CONFIRMED"
+            }
+            return "mode=$label valid=$valid lossAccounting=$lossAccounting expected=$PACKET_COUNT fullDataWrites=$fullDataWrites sentinelWrites=$sentinelWrites received=${received.size} missing=${missing.size} missingSeq=$missing duplicates=$duplicates malformed=$malformed malformedSamples=$malformedSamples requestedRcvBuf=$requestedBuffer effectiveRcvBuf=$effectiveBuffer rxqOption=$optionStatus rxqCounter=${overflowCounter ?: "NOT_OBSERVED"} cmsgCount=$cmsgCount sentinel=$sentinelSeen receiverStopReason=$receiverStopReason arrival=$arrival"
         }
     }
 
