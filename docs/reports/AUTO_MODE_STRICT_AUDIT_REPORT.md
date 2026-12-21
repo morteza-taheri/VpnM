@@ -1291,3 +1291,37 @@ The controller should retain passive OS/service-owner loss detection when active
 - Route snapshot replacement during handover must not authorize the old attempt's probe.
 
 **Disposition:** current-head Android CI is green. Route-aware active liveness remains an open correctness gate; no code-level route fix, current-head instrumentation PASS, or physical-device acceptance is claimed.
+
+
+## 2026-12-21 — first route-aware liveness implementation slice
+
+### Implemented
+
+The previously documented split-routing defect now has a production implementation path on this branch:
+
+- `ca6c584` — added pure `ProbeRouteEligibility` longest-prefix evaluator. It supports IPv4/IPv6, treats winning `RTN_THROW` as bypass, treats `RTN_UNREACHABLE` as unavailable, rejects invalid targets, and fails closed on equal-prefix conflicting route types or unknown winning route types.
+- `9745b4b` — added JVM tests for bypass /32 over VPN default, VPN /24 over broad bypass, no route, unreachable route, IPv6, ambiguous equal-prefix routes, target filtering, and hostname rejection.
+- `b322ba4` — introduced a small immutable target-set value for route-filtered TCP and UDP endpoints.
+- `9fb4ff6` — added `AndroidProbeRouteInspector`. It refuses API <30, enumerates VPN networks, requires a positive owner-UID match with this app, requires exactly one matching VPN Network, reads that Network's LinkProperties, and returns only configured probe destinations whose winning route is unicast. Unknown ownership, multiple matching networks, or missing LinkProperties returns null (not an arbitrary network).
+- `30915d3` — changed `TunnelLivenessProbe` to re-read eligible destinations for each probe round. A null route snapshot or empty eligible target set becomes `NOT_APPLICABLE`; no socket is opened against an unverified/bypassed target. UDP's TCP fallback is independently filtered through the same route snapshot.
+- `84cd253` — changed the connected watcher so `NOT_APPLICABLE` refreshes the active watchdog baseline rather than accumulating silence samples. Passive global connection and exact attempt-owner checks remain ahead of this branch and remain active.
+- `7b8e796` — wired the production engine to the Android route inspector.
+- `af61620` — resets the no-route signal when a probe generation restarts.
+- `9ef0a32` — added probe tests proving that unknown ownership/no eligible route opens no socket and does not publish positive proof.
+
+### Important semantics
+
+The route inspector is intentionally fail-closed below API 30 because the app cannot positively attribute a VPN Network by owner UID there. Such sessions retain passive owner/revocation monitoring, while active public-endpoint probing is treated as not applicable. This is preferable to probing a potentially unrelated or physical route and falsely reporting the tunnel alive.
+
+The inspector is re-read before each probe round, not cached for the full connected lifetime. This narrows the stale-route window across handovers and route changes. A socket may still race a route change after the snapshot; the probe is never bound to a physical Network and never installs a host route.
+
+### Remaining implementation / acceptance work
+
+- Add an explicit controller-level behavioural regression proving repeated `NOT_APPLICABLE` samples cannot emit `LOST_SILENT` while passive checks remain live.
+- Review Android API/runtime compatibility of `RouteInfo.type` and route enumeration on API 30+ through CI and instrumentation.
+- Add a test seam for owner-network selection (exactly one matching VPN; zero/multiple/unknown must be not applicable) rather than relying only on framework calls in the adapter.
+- Consider IPv6 scope identifiers and OEM LinkProperties route representations in device diagnostics.
+- Current Android CI run `50886531283` (run #3881) was pending when this section was written. No PASS is claimed for the implementation commits yet.
+- No current-head instrumentation or physical-device result is claimed.
+
+**Disposition:** route-aware destination filtering and explicit not-applicable watchdog handling are now implemented in source. Auto Mode remains **NOT ACCEPTED** until current-head CI, controller-level no-route regression, Android instrumentation, and physical-device validation complete.
