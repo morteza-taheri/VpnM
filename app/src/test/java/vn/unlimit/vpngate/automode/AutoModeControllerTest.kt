@@ -5585,6 +5585,7 @@ val sstp = AutoModeCandidate(
         assertTrue(source.contains("_state.value is AutoModeState.Connecting"))
         assertTrue(source.contains("AutoModeState.Error(ERROR_ATTEMPT_ABORTED)"))
         assertTrue(source.contains("if (job === expectedJob) job = null"))
+        assertTrue(source.contains("} finally {\n                // A synchronous UI/notification callback"))
     }
 
     @Test
