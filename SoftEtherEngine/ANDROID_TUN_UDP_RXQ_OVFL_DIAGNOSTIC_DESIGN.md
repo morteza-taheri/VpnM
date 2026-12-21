@@ -186,3 +186,22 @@ The first correction separated producer completion from sentinel receipt, but th
 The concurrent tier's validity now requires 256 full data writes, one full sentinel write, no malformed/duplicate datagrams, and a valid stop reason (`SENTINEL` or `IDLE_AFTER_PRODUCER_DONE`). This makes incomplete producer work or deadline termination explicitly invalid rather than silently treating the tier as a valid measurement.
 
 This is a test-harness-only correction. API24/API29/API31 compilation and physical API33 rerun are pending.
+
+## 14. Strict loss-accounting validity gate — 2026-12-21
+
+A final source audit found that the previous `valid` calculation checked complete TUN writes, malformed/duplicate payloads, and receiver exit, but did not require the number of missing sequence IDs to agree with the kernel's `SO_RXQ_OVFL` drop counter. As a result, a tier could have been marked valid even when packets were missing but their loss location was not established.
+
+Commits:
+- `d4b1bdc3b146f5c8d9accb6b4b4137a4fcb09f77`: require missing data sequences to match the enabled socket overflow counter.
+- `7b1d6ac3979833eb8c6859f35ecd074bb6c5d2ed`: account separately for a dropped sentinel and wait for a bounded 150 ms quiet window after sentinel write in paused tiers.
+
+The revised validity contract is:
+- all 256 data TUN writes and the sentinel TUN write must be complete;
+- no malformed or duplicate datagrams;
+- each numbered missing data datagram must be accounted for by `SO_RXQ_OVFL`;
+- if the sentinel was not received, exactly one additional socket drop must be reflected in the overflow counter;
+- the receiver must observe the sentinel or exit after the bounded post-producer/post-sentinel quiet window; a hard deadline is invalid.
+
+Summaries now expose `lossAccounting=NO_LOSS`, `SO_RXQ_OVFL_CONFIRMED`, or `UNATTRIBUTED_OR_INCONSISTENT`. This intentionally prevents an unexplained missing packet from becoming a green `valid=true`. The changes remain confined to the diagnostic instrumentation helper; production packet pump, JNI, TLS, and upstream SoftEther sources remain untouched.
+
+**Verification status:** source commits are present on `feature/softether-native-engine`; fresh CI and a physical API33 rerun are still required. Do not reuse the earlier APKs for this revision.
