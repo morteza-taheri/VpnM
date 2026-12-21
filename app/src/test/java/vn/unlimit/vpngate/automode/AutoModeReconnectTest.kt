@@ -692,6 +692,41 @@ class AutoModeReconnectTest {
     }
 
     @Test
+    fun defaultTwoReconnectsOnOneServerMoveToTheNextServer() = runBlocking {
+        val servers = listOf(candidate("alpha"), candidate("beta"))
+        val controller = controller(
+            servers = servers,
+            protocols = listOf(AutoModeProtocol.SOFTETHER_UDP),
+        )
+
+        controller.start()
+        controller.awaitConnected()
+        assertEquals(1, adapter.connects.count { it.first == "alpha" })
+
+        // Default setting 2 permits two reconnect dials after the initial dial.
+        repeat(2) { index ->
+            invokeArmedTunnelLost(controller)
+            awaitDialCount("alpha", AutoModeProtocol.SOFTETHER_UDP, 2 + index)
+            controller.awaitConnected()
+        }
+
+        // The next loss exhausts alpha/UDP, but must continue with beta rather
+        // than publishing a terminal error for the whole Auto Connect run.
+        invokeArmedTunnelLost(controller)
+        awaitDialCount("beta", AutoModeProtocol.SOFTETHER_UDP, 1)
+        assertEquals(
+            "alpha must receive only its initial dial plus two configured reconnects",
+            3,
+            adapter.connects.count { it.first == "alpha" && it.second == AutoModeProtocol.SOFTETHER_UDP },
+        )
+        assertTrue(
+            "the next candidate must be attempted after alpha's allowance is spent",
+            controller.state.value is AutoModeState.Connecting ||
+                controller.state.value is AutoModeState.Connected,
+        )
+    }
+
+    @Test
     fun defaultTwoReconnectsDoNotRestartAnExhaustedSingleServerCycle() = runBlocking {
         // The production default is two reconnect dials per server/protocol.
         // With one candidate and one enabled protocol, the initial dial plus
