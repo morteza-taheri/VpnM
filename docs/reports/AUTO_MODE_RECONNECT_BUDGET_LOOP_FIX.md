@@ -45,3 +45,24 @@ The test preserves the intended semantics: the initial dial is not a reconnect; 
 ## Validation boundary
 
 The source and regression test are committed. CI for the resulting head is required before calling the source fix build-verified. Physical validation remains required to confirm that the reported device loop is gone. Do not merge to `main` without explicit authorization.
+
+## Live Settings verification
+
+Production wiring in `AutoModeEngine.ensure()` passes:
+
+```kotlin
+maxAttemptsPerServer = { du.getAutoMaxAttemptsPerServer() }
+```
+
+This is a provider, not a value captured when the singleton controller is created. The controller consults it during reconnect decisions and candidate filtering. Therefore the persisted Settings value—not a hard-coded assumption of 2—controls the allowance. The Settings default of 2 is only the initial preference value.
+
+Commit: `4814780979049abfbc93d75447ecc633d186f56a`
+
+Added `reconnectAllowanceIsReadLiveAndHonorsUpdatedThree`:
+- Start an existing controller with the stored-value provider returning 1.
+- Allow one reconnect.
+- Change the provider to return 3 without rebuilding the controller.
+- Verify two further reconnects are admitted, then the next loss terminates with `ERROR_RECONNECT_LIMIT`.
+- Verify exactly four total dials (one initial + three reconnects).
+
+This supplements the existing default-2 regression and configured-1 protocol-isolation tests. It specifically guards against freezing the preference at controller construction.
