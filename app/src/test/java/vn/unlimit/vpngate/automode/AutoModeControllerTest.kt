@@ -3461,10 +3461,10 @@ val sstp = AutoModeCandidate(
     // ==================================================================
 
     /**
-     * v1.0.37: successor to `aNativeBusyTerminalRecordsAWedgeThatSurvivesAcrossRuns`.
-     * The NATIVE_BUSY terminal is no longer a terminal, so cross-run exclusion is now
-     * exercised through the TIMED_OUT path. The wedge ledger and exclusion threshold (2)
-     * are unchanged.
+     * Internal-run persistence contract: a TIMED_OUT server is excluded after two
+     * strikes while the active Auto Mode session is recovering/continuing. This test
+     * calls the low-level start() seam without an explicit user-session reset; the
+     * production button path resets the ledger for a genuinely fresh user start.
      *
      * T-NEW-11 (FIX-B) pinned a NATIVE_BUSY terminal that recorded a wedge and let the
      * strike survive across runs. That mechanism no longer exists: since Fix-1 a
