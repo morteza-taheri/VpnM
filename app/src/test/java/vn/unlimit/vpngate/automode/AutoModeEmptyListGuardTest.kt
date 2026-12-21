@@ -51,6 +51,7 @@ class AutoModeEmptyListGuardTest {
         adapter = adapter,
         protocolPriorityProvider = { listOf(AutoModeProtocol.SOFTETHER_TCP) },
         serverProvider = { servers },
+        maxAttemptsPerServer = { 2 },
         emptyServerListMessage = { EMPTY_MESSAGE },
     )
 
