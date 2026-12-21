@@ -5650,4 +5650,106 @@ val sstp = AutoModeCandidate(
         )
     }
 
+
+    @Test
+    fun exceptionalCompletionPublishesTerminalErrorAndReleasesOwnedRun() {
+        val c = controller(servers = emptyList())
+        val run = SupervisorJob()
+        c.job = run
+        assertTrue(
+            c.setStateForRunForTests(
+                0,
+                AutoModeState.Connecting(
+                    hostname = "example.invalid",
+                    ip = "192.0.2.1",
+                    protocol = AutoModeProtocol.SOFTETHER_UDP,
+                    speed = 0L,
+                    ping = 0,
+                    attempt = 1,
+                    total = 1,
+                ),
+            ),
+        )
+
+        c.terminalizeUnexpectedRunCompletionForTests(
+            expectedRunEpoch = 0,
+            expectedJob = run,
+            cause = IllegalStateException("scripted unexpected failure"),
+        )
+
+        assertEquals(AutoModeState.Error(AutoModeController.ERROR_ATTEMPT_ABORTED), c.state.value)
+        assertNull("the completed run must release its own admission slot", c.job)
+        run.cancel()
+    }
+
+    @Test
+    fun staleExceptionalCompletionCannotOverwriteStateOrReplacementJob() {
+        val c = controller(servers = emptyList())
+        val staleRun = SupervisorJob()
+        val replacementRun = SupervisorJob()
+        c.job = replacementRun
+        assertTrue(
+            c.setStateForRunForTests(
+                0,
+                AutoModeState.Connecting(
+                    hostname = "example.invalid",
+                    ip = "192.0.2.1",
+                    protocol = AutoModeProtocol.SOFTETHER_UDP,
+                    speed = 0L,
+                    ping = 0,
+                    attempt = 1,
+                    total = 1,
+                ),
+            ),
+        )
+
+        c.terminalizeUnexpectedRunCompletionForTests(
+            expectedRunEpoch = 0,
+            expectedJob = staleRun,
+            cause = IllegalStateException("late stale failure"),
+        )
+
+        assertTrue("a stale completion must not overwrite the replacement state", c.state.value is AutoModeState.Connecting)
+        assertTrue("a stale completion must not clear the replacement job", c.job === replacementRun)
+
+        // A stale epoch must be rejected even when the job identity happens to match.
+        c.terminalizeUnexpectedRunCompletionForTests(
+            expectedRunEpoch = 99,
+            expectedJob = replacementRun,
+            cause = IllegalStateException("wrong epoch"),
+        )
+        assertTrue(c.state.value is AutoModeState.Connecting)
+        assertTrue(c.job === replacementRun)
+
+        staleRun.cancel()
+        replacementRun.cancel()
+    }
+
+    @Test
+    fun normalCompletionDoesNotPublishAbortedError() {
+        val c = controller(servers = emptyList())
+        val run = SupervisorJob()
+        c.job = run
+        val connecting = AutoModeState.Connecting(
+            hostname = "example.invalid",
+            ip = "192.0.2.1",
+            protocol = AutoModeProtocol.SOFTETHER_UDP,
+            speed = 0L,
+            ping = 0,
+            attempt = 1,
+            total = 1,
+        )
+        assertTrue(c.setStateForRunForTests(0, connecting))
+
+        c.terminalizeUnexpectedRunCompletionForTests(
+            expectedRunEpoch = 0,
+            expectedJob = run,
+            cause = null,
+        )
+
+        assertEquals(connecting, c.state.value)
+        assertTrue("normal completion cleanup remains the run body's responsibility", c.job === run)
+        run.cancel()
+    }
+
 }
