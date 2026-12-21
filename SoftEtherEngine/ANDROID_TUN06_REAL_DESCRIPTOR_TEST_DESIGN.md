@@ -630,3 +630,12 @@ Measured tier results:
 Full report: [PHYSICAL_TUN_UDP_RECEIVER_PRESSURE_REPORT_2026-12-21.md](PHYSICAL_TUN_UDP_RECEIVER_PRESSURE_REPORT_2026-12-21.md)
 
 **Current state:** SOURCE COMMITTED / API24+API29 CI SUCCESS / API29 ARTIFACT DOWNLOADED AND HASHED / TEST CLASS AND METHOD VERIFIED IN DEX / PHYSICAL PRESSURE CHARACTERIZATION COMPLETE — JUnit PASS, DELIVERY NOT LOSSLESS (315/336 missing). Next gate: lifecycle worker-stop/join/descriptor-close with latch/barrier synchronization. No production code or JNI was changed.
+
+
+## 16. Lifecycle barrier gate — design committed
+
+The physical UDP receiver-pressure characterization is complete: JUnit PASS, with 315/336 datagrams missing under the paused-receiver condition. This does not identify the exact loss point and does not exercise a background writer.
+
+The next independent gate is specified in [ANDROID_TUN06_LIFECYCLE_BARRIER_TEST_DESIGN.md](ANDROID_TUN06_LIFECYCLE_BARRIER_TEST_DESIGN.md). It defines two deterministic latch/barrier phases, an owner-guarded close contract, finite join timeouts, and explicit PASS/FAIL/INCOMPLETE criteria.
+
+**Current lifecycle status:** DESIGN COMMITTED; implementation, CI, artifact, and physical execution are pending. No production packet-pump, JNI, TLS, or SoftEther source was changed.
