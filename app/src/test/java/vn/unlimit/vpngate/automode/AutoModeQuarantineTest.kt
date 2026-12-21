@@ -93,28 +93,29 @@ class AutoModeQuarantineTest {
     }
 
     @Test
-    fun `a server that flaps twice is skipped on the next run`() = runBlocking {
+    fun `ambiguous tunnel loss does not quarantine or exhaust the dropped server`() = runBlocking {
         val alpha = candidate("alpha", "10.0.0.1")
         val beta = candidate("beta", "10.0.0.2")
         val controller = controller(listOf(alpha, beta))
 
         controller.start()
-        // First cycle: alpha connects, dies quickly. One strike — still eligible.
-        controller.flap()
-        assertEquals("one strike is not a quarantine", 1, quarantine.strikesFor("10.0.0.1|alpha|SOFTETHER_UDP"))
-
-        // Second cycle: alpha is re-dialled (rotateAway is false on the first
-        // loss) and dies again. That is the second strike.
-        controller.flap()
-        assertEquals(2, quarantine.strikesFor("10.0.0.1|alpha|SOFTETHER_UDP"))
-        assertTrue("alpha must be quarantined", quarantine.isQuarantined("10.0.0.1|alpha|SOFTETHER_UDP"))
-
-        // Third run: alpha must not be dialled again.
         controller.awaitConnected()
+        assertEquals("alpha", adapter.connects.last())
+
+        // The test seam emits an UNKNOWN/ambiguous loss, matching the rule that
+        // a tunnel disappearing is not by itself proof of a remote server fault.
+        controller.onUnexpectedDisconnectForTests()
+        controller.awaitConnected()
+
         assertEquals("beta", adapter.connects.last())
+        assertEquals(
+            "ambiguous loss must not create server/protocol quarantine strikes",
+            0,
+            quarantine.strikesFor("10.0.0.1|alpha|SOFTETHER_UDP"),
+        )
         assertTrue(
-            "the skip must be visible in the log; logs=${adapter.logs}",
-            adapter.logs.any { it.contains("Quarantine: skipping") },
+            "the loss attribution must be visible in logs; logs=${adapter.logs}",
+            adapter.logs.any { it.contains("server/protocol quarantine not applied") },
         )
     }
 
