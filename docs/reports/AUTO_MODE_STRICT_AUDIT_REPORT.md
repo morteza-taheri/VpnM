@@ -1075,3 +1075,51 @@ SoftEther emits after native/resource admission and durable owner commit. SSTP e
 
 - This is a source-level diagnosis strongly matching the supplied trace; the provided device logs do not include an explicit `onDestroy` line, so physical confirmation remains pending.
 - The fix and regression test are committed only to `audit/auto-mode-strict-audit`; no change to `main` and no APK claim. CI validation is pending.
+
+
+## 2026-12-21 — CI #3762 reconnect-budget failure triage and test isolation
+
+### CI evidence
+
+- Android CI run #3762 on `983aadee002c4e3da5b378c9206c97f5c06bddb8` completed with failure.
+- The uploaded `unit-test-reports` artifact was downloaded and the JUnit XML was inspected; this is not inferred from the short console summary.
+- Result: 1,831 JVM tests completed, 2 failed, 1 skipped.
+- Failing tests:
+  - `AutoModeReconnectTest.defaultTwoReconnectsOnOneServerMoveToTheNextServer`
+  - `AutoModeReconnectTest.oneRetryAllowanceAppliesToEachProtocolIndependently`
+
+### Root cause established from the JUnit failure payload
+
+These two tests were intended to isolate the per-server/protocol retry allowance, but they simulated loss with `UNKNOWN`. The current policy correctly classifies `UNKNOWN` as ambiguous and rotates the dropped server behind alternatives. The tests nevertheless expected the dropped server to be retried first.
+
+The first failure's captured connect sequence was:
+
+`alpha/UDP → beta/UDP → alpha/UDP → beta/UDP → alpha/UDP`
+
+The test expected two consecutive reconnect dials on alpha, then a move to beta. Instead, the ambiguous-loss policy alternated candidates; after both server/protocol allowances were spent, the controller correctly published `ERROR_RECONNECT_LIMIT`. This was a stale test assumption, not evidence that the retry cap was bypassed.
+
+The second failure's exact assertion was:
+
+- expected: `alpha/UDP, alpha/UDP, alpha/TCP`
+- actual: `alpha/UDP, beta/UDP, alpha/UDP`
+
+Again, the test was accidentally asserting same-server protocol fallback while supplying an ambiguous loss reason. The retry allowance itself remained charged per actual reconnect dial.
+
+A second test-isolation defect was visible in the first failure's log: the fake adapter does not establish Android's global VPN state, while the connected watcher polled the real `GlobalVpnTracker.isConnected` every second. In the JVM environment it observed false and injected an additional `LOST_PASSIVE` event. This made long reconnect tests depend on process-global Android state and could create extra losses unrelated to the scenario being tested.
+
+### Changes committed on this branch
+
+- `ba0fc21` — inject the passive global VPN-connected signal into `AutoModeController`; the production engine supplies the real `GlobalVpnTracker.isConnected` value.
+- `4c06870` — wire the authoritative tracker signal in `AutoModeEngine`.
+- `5e99124` — make the retry-budget test section explicitly simulate `SERVER_CONFIRMED_FAILURE`, which exercises same-server protocol fallback and per-protocol allowance without contradicting ambiguous-loss rotation. The JVM fake injects a stable connected tracker signal. Tests outside this budget-focused section retain the default ambiguous-loss scenario.
+- `ee19489` — correct stale `TunnelLossPolicy` documentation: ambiguous loss does not refund a retry that was actually dialled; it only avoids server quarantine and rotates the candidate.
+- `d10ca88` — place the new constructor KDoc beside the correct injected parameter.
+
+### Validation status
+
+- The previous Android CI run #3769 was cancelled after a newer push; no pass is claimed for it.
+- On head `d10ca88cb1aa3883e882c8de46d70d66c357d130`, Android CI run #3770 and Auto Mode Android Instrumentation run #137 were created and were pending at the last inspection. Instrumentation had entered its job; emulator tests had not yet been reported.
+- Branch comparison against `main`: 752 commits ahead, 0 behind.
+- This report records CI/JUnit evidence and source changes only. It does not claim a local Gradle build, a physical-device test, or acceptance of Auto Mode.
+
+**Disposition:** retry-budget CI failure triaged; corrected tests and deterministic passive-tracker injection await fresh CI and instrumentation results. Auto Mode remains NOT ACCEPTED until those results and the remaining strict-audit gates are complete.
