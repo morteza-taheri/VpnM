@@ -1,0 +1,34 @@
+package vn.unlimit.softether.engine.consumer
+
+import android.os.Build
+import android.util.Log
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assume.assumeTrue
+import org.junit.Test
+import org.junit.runner.RunWith
+
+/**
+ * API 31+ diagnostic. The API-specific implementation is loaded reflectively
+ * so API 24/29 test discovery does not resolve StructMsghdr/StructCmsghdr.
+ *
+ * Delivery loss is a measurement, not a JUnit failure. This test only fails
+ * for invalid setup, malformed/duplicate packets, or incomplete TUN writes.
+ */
+@RunWith(AndroidJUnit4::class)
+class TunUdpRxqOverflowProbeTest {
+    @Test(timeout = 90_000)
+    fun comparesSocketOverflowCounterAcrossReceiverModes() {
+        assumeTrue("SO_RXQ_OVFL diagnostic requires Android API 31+", Build.VERSION.SDK_INT >= 31)
+        val helper = Class.forName(
+            "vn.unlimit.softether.engine.consumer.TunUdpRxqOverflowApi31"
+        )
+        val method = helper.getMethod("run", android.content.Context::class.java)
+        val result = method.invoke(null, InstrumentationRegistry.getInstrumentation().targetContext)
+        Log.i(TAG, "RXQ_OVFL_DIAGNOSTIC_RESULT $result")
+    }
+
+    private companion object {
+        const val TAG = "VpnMTunRxqOvflProbe"
+    }
+}
