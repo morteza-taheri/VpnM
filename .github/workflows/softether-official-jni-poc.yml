@@ -195,18 +195,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y autoconf autoconf-archive automake libtool libtool-bin pkg-config ninja-build
 
-      - name: Build official hamcore asset for the consumer APK
+      - name: Build host hamcore asset for the UDP replay harness
         run: |
           sudo apt-get install -y libssl-dev libsodium-dev libncurses-dev libreadline-dev zlib1g-dev
           cmake -S official-softether -B "$RUNNER_TEMP/softether-host-build" -G Ninja \
             -DCMAKE_BUILD_TYPE=RelWithDebInfo -DOQS_ENABLE=OFF
           cmake --build "$RUNNER_TEMP/softether-host-build" --target hamcorebuilder --parallel 2
-          MODULE="$GITHUB_WORKSPACE/vpnm/SoftEtherEngine/android/official-runtime-library"
-          mkdir -p "$MODULE/consumer/src/main/assets"
           "$RUNNER_TEMP/softether-host-build/src/hamcorebuilder/hamcorebuilder" \
-            "$MODULE/consumer/src/main/assets/hamcore.se2" \
+            "$RUNNER_TEMP/hamcore.se2" \
             "$GITHUB_WORKSPACE/official-softether/src/bin/hamcore"
-          test -s "$MODULE/consumer/src/main/assets/hamcore.se2"
+          test -s "$RUNNER_TEMP/hamcore.se2"
 
       - name: Build and run deterministic upstream UDP V2 parser harness
         run: |
@@ -229,7 +227,7 @@ jobs:
             -o "$RUNNER_TEMP/udp_v2_replay_harness"
           LD_LIBRARY_PATH="$LIB_DIR:${LD_LIBRARY_PATH:-}" \
             "$RUNNER_TEMP/udp_v2_replay_harness" \
-            "$GITHUB_WORKSPACE/vpnm/SoftEtherEngine/android/official-runtime-library/consumer/src/main/assets/hamcore.se2"
+            "$RUNNER_TEMP/hamcore.se2"
 
       - name: Bootstrap pinned vcpkg
         run: |
