@@ -99,17 +99,17 @@ object TunUdpRxqOverflowApi31 {
 
         fun summary(): String {
             val missing = (1..PACKET_COUNT).filterNot { it in received }
-            val receiverExitedCleanly = label != "concurrent-small" ||
-                receiverStopReason == "SENTINEL" ||
+            val receiverExitedCleanly = sentinelSeen ||
+                receiverStopReason == "IDLE_AFTER_SENTINEL_WRITE" ||
                 receiverStopReason == "IDLE_AFTER_PRODUCER_DONE"
-            // A tier is valid only when every expected sequence is either
-            // received exactly once or explicitly accounted as socket-queue
-            // loss by SO_RXQ_OVFL. Missing packets without a matching kernel
-            // counter are inconclusive, not a successful measurement.
+            // SO_RXQ_OVFL counts every datagram dropped from this socket,
+            // including the sentinel if it was dropped. Account for that
+            // separately from the 256 numbered data datagrams.
+            val expectedSocketDrops = missing.size.toLong() + if (sentinelSeen) 0L else 1L
             val lossAccountingValid = when {
-                missing.isEmpty() -> overflowCounter == null || overflowCounter == 0L
+                expectedSocketDrops == 0L -> overflowCounter == null || overflowCounter == 0L
                 optionStatus != "ENABLED" -> false
-                else -> overflowCounter == missing.size.toLong()
+                else -> overflowCounter == expectedSocketDrops
             }
             val valid = malformed == 0 && duplicates == 0 &&
                 fullDataWrites == PACKET_COUNT && sentinelWrites == 1 &&
@@ -288,9 +288,22 @@ object TunUdpRxqOverflowApi31 {
 
     private fun receiveUntilSentinelOrIdle(fd: java.io.FileDescriptor, metrics: Metrics, tier: Int, maxMs: Long) {
         val deadline = SystemClock.elapsedRealtime() + maxMs
+        var idleSince: Long? = null
         while (!metrics.sentinelSeen && SystemClock.elapsedRealtime() < deadline) {
-            if (!receiveOne(fd, metrics, tier)) return
+            if (receiveOne(fd, metrics, tier)) {
+                idleSince = null
+            } else {
+                val now = SystemClock.elapsedRealtime()
+                if (idleSince == null) idleSince = now
+                if (now - idleSince >= RECEIVE_TIMEOUT_MS) {
+                    metrics.receiverStopReason = "IDLE_AFTER_SENTINEL_WRITE"
+                    return
+                }
+                SystemClock.sleep(1)
+            }
         }
+        if (metrics.sentinelSeen) metrics.receiverStopReason = "SENTINEL"
+        else if (metrics.receiverStopReason == "NOT_STARTED") metrics.receiverStopReason = "SENTINEL_DEADLINE"
     }
 
     /** Returns false only for the bounded SO_RCVTIMEO idle timeout. */
