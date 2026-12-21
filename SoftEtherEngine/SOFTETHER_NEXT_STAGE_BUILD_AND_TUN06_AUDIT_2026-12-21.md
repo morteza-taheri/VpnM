@@ -120,3 +120,28 @@ Only after the isolated gates pass, integrate the official runtime behind the ex
 The current evidence supports native build and packaging, exported JNI surface checks, isolated host contract tests, and some physical native lifecycle/real-server probes recorded elsewhere. It does **not** yet establish a complete production-ready Android SoftEther engine.
 
 TUN-06 remains **NOT IMPLEMENTED / NOT RUN**. The next physical evidence required is the exact handset kernel identity plus execution of the isolated real-descriptor probe.
+
+
+## 9. Handset kernel identity captured — 2026-12-21
+
+The target handset output has now been supplied and recorded:
+
+```text
+uname -r:
+4.19.157-perf-g6f616c5d6762
+
+/proc/version:
+Linux version 4.19.157-perf-g6f616c5d6762 (builder@pangu-build-component-vendor-91402-cggt2-wj5t0-g376b) (clang version 10.0.7 for Android NDK, GNU ld (binutils-2.27-bd24d23f) 2.27.0.20170315) #1 SMP PREEMPT Sat May 27 12:14:46 UTC 2023
+
+ro.product.device:
+spes
+
+ro.build.fingerprint:
+Redmi/spesn_global/spesn:13/TKQ1.221114.001/V14.0.2.0.TGKMIXM:user/release-keys
+```
+
+This confirms the tested device identity as `spes` and the running kernel release as `4.19.157-perf-g6f616c5d6762` on Android 13 build `V14.0.2.0.TGKMIXM`. It matches the `4.19.157` base version and device family used by the previously inspected public Android 13 `android_kernel_xiaomi_spes` reference tree.
+
+**Important precision:** matching the release string/base version and codename does not prove that the public Git tree is the exact source revision/configuration used to build this handset kernel. The `-perf-g6f616c5d6762` suffix and vendor builder/build timestamp identify a device build, but no exact source commit or reproducible build mapping has yet been established. Therefore the earlier source inspection remains family-level corroboration, not byte-for-byte source provenance and not proof of the actual TUN descriptor syscall result.
+
+Gate A's device-identification capture is now **PASS**. Gate B's real `VpnService.Builder().establish()` descriptor probe remains **NOT IMPLEMENTED / NOT RUN**. The production packet-pump offset-resume behavior remains unchanged pending that measurement.
