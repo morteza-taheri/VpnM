@@ -14,6 +14,7 @@ class TunnelLossPolicyTest {
             HistoryFailureReason.LOST_EXTERNAL,
             HistoryFailureReason.LOST_PASSIVE,
             HistoryFailureReason.LOST_SILENT,
+            HistoryFailureReason.UNKNOWN,
         )
 
         reasons.forEach { reason ->
