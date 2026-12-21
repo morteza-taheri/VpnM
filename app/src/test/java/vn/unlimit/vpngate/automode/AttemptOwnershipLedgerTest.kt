@@ -1,129 +1,123 @@
 package vn.unlimit.vpngate.automode
 
-import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
-import org.junit.Assert.assertTrue
+import org.junit.Assert.*
 import org.junit.Test
 
 class AttemptOwnershipLedgerTest {
-    private val softEther = AttemptOwnershipLedger.EngineSlot.SOFTETHER
+    private val se = AttemptOwnershipLedger.EngineSlot.SOFTETHER
     private val sstp = AttemptOwnershipLedger.EngineSlot.SSTP
-    private val openVpn = AttemptOwnershipLedger.EngineSlot.OPENVPN
+    private val ovpn = AttemptOwnershipLedger.EngineSlot.OPENVPN
+    private val phase = AttemptOwnershipLedger.LifecyclePhase
 
-    @Test
-    fun `old preparation cannot launch after a newer attempt becomes active`() {
-        val ledger = AttemptOwnershipLedger()
-        ledger.beginAttempt(1L)
-        ledger.beginAttempt(2L)
-
-        assertFalse(ledger.isActive(1L))
-        assertTrue(ledger.isActive(2L))
-        assertFalse(ledger.claimEngine(openVpn, 1L))
-        assertTrue(ledger.claimEngine(openVpn, 2L))
+    @Test fun oldPreparationCannotDispatchAfterNewAttempt() {
+        val l = AttemptOwnershipLedger()
+        assertTrue(l.beginAttempt(1))
+        assertTrue(l.beginAttempt(2))
+        assertFalse(l.dispatchEngine(ovpn, 1, "OPENVPN_UDP", "A"))
+        assertTrue(l.dispatchEngine(ovpn, 2, "OPENVPN_UDP", "B"))
     }
 
-    @Test
-    fun `late cleanup from A cannot disarm watcher B`() {
-        val ledger = AttemptOwnershipLedger()
-        ledger.beginAttempt(1L)
-        assertTrue(ledger.armWatcher(1L))
-        ledger.beginAttempt(2L)
-        assertTrue(ledger.armWatcher(2L))
-
-        assertFalse(ledger.disarmWatcher(1L))
-        assertEquals(2L, ledger.snapshot().armedAttemptKey)
-        assertTrue(ledger.disarmWatcher(2L))
+    @Test fun attemptHighWaterMarkRejectsDelayedBegin() {
+        val l = AttemptOwnershipLedger()
+        assertTrue(l.beginAttempt(8))
+        assertFalse(l.beginAttempt(7))
+        assertFalse(l.beginAttempt(8))
+        assertTrue(l.isActive(8))
     }
 
-    @Test
-    fun `A engine remains teardown eligible while B is active but not admitted`() {
-        val ledger = AttemptOwnershipLedger()
-        ledger.beginAttempt(1L)
-        assertTrue(ledger.claimEngine(softEther, 1L))
-        ledger.beginAttempt(2L)
-
-        assertTrue(ledger.isActive(2L))
-        assertTrue(ledger.ownsEngine(softEther, 1L))
-        assertFalse(ledger.ownsEngine(softEther, 2L))
-        assertTrue(ledger.completeEngineTeardown(softEther, 1L))
-        assertFalse(ledger.ownsEngine(softEther, 1L))
+    @Test fun lateCleanupCannotDisarmNewWatcher() {
+        val l = AttemptOwnershipLedger()
+        l.beginAttempt(1); l.armWatcher(1)
+        l.beginAttempt(2); l.armWatcher(2)
+        assertFalse(l.disarmWatcher(1))
+        assertEquals(2L, l.snapshot().armedAttemptKey)
+        assertTrue(l.disarmWatcher(2))
     }
 
-    @Test
-    fun `late cleanup from A cannot clear engine after B replaces it`() {
-        val ledger = AttemptOwnershipLedger()
-        ledger.beginAttempt(1L)
-        assertTrue(ledger.claimEngine(openVpn, 1L))
-        ledger.beginAttempt(2L)
-        assertTrue(ledger.claimEngine(openVpn, 2L))
-
-        assertFalse(ledger.completeEngineTeardown(openVpn, 1L))
-        assertTrue(ledger.ownsEngine(openVpn, 2L))
+    @Test fun receiptMustMatchAttemptProtocolAndServiceToken() {
+        val l = AttemptOwnershipLedger()
+        l.beginAttempt(10)
+        assertTrue(l.dispatchEngine(se, 10, "SOFTETHER_TCP", "owner"))
+        assertFalse(l.acceptEngineReceipt(se, 10, "SOFTETHER_UDP", "owner"))
+        assertFalse(l.acceptEngineReceipt(se, 10, "SOFTETHER_TCP", "wrong"))
+        assertTrue(l.acceptEngineReceipt(se, 10, "SOFTETHER_TCP", "owner"))
+        assertTrue(l.acceptEngineReceipt(se, 10, "SOFTETHER_TCP", "owner"))
+        assertTrue(l.ownsEngine(se, 10, "owner"))
+        assertEquals(phase.ACCEPTED, l.snapshot().engineOwners.getValue(se).single().phase)
     }
 
-    @Test
-    fun `different engine services can retain distinct attempt owners concurrently`() {
-        val ledger = AttemptOwnershipLedger()
-        ledger.beginAttempt(1L)
-        assertTrue(ledger.claimEngine(softEther, 1L))
-        ledger.beginAttempt(2L)
-        assertTrue(ledger.claimEngine(openVpn, 2L))
-
-        assertTrue(ledger.ownsEngine(softEther, 1L))
-        assertTrue(ledger.ownsEngine(openVpn, 2L))
-        assertEquals(
-            mapOf(softEther to 1L, openVpn to 2L),
-            ledger.snapshot().engineOwners,
-        )
-        assertFalse(ledger.completeEngineTeardown(softEther, 2L))
-        assertTrue(ledger.ownsEngine(softEther, 1L))
+    @Test fun lateReceiptFromAIsRejectedAfterBBecomesActive() {
+        val l = AttemptOwnershipLedger()
+        l.beginAttempt(1); l.dispatchEngine(ovpn, 1, "OPENVPN_TCP", "A")
+        l.beginAttempt(2)
+        assertFalse(l.acceptEngineReceipt(ovpn, 1, "OPENVPN_TCP", "A"))
+        assertEquals(phase.DISPATCHED, l.snapshot().engineOwners.getValue(ovpn).single().phase)
     }
 
-    @Test
-    fun `stale invalidation cannot invalidate B`() {
-        val ledger = AttemptOwnershipLedger()
-        ledger.beginAttempt(1L)
-        ledger.beginAttempt(2L)
+    @Test fun lateTeardownOfA_preservesBInSameEngineSlot() {
+        val l = AttemptOwnershipLedger()
+        l.beginAttempt(1)
+        l.dispatchEngine(ovpn, 1, "OPENVPN_TCP", "A")
+        l.acceptEngineReceipt(ovpn, 1, "OPENVPN_TCP", "A")
+        l.beginAttempt(2)
+        l.dispatchEngine(ovpn, 2, "OPENVPN_UDP", "B")
+        l.acceptEngineReceipt(ovpn, 2, "OPENVPN_UDP", "B")
 
-        assertFalse(ledger.invalidateAttempt(1L))
-        assertTrue(ledger.isActive(2L))
-        assertTrue(ledger.invalidateAttempt(2L))
+        assertTrue(l.markEngineTeardown(ovpn, 1, "A"))
+        assertTrue(l.completeEngineTeardown(ovpn, 1, "A"))
+        assertFalse(l.ownsEngine(ovpn, 1, "A"))
+        assertTrue(l.ownsEngine(ovpn, 2, "B"))
+        val records = l.snapshot().engineOwners.getValue(ovpn)
+        assertEquals(setOf("A", "B"), records.map { it.serviceOwnerToken }.toSet())
+        assertEquals(phase.RETIRED, records.first { it.serviceOwnerToken == "A" }.phase)
     }
 
-    @Test
-    fun `global stop invalidates active and watcher but preserves every engine owner`() {
-        val ledger = AttemptOwnershipLedger()
-        ledger.beginAttempt(7L)
-        ledger.armWatcher(7L)
-        ledger.claimEngine(softEther, 7L)
-        ledger.beginAttempt(8L)
-        ledger.claimEngine(openVpn, 8L)
-        ledger.armWatcher(8L)
+    @Test fun lateReceiptCannotResurrectOwnerAlreadyTearingDown() {
+        val l = AttemptOwnershipLedger()
+        l.beginAttempt(3)
+        l.dispatchEngine(sstp, 3, "MS_SSTP", "sstp")
+        assertTrue(l.markEngineTeardown(sstp, 3, "sstp"))
+        assertFalse(l.acceptEngineReceipt(sstp, 3, "MS_SSTP", "sstp"))
+        assertEquals(phase.TEARING_DOWN, l.snapshot().engineOwners.getValue(sstp).single().phase)
+    }
 
-        val before = ledger.invalidateAllForGlobalStop()
+    @Test fun differentEnginesRetainIndependentOwners() {
+        val l = AttemptOwnershipLedger()
+        l.beginAttempt(7)
+        l.dispatchEngine(se, 7, "SOFTETHER_TCP", "se7")
+        l.acceptEngineReceipt(se, 7, "SOFTETHER_TCP", "se7")
+        l.beginAttempt(8)
+        l.dispatchEngine(ovpn, 8, "OPENVPN_UDP", "ovpn8")
+        l.acceptEngineReceipt(ovpn, 8, "OPENVPN_UDP", "ovpn8")
+        assertTrue(l.ownsEngine(se, 7, "se7"))
+        assertTrue(l.ownsEngine(ovpn, 8, "ovpn8"))
+        assertFalse(l.ownsEngine(se, 8, "se7"))
+    }
 
+    @Test fun globalStopPreservesAllOwnersForScopedTeardown() {
+        val l = AttemptOwnershipLedger()
+        l.beginAttempt(7)
+        l.dispatchEngine(se, 7, "SOFTETHER_TCP", "se7")
+        l.acceptEngineReceipt(se, 7, "SOFTETHER_TCP", "se7")
+        l.beginAttempt(8)
+        l.dispatchEngine(ovpn, 8, "OPENVPN_UDP", "ovpn8")
+        l.acceptEngineReceipt(ovpn, 8, "OPENVPN_UDP", "ovpn8")
+        l.armWatcher(8)
+        val before = l.invalidateAllForGlobalStop()
         assertEquals(8L, before.activeAttemptKey)
         assertEquals(8L, before.armedAttemptKey)
-        assertEquals(mapOf(softEther to 7L, openVpn to 8L), before.engineOwners)
-        assertEquals(
-            AttemptOwnershipLedger.Snapshot(null, null, mapOf(softEther to 7L, openVpn to 8L)),
-            ledger.snapshot(),
-        )
+        assertEquals(null, l.snapshot().activeAttemptKey)
+        assertEquals(null, l.snapshot().armedAttemptKey)
+        assertTrue(l.ownsEngine(se, 7, "se7"))
+        assertTrue(l.ownsEngine(ovpn, 8, "ovpn8"))
     }
 
-    @Test
-    fun `watcher and engine owners can differ during replacement window`() {
-        val ledger = AttemptOwnershipLedger()
-        ledger.beginAttempt(10L)
-        ledger.claimEngine(sstp, 10L)
-        ledger.beginAttempt(11L)
-        ledger.armWatcher(11L)
-
-        assertEquals(
-            AttemptOwnershipLedger.Snapshot(11L, 11L, mapOf(sstp to 10L)),
-            ledger.snapshot(),
-        )
-        assertTrue(ledger.ownsEngine(sstp, 10L))
-        assertFalse(ledger.ownsEngine(sstp, 11L))
+    @Test fun duplicateAndMismatchedDispatchCannotReuseToken() {
+        val l = AttemptOwnershipLedger()
+        l.beginAttempt(5)
+        assertTrue(l.dispatchEngine(sstp, 5, "MS_SSTP", "token"))
+        assertTrue(l.dispatchEngine(sstp, 5, "MS_SSTP", "token"))
+        assertFalse(l.dispatchEngine(sstp, 5, "OTHER", "token"))
+        assertFalse(l.dispatchEngine(sstp, 5, "MS_SSTP", ""))
     }
 }
