@@ -513,3 +513,34 @@ adb shell am instrument -w -e class vn.unlimit.softether.engine.consumer.TunPack
 The source commit is verified on `feature/softether-native-engine`. Matching CI completed successfully for source commit `15d24bff6555248efa31e1a27a022f52c0f7049c`: API29 native build job and API29 compatibility job passed; the API29 AndroidTest APK was extracted and the exact `TunPacketFiniteBurstProbeTest` class was found in `classes3.dex`. Artifact hashes and the physical-run instructions are recorded in [TUN_PACKET_FINITE_BURST_ARTIFACT_2026-12-21.md](TUN_PACKET_FINITE_BURST_ARTIFACT_2026-12-21.md). Status is now **SOURCE COMMITTED / API29 CI PASS / ARTIFACT CONTENT VERIFIED / PHYSICAL RUN PENDING**. If installation reports a signature mismatch, stop; do not uninstall packages without explicit authorization. If consent is required, use only Android's standard consent UI and retain Standard TLS validation.
 
 A pass will establish only that this 16-packet bounded burst is fully written and received in order on the tested device/configuration while the application receiver is paused. It will not establish queue capacity under stress, general losslessness, TUN write backpressure, JNI behavior, or production packet-pump correctness.
+
+
+### 14.7 Physical finite-burst result — 2026-12-21
+
+The operator executed `TunPacketFiniteBurstProbeTest` on ADB serial `5585fecc`, Android SDK 33 / `arm64-v8a`. All three artifact hashes matched §14.6 and the exact test class/method were present in `classes3.dex`.
+
+The first install stopped on `INSTALL_FAILED_UPDATE_INCOMPATIBLE`; no package was removed at that point. After explicit authorization, only `vn.unlimit.softether.engine.consumer.api29` and `vn.unlimit.softether.engine.consumer.api29.test` were uninstalled and reinstalled. The initial instrumentation attempt then stopped because VPN consent was missing. The operator approved Android's standard VPN consent UI, stopped the temporary test tunnel, and reran the filtered test. TLS certificate policy remained Standard validation. No VPN server was used.
+
+Final output:
+
+```text
+vn.unlimit.softether.engine.consumer.TunPacketFiniteBurstProbeTest:.
+
+Time: 0.407
+
+OK (1 test)
+```
+
+Physical evidence:
+- Receiver bound on UDP port `42655`; requested receive buffer 262144 bytes, effective buffer 524288 bytes.
+- Sixteen IPv4/UDP packets, each 128-byte payload, were written while the receiver was paused.
+- Each of the 16 one-shot `Os.write()` calls requested 156 bytes and returned 156 bytes.
+- After resume, datagrams 1 through 16 arrived in order, each with source `10.203.0.2:42003` and payload length 128; deterministic payload assertions passed.
+- No additional datagram appeared during the 300 ms duplicate window.
+- System Logcat records `tun0`, address `10.203.0.1/32`, MTU 1400, VPN establishment under OwnerUid 10354, and interface teardown; instrumentation ended with one test and zero failures.
+
+The full physical report, operator-supplied evidence hashes, installation history, and scope limitations are recorded in [PHYSICAL_TUN_PACKET_FINITE_BURST_REPORT_2026-12-21.md](PHYSICAL_TUN_PACKET_FINITE_BURST_REPORT_2026-12-21.md).
+
+**Disposition:** conservative finite-burst gate = **PHYSICAL PASS** for this 16-packet batch on this device/configuration. This does not measure high-pressure queue capacity, general losslessness, TUN backpressure, positive short writes, JNI behavior, production packet-pump correctness, repeated lifecycle safety, or real server connectivity. No production code changed.
+
+Next: design and implement a separate bounded receiver-pressure characterization. Keep syscall results and UDP delivery accounting independent. The lifecycle barrier remains a separate gate. Do not change production packet-pump behavior based on this result alone.
