@@ -1847,6 +1847,7 @@ enum class AttemptOutcome {
                 return@synchronized false
             }
             pendingReconnectServer = null
+            pendingReconnectAvoidServerKey = null
             overrideServers = remainingCandidates.ifEmpty { null }
             runOrigin = ConnectionOrigin.AUTO_RECONNECT
             startLocked()
@@ -2343,13 +2344,14 @@ enum class AttemptOutcome {
             overrideServers = when {
                 exhausted -> null
                 droppedServer == null -> remaining
-                rotateAway -> tail
+                rotateAway -> tail + listOf(droppedServer)
                 else -> listOf(droppedServer) + tail
             }
             // Ambiguous losses have no reconnect target: the dropped candidate
             // is excluded from this pass. Confirmed server faults keep the
             // dropped server as the priority target for remaining protocols.
             pendingReconnectServer = if (rotateAway) null else droppedServer
+            pendingReconnectAvoidServerKey = if (rotateAway) droppedKey else null
             runOrigin = ConnectionOrigin.AUTO_RECONNECT
         }
         if (!admitted) {
@@ -2483,6 +2485,10 @@ enum class AttemptOutcome {
     @Volatile
     private var pendingReconnectServer: AutoModeCandidate? = null
 
+    /** Candidate temporarily moved behind alternatives after an ambiguous loss. */
+    @Volatile
+    private var pendingReconnectAvoidServerKey: String? = null
+
     /**
      * How many reconnect dials have been consumed for each server/protocol pair,
      * keyed by server identity plus [AutoModeProtocol.id].
@@ -2610,6 +2616,7 @@ enum class AttemptOutcome {
             // R8: a user stop ends the ownership record; no reconnect may name it.
             connectedCandidate = null
             pendingReconnectServer = null
+            pendingReconnectAvoidServerKey = null
             // BLOCK v1.0.80: a user stop is the operator's "I disconnected" — the
             // pending connectivity retry must not resurrect the tunnel later.
             networkRetryJob?.cancel()
@@ -2799,6 +2806,7 @@ enum class AttemptOutcome {
         wedgeTracker.reset()
         recoveryPolicy.reset()
         pendingReconnectServer = null
+        pendingReconnectAvoidServerKey = null
     }
 
     /** Â§3/Â§29-Test10: pressing while Connected disconnects via the normal flow. */
@@ -2821,6 +2829,7 @@ enum class AttemptOutcome {
             // reconnect a tunnel the user deliberately closed.
             connectedCandidate = null
             pendingReconnectServer = null
+            pendingReconnectAvoidServerKey = null
             // BLOCK v1.0.80: an explicit disconnect cancels a pending network retry.
             networkRetryJob?.cancel()
             networkRetryJob = null
@@ -3498,6 +3507,9 @@ enum class AttemptOutcome {
         val reconnectTarget = withCurrentRun(runEpoch) {
             pendingReconnectServer.also { pendingReconnectServer = null }
         }
+        val reconnectAvoidServerKey = withCurrentRun(runEpoch) {
+            pendingReconnectAvoidServerKey.also { pendingReconnectAvoidServerKey = null }
+        }
         val wasReconnect = reconnectTarget != null ||
             runOriginForThisRun == ConnectionOrigin.AUTO_RECONNECT
         if (wasReconnect && isConnectingToAnotherServer(reconnectTarget)) {
@@ -3704,18 +3716,31 @@ enum class AttemptOutcome {
         // An unexpected drop seeds its server as the recovery target. Preserve
         // that target at the head after quality sorting so the remaining
         // protocols on that server are tested before a different server.
-        val qualitySorted = if (runOriginForThisRun == ConnectionOrigin.AUTO_RECONNECT && reconnectTarget != null) {
-            val targetKey = serverKey(reconnectTarget)
-            val targetIndex = qualitySortedByQuality.indexOfFirst { serverKey(it) == targetKey }
-            if (targetIndex > 0) {
-                adapter.log("[AUTO] Recovery target ${reconnectTarget.hostname ?: reconnectTarget.ip} moved ahead of quality-ranked servers")
-                listOf(qualitySortedByQuality[targetIndex]) +
-                    qualitySortedByQuality.filterIndexed { index, _ -> index != targetIndex }
-            } else {
-                qualitySortedByQuality
+        val qualitySorted = when {
+            runOriginForThisRun == ConnectionOrigin.AUTO_RECONNECT && reconnectTarget != null -> {
+                val targetKey = serverKey(reconnectTarget)
+                val targetIndex = qualitySortedByQuality.indexOfFirst { serverKey(it) == targetKey }
+                if (targetIndex > 0) {
+                    adapter.log("[AUTO] Recovery target ${reconnectTarget.hostname ?: reconnectTarget.ip} moved ahead of quality-ranked servers")
+                    listOf(qualitySortedByQuality[targetIndex]) +
+                        qualitySortedByQuality.filterIndexed { index, _ -> index != targetIndex }
+                } else {
+                    qualitySortedByQuality
+                }
             }
-        } else {
-            qualitySortedByQuality
+            reconnectAvoidServerKey != null -> {
+                val avoidIndex = qualitySortedByQuality.indexOfFirst {
+                    serverKey(it) == reconnectAvoidServerKey
+                }
+                if (avoidIndex >= 0 && avoidIndex < qualitySortedByQuality.lastIndex) {
+                    adapter.log("[AUTO] Ambiguously dropped server moved behind alternatives for this recovery pass")
+                    qualitySortedByQuality.filterIndexed { index, _ -> index != avoidIndex } +
+                        qualitySortedByQuality[avoidIndex]
+                } else {
+                    qualitySortedByQuality
+                }
+            }
+            else -> qualitySortedByQuality
         }
         adapter.log("[AUTO] Servers available = ${all.size}")
         adapter.log("[AUTO] Sorted by quality")
@@ -4844,6 +4869,7 @@ enum class AttemptOutcome {
                     resumeFromServerKey = null
                     overrideServers = null
                     pendingReconnectServer = null
+                    pendingReconnectAvoidServerKey = null
                     runOrigin = ConnectionOrigin.AUTO_RECONNECT
                 }
                 if (!admitted) {
