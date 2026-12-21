@@ -21,6 +21,7 @@ class TunDescriptorProbeService : VpnService() {
 
     private val localBinder = LocalBinder()
     private var tunInterface: ParcelFileDescriptor? = null
+    private var borrowedWorker: Thread? = null
 
     @Synchronized
     fun establishProbeTun() {
@@ -40,9 +41,21 @@ class TunDescriptorProbeService : VpnService() {
         tunInterface?.fileDescriptor ?: throw IllegalStateException("Probe TUN is not established")
 
     @Synchronized
+    fun registerProbeWorker(worker: Thread) {
+        check(tunInterface != null) { "Probe TUN is not established" }
+        check(borrowedWorker == null) { "A borrowed-FD worker is already registered" }
+        check(!worker.isAlive) { "Register the worker before starting it" }
+        borrowedWorker = worker
+    }
+
+    @Synchronized
     fun closeProbeTun() {
+        check(borrowedWorker?.isAlive != true) {
+            "Refusing to close probe TUN while its registered borrowed-FD worker is alive"
+        }
         tunInterface?.close()
         tunInterface = null
+        borrowedWorker = null
     }
 
     /**
@@ -52,6 +65,7 @@ class TunDescriptorProbeService : VpnService() {
      */
     @Synchronized
     fun closeProbeTunAfterWorkerStopped(worker: Thread) {
+        check(borrowedWorker === worker) { "Worker does not own the registered probe lifecycle slot" }
         check(!worker.isAlive) {
             "Refusing to close probe TUN while borrowed-FD worker is alive"
         }
