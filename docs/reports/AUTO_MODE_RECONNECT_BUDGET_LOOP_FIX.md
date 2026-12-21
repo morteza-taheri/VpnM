@@ -72,3 +72,48 @@ This supplements the existing default-2 regression and configured-1 protocol-iso
 Commit: `f68e82b248e69fea959da69d9a8bf648975b866b`
 
 The `AutoModeController.maxAttemptsPerServer` provider is now a required constructor argument rather than defaulting to `{ 2 }`. This makes a missing settings integration a compile-time error instead of silently using the fresh-install default. Production remains wired to `{ du.getAutoMaxAttemptsPerServer() }`; the value 2 exists only as the persisted preference's initial default.
+
+## Per-protocol timeout and premature stop audit (2026-12-21)
+
+### Settings contract verified
+
+The Settings controls are two independent values:
+
+- **Connection timeout** (SETTING_AUTO_MODE_TIMEOUT_SECONDS): DataUtil.getAutoModeTimeoutSeconds() reads the persisted preference on every provider call and clamps it to 5–30 seconds (fresh-install default 8 s).
+- **Reconnect Attempts per Protocol** (SETTING_AUTO_MAX_ATTEMPTS_PER_SERVER): controls the number of additional reconnect dials for each exact server/protocol pair after an unexpected tunnel loss. It is not a timeout value.
+
+Production wiring in AutoModeEngine.ensure() is live:
+
+    attemptTimeoutMsProvider = { du.getAutoModeTimeoutSeconds().toLong() * 1000 }
+    maxAttemptsPerServer = { du.getAutoMaxAttemptsPerServer() }
+
+In AutoModeController.runAutoMode(), the timeout provider is read again inside the for (protocol in protocolOrder) loop. Each protocol gets a new deadline beginning at its own dial boundary; the next protocol does not inherit the previous protocol's remaining time. The native-slot retry, if applicable, shares that protocol's original deadline and does not get a second full budget.
+
+### Root cause of the observed premature stop
+
+A separate server-level timeout quarantine was independent of both Settings values:
+
+- WedgeTracker.EXCLUSION_THRESHOLD was hard-coded to 2.
+- The production tracker was process-wide.
+- Two timed-out runs could therefore blacklist the same server for the rest of the app process, even after the user explicitly pressed Auto Connect to start a fresh session.
+- If the filtered catalogue contained only that server (or all remaining servers had likewise been excluded), the next run ended with ERROR_NO_SERVER. This could look like the timeout/reconnect setting had stopped Auto Connect after two attempts, even though it was a different process-lifetime exclusion.
+
+### Fix
+
+Commit: 18cdaa9f575e635900961b5c8ea0b5facd834199
+
+- A fresh explicit user start now clears the wedge ledger alongside the reconnect counters.
+- Internal Auto-Reconnect/recovery runs do not call this reset, so exclusions remain effective within the active Auto Mode session and cannot create a reconnect loop.
+- A verified tunnel still clears the corresponding server's wedge record through the existing success path.
+- This does not change the configured reconnect cap: when all server/protocol reconnect budgets in the active session are exhausted, Auto Mode still stops rather than silently starting an unbounded fresh cycle.
+
+### Regression coverage
+
+Commit: bea1b35f8a387f8c61e5f706d7be7e52bc080df0
+
+- eachProtocolGetsItsOwnFreshTimeoutBudgetAndWalkContinuesToNextServer: scripts two different timeout values for UDP and TCP on the same server, asserts each receives its own full per-protocol budget, and verifies the next server is attempted after both fail.
+- freshUserStartClearsOldTimeoutExclusions: verifies that a second explicit user start can dial a server again after a prior timeout; only the new session's strike remains.
+
+### Validation status
+
+The source changes and regression tests are committed to audit/auto-mode-strict-audit. CI must compile and run these tests before the fix is considered build-verified. Physical testing is still required; no device result is inferred from these source changes. main remains untouched.
