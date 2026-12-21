@@ -2094,7 +2094,6 @@ enum class AttemptOutcome {
             // neutral event; it does not erase the earlier CONNECTED record.
             val droppedProtocol = connectedProtocolForHistory
             val droppedNetworkSnapshot = connectedNetworkSnapshot
-            val droppedOrigin = (_state.value as? AutoModeState.Connected)?.origin ?: runOrigin
             val droppedUptimeMs = connectedAt.takeIf { it > 0L }
                 ?.let { (System.currentTimeMillis() - it).coerceAtLeast(0L) } ?: 0L
             val ambiguousRecoveryDelayMs = if (TunnelLossPolicy.isAmbiguous(lossReason)) {
