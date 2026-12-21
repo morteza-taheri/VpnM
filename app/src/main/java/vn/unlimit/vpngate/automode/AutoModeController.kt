@@ -3628,14 +3628,17 @@ enum class AttemptOutcome {
         adapter.log("[AUTO] Servers available = ${all.size}")
         adapter.log("[AUTO] Sorted by quality")
 
-        // If every currently usable server/protocol pair has consumed its
-        // reconnect allowance, begin a fresh Auto Mode cycle rather than
-        // ending in ERROR_NO_SERVER. Within a cycle, exhausted protocols stay
-        // skipped while the remaining protocols/servers are attempted.
+        // The configured reconnect allowance is a hard bound for each
+        // server/protocol pair throughout this Auto Mode session. Do NOT clear
+        // the counters and start another cycle when all pairs are exhausted:
+        // that silently re-admits the same unstable endpoint forever (the
+        // connect -> short-lived tunnel -> reconnect loop reported on device).
+        // Other servers/protocols remain eligible until their own allowance is
+        // spent; only when none remain do we publish the explicit terminal state.
         if (runOriginForThisRun == ConnectionOrigin.AUTO_RECONNECT) {
-            val allowancesReset = withCurrentRun(runEpoch) {
+            val allAllowancesExhausted = withCurrentRun(runEpoch) {
                 val retryLimit = maxAttemptsPerServer().coerceAtLeast(1)
-                val anyProtocolRemaining = qualitySorted.any { candidate ->
+                qualitySorted.none { candidate ->
                     usableProtocols(candidate, priorities).any { protocol ->
                         val key = "${serverKey(candidate)}|${protocol.id}"
                         synchronized(reconnectLock) {
@@ -3643,15 +3646,15 @@ enum class AttemptOutcome {
                         }
                     }
                 }
-                if (!anyProtocolRemaining) {
-                    synchronized(reconnectLock) { attemptsPerProtocol.clear() }
-                    true
-                } else {
-                    false
-                }
             }
-            if (allowancesReset) {
-                adapter.log("[AUTO] All server/protocol reconnect allowances exhausted; starting a fresh cycle")
+            if (allAllowancesExhausted) {
+                adapter.log(
+                    "[AUTO] Reconnect allowance exhausted for every server/protocol pair; " +
+                        "stopping instead of starting an unbounded fresh cycle",
+                )
+                setStateForRunOrCancel(runEpoch, AutoModeState.Error(ERROR_RECONNECT_LIMIT))
+                clearRunJobIfOwned(thisRunJob)
+                return
             }
         }
 
