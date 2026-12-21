@@ -1330,6 +1330,20 @@ class AndroidConnectionAdapter(
      * additional protocol/state guard, but its process-wide CONNECTED bit alone
      * is insufficient when another stack survives a replacement.
      */
+    override suspend fun isOwnTunnelEstablishedForAttempt(
+        attemptKey: Long,
+        protocol: AutoModeProtocol,
+    ): Boolean {
+        // Check the OS independently, then revalidate identity: a replacement may
+        // be armed while ConnectivityManager is being queried on Dispatchers.IO.
+        if (!isOwnTunnelEstablished()) return false
+        return synchronized(attemptIdentityLock) {
+            activeControllerAttemptKey == attemptKey &&
+                currentProtocol == protocol &&
+                isCurrentAutoModeTunnelOwner(protocol)
+        }
+    }
+
     override fun isCurrentAutoModeTunnelOwner(protocol: AutoModeProtocol): Boolean =
         synchronized(attemptIdentityLock) {
             val attemptKey = activeControllerAttemptKey ?: return@synchronized false
