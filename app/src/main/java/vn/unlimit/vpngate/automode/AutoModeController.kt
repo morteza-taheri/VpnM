@@ -2106,11 +2106,10 @@ enum class AttemptOutcome {
             connectedNetworkSnapshot = null
             recordLoss(dropped, lossReason, droppedProtocol, droppedNetworkSnapshot)
 
-            // These armed loss sources prove that the local tunnel disappeared,
-            // not that the remote server caused it. Refund the reconnect dial that
-            // produced this now-lost session and rotate to another candidate; do
-            // not turn ambiguous network/OS evidence into a server penalty.
-            refundReconnectDialForAmbiguousLoss(dropped, droppedProtocol, droppedOrigin, lossReason)
+            // Loss attribution controls server quarantine and candidate ordering,
+            // not the user's reconnect allowance. Every actual redial remains
+            // charged to its server/protocol pair, even if the later loss is
+            // ambiguous; otherwise a flapping tunnel can redial forever.
             if (TunnelLossPolicy.shouldQuarantine(lossReason)) {
                 noteTunnelUptime(dropped, droppedProtocol)
             } else {
@@ -2129,24 +2128,6 @@ enum class AttemptOutcome {
      * Disconnected state is published, because [setState] clears [connectedAt]
      * on leaving Connected.
      */
-    private fun refundReconnectDialForAmbiguousLoss(
-        dropped: AutoModeCandidate?,
-        protocol: AutoModeProtocol?,
-        origin: ConnectionOrigin,
-        lossReason: String,
-    ) {
-        if (dropped == null || protocol == null) return
-        val key = "${serverKey(dropped)}|${protocol.id}"
-        synchronized(reconnectLock) {
-            val used = attemptsPerProtocol[key] ?: 0
-            val adjusted = TunnelLossPolicy.reconnectDialCountAfterLoss(used, origin, lossReason)
-            if (adjusted != used) {
-                if (adjusted == 0) attemptsPerProtocol.remove(key) else attemptsPerProtocol[key] = adjusted
-                adapter.log("[AUTO] Refunded reconnect dial for $key after ambiguous loss ($lossReason)")
-            }
-        }
-    }
-
     private fun noteTunnelUptime(
         dropped: AutoModeCandidate?,
         protocol: AutoModeProtocol?,
