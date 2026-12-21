@@ -66,3 +66,9 @@ Added `reconnectAllowanceIsReadLiveAndHonorsUpdatedThree`:
 - Verify exactly four total dials (one initial + three reconnects).
 
 This supplements the existing default-2 regression and configured-1 protocol-isolation tests. It specifically guards against freezing the preference at controller construction.
+
+## Compile-time enforcement: no hard-coded controller fallback
+
+Commit: `f68e82b248e69fea959da69d9a8bf648975b866b`
+
+The `AutoModeController.maxAttemptsPerServer` provider is now a required constructor argument rather than defaulting to `{ 2 }`. This makes a missing settings integration a compile-time error instead of silently using the fresh-install default. Production remains wired to `{ du.getAutoMaxAttemptsPerServer() }`; the value 2 exists only as the persisted preference's initial default.
