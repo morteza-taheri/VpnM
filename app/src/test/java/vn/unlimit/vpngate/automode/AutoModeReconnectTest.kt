@@ -842,4 +842,39 @@ class AutoModeReconnectTest {
         )
     }
 
+    @Test
+    fun ambiguousLossRotatesAlternativesAndStillChargesEachReconnectDial() = runBlocking {
+        val controller = controller(
+            servers = listOf(candidate("alpha"), candidate("beta")),
+            maxAttemptsPerServer = { 1 },
+            protocols = listOf(AutoModeProtocol.SOFTETHER_UDP),
+        )
+
+        controller.start()
+        controller.awaitConnected()
+        assertEquals(listOf("alpha"), adapter.connects.map { it.first })
+
+        // UNKNOWN is deliberately ambiguous: beta must be preferred over alpha.
+        invokeArmedTunnelLost(controller)
+        awaitDialCount("beta", AutoModeProtocol.SOFTETHER_UDP, 1)
+        controller.awaitConnected()
+
+        // The next ambiguous loss rotates back to alpha; beta's actual reconnect
+        // dial remains charged and cannot be refunded by the ambiguous cause.
+        invokeArmedTunnelLost(controller)
+        awaitDialCount("alpha", AutoModeProtocol.SOFTETHER_UDP, 2)
+        controller.awaitConnected()
+
+        // Both server/protocol pairs have now spent their one reconnect dial.
+        invokeArmedTunnelLost(controller)
+        val terminal = controller.awaitError()
+        assertEquals(AutoModeController.ERROR_RECONNECT_LIMIT, terminal.message)
+
+        delay(300)
+        assertEquals(
+            listOf("alpha", "beta", "alpha"),
+            adapter.connects.map { it.first },
+        )
+    }
+
 }
