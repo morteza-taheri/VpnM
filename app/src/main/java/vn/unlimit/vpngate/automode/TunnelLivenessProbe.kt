@@ -288,6 +288,7 @@ class TunnelLivenessProbe(
         val myGeneration = ++generation
         lastProofAtMs = TunnelLivenessWatchdog.NO_PROOF
         consumedProofAtMs = TunnelLivenessWatchdog.NO_PROOF
+        routeNotApplicable.set(false)
         job = scope.launch(Dispatchers.IO) {
             try {
                 while (isActive && myGeneration == generation) {
