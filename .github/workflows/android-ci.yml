@@ -556,7 +556,7 @@ jobs:
             :consumer:assembleDebug \
             :consumer:assembleDebugAndroidTest \
             -PsoftetherApiLevel=${{ matrix.api }} \
-            -PsoftetherPocApiLevel=api${{ matrix.api }}
+            -PsoftetherPocApiLevel=${{ matrix.api }}
 
       - name: Verify AAR native libraries, hamcore asset and manifest boundary
         run: |
