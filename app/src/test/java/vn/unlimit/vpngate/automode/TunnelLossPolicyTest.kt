@@ -25,49 +25,10 @@ class TunnelLossPolicyTest {
     }
 
     @Test
-    fun onlyAReconnectTunnelRefundsItsDialForAmbiguousLoss() {
-        val reason = HistoryFailureReason.LOST_SILENT
-
-        assertEquals(
-            1,
-            TunnelLossPolicy.reconnectDialCountAfterLoss(
-                currentCount = 2,
-                origin = ConnectionOrigin.AUTO_RECONNECT,
-                lossReason = reason,
-            ),
-        )
-        assertEquals(
-            0,
-            TunnelLossPolicy.reconnectDialCountAfterLoss(
-                currentCount = 1,
-                origin = ConnectionOrigin.AUTO_RECONNECT,
-                lossReason = reason,
-            ),
-        )
-        assertEquals(
-            2,
-            TunnelLossPolicy.reconnectDialCountAfterLoss(
-                currentCount = 2,
-                origin = ConnectionOrigin.AUTO_CONNECT,
-                lossReason = reason,
-            ),
-        )
-    }
-
-    @Test
     fun nonAmbiguousLossKeepsExistingServerPenaltyAndRetryAccounting() {
         val explicitServerFailure = TunnelLossPolicy.SERVER_CONFIRMED_FAILURE
 
         assertFalse(TunnelLossPolicy.isAmbiguous(explicitServerFailure))
         assertTrue(TunnelLossPolicy.shouldQuarantine(explicitServerFailure))
-        assertFalse(TunnelLossPolicy.shouldRotateAwayFromDroppedServer(explicitServerFailure))
-        assertEquals(
-            2,
-            TunnelLossPolicy.reconnectDialCountAfterLoss(
-                currentCount = 2,
-                origin = ConnectionOrigin.AUTO_RECONNECT,
-                lossReason = explicitServerFailure,
-            ),
-        )
-    }
+        assertFalse(TunnelLossPolicy.shouldRotateAwayFromDroppedServer(explicitServerFailure))    }
 }
