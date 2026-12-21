@@ -243,12 +243,12 @@ class AutoModeEndToEndTest {
         val networkGuard = source.indexOf("stopForNetworkLoss(\"before fast-path dial\", runEpoch)", watcherArm)
         val timeoutRead = source.indexOf("val fastTimeoutMs = attemptTimeoutMs()", networkGuard)
         val dialStart = source.indexOf("val fastStartedAt = System.currentTimeMillis()", timeoutRead)
-        val deadline = source.indexOf("val fastDeadlineMs = fastStartedAt + fastTimeoutMs", dialStart)
+        val deadline = source.indexOf("val fastDeadlineNanos = System.nanoTime()", dialStart)
 
         assertTrue("fast-path Connecting state must precede watcher arming", fastPath >= 0 && connectingState > fastPath && watcherArm > connectingState)
         assertTrue("fast path must re-check connectivity after local setup", networkGuard > watcherArm)
         assertTrue("timeout setting must be read before starting the attempt clock", timeoutRead > networkGuard && dialStart > timeoutRead)
-        assertTrue("fast-path deadline must derive from the actual dial start", deadline > dialStart)
+        assertTrue("fast-path deadline must use a monotonic clock after the actual dial start", deadline > dialStart && source.contains("fastDeadlineNanos - System.nanoTime()"))
     }
 
     @Test
