@@ -12,7 +12,6 @@ import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
-import org.junit.Assert.assertNotNull
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.CountDownLatch
@@ -59,22 +58,24 @@ class TunDescriptorProbeTest {
             )
         )
 
+        var owner: TunDescriptorProbeService? = null
         try {
             assertTrue("TUN probe Service did not bind", connected.await(10, TimeUnit.SECONDS))
-            val owner = service ?: throw AssertionError("TUN probe Service binder returned no Service")
-            val fd = owner.establishProbeTun()
-            assertTrue("VpnService returned an invalid descriptor", fd >= 0)
+            owner = service ?: throw AssertionError("TUN probe Service binder returned no Service")
+            owner.establishProbeTun()
+            val borrowedFd = owner.borrowedFileDescriptor()
+            assertTrue("VpnService returned an invalid descriptor", borrowedFd.valid())
             assertTrue("Service lost ownership of its ParcelFileDescriptor", owner.isProbeTunOpen())
 
             // fstat + F_GETFD exercise the actual kernel descriptor, not a fake integer.
-            Os.fstat(fd)
-            val descriptorFlags = Os.fcntlInt(fd, OsConstants.F_GETFD, 0)
+            Os.fstat(borrowedFd)
+            val descriptorFlags = Os.fcntlInt(borrowedFd, OsConstants.F_GETFD, 0)
             assertTrue("FD_CLOEXEC was not set on the TUN descriptor", descriptorFlags >= 0)
             assertTrue("TUN descriptor was unexpectedly closed", owner.isProbeTunOpen())
         } finally {
-            service?.closeProbeTun()
+            owner?.closeProbeTun()
             context.unbindService(connection)
         }
-        assertNotNull("Service should have been bound for the descriptor test", connection)
+        assertTrue("Service owner did not close the TUN descriptor", owner?.isProbeTunOpen() == false)
     }
 }
