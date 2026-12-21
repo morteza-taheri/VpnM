@@ -199,4 +199,19 @@ Validation boundary:
 - Test gap: the current probe unit tests use one loopback TCP listener (or a scripted connector) and do not assert per-protocol probe behavior. No UDP response/payload probe or mixed-transport negative control exists.
 - Additional documentation inconsistency: the DEFAULT_TARGETS comment says endpoints are on 443 or 53, while the actual list contains only port 443. The implementation currently has no UDP/53 or TCP/53 target.
 - Decision: retain self-routing (it is required for meaningful tunnel-path testing), but make the API explicit: either remove the unused protocol argument and name the signal generic route reachability, or implement an evidence strategy with separately validated transport probes. Do not call this protocol health until such evidence exists.
+### TH-012 — ambiguous loss no longer penalizes a server or consumes a successful reconnect dial
 
+- Severity: HIGH (Auto Connect recovery correctness).
+- Root cause: the three current armed loss origins (LOST_EXTERNAL, LOST_PASSIVE, LOST_SILENT) establish that the local VPN tunnel disappeared, but none establishes that the remote server caused it. Previously every origin updated ServerQuarantine and the recovery ordering re-seeded the dropped candidate first. A reconnect that had reached CONNECTED could also retain its per-server/protocol reconnect-dial charge after a system/network-side loss.
+- Production change: introduced TunnelLossPolicy with fail-closed server attribution. Only the explicit SERVER_CONFIRMED_FAILURE evidence token is eligible to update ServerQuarantine. All current watcher reasons, UNKNOWN, and future unreviewed reasons remain ambiguous by default.
+- For an ambiguous loss, the controller now (1) refunds exactly one dial from attemptsPerProtocol only when the lost tunnel's captured Connected.origin was AUTO_RECONNECT, (2) does not update ServerQuarantine, and (3) rotates the dropped server behind other candidates for the next recovery cycle. Genuine connect attempts that never reached CONNECTED still consume their normal dial allowance.
+- The loss reason remains recorded in history; this change does not suppress recovery or hide the disconnect. Session-wide bounded recovery backoff remains active. If there is only one candidate, the next cycle can retry it because no alternative exists; it is not permanently excluded.
+- Added TunnelLossPolicyTest for all three armed reasons, fail-closed UNKNOWN, reconnect-dial refund semantics, and explicit server-confirmed evidence. Updated AutoModeQuarantineTest so the controller-level regression asserts that an ambiguous loss moves from alpha to beta without adding a quarantine strike.
+- Important limitation: no current production watcher emits SERVER_CONFIRMED_FAILURE. This is deliberate: no existing watcher has evidence strong enough to justify server-specific quarantine. The old rapid-flap quarantine behavior must not be re-enabled until a real server-attributable signal is designed and tested.
+
+### TH-012 validation status
+
+- Commits: 1883372 (loss funnel and retry refund wiring), 184193e (policy), 8b6f8e1 (policy tests), d45664c (fail-closed quarantine), a75598e (fail-closed test), ee5029f (recovery signature cleanup), 6d62330 (controller regression test).
+- Android CI run 50800051759 (run 3722) was pending when this report was updated; no test execution result is claimed yet.
+- Branch compare: 710 commits ahead of main, 0 behind. main and OpenVPN audit branch remain untouched.
+- No physical-device verification is claimed.
