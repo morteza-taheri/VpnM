@@ -17,9 +17,10 @@ import org.junit.Test
  * drops within seconds.
  *
  * The unit contract lives in [ServerQuarantineTest]. Controller regressions
- * verify that ambiguous OS/network/probe losses do not create strikes or spend
- * a successful reconnect dial, while an explicitly server-confirmed loss still
- * reaches the quarantine ledger. A pre-quarantined list must remain recoverable.
+ * verify that ambiguous OS/network/probe losses do not create quarantine
+ * strikes, while every reconnect dial that actually occurs still consumes its
+ * retry allowance. An explicitly server-confirmed loss may add a quarantine
+ * strike. A pre-quarantined list must remain recoverable.
  */
 class AutoModeQuarantineTest {
 
