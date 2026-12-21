@@ -215,3 +215,6 @@ Validation boundary:
 - Android CI run 50800051759 (run 3722) was pending when this report was updated; no test execution result is claimed yet.
 - Branch compare: 710 commits ahead of main, 0 behind. main and OpenVPN audit branch remain untouched.
 - No physical-device verification is claimed.
+- Additional behavioral regression: AutoModeQuarantineTest now runs a one-server scenario with retryLimit=1, allows an AUTO_RECONNECT tunnel to establish, injects a second ambiguous loss, and asserts the controller reconnects again because the established reconnect dial was refunded. This catches the actual exhaustion failure, not just the pure policy arithmetic.
+- Additional test commit: e6f6523.
+- CI refresh: the test commit had not yet produced a workflow run in the GitHub API response; run 3722 for the earlier controller-policy commit remained without job data. Validation is therefore still pending, not passed.
