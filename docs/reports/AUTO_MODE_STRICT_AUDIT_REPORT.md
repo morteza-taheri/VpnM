@@ -1161,3 +1161,33 @@ The controller also now uses a monotonic `System.nanoTime()` deadline for the pe
 - Run the physical Auto Connect protocol-selection tests on the Redmi Note 10. No physical validation is claimed by this source/CI checkpoint.
 
 **Disposition:** the UID-only tunnel-adoption gap, watcher attempt-key drift, and wall-clock attempt-deadline defects have source-level fixes committed. Auto Mode remains **NOT ACCEPTED** pending current-head CI, regression coverage, UDP probe audit, and physical-device evidence.
+
+
+## 2026-12-21 — UDP probe fallback and stale-generation fencing
+
+### UDP/53 false-negative analysis
+
+The previous probe policy selected its *only* probe transport from the VPN protocol: UDP-based VPNs attempted four independent DNS resolvers, but every target was UDP/53. The DNS transaction ID and response-bit validation correctly rejected send-only success, but the four targets shared the same failure mode: local networks, carriers, captive portals, or egress policy can filter UDP/53 across all public resolvers while the VPN tunnel continues carrying ordinary TCP traffic.
+
+This is not evidence that the outer UDP VPN transport is dead. A TCP connection initiated by an app socket is still encapsulated by a UDP-based VPN tunnel; therefore a successful inner TCP/443 handshake is valid positive evidence that the tunnel carries traffic. It does not prove that inner UDP/53 is available, and the probe documentation now says so explicitly.
+
+### Changes committed
+
+- `d8c88d5` — after all DNS/UDP targets fail, UDP-based sessions now try the independent TCP/443 target set as a *general tunnel-health fallback*. UDP DNS success remains preferred and still proves inner UDP reachability. A TCP fallback success only proves general routed traffic; it does not claim UDP DNS works. If both groups fail, no proof is published and the existing 30-second silence window plus three-sample hysteresis still governs loss.
+- `d8c88d5` — a probe result is published only if its loop generation is still current and its coroutine remains active after the awaited connector returns. This prevents a slow/non-cooperative connector from a stopped tunnel from writing a fresh proof into a replacement probe's shared state.
+- `bb41668` — tests now cover UDP success without TCP, UDP/53 failure followed by TCP health fallback, both transports failing without proof, and a stale probe completion racing with a replacement generation.
+
+### Validation status
+
+- Android CI run #3856 (run ID `50866076974`) on test commit `bb41668616f687c4abfee5fe3aa06d658da59c86` was pending at the last poll. No result is claimed.
+- Auto Mode Android Instrumentation run #147 (run ID `50866033277`) was still in progress on production-source commit `d8c88d5b4f5dbe447c69565a709898f9bb1a15e8`; it does not include the later test-only commit `bb41668`.
+- Earlier Android CI runs cancelled by later pushes are not validation results. No physical-device result is claimed.
+- Branch comparison immediately before this report update: 776 commits ahead, 0 behind `main`; `main` remains untouched.
+
+### Remaining probe risks
+
+- The current external anycast targets can be excluded by user-configured split-routing/bypass routes. If a probe destination bypasses the VPN, its success may prove only physical-network reachability. The next review must verify how probe sockets interact with each split-routing configuration and either select a guaranteed-in-tunnel destination or validate the route used by the probe.
+- The TCP fallback is positive tunnel-health evidence only under the app-socket-through-TUN assumption. It must not be presented as proof of the VPN server's own health or as proof that inner UDP is usable.
+- The probe is not a direct peer heartbeat. Tunnel health, remote server health, and exact service-session validity remain separate signals and must not be collapsed into one boolean.
+
+**Disposition:** UDP/53-only false negatives and stale probe-generation publication now have source/test changes committed. Auto Mode remains **NOT ACCEPTED** pending current-head CI, current instrumentation, split-route validation, and physical-device evidence.
