@@ -118,9 +118,10 @@ class PrepareOfficialRuntimeSourceTests(unittest.TestCase):
         self.assertIn("hamcorebuilder", source)
         self.assertIn("--manifest-output", source)
         self.assertIn("upstream_commit", source)
-        self.assertIn("AUTHORS.TXT", source)
-        self.assertIn("authors.txt", source)
         self.assertIn("sha256", source)
+        preparation_source = SCRIPT.read_text(encoding="utf-8")
+        self.assertIn("AUTHORS.TXT", preparation_source)
+        self.assertIn("authors.txt", preparation_source)
 
     def test_runtime_aar_does_not_register_a_competing_vpn_service(self):
         library_manifest = (ROOT / "SoftEtherEngine/android/official-runtime-library/official-runtime/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
