@@ -719,11 +719,11 @@ class AutoModeReconnectTest {
             3,
             adapter.connects.count { it.first == "alpha" && it.second == AutoModeProtocol.SOFTETHER_UDP },
         )
-        assertTrue(
-            "the next candidate must be attempted after alpha's allowance is spent",
-            controller.state.value is AutoModeState.Connecting ||
-                controller.state.value is AutoModeState.Connected,
-        )
+        // The dial counter is incremented inside FakeAdapter.connect(), before
+        // the controller has necessarily published its terminal Connected state.
+        // Wait for the candidate attempt to settle instead of asserting on that
+        // intentionally transient state snapshot.
+        controller.awaitConnected()
     }
 
     @Test
