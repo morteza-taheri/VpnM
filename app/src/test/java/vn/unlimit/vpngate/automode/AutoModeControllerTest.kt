@@ -5773,7 +5773,14 @@ val sstp = AutoModeCandidate(
         assertTrue("no-route state must be handled before positive proof and silence sampling", noRoute >= 0 && noRoute < proof && proof < sample)
         assertTrue(
             "no-route is not a failed probe: it refreshes the watchdog baseline",
-            watcherBody.substring(noRoute, proof).contains("wd.onProvenAlive(now)"),
+            watcherBody.substring(noRoute, proof).contains("wd.onNotApplicable(now)"),
+        )
+
+        val watchdogSource = sourceOf("src/main/java/vn/unlimit/vpngate/automode/TunnelLivenessWatchdog.kt")
+        assertTrue(
+            "NOT_APPLICABLE must refresh the baseline without becoming a failed sample",
+            watchdogSource.contains("fun onNotApplicable(nowMs: Long)") &&
+                watchdogSource.contains("onProvenAlive(nowMs)"),
         )
 
         val engineSource = sourceOf("src/main/java/vn/unlimit/vpngate/automode/AutoModeEngine.kt")
