@@ -118,3 +118,10 @@ Commits: bea1b35f8a387f8c61e5f706d7be7e52bc080df0, f019872f69c98aac46e910e776c01
 ### Validation status
 
 The source changes and regression tests are committed to audit/auto-mode-strict-audit. CI must compile and run these tests before the fix is considered build-verified. Physical testing is still required; no device result is inferred from these source changes. main remains untouched.
+
+## CI follow-up — 2026-12-21
+
+- Android CI run #3649 (head `033367795fb7e3da1bf3c32ec2d10da8e07f9466`) failed at `:app:compileProDebugUnitTestKotlin` before executing JVM tests.
+- The compiler reported an unresolved test-helper call `c.awaitConnected()` in `AutoModeControllerTest.eachProtocolGetsItsOwnFreshTimeoutBudgetAndWalkContinuesToNextServer` (line 2939). The test class exposes `awaitConnectedRun()`; the production Auto Mode code was not implicated by this compile error.
+- Corrected only that test call to the existing helper in commit `4148459e8a942eedfbefba1576048feba8d0e323`. This is a test compilation repair, not a change to retry/timeout production behavior.
+- Required follow-up: rerun Android CI on the corrected head and inspect all unit-test outcomes. Do not treat the earlier Instrumentation success as a substitute for JVM unit tests or APK build. Physical acceptance remains pending.
