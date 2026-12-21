@@ -4,29 +4,30 @@ plugins {
 
 def vpnmRoot = projectDir.toPath().resolve("../../../../").normalize().toFile()
 def upstreamSubmodule = new File(vpnmRoot, "SoftEtherEngine/upstream")
-def preparedSourceOverride = (project.findProperty('softetherPreparedUpstreamRoot') as String?)
+def propertyString = { String key -> project.findProperty(key)?.toString() }
+def preparedSourceOverride = propertyString('softetherPreparedUpstreamRoot')
     ?: System.getenv('SOFTETHER_PREPARED_UPSTREAM_ROOT')
 def preparedUpstreamRoot = preparedSourceOverride != null
     ? file(preparedSourceOverride)
     : new File(buildDir, "prepared-official-softether")
 
-def softetherApiLevel = (project.findProperty('softetherApiLevel') as String?)
-    ?: ((project.findProperty('softetherPocApiLevel') as String?)?.contains('29') ? '29' : '24')
+def softetherApiLevel = propertyString('softetherApiLevel')
+    ?: (propertyString('softetherPocApiLevel')?.contains('29') ? '29' : '24')
 if (!(softetherApiLevel in ['24', '29'])) {
     throw new GradleException("Unsupported SoftEther Android API level: ${softetherApiLevel}; use 24 or 29.")
 }
 
-def vcpkgRoot = (project.findProperty('vcpkg.root') as String?)
+def vcpkgRoot = propertyString('vcpkg.root')
     ?: System.getenv('VCPKG_ROOT')
     ?: System.getenv('VCPKG_INSTALLATION_ROOT')
-def ndkHome = (project.findProperty('ndk.home') as String?)
+def ndkHome = propertyString('ndk.home')
     ?: System.getenv('ANDROID_NDK_HOME')
     ?: System.getenv('ANDROID_NDK_ROOT')
-def vcpkgTriplet = (project.findProperty('vcpkg.triplet') as String?)
+def vcpkgTriplet = propertyString('vcpkg.triplet')
     ?: (System.getenv('VCPKG_TARGET_TRIPLET')?.trim())
     ?: (softetherApiLevel == '29' ? 'arm64-android-api29' : 'arm64-android')
 def overlayTriplets = new File(vpnmRoot, 'SoftEtherEngine/vcpkg-triplets')
-def nativeDiagnostics = (project.findProperty('softetherNativeCleanupDiagnostics') as String?) == 'true'
+def nativeDiagnostics = propertyString('softetherNativeCleanupDiagnostics') == 'true'
 
 if (vcpkgRoot == null || vcpkgRoot.isBlank()) {
     throw new GradleException(
