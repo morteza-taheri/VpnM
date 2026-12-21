@@ -970,3 +970,41 @@ A targeted source review of `AndroidConnectionAdapter.kt` confirms:
 The issue records seven completion gates: service-correlated acceptance receipts for all three engines; immutable per-engine owner records; service-side compare-before-stop; runtime ledger integration; deterministic late-dispatch/late-receipt/teardown race tests; fresh CI/instrumentation; and physical A/B race evidence.
 
 **Disposition remains unchanged:** latest recorded CI is GREEN, but AM-015 is OPEN and Auto Mode is NOT ACCEPTED. The issue is intentionally not closed, and no production-readiness claim is made.
+
+## 2026-12-21 — Service admission timing review (AM-015)
+
+A follow-up read of the exact branch HEAD reviewed the production adapter, all three service entry paths, the OpenVPN launch helper, and the current ownership ledger. This review is source inspection only; it does not claim runtime proof.
+
+### Confirmed per-engine admission timing
+
+- **SoftEther:** `AndroidConnectionAdapter.connectSoftEther()` creates a service owner token, dispatches `ACTION_CONNECT`, and stores the token after `startForegroundCompatible()` returns. In `SoftEtherVpnService.onStartCommand()`, the connect action enters `startVpn(config, ownerToken)`; the service performs its resource/native-slot admission and calls `admitSessionOwner(ownerToken)` before launching the asynchronous connection job. The service does not send a positive admission receipt correlated to the controller attempt key back to the adapter.
+- **SSTP:** the adapter likewise stores its token after Android start dispatch. `SstpVpnService.onStartCommand()` launches `connectAfterPreviousTeardown(requestedOwner)` on the service IO scope. That coroutine may wait for prior controller teardown, then calls `admitSessionOwner()`, and only afterward initializes the client. Thus dispatch success can precede service admission by the entire replacement-teardown interval. No positive admission receipt is sent to the originating Auto Mode attempt.
+- **OpenVPN:** `VPNLaunchHelper.startOpenVpnWithOwner()` generates and returns the token immediately after calling `startForegroundService()` / `startService()`. `OpenVPNService.onStartCommand()` posts `startOpenVPN(intent, startId)` to `mCommandHandler`; the worker later fetches the profile and calls `admitSessionOwner(ownerToken)`. Therefore the adapter's returned token is also only a dispatch identity, not proof of service admission. A deterministic cancellation/stop interleaving around this queued worker must be tested explicitly.
+
+### Ownership ledger shape is insufficient for production authority
+
+The current `AttemptOwnershipLedger.Snapshot.engineOwners` is `Map<EngineSlot, Long>`. It stores only the attempt key per engine. It cannot represent the service owner token, protocol/transport, or lifecycle phase required by AM-015. Its methods are synchronized and its tests validate the isolated model, but the model is not wired into the production adapter path. Replacing the three adapter scalar token fields with this map as-is would lose essential identity rather than complete ownership.
+
+### Required design refinement
+
+The production record must be immutable and engine-scoped, containing at minimum:
+- controller attempt key;
+- engine slot and exact protocol/transport;
+- opaque service owner token;
+- lifecycle phase (`DISPATCHED`, `ACCEPTED`, `TEARING_DOWN`, `RETIRED`);
+- a monotonic revision or equivalent compare-and-set identity for replacement.
+
+The adapter ledger may track the caller's view, but each service remains the final authority for its own resources. Each service must validate the exact owner token before stop/retire operations. A receipt must carry the attempt key and owner token supplied in the start request, and must be emitted only after the service has committed that owner and reached the defined admission point. Duplicate, stale, or mismatched receipts must be idempotently rejected by the adapter.
+
+### Test implications
+
+Add deterministic tests at the actual service scheduling boundaries, not only helper-model tests:
+1. OpenVPN start command queued on `mCommandHandler`, followed by cancellation before owner admission.
+2. SSTP replacement waiting on previous teardown while a newer Auto Mode attempt is issued.
+3. SoftEther native-slot refusal and owner-persistence failure; neither may produce an accepted receipt.
+4. Receipt delivered after attempt B has replaced attempt A.
+5. Teardown A delivered after B owns the same engine; service-side compare-before-stop must preserve B.
+6. Duplicate receipt and duplicate teardown for the same owner.
+7. Global stop while protocol preparation is still running.
+
+**Disposition:** AM-015 remains OPEN; Auto Mode remains NOT ACCEPTED. No production source files were changed in this review. Physical Redmi Note 10 A/B race evidence is still outstanding. No changes were made to `main` or the separate OpenVPN audit branch.
