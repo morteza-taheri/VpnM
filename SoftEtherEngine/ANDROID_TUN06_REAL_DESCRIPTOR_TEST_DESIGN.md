@@ -1,6 +1,6 @@
 # TUN-06 — Real Android TUN Descriptor Packet-Boundary Test Design
 
-**Status:** Gate B1 PASS; Gate B2 single-packet Kotlin TUN-to-local-UDP delivery PASS; Gate B3 packet-size sweep PASS through MTU 1400; finite-burst PASS; bounded UDP receiver-pressure probe source committed (CI / physical run pending); lifecycle and JNI gates remain pending  
+**Status:** Gate B1 PASS; Gate B2 single-packet Kotlin TUN-to-local-UDP delivery PASS; Gate B3 packet-size sweep PASS through MTU 1400; finite-burst PASS; bounded UDP receiver-pressure probe SOURCE / CI / API29 ARTIFACT VERIFIED (physical run pending); lifecycle and JNI gates remain pending  
 **Target device:** Redmi Note 11 (model 2201117TG, codename `spes`) / Android 13 / SDK 33 / arm64-v8a  
 **Related acceptance evidence:** `PHYSICAL_ACCEPTANCE_REPORT_2026-12-21.md`  
 **Scope:** measure real Android `VpnService.Builder().establish()` descriptor write semantics; do not infer them from the host fake adapter.
@@ -587,4 +587,14 @@ This test does not exercise JNI, the production packet pump, native SoftEther, p
 - Capture the complete instrumentation output, `VpnMTunPressureProbe` Logcat, and TUN interface add/remove lines.
 - Stop and preserve evidence on any install failure, TUN write error, positive short write, malformed packet, duplicate, unexpected packet, or timeout.
 
-**Current state:** source committed; GitHub Actions build verification and artifact inspection are pending. No production code or JNI was changed. Physical execution must wait for the exact CI artifact and hash verification.
+**CI and artifact verification — 2026-12-21:** source commit `99116a1b496ea0a01f014232785c374403f44a84` completed the [SoftEther official JNI workflow](https://github.com/morteza-taheri/VpnM/actions/runs/50767861441) successfully. API24 arm64, API29 arm64, and API29 diagnostics jobs all succeeded. The API29 main job completed official native compilation, JNI exports/runtime checks, Consumer APK/AAR packaging, isolated VpnService manifest checks, and artifact upload.
+
+The API29 artifact `softether-official-runtime-api29-arm64` (ID `17424021294`) was downloaded and inspected:
+- ZIP SHA-256: `358c4b47d047a64e218e861231fe4a107560bf03abc7432c4ffc5f7d536544ce`
+- Consumer APK SHA-256: `25c1b9efc6c78b6df53ad3c488fb39403a7ca63b952506ba589c7645353548ef`
+- AndroidTest APK SHA-256: `5a56605850437ac1a3a6efadb04ea1ee9d1c0ee22199cafe8380570a678f8a26`
+- DEX inspection confirmed `TunUdpReceiverPressureProbeTest`, method `characterizesPausedUdpReceiverAtThreeFiniteBatchSizes`, and Logcat tag `VpnMTunPressureProbe` in `classes3.dex`.
+
+See [TUN_UDP_RECEIVER_PRESSURE_ARTIFACT_2026-12-21.md](TUN_UDP_RECEIVER_PRESSURE_ARTIFACT_2026-12-21.md) for the complete install/run handoff and interpretation rules.
+
+**Current state:** SOURCE COMMITTED / API24+API29 CI SUCCESS / API29 ARTIFACT DOWNLOADED AND HASHED / TEST CLASS AND METHOD VERIFIED IN DEX / PHYSICAL RUN PENDING. No production code or JNI was changed. If installation reports `INSTALL_FAILED_UPDATE_INCOMPATIBLE`, stop; do not uninstall either test package without separate explicit authorization for this artifact. Physical execution must use the exact APK hashes above and standard Android VPN consent if prompted. Preserve full instrumentation output, `VpnMTunPressureProbe` Logcat, and TUN interface add/remove lines.
