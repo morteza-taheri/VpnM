@@ -19,8 +19,8 @@ assert "checkServerCert = true" in start
 assert "TLS_MODE_INSECURE" not in start
 assert "TLS_MODE_INSECURE" not in service
 assert ".addAddress(address, prefix)" in start
-assert '.addRoute("0.0.0.0", 0)' in start
-assert '.addRoute("::", 0)' in start
+assert '.addRoute(InetAddress.getByName("0.0.0.0"), 0)' in start
+assert '.addRoute(InetAddress.getByName("::"), 0)' in start
 assert "EXTRA_USE_IPV4" in start and "EXTRA_USE_IPV6" in start
 assert "useIpv4 = useIpv4" in start and "useIpv6 = useIpv6" in start
 assert "EXTRA_DNS_IPV6" in start and "isIpv6Literal(dnsIpv6)" in start
