@@ -177,3 +177,12 @@ The diagnostic-only correction in commit `6634329f46c7cef22526737f1af7112ecf4483
 - records receiver stop reason and exact data/sentinel TUN write counts in tier summaries and failure messages.
 
 This avoids treating sentinel delivery as the only completion signal and avoids sharing the exact same deadline between worker and join. The physical concurrent tier must be rerun to validate the correction. This remains a test-harness fix; it does not justify changing production packet pump/JNI/native SoftEther code.
+
+
+## 13. Non-blocking receiver hardening
+
+The first correction separated producer completion from sentinel receipt, but the worker still depended on a blocking `recvmsg()` timeout to observe the producer-completion latch. The follow-up hardening in commits `103a2f61849922ce0681101659d541542fcf231d` and `928fcc216f85a357405bf973649e6fcb62b58715` changes the receiver FD to `O_NONBLOCK` using `fcntl`. The worker polls without blocking, sleeps briefly between empty reads, and after producer completion requires a 150 ms quiet window; a late packet resets the window. The worker also has a 15-second hard deadline, with a longer caller join deadline.
+
+The concurrent tier's validity now requires 256 full data writes, one full sentinel write, no malformed/duplicate datagrams, and a valid stop reason (`SENTINEL` or `IDLE_AFTER_PRODUCER_DONE`). This makes incomplete producer work or deadline termination explicitly invalid rather than silently treating the tier as a valid measurement.
+
+This is a test-harness-only correction. API24/API29/API31 compilation and physical API33 rerun are pending.
