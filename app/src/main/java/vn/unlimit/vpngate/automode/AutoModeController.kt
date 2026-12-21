@@ -1004,14 +1004,19 @@ enum class AttemptOutcome {
         if (cause == null || expectedJob == null) return
         synchronized(transitionLock) {
             if (job !== expectedJob || !isRunEpochCurrentLocked(expectedRunEpoch)) return
-            if (_state.value is AutoModeState.Connecting) {
-                adapter.log(
-                    "[AUTO] Run completed exceptionally while CONNECTING; publishing terminal error " +
-                        "(" + cause.javaClass.simpleName + ")",
-                )
-                setStateForRun(expectedRunEpoch, AutoModeState.Error(ERROR_ATTEMPT_ABORTED))
+            try {
+                if (_state.value is AutoModeState.Connecting) {
+                    adapter.log(
+                        "[AUTO] Run completed exceptionally while CONNECTING; publishing terminal error " +
+                            "(" + cause.javaClass.simpleName + ")",
+                    )
+                    setStateForRun(expectedRunEpoch, AutoModeState.Error(ERROR_ATTEMPT_ABORTED))
+                }
+            } finally {
+                // A synchronous UI/notification callback must not strand the
+                // completed Job in the admission slot or erase a replacement.
+                if (job === expectedJob) job = null
             }
-            if (job === expectedJob) job = null
         }
     }
 
