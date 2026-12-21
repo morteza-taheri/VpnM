@@ -25,8 +25,16 @@ class TunUdpRxqOverflowProbeTest {
             "vn.unlimit.softether.engine.consumer.TunUdpRxqOverflowApi31"
         )
         val method = helper.getMethod("run", android.content.Context::class.java)
-        val result = method.invoke(null, InstrumentationRegistry.getInstrumentation().targetContext)
+        val result = method.invoke(null, InstrumentationRegistry.getInstrumentation().targetContext) as String
         Log.i(TAG, "RXQ_OVFL_DIAGNOSTIC_RESULT $result")
+        val tiers = result.split(" || ")
+        check(tiers.size == 3) {
+            "Expected exactly three RXQ tier summaries, got ${tiers.size}: $result"
+        }
+        val invalidTiers = tiers.filterNot { Regex("""\\bvalid=true\\b""").containsMatchIn(it) }
+        check(invalidTiers.isEmpty()) {
+            "One or more RXQ tiers produced invalid/incomplete measurements: $result"
+        }
     }
 
     private companion object {
