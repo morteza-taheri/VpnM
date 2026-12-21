@@ -66,6 +66,7 @@ class AutoModeQuarantineTest {
 
     private fun controller(servers: List<AutoModeCandidate>) = AutoModeController(
         scope = scope,
+        maxAttemptsPerServer = { 2 },
         adapter = adapter,
         protocolPriorityProvider = { listOf(AutoModeProtocol.SOFTETHER_UDP) },
         serverProvider = { servers },
