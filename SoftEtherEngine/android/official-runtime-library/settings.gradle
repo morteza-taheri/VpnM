@@ -17,6 +17,6 @@ dependencyResolutionManagement {
         mavenCentral()
     }
 }
-rootProject.name = "SoftEtherOfficialRuntimePOC"
+rootProject.name = "SoftEtherOfficialRuntime"
 include(":official-runtime", ":consumer", ":lease-contract")
 project(":lease-contract").projectDir = file("../lease-contract")
