@@ -528,6 +528,15 @@ jobs:
             --vpnm-root "$GITHUB_WORKSPACE" \
             --dry-run
           python3 SoftEtherEngine/tests/test_prepare_android_runtime_source.py
+          python3 SoftEtherEngine/tests/test_android_socket_probe_contract.py
+          python3 SoftEtherEngine/tests/test_android_tun_service_contract.py
+          python3 SoftEtherEngine/tests/test_android_tls_policy_ui_contract.py
+          python3 SoftEtherEngine/tests/test_kotlin_native_prepare_and_smoke_order.py
+          python3 SoftEtherEngine/tests/test_android_dhcp_fix_patch.py
+          python3 SoftEtherEngine/tests/test_android_dhcp_diagnostics_patch.py
+          python3 SoftEtherEngine/tests/test_android_native_cleanup_diagnostics_patch.py
+          python3 SoftEtherEngine/tests/test_android_destination_hostname_separation.py
+          python3 SoftEtherEngine/tests/test_android_network_callback_nonblocking.py
 
       - name: Build host hamcorebuilder and generate AAR asset
         run: |
