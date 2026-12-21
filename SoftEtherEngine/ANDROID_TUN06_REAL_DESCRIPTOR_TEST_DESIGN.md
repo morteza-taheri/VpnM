@@ -1,7 +1,7 @@
 # TUN-06 — Real Android TUN Descriptor Packet-Boundary Test Design
 
 **Status:** design proposal; implementation and device execution not yet started  
-**Target device:** Redmi Note 10 / Android 13 / SDK 33 / arm64-v8a  
+**Target device:** Redmi Note 11 (model 2201117TG, codename `spes`) / Android 13 / SDK 33 / arm64-v8a  
 **Related acceptance evidence:** `PHYSICAL_ACCEPTANCE_REPORT_2026-12-21.md`  
 **Scope:** measure real Android `VpnService.Builder().establish()` descriptor write semantics; do not infer them from the host fake adapter.
 
@@ -18,6 +18,28 @@ The physical acceptance report has one successful real tunnel + HTTPS + normal s
 A VPN TUN descriptor is a packet interface, not an ordinary byte stream. A userspace write injects an IP packet into the kernel network stack. The test must therefore record the exact return value and errno for each single packet write, and independently verify what packet(s) the receiving local socket observes.
 
 Do not assume that POSIX stream-socket short-write rules apply. Do not assume a host `/dev/net/tun` result is identical to Android's VPNService descriptor. Do not split one packet into multiple writes in the test merely to force a condition: that would alter the behavior being measured.
+
+## 2A. Kernel-source research update
+
+The recorded model number `2201117TG` identifies the **Redmi Note 11**, not Redmi Note 10. Xiaomi's own Redmi Note 11 user guide lists model 2201117TG. Device references identify the product codename as `spes`; do not use the Redmi Note 10 / `mojito` kernel tree for this device.
+
+A public Android 13 kernel source tree for `android_kernel_xiaomi_spes` was inspected:
+- Source tree: https://github.com/parixxshit/android_kernel_xiaomi_spes/tree/13.0
+- Kernel Makefile: Linux `4.19.157` (`VERSION=4`, `PATCHLEVEL=19`, `SUBLEVEL=157`).
+- TUN implementation: https://github.com/parixxshit/android_kernel_xiaomi_spes/blob/13.0/drivers/net/tun.c
+
+In that reference `tun.c`, `tun_chr_write_iter()` calls `tun_get_user()`. Successful packet paths return the original `total_len`; packet-copy paths use `copy_from_iter_full()`; validation/copy/allocation failures return negative errors. No positive-short success return was found in the inspected function. This supports the expectation that a normal successful packet write on this kernel family is all-or-error, not stream-style partial progress.
+
+**Evidence boundary:** this is a public Android 13 / matching-device-family kernel source tree, not yet proven to be byte-for-byte the kernel image installed on the tested handset. The recorded report currently lacks `uname -r` and `/proc/version`. Before treating this as the exact device contract, capture:
+
+```sh
+adb shell uname -r
+adb shell cat /proc/version
+adb shell getprop ro.product.device
+adb shell getprop ro.build.fingerprint
+```
+
+TUN-06 should therefore assert full-length success or a negative error for each single packet write, and treat any positive short result as an unexpected high-priority failure. It must preserve that result and stop; it must not write the remainder as a second packet. The production-shared helper's offset-resume branch remains unchanged until the exact device kernel and real descriptor behavior are verified.
 
 ## 3. Proposed test topology
 
