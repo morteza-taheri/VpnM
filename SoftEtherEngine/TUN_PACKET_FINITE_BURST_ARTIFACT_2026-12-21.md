@@ -2,7 +2,7 @@
 
 **Source commit:** `15d24bff6555248efa31e1a27a022f52c0f7049c`  
 **Branch:** `feature/softether-native-engine`  
-**Physical status:** pending; do not treat CI as a device PASS.
+**Physical status:** PASS on device `5585fecc` (1 test); full result and limits: [physical report](PHYSICAL_TUN_PACKET_FINITE_BURST_REPORT_2026-12-21.md).
 
 ## CI evidence
 
@@ -83,3 +83,24 @@ adb -s 5585fecc shell am instrument -w -e class vn.unlimit.softether.engine.cons
 This is a deliberately conservative finite burst (not a high-pressure stress test). It characterizes whether a small batch survives while the app-level UDP receiver is not draining its socket. It does not establish queue capacity under stress, general losslessness, positive short-write behavior, JNI descriptor handling, production packet-pump correctness, or repeated lifecycle safety.
 
 No production packet pump, JNI, TLS, or native SoftEther behavior is exercised by this Kotlin-only test.
+
+
+## Physical execution result — 2026-12-21
+
+The operator verified the ZIP and both APK hashes above, confirmed the filtered test class/method in `classes3.dex`, and executed the test on ADB serial `5585fecc` (Android SDK 33 / arm64-v8a).
+
+The first install attempt reported `INSTALL_FAILED_UPDATE_INCOMPATIBLE` and was stopped. After explicit authorization limited to the two named Consumer packages, both were uninstalled and reinstalled successfully. No other package was removed and VpnM Pro data was not touched. The first instrumentation attempt failed only because VPN consent had not yet been granted; consent was then granted through Android's standard UI. TLS validation remained Standard.
+
+Final instrumentation output:
+
+```text
+vn.unlimit.softether.engine.consumer.TunPacketFiniteBurstProbeTest:.
+
+Time: 0.407
+
+OK (1 test)
+```
+
+The physical log records 16 one-shot TUN writes (156 requested / 156 returned), followed by 16 ordered UDP datagrams from `10.203.0.2:42003`, each with 128-byte payload, and a clear 300 ms duplicate window. The receiver's requested/effective buffer sizes were 262144/524288 bytes. TUN interface establishment and teardown were observed.
+
+**Interpretation:** this is a PASS for the conservative 16-packet paused-receiver batch only. It is not a high-pressure queue-capacity test and does not prove general losslessness, short-write behavior, JNI, production packet-pump correctness, or repeated lifecycle safety. No production code was changed. See the linked physical report for complete operator evidence and hashes.
