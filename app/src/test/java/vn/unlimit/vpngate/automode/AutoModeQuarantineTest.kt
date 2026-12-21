@@ -64,9 +64,9 @@ class AutoModeQuarantineTest {
         l2tpSupported = false, sstpSupported = false,
     )
 
-    private fun controller(servers: List<AutoModeCandidate>) = AutoModeController(
+    private fun controller(servers: List<AutoModeCandidate>, retryLimit: Int = 2) = AutoModeController(
         scope = scope,
-        maxAttemptsPerServer = { 2 },
+        maxAttemptsPerServer = { retryLimit },
         adapter = adapter,
         protocolPriorityProvider = { listOf(AutoModeProtocol.SOFTETHER_UDP) },
         serverProvider = { servers },
@@ -117,6 +117,34 @@ class AutoModeQuarantineTest {
             "the loss attribution must be visible in logs; logs=${adapter.logs}",
             adapter.logs.any { it.contains("server/protocol quarantine not applied") },
         )
+    }
+
+    @Test
+    fun `ambiguous loss refunds a successful reconnect dial before retry budget exhaustion`() = runBlocking {
+        val alpha = candidate("alpha", "10.0.0.1")
+        val controller = controller(listOf(alpha), retryLimit = 1)
+
+        controller.start()
+        controller.awaitConnected()
+        assertEquals(ConnectionOrigin.AUTO_CONNECT, (controller.state.value as AutoModeState.Connected).origin)
+
+        // First unexpected loss starts the one permitted reconnect dial.
+        controller.onUnexpectedDisconnectForTests()
+        controller.awaitConnected()
+        assertEquals(ConnectionOrigin.AUTO_RECONNECT, (controller.state.value as AutoModeState.Connected).origin)
+
+        // The reconnect did establish a tunnel. Its later ambiguous loss must
+        // refund that successful dial; otherwise retryLimit=1 would terminate
+        // Auto Mode before this next connection can be established.
+        controller.onUnexpectedDisconnectForTests()
+        controller.awaitConnected()
+
+        assertTrue("Auto Mode must remain connected after the refunded dial", controller.state.value is AutoModeState.Connected)
+        assertTrue(
+            "the successful reconnect dial must be refunded; logs=${adapter.logs}",
+            adapter.logs.any { it.contains("Refunded reconnect dial") },
+        )
+        assertEquals(0, quarantine.strikesFor("10.0.0.1|alpha|SOFTETHER_UDP"))
     }
 
     @Test
