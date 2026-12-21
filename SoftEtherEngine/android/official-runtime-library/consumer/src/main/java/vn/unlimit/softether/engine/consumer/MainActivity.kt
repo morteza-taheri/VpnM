@@ -147,7 +147,6 @@ class MainActivity : Activity() {
 
     private fun selectedTlsMode(): String = when (tlsModeSpinner.selectedItemPosition) {
         1 -> OfficialSoftEtherTestVpnService.TLS_MODE_CUSTOM_CA
-        2 -> OfficialSoftEtherTestVpnService.TLS_MODE_INSECURE
         else -> OfficialSoftEtherTestVpnService.TLS_MODE_STANDARD
     }
 
@@ -188,14 +187,8 @@ class MainActivity : Activity() {
             putExtra(OfficialSoftEtherTestVpnService.EXTRA_DNS_IPV4, dns)
             putExtra(OfficialSoftEtherTestVpnService.EXTRA_MTU, mtu)
             putExtra(OfficialSoftEtherTestVpnService.EXTRA_TLS_MODE, tlsMode)
-            putExtra(
-                OfficialSoftEtherTestVpnService.EXTRA_INSECURE_CONFIRMED,
-                tlsMode != OfficialSoftEtherTestVpnService.TLS_MODE_INSECURE || insecureTlsConfirmed
-            )
         }
     }
-
-    private var insecureTlsConfirmed = false
 
     private fun launchVpnService(intent: android.content.Intent) {
         try {
@@ -216,25 +209,7 @@ class MainActivity : Activity() {
 
     private fun requestVpnPermissionAndStart() {
         val intent = buildVpnStartIntent() ?: return
-        if (selectedTlsMode() == OfficialSoftEtherTestVpnService.TLS_MODE_INSECURE) {
-            AlertDialog.Builder(this)
-                .setTitle("Disable TLS certificate validation?")
-                .setMessage(
-                    "DANGER: the server identity will not be verified. A man-in-the-middle may impersonate the VPN server, intercept or modify traffic, and expose data. Use only for a disposable test on a network you trust. This is not a secure acceptance test."
-                )
-                .setNegativeButton("Cancel", null)
-                .setPositiveButton("I understand — continue") { _, _ ->
-                    insecureTlsConfirmed = true
-                    val confirmedIntent = android.content.Intent(intent).putExtra(
-                        OfficialSoftEtherTestVpnService.EXTRA_INSECURE_CONFIRMED, true
-                    )
-                    beginVpnPermissionFlow(confirmedIntent)
-                }
-                .show()
-        } else {
-            insecureTlsConfirmed = false
-            beginVpnPermissionFlow(intent)
-        }
+        beginVpnPermissionFlow(intent)
     }
 
     private fun beginVpnPermissionFlow(intent: android.content.Intent) {
@@ -443,7 +418,6 @@ class MainActivity : Activity() {
                 listOf(
                     "Standard validation (recommended)",
                     "Trust selected CA (validation stays enabled)",
-                    "Disable validation (dangerous; explicit warning)"
                 )
             )
         }
