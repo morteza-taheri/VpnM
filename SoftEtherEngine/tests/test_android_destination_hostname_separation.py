@@ -46,7 +46,8 @@ class DestinationHostnameSeparationContractTest(unittest.TestCase):
         self.assertIn("SNI and certificate hostname verification still use the TLS hostname", self.activity)
 
     def test_separation_does_not_disable_certificate_validation(self):
-        self.assertIn("checkServerCert = tlsMode != TLS_MODE_INSECURE", self.service)
+        self.assertIn("checkServerCert = true", self.service)
+        self.assertNotIn("TLS_MODE_INSECURE", self.service)
         self.assertNotIn("checkServerCert = false", self.service)
 
     def test_anonymous_auth_does_not_require_an_invented_password(self):
