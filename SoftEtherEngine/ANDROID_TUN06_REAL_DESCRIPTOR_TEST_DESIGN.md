@@ -1,6 +1,6 @@
 # TUN-06 — Real Android TUN Descriptor Packet-Boundary Test Design
 
-**Status:** Gate B1 PASS on physical Android 13 / arm64 device; Gate B2 Kotlin-only packet-injection prototype BUILT AND PACKAGED in API29 CI; physical packet-delivery test pending  
+**Status:** Gate B1 PASS; Gate B2 single-packet Kotlin TUN-to-local-UDP delivery PASS on physical Android 13 / arm64 device; expanded packet-boundary, pressure, lifecycle, and JNI gates remain pending  
 **Target device:** Redmi Note 11 (model 2201117TG, codename `spes`) / Android 13 / SDK 33 / arm64-v8a  
 **Related acceptance evidence:** `PHYSICAL_ACCEPTANCE_REPORT_2026-12-21.md`  
 **Scope:** measure real Android `VpnService.Builder().establish()` descriptor write semantics; do not infer them from the host fake adapter.
@@ -11,7 +11,7 @@ The production-shared `VpnmPacketPumpDrain()` helper retains a BLOCK and advance
 
 The separate physical TUN descriptor report now records one successful real descriptor establishment/close instrumentation run. This still does not exercise controlled packet sizes, packet delivery, native syscall return values, or a short-write boundary.
 
-**Gate:** TUN-06 is partially implemented. Gate B1 (real descriptor establishment/ownership) has passed on the physical target. Gate B2 now has a Kotlin-only prototype using one `Os.write()` and a local UDP receiver; its API29 instrumentation APK has been successfully built and its DEX verified to contain the test class. Physical device execution remains pending. JNI syscall measurement, pressure tests, and broader short-write semantics remain unimplemented.
+**Gate:** TUN-06 is partially implemented. Gate B1 (real descriptor establishment/ownership) and the initial Gate B2 one-packet Kotlin injection/delivery case have passed on the physical target. The passing B2 case proves one full-length `Os.write()` delivered exactly one matching local UDP datagram within the test's bounded duplicate window. It does not cover MTU boundaries, pressure, repeated lifecycle, JNI syscall measurement, or short-write behavior.
 
 ## 2. Relevant Linux/Android semantics to validate
 
@@ -151,7 +151,7 @@ The test should include an injected barrier immediately before the syscall and i
 
 ## 10. Acceptance status
 
-This file began as a test design. Gate B1 has since been implemented, built in CI, and passed on the physical device (see §11.3 and `PHYSICAL_TUN_DESCRIPTOR_PROBE_REPORT_2026-12-21.md`). Packet injection and packet-boundary behavior remain untested.
+This file began as a test design. Gate B1 and the initial one-packet Gate B2 case have both passed on the physical device (see §11.3, §11.6, and the two physical reports). The wider packet-size, pressure, lifecycle, JNI and short-write matrix remains untested.
 
 
 ## 11. First implementation slice — real descriptor ownership fixture
@@ -245,7 +245,7 @@ The prototype:
 - Requires full-length write result, exact source address/port and payload at the UDP receiver, then checks a bounded quiet window for an immediate duplicate.
 - Closes the TUN only through the Kotlin Service owner.
 
-This is intentionally a small topology-validation prototype, not yet the complete TUN-06 matrix. It does not test MTU boundaries, pressure, repeated lifecycle cycles, or positive short writes. The test source is committed but has not yet been built or run on the phone.
+This is intentionally a small topology-validation prototype, not yet the complete TUN-06 matrix. It does not test MTU boundaries, pressure, repeated lifecycle cycles, or positive short writes. Its API29 AndroidTest APK was subsequently built, inspected, installed, and run successfully on the physical handset; see §11.5 and §11.6.
 
 CI runs triggered by this commit were observed in progress:
 - API29 comparison probe: [50747046287](https://github.com/morteza-taheri/VpnM/actions/runs/50747046287)
@@ -282,4 +282,52 @@ Extracted APK SHA-256:
 
 The API29 comparison build [50747046287](https://github.com/morteza-taheri/VpnM/actions/runs/50747046287) also succeeded. Root Android CI run [50747046266](https://github.com/morteza-taheri/VpnM/actions/runs/50747046266) was cancelled and is not counted as a pass.
 
-**Updated acceptance boundary:** Gate B2 is now **SOURCE COMMITTED / API29 ANDROIDTEST COMPILED / APK CONTENT VERIFIED**. It is not yet a physical packet-delivery PASS. No packet has yet been injected on the handset using this test, and no production packet-pump code was changed.
+**Updated acceptance boundary at CI completion:** Gate B2 was **SOURCE COMMITTED / API29 ANDROIDTEST COMPILED / APK CONTENT VERIFIED**. The subsequent physical run and result are recorded in §11.6.
+
+
+### 11.6 Physical Gate B2 result — 2026-12-21
+
+The operator installed the API29 Consumer and AndroidTest APKs on ADB serial `5585fecc` (Android SDK 33 / arm64-v8a), after explicitly authorizing removal of only the two packages whose signatures conflicted. Both installs succeeded. VPN consent was granted through the standard Android UI; TLS validation remained Standard.
+
+Artifact SHA-256 values verified by the operator:
+
+- Consumer APK: `dca152299f27e5d82c126755e280006ada9e3b5fc88a54785d9fcac17203b750`
+- AndroidTest APK: `7fe81b8d95aae1f0236cdff6a218ed76549b454eabfcb2d9ffde4690be3c8b4d`
+- Full ZIP: `07ff650329d834ab5afde843668e59bb51eeafc2cbe3575e6d0c809ad31e9891`
+
+The final instrumentation command was:
+
+```sh
+adb shell am instrument -w -e class vn.unlimit.softether.engine.consumer.TunPacketDeliveryProbeTest vn.unlimit.softether.engine.consumer.api29.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Final result:
+
+```text
+vn.unlimit.softether.engine.consumer.TunPacketDeliveryProbeTest:.
+
+Time: 0.415
+
+OK (1 test)
+```
+
+The test uses one `Os.write()` for a valid IPv4/UDP packet and asserts full-length return, exact local UDP payload, source address `10.203.0.2`, source port `42001`, exact payload length, and no second datagram during its 300 ms duplicate window. All assertions passed. Logcat independently records creation of `tun0`, address `10.203.0.1/32`, VPN establishment by the isolated Consumer package, interface removal, and a zero-failure instrumentation completion.
+
+The first instrumentation attempt failed only because VPN consent had not yet been granted. After standard UI consent, the final run passed. A separate dummy `OfficialSoftEtherTestVpnService` start against `example.com` failed earlier in the wider Logcat capture; it is not part of this test and remains a separate lifecycle investigation item.
+
+Full operator evidence and reported evidence-file hashes are recorded in [PHYSICAL_TUN_PACKET_DELIVERY_PROBE_REPORT_2026-12-21.md](PHYSICAL_TUN_PACKET_DELIVERY_PROBE_REPORT_2026-12-21.md).
+
+**Disposition:** Gate B2 initial single-packet local delivery = **PHYSICAL PASS**. This establishes only the tested one-packet topology and assertions. It does not prove MTU behavior, packet pressure, JNI FD borrowing, repeated lifecycle safety, positive short-write behavior, or production packet-pump correctness. No production packet-pump or SoftEther runtime code was changed.
+
+## 12. Next gates — keep production packet pump unchanged
+
+Proceed in this order:
+
+1. Add a size sweep with multiple legal IPv4/UDP payload sizes below MTU, including small, mid-sized, and near-MTU packets. Each packet gets a unique sequence ID and exactly one write.
+2. Test exact MTU boundary and above-MTU behavior as separately classified cases. Do not assume the result; record syscall return/exception and receiver observation.
+3. Add a finite burst with receiver paused/resumed. Treat receiver queue pressure separately from TUN write backpressure; capture each write result and every received sequence.
+4. Add deterministic write/stop barriers and repeated attach/write/detach cycles. Assert worker join precedes owner close; never close the borrowed FD from native code.
+5. Only after Kotlin topology is robust, add a test-only JNI one-write probe if native syscall/errno evidence is still needed. Verify the JNI symbol is absent from release AAR/APK.
+6. Compare measured results with the production `pending_ofs`/offset-resume behavior. Do not change it unless evidence demonstrates a real packet-boundary defect or an explicit contract mismatch.
+
+The next implementation slice should be the Kotlin size-sweep test, still isolated from production code and still using one write per packet.
