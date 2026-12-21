@@ -137,31 +137,16 @@ android {
     sourceSets {
         main {
             java {
-                // The Android runtime consumes VpnM-owned lifecycle, account-CFG,
-                // resolver and socket adapters. The test VpnService class is kept
-                // in this source set temporarily, but is not registered by this
-                // library's manifest (the consumer app owns the test component).
-                srcDirs = ['src/main/java', '../../kotlin-core', '../../kotlin', '../../../../SoftEtherClient/src/main/java']
-                include '**/MainActivity.kt',
-                        '**/SeNative.kt',
+                // Keep the AAR limited to the native bridge and stable CFG/address
+                // mapping primitives. Android service/lifecycle orchestration and
+                // VpnM-owned process/TUN fixtures compile only into the consumer
+                // acceptance app until a production-facing API is finalized.
+                srcDirs = ['src/main/java', '../../kotlin-core']
+                include '**/SeNative.kt',
                         '**/OfficialSoftEtherAccountCfgMapper.kt',
                         '**/OfficialSoftEtherAccountCfgFactory.kt',
                         '**/OfficialSoftEtherCfgSecretChecks.kt',
-                        '**/OfficialSoftEtherNegotiatedAddressMapper.kt',
-                        '**/OfficialSoftEtherNativeTunOperationsAdapter.kt',
-                        '**/OfficialSoftEtherTunCoordinator.kt',
-                        '**/OfficialSoftEtherLifecycleCoordinator.kt',
-                        '**/OfficialSoftEtherAndroidSessionOwner.kt',
-                        '**/OfficialSoftEtherNativeSessionLifecycleImpl.kt',
-                        '**/OfficialSoftEtherSocketProtector.kt',
-                        '**/OfficialSoftEtherDnsResolver.kt',
-                        '**/NetworkScopedDnsResolver.kt',
-                        '**/ScopedDnsNetworkState.kt',
-                        '**/ScopedDnsHostOverride.kt',
-                        '**/OfficialSoftEtherTestVpnService.kt',
-                        '**/NativeLifetimeRegistry.kt',
-                        '**/NativeLifetimeRegistryOfficialProcessLease.kt',
-                        '**/TunOwnershipCoordinator.kt'
+                        '**/OfficialSoftEtherNegotiatedAddressMapper.kt'
             }
             // hamcore.se2 is generated from this exact upstream source by the
             // host hamcorebuilder in CI and staged directly into this library's assets.
@@ -182,6 +167,5 @@ android {
 }
 
 dependencies {
-    implementation project(':lease-contract')
     implementation 'androidx.annotation:annotation:1.9.1'
 }
