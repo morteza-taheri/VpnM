@@ -427,6 +427,18 @@ class AutoModeController(
         suspend fun isOwnTunnelEstablished(): Boolean = false
 
         /**
+         * Whether the exact service owner admitted for the active Auto Mode attempt
+         * still owns [protocol]. This is stronger than a process-wide VPN-connected
+         * bit: another protocol or a replacement session must not keep this watcher
+         * alive after the tunnel it armed has gone away.
+         *
+         * The Android adapter validates the controller attempt key, accepted engine
+         * receipt, protocol, and persisted service owner token. Test adapters default
+         * to true unless they explicitly model owner replacement.
+         */
+        fun isCurrentAutoModeTunnelOwner(protocol: AutoModeProtocol): Boolean = true
+
+        /**
          * v1.0.32 (AUTOCONNECT-FIX-2): the Global Tunnel State's current status, as a
          * read-only diagnostic string (`DISCONNECTED` / `CONNECTING` / `CONNECTED` /
          * `DISCONNECTING` / `ERROR`).
