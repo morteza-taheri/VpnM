@@ -270,32 +270,34 @@ Implemented in the feature branch:
 - A VpnM-owned CMake entry point already builds the separate `vpnm_softether_official` JNI target against official Cedar/Mayaqua.
 - The isolated Kotlin session owner, lifecycle coordinator, account CFG mapper, negotiated-address mapper, DNS and socket callback adapters exist as prototype components.
 - The official JNI CI previously built API24/API29 arm64 native outputs, packaged an AAR/consumer APK and verified JNI exports.
+- On 2026-12-21, the new Gradle-driven source build completed successfully for both API24 and API29: the AAR, consumer debug APK and instrumentation APK were built; AAR native-library/hamcore checks and JNI-export checks passed; Release TLS-keylog exclusion passed. This is source-build/package evidence, not runtime or VPN data-plane acceptance.
 - A new `prepare_android_runtime_source.py` pipeline now verifies the submodule commit, copies it to a disposable build tree, applies the existing patch scripts in order and emits a source manifest.
 - The `:official-runtime` Gradle module now uses `externalNativeBuild` from the prepared pinned source; prebuilt `jniLibs` are explicitly excluded.
 - The Gradle source pipeline also generates `hamcore.se2` with the host `hamcorebuilder` and packages it as a generated AAR asset.
 - The packet-pump patcher and native helper are included in the prepared source; a native harness is part of the CI gate.
-- The test VPN service declaration has been moved out of the AAR manifest and into the consumer test application manifest.
-- The current POC AAR source set still compiles `NativeLifetimeRegistry`, `NativeLifetimeRegistryOfficialProcessLease` and `TunOwnershipCoordinator` from `SoftEtherClient` solely to support its test-service fixture. Those are app-side classes and would duplicate classes already present in VpnM if this AAR were added to the production app. The test-service implementation itself is also still compiled into the AAR although it is no longer registered by the AAR manifest.
+- The test VPN service declaration has been moved out of the AAR manifest and into the consumer test application manifest. The AAR manifest check passed in the latest CI run.
+- The Gradle source-set configuration still explicitly compiles `OfficialSoftEtherTestVpnService`, `NativeLifetimeRegistry`, `NativeLifetimeRegistryOfficialProcessLease` and `TunOwnershipCoordinator` into the runtime AAR. The latter three are app-owned classes from `SoftEtherClient`; all four are outside the intended production AAR boundary. Removing only the manifest service declaration is insufficient: these class files can still be packaged and cause duplicate classes or expose a test-only VPN implementation to consumers.
+- The latest API24/API29 jobs failed at the consumer service-presence check. The check used only `classes.dex`, so its failure is not proof that the service is absent; multidex APKs may place it in a later dex file. The workflow was tightened in commit `17062a00ee410cca8baa56693b5006dfc78cfc48`: it now scans every dex file in the consumer APK and separately rejects the test service and the three app-owned classes in AAR `classes.jar`. The stricter AAR boundary gate is expected to remain red until the source sets are corrected.
 
 **Production-integration blocker:** before adding this AAR to VpnM, move the test service and its legacy-registry/TUN fixture dependencies into the consumer test application (or a dedicated test-support module), remove the `SoftEtherClient` source roots from the AAR, and expose only a small intentional engine API. Do not resolve this by renaming or duplicating the production registry; the official backend must use the existing process-wide lease implementation when it is finally composed by the app.
 
 Not yet established:
 
-- The new Gradle-driven source build has not yet passed CI.
-- The hamcore asset must be verified inside the AAR.
-- The new source-preparation script has not yet been run against a complete local submodule checkout in this session.
+- The Gradle-driven source build and AAR/APK packaging passed CI for API24 and API29; the class-boundary verification is still blocked and artifact upload was skipped.
+- The hamcore asset was verified inside the AAR in both matrix jobs.
+- The new source-preparation pipeline and native packet-pump harness passed in CI; the native harness reported 10/10.
 - The existing test service remains a test fixture and is not wired to the production `SoftEtherVpnService`.
 - No real-server authentication/DHCP, physical TUN data path, or physical-device bidirectional traffic has been certified.
 - No production backend switch is authorized.
 
 ## 10. Immediate implementation sequence
 
-1. Make the Gradle Android Library build Cedar/Mayaqua/JNI from the disposable pinned source and package all native dependencies.
-2. Move hamcore generation into the AAR build artifact and verify the asset path.
-3. Add a dedicated CI job for the Gradle-driven source build at API24 and API29; retain the existing CMake/API and VpnM regression workflows until the new path is green.
-4. Verify the AAR contains exactly the expected native libraries, JNI symbols, hamcore asset, and no VPN service declaration.
-5. Keep the consumer test VPN service as the only test harness and prove its start/stop lifecycle on the physical device.
-6. Move the current test service and its `SoftEtherClient` source dependencies out of the AAR, and verify the AAR has no duplicate VpnM app classes.
+1. Keep the now-working Gradle source build, hamcore generation and API24/API29 packaging reproducible.
+2. Move `OfficialSoftEtherTestVpnService` plus its test-only support into the consumer app or a dedicated test-support module.
+3. Remove the `SoftEtherClient/src/main/java` source root from the runtime AAR. The consumer harness may compile its own fixture dependencies, but the AAR must not bundle the app's `NativeLifetimeRegistry`, process-lease adapter or `TunOwnershipCoordinator`.
+4. Keep the process lease as an explicit integration contract: the production app must supply its existing process-wide registry; do not fork or rename it.
+5. Make the new CI class-boundary gate pass for both API levels and upload the verified AAR/consumer/instrumentation artifacts.
+6. Prove consumer test-service lifecycle, native startup, real-server TLS/authentication and bidirectional physical-device traffic.
 7. Only then create a production adapter around the existing VpnM service contracts. Do not yet change the production connection path.
 
 ## 11. Branch and safety policy
