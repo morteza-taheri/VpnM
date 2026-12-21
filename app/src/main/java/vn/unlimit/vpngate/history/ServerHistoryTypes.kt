@@ -163,6 +163,9 @@ object HistoryFailureReason {
     /** The liveness watchdog saw no proof of life. Attribution unknown. */
     const val LOST_SILENT = "LOST_SILENT"
 
+    /** The Auto Mode service owner was replaced while another VPN still appeared connected. */
+    const val LOST_OWNER_REPLACED = "LOST_OWNER_REPLACED"
+
     /** Anything the current evidence cannot attribute. */
     const val UNKNOWN = "UNKNOWN"
 }
