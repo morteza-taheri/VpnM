@@ -2321,9 +2321,11 @@ enum class AttemptOutcome {
         }
 
         val remaining = remainingCandidates
-        // Keep the dropped server first while its other enabled protocols
-        // still have reconnect allowance. Exhausted protocols are filtered
-        // individually in runAutoMode; skip the server only when none remain.
+        // For an ambiguous loss, do not put the dropped server back into this
+        // recovery pass at all: quality sorting could otherwise move it straight
+        // back to the head. Try the alternatives first, then start a fresh cycle
+        // only when there are no alternatives. For confirmed server faults, keep
+        // the existing same-server protocol fallback ordering.
         val rotateAway = TunnelLossPolicy.shouldRotateAwayFromDroppedServer(lossReason)
         val tail = remaining.filterNot { serverKey(it) == droppedKey }
         // When the tail is empty, start a fresh candidate cycle.
@@ -2341,11 +2343,12 @@ enum class AttemptOutcome {
             overrideServers = when {
                 exhausted -> null
                 droppedServer == null -> remaining
-                rotateAway -> tail + listOf(droppedServer)
+                rotateAway -> tail
                 else -> listOf(droppedServer) + tail
             }
-            // Keep the dropped server first so its remaining enabled protocols
-            // get their turn before the normal tail.
+            // Ambiguous losses have no reconnect target: the dropped candidate
+            // is excluded from this pass. Confirmed server faults keep the
+            // dropped server as the priority target for remaining protocols.
             pendingReconnectServer = if (rotateAway) null else droppedServer
             runOrigin = ConnectionOrigin.AUTO_RECONNECT
         }
