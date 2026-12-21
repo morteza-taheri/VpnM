@@ -170,7 +170,7 @@ private suspend fun connectProbeSocket(host: String, port: Int, timeoutMs: Int) 
  * `false`, and the watchdog treats "no proof yet" as *not lost* rather than
  * dead, so a slow first probe cannot cause a spurious disconnect.
  */
-internal class TunnelLivenessProbe(
+class TunnelLivenessProbe(
     private val scope: CoroutineScope,
     private val probeHost: String = DEFAULT_PROBE_HOST,
     private val probePort: Int = DEFAULT_PROBE_PORT,

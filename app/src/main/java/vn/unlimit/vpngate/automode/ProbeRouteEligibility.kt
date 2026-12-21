@@ -90,7 +90,7 @@ internal object ProbeRouteEligibility {
 }
 
 /** Route-filtered endpoints for one immutable VPN route snapshot. */
-internal data class ProbeTargets(
+data class ProbeTargets(
     val tcp: List<Pair<String, Int>>,
     val udp: List<Pair<String, Int>>,
 )

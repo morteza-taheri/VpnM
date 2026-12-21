@@ -1347,3 +1347,11 @@ The inspector is re-read before each probe round, not cached for the full connec
 The audit branch remains separate from `main`; the most recent confirmed comparison before this correction was 792 commits ahead and 0 behind. `main` remains untouched.
 
 **Disposition:** the previous CI failure has a specific compile-time cause and a narrow visibility fix. The UDP no-fallback false-negative is also corrected in source with a targeted regression test. Auto Mode remains **NOT ACCEPTED** until the new head's CI passes, controller behavior and Android route inspection are tested, and physical-device evidence is collected.
+
+## 2026-12-22 — follow-up Kotlin visibility correction
+
+- CI run `50890946294` on `6e497ed5a7109ddd09d0e7bd31e427e5efc07025` failed during `:app:compileProDebugKotlin`: the public `AutoModeController` constructor exposes `TunnelLivenessProbe` through its `livenessProbeFactory` parameter. Narrowing `TunnelLivenessProbe` itself to `internal` therefore moved the visibility error one level outward; that attempted correction was incomplete.
+- The corrective direction is to restore `TunnelLivenessProbe` as public and make its route-snapshot value type `ProbeTargets` public as well. This preserves the existing public controller constructor contract without making Android implementation details public. The new build must verify this exact API boundary.
+- Instrumentation run `50890946277` failed before tests could run: the hosted runner reported unavailable KVM/emulator support and unavailable Android SDK Platform 37, then encountered the same Kotlin compile error. It is not device/runtime test evidence.
+- The UDP no-eligible-TCP-fallback behavior and its regression test remain in the source; their execution is still blocked until the compile error is resolved.
+- No acceptance claim is made. Current head `6e497ed` has both Android CI and instrumentation workflow failures; a new run is required after this visibility correction.
