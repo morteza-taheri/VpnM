@@ -172,6 +172,7 @@ class AutoModeNativeBusyTest {
     ) =
         AutoModeController(
             scope = scope,
+            maxAttemptsPerServer = { 2 },
             adapter = adapter,
             protocolPriorityProvider = {
                 listOf(AutoModeProtocol.SOFTETHER_TCP, AutoModeProtocol.SOFTETHER_UDP)
@@ -718,6 +719,7 @@ class AutoModeNativeBusyTest {
         val adapter = ArmedWaitAdapter(perAttemptMs = 100L)
         val c = AutoModeController(
             scope = scope,
+            maxAttemptsPerServer = { 2 },
             adapter = adapter,
             protocolPriorityProvider = { listOf(AutoModeProtocol.SOFTETHER_UDP) },
             serverProvider = { listOf(server("a"), server("b")) },
@@ -755,6 +757,7 @@ class AutoModeNativeBusyTest {
         val adapter = ArmedWaitAdapter(perAttemptMs = 100L)
         val c = AutoModeController(
             scope = scope,
+            maxAttemptsPerServer = { 2 },
             adapter = adapter,
             protocolPriorityProvider = { listOf(AutoModeProtocol.SOFTETHER_UDP) },
             serverProvider = { listOf(server("a"), server("b"), server("c")) },
