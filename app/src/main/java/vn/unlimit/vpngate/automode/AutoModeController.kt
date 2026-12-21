@@ -2109,7 +2109,7 @@ enum class AttemptOutcome {
             // launchRecovery uses the same transitionLock. A concurrent Stop
             // after this point will see and cancel the owned recovery job; a Stop
             // before this point makes the epoch/state checks reject the callback.
-            launchRecovery(dropped, droppedProtocol, expectedEpoch, lossReason, droppedOrigin)
+            launchRecovery(dropped, droppedProtocol, expectedEpoch, lossReason)
         }
     }
     /**
@@ -2177,12 +2177,11 @@ enum class AttemptOutcome {
         protocol: AutoModeProtocol?,
         epoch: Int,
         lossReason: String,
-        droppedOrigin: ConnectionOrigin,
     ) {
         synchronized(transitionLock) {
             recoveryJob?.cancel()
             recoveryJob = scope.launch {
-                onUnexpectedDisconnect(dropped, epoch, protocol, lossReason, droppedOrigin)
+                onUnexpectedDisconnect(dropped, epoch, protocol, lossReason)
             }
         }
     }
@@ -2213,7 +2212,6 @@ enum class AttemptOutcome {
         epoch: Int = sessionEpoch.get(),
         droppedProtocol: AutoModeProtocol? = null,
         lossReason: String = HistoryFailureReason.UNKNOWN,
-        droppedOrigin: ConnectionOrigin = ConnectionOrigin.AUTO_CONNECT,
     ) {
         // The synchronous decision and its Disconnected publication must be
         // atomic with Stop/start. Otherwise an old recovery coroutine can pass
