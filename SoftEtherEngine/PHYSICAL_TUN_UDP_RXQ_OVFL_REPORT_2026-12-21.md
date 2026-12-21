@@ -118,3 +118,49 @@ This verifies that the corrected diagnostic test classes are present in the buil
 4. Confirm all three `TIER_SUMMARY` records appear: `paused-small`, `paused-large`, `concurrent-small`.
 5. Inspect `valid=true/false`, received/missing sequence IDs, malformed samples, `rxqOption`, `rxqCounter`, and sentinel status for each tier. A JUnit PASS alone is not sufficient.
 6. Preserve full instrumentation output and logcat. No VPN server is involved in this local TUN diagnostic.
+
+
+## 8. Corrected API33 physical rerun — concurrent tier timeout
+
+The operator reran the corrected artifact on device `5585fecc` (Redmi Note 11 / model `2201117TG`, Android 13 / SDK 33 / arm64-v8a). Both installed APK hashes matched the corrected artifact:
+
+- Consumer: `629123a1fc627ac8d330cb8c58b66a67d8c27dbe4006298beb24dbdb6d70e2f3`
+- AndroidTest: `7ac6ad8018c8c32336c9557fbe066796783ff14342dfb9b5aca0da675b410956`
+
+The lifecycle barrier test passed (`OK (1 test)`). The RXQ test completed `paused-small` and `paused-large`, then failed in `concurrent-small` with `Concurrent receiver did not finish before timeout` after 12.555 seconds. Cleanup was verified: no test service/process, VPN NetworkAgent, or `tun0` remained.
+
+Completed tiers:
+
+| Tier | Full data writes | Received | Missing | Overflow counter | Sentinel | Valid |
+|---|---:|---:|---:|---:|---|---|
+| paused-small | Not emitted in summary | 7 | 249 | 249 | true | true |
+| paused-large | Not emitted in summary | 256 | 0 | NOT_OBSERVED | true | true |
+| concurrent-small | Not emitted; no summary | — | — | — | — | false / incomplete |
+
+For `paused-small`, the observed cumulative `SO_RXQ_OVFL` counter (249) exactly matches the 249 missing data sequence IDs. This is strong evidence that the missing datagrams in that tier were dropped from the UDP socket receive queue. It does not establish the concurrent-tier behavior or production packet-pump behavior. `paused-large` received all 256 packets in order and reported no overflow ancillary counter, as expected when no drops are observed.
+
+### Concurrent receiver control-flow defect identified
+
+Source inspection of the failing implementation found two coupled weaknesses:
+
+1. The receiver loop terminated only when it received the sentinel or reached its 12-second internal deadline. If the sentinel was itself dropped, it continued waiting for the full deadline.
+2. The instrumentation thread called `worker.join(12 seconds)`, using the same timeout as the worker's internal deadline. The join could therefore return at the deadline boundary while the worker was still finishing its final timeout/scheduling step, causing a false lifecycle-style timeout.
+
+This is a defect in the diagnostic harness control flow, not evidence of a defect in the production SoftEther packet pump. The physical log does not establish whether the sentinel was dropped, whether the worker reached its deadline, or whether scheduling at the shared deadline caused the failure; the old implementation did not emit a worker exit reason or a concurrent-tier partial summary.
+
+### Diagnostic correction committed
+
+Commit: `6634329f46c7cef22526737f1af7112ecf44832c`
+
+File:
+`SoftEtherEngine/android/official-runtime-library/consumer/src/androidTest/java/vn/unlimit/softether/engine/consumer/TunUdpRxqOverflowApi31.kt`
+
+Changes:
+- Add a producer-completion latch independent of sentinel receipt.
+- After the producer has completed, let one bounded socket idle timeout terminate the receiver even if the sentinel is lost.
+- Give the worker join additional time beyond its own deadline.
+- Record receiver stop reason (`SENTINEL`, `IDLE_AFTER_PRODUCER_DONE`, `DEADLINE`, or `WORKER_EXCEPTION`).
+- Include exact full data-write and sentinel-write counts in each tier summary.
+- Include partial metrics in worker shutdown/failure assertions.
+
+No production packet pump, JNI, TLS, or native SoftEther code was changed. CI verification and a new physical API33 rerun are still required. Until then, the concurrent tier remains unmeasured and the overall three-mode comparison remains incomplete.
