@@ -127,6 +127,7 @@ class AutoModeHistoryRecordingTest {
         priorities: List<AutoModeProtocol> = listOf(AutoModeProtocol.SOFTETHER_TCP, AutoModeProtocol.SOFTETHER_UDP),
     ) = AutoModeController(
         scope = scope,
+        maxAttemptsPerServer = { 2 },
         adapter = adapter,
         protocolPriorityProvider = { priorities },
         serverProvider = { servers },
@@ -606,6 +607,7 @@ class AutoModeHistoryRecordingTest {
         var reads = 0
         val c = AutoModeController(
             scope = newScope(),
+            maxAttemptsPerServer = { 2 },
             adapter = adapter,
             protocolPriorityProvider = { listOf(AutoModeProtocol.SOFTETHER_TCP) },
             serverProvider = { listOf(server("s1")) },
@@ -626,6 +628,7 @@ class AutoModeHistoryRecordingTest {
         val adapter = RecordingAdapter()
         val c = AutoModeController(
             scope = newScope(),
+            maxAttemptsPerServer = { 2 },
             adapter = adapter,
             protocolPriorityProvider = { listOf(AutoModeProtocol.SOFTETHER_TCP) },
             serverProvider = { listOf(server("s1")) },
@@ -648,6 +651,7 @@ class AutoModeHistoryRecordingTest {
         val sink = RecordingSink()
         val c = AutoModeController(
             scope = newScope(),
+            maxAttemptsPerServer = { 2 },
             adapter = adapter,
             protocolPriorityProvider = { listOf(AutoModeProtocol.SOFTETHER_TCP) },
             serverProvider = { listOf(server("s1")) },
