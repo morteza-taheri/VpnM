@@ -1008,3 +1008,16 @@ Add deterministic tests at the actual service scheduling boundaries, not only he
 7. Global stop while protocol preparation is still running.
 
 **Disposition:** AM-015 remains OPEN; Auto Mode remains NOT ACCEPTED. No production source files were changed in this review. Physical Redmi Note 10 A/B race evidence is still outstanding. No changes were made to `main` or the separate OpenVPN audit branch.
+
+### Additional confirmed gap — controller attempt key is not propagated into service start commands
+
+The attemptKey parameter is checked in connect(candidate, protocol, attemptKey) and retained through connectInternal(...) for stale-preparation and Main-thread launch fencing. However, the protocol launch methods do not receive it:
+- connectInternal() calls connectSoftEther(...) without the controller key.
+- connectInternal() calls connectSstp(...) without the controller key.
+- prepareOpenVpnLaunch(...) and VPNLaunchHelper.startOpenVpnWithOwner(...) create/dispatch the service request without the controller key.
+
+Consequently, the service start Intents carry an opaque engine owner token but no controller attempt identity. The service cannot produce a receipt correlated to the exact Auto Mode attempt from the current start payload. The receipt contract therefore requires explicit end-to-end propagation of the positive controller attempt key through all three launch paths and into each service's admission state; generating a second ID inside a service would not establish correlation with the controller.
+
+This also means that a runtime ledger entry must be staged as DISPATCHED before service dispatch, then transitioned only by a matching service receipt. It must not claim engine ownership merely because the Android start API returned.
+
+**Disposition unchanged:** AM-015 OPEN / Auto Mode NOT ACCEPTED. This is a source-level finding; no production code was changed.
