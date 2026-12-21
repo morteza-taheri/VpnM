@@ -9,7 +9,7 @@ import java.net.InetAddress
  * owned by VpnM's ConnectionConfig; DHCP DNS/gateway/classless-route metadata
  * must not silently replace the app's configured DNS or split-routing policy.
  */
-internal data class OfficialSoftEtherNegotiatedAddresses(
+data class OfficialSoftEtherNegotiatedAddresses(
     val ipv4Address: String?,
     val ipv4PrefixLength: Int?,
     val ipv6Address: String?,
@@ -27,7 +27,7 @@ internal data class OfficialSoftEtherNegotiatedAddresses(
  * Only interface addresses/prefixes are mapped here. Existing VpnM DNS,
  * included routes, bypass routes, and app exclusions remain untouched.
  */
-internal object OfficialSoftEtherNegotiatedAddressMapper {
+object OfficialSoftEtherNegotiatedAddressMapper {
     fun map(
         ipv4Info: Array<String>?,
         ipv6Info: Array<String>?,
