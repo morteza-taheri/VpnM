@@ -132,6 +132,7 @@ class AutoModeReconnectTest {
         recoveryPauseDelayMs = recoveryPauseDelayMs,
         maxAttemptsPerServer = maxAttemptsPerServer,
         quarantine = quarantine,
+        ambiguousLossBackoff = AmbiguousLossBackoff(baseDelayMs = 0L, maxDelayMs = 0L),
     )
 
     /** Wait until the controller settles in [AutoModeState.Connected] with no run active. */
