@@ -9,7 +9,7 @@ import vn.unlimit.vpngate.history.HistoryFailureReason
  * The currently armed loss sources are all ambiguous:
  * - LOST_EXTERNAL: Android/system revoked the VPN;
  * - LOST_PASSIVE: the global VPN tracker observed no active VPN;
- * - LOST_SILENT: a generic TCP reachability probe stopped receiving proof.
+ * - LOST_SILENT: a generic transport-matched route probe stopped receiving proof.
  *
  * None identifies a remote server fault. A reconnect dial that produced a
  * successfully established tunnel is therefore refunded for these causes,
