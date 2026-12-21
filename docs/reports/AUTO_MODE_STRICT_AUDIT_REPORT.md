@@ -1242,3 +1242,52 @@ Exact network ownership is also important: `VpnOwnerUidReader` intentionally ret
 The branch comparison before this report update was 779 commits ahead, 0 behind `main`. The report commit itself increments the ahead count by one. `main` remains untouched.
 
 **Disposition:** the public-probe/split-routing false-positive is now a confirmed open correctness defect. The UDP fallback must not be considered safe for production until the route-aware eligibility and no-route semantics above are implemented and tested. Auto Mode remains **NOT ACCEPTED** pending current-head CI, route-aware probe implementation, instrumentation, and physical-device validation.
+
+
+## 2026-12-21 — current-head CI confirmation and probe integration gap
+
+### Current-head automated validation
+
+- Branch head at inspection: `e68994ab2af18fdb0d10a7b7276e900d778ee2e3`.
+- Android CI push run `50875718901` completed **success** on that exact head.
+- Its only job, `build-pro` (job ID `157037857314`), completed **success**.
+- This closes the previously pending Android CI gate for the current source head. It does not close the route-aware probe defect and is not Android instrumentation or physical-device evidence.
+- Fresh branch comparison: `780` commits ahead and `0` behind `main`; merge base remains `30bd7c798ecf2a3606bc6ff29888da8761e09be5`. `main` remains untouched.
+
+### Runtime wiring re-check
+
+The route-aware remediation is not yet present in production wiring:
+
+- `AutoModeEngine.ensure()` still supplies `livenessProbeFactory = { probeScope -> TunnelLivenessProbe(probeScope) }`.
+- `AutoModeController.startConnectedWatcher()` starts that probe immediately after the tunnel is published as connected, then creates a normal two-state silence watchdog. There is no route-eligibility gate before the watchdog is armed.
+- The controller currently treats “no newly consumed proof” as a watchdog sample. It has no representation for “probe destination is not routed through this VPN”.
+- `AndroidConnectionAdapter.isOwnTunnelEstablished()` enumerates VPN networks and checks owner UID, but returns only a Boolean. It discards the matching `Network` object and never reads that network's `LinkProperties.routes`.
+- `GlobalVpnTracker` retains VPN network identities for loss tracking, but does not expose a verified app-owned Network plus its route snapshot to the liveness subsystem.
+
+This confirms the earlier route-risk assessment is an implementation gap, not merely a theoretical concern. The fact that the app's own UID is included in each engine's app-routing policy does not establish that a particular public destination is included in the VPN route table.
+
+### Required implementation boundary
+
+The next code change should introduce a small, pure route-decision layer and an Android adapter that supplies a snapshot from the exact app-owned VPN Network. The pure decision must implement longest-prefix matching and return an explicit tri-state:
+
+- `ELIGIBLE_TARGETS`: one or more configured probe targets have a winning VPN unicast route.
+- `NO_IN_TUNNEL_TARGET`: no configured target has a winning VPN route; do not arm the active silence watchdog for this session.
+- `OWNERSHIP_UNKNOWN`: exact VPN network ownership cannot be established; fail closed and do not arm the active silence watchdog.
+
+The route evaluator must treat API 33+ `RTN_THROW` as bypass when it wins longest-prefix matching. For API 24–32, it must only accept a matching positive unicast route. API <30 owner-UID uncertainty must never fall back to “first VPN network”. Probe execution must be restricted to the eligible target subset, not merely gated once while continuing to try the full public target list.
+
+The controller should retain passive OS/service-owner loss detection when active probing is not applicable. It must not convert `NO_IN_TUNNEL_TARGET` or `OWNERSHIP_UNKNOWN` into `LOST_SILENT`. A route snapshot should be tied to the watched attempt key and tunnel generation, and refreshed or invalidated on network handover; otherwise a stale route decision could outlive the VPN Network that justified it.
+
+### Acceptance tests still required
+
+- Longest-prefix winner: broad VPN default route plus more-specific bypass `/32` => bypass.
+- Broad bypass plus more-specific VPN route => VPN route wins.
+- No matching route => not applicable, not failed.
+- API 33+ winning `RTN_THROW` => bypass.
+- API 24–32 positive-route matching => eligible only on match.
+- Unknown owner UID / API <30 => no arbitrary VPN Network attribution.
+- Eligible target filtering: no socket attempt may be made against a bypassed target.
+- No eligible target must leave the passive watcher armed but must never accumulate silence samples or emit `LOST_SILENT`.
+- Route snapshot replacement during handover must not authorize the old attempt's probe.
+
+**Disposition:** current-head Android CI is green. Route-aware active liveness remains an open correctness gate; no code-level route fix, current-head instrumentation PASS, or physical-device acceptance is claimed.
