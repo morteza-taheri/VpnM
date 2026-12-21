@@ -318,3 +318,15 @@ Corrective commits on `feature/softether-native-engine`:
 - `ae37ca464e0434d084b01248ad12b57864afb6c8`: pass numeric route literals through `InetAddress` to the API-compatible Builder overload.
 
 These fixes are awaiting a fresh CI result. The prior run does **not** establish a successful consumer APK or instrumentation APK build, nor does hamcore generation establish JNI runtime or tunnel correctness. Keep the AAR/consumer boundary in place and re-run both API levels before any physical test. TLS certificate validation remains mandatory (`checkServerCert=true)); no production VpnService/TUN integration is authorized by this CI fix.
+
+## API 24/29 compatibility probes and route-contract correction (2026-12-21)
+
+The rerun at commit `ae37ca464e0434d084b01248ad12b57864afb6c8` completed successfully:
+- API 24 official SoftEther Android sample compatibility probe: 19/19 steps passed; artifact `softether-official-android-api24-probe-arm64`, SHA-256 `defe51d847bc9a5b7d3a09e55f62e169e8c73c6be8a8c36cf5d5b8ac79f33fd5`.
+- API 29 comparison probe: 19/19 steps passed; artifact `softether-official-android-api29-probe-arm64`, SHA-256 `b8721a4fa456ae5d0ab4ca6557f3a54d84f4d1c07cc2350a7df3ef1186d857ef`.
+
+These are upstream SoftEther sample APK compatibility artifacts, not the VpnM consumer APK and not proof of tunnel interoperability.
+
+The isolated JNI workflow reached its contract-test stage, then failed because `test_android_tun_service_contract.py` still asserted the old string overload for `VpnService.Builder.addRoute`. Updated the test to assert the new `InetAddress.getByName(...)` overload in commit `beae00da30b24416b40f45eba6df0f91ae4008f5`. This is a test expectation correction only; it does not relax the TUN ownership assertions.
+
+Await fresh JNI/Android CI runs on the corrected test. The consumer AAR/APK packaging and DEX boundary checks remain outstanding until those jobs pass. Physical-device, real-server, certificate-chain, and bidirectional packet-flow acceptance remain separate gates.
