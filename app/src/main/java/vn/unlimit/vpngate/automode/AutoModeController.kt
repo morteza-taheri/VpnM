@@ -2385,12 +2385,14 @@ enum class AttemptOutcome {
     internal fun onUnexpectedDisconnectForTests(
         expectedEpoch: Int = sessionEpoch.get(),
         expectedTunnelGeneration: Long = connectedTunnelGeneration.get(),
+        lossReason: String = HistoryFailureReason.UNKNOWN,
     ) {
         // Exercise the same ownership/epoch gate as the device callback without
         // loading Android's TunnelStateWatcher in the JVM test process.
         reportArmedTunnelLoss(
             "[AUTO] Unexpected disconnect (test simulation)",
             connectedCandidate,
+            lossReason = lossReason,
             expectedEpoch = expectedEpoch,
             expectedTunnelGeneration = expectedTunnelGeneration,
         )
