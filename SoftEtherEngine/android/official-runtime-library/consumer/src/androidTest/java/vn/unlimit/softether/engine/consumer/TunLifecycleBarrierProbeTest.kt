@@ -81,6 +81,7 @@ class TunLifecycleBarrierProbeTest {
             workers += workerA
             workerA.start()
             await(readyA, "phase A worker ready")
+            Log.i(TAG, "PHASE_A_READY workerAlive=${workerA.isAlive} t=${SystemClock.elapsedRealtimeNanos()}")
             stopA.set(true)
             Log.i(TAG, "PHASE_A_STOP_SET t=${SystemClock.elapsedRealtimeNanos()}")
             allowA.countDown()
@@ -118,6 +119,7 @@ class TunLifecycleBarrierProbeTest {
             }, "tun-lifecycle-phase-b").apply { isDaemon = true }
             workers += workerB
             workerB.start()
+            Log.i(TAG, "PHASE_B_WORKER_STARTED t=${SystemClock.elapsedRealtimeNanos()}")
             await(operationCompleted, "phase B operation completion")
             workerFailure.get()?.let { throw AssertionError("Phase B TUN operation failed", it) }
             assertEquals("Phase B must perform exactly one operation", 1, operationsB.get())
