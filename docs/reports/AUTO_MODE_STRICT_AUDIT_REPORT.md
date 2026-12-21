@@ -1191,3 +1191,54 @@ This is not evidence that the outer UDP VPN transport is dead. A TCP connection 
 - The probe is not a direct peer heartbeat. Tunnel health, remote server health, and exact service-session validity remain separate signals and must not be collapsed into one boolean.
 
 **Disposition:** UDP/53-only false negatives and stale probe-generation publication now have source/test changes committed. Auto Mode remains **NOT ACCEPTED** pending current-head CI, current instrumentation, split-route validation, and physical-device evidence.
+
+
+## 2026-12-21 — split-routing proof-path audit and CI regression repair
+
+### Split-routing findings (confirmed from the current source)
+
+The liveness sockets are ordinary unbound app sockets. They are intended to traverse the VPN TUN, and the three engines preserve the app UID in their app-routing rules:
+
+- OpenVPN adds the app package to its allowed-app set when required and excludes the app itself from user exclusion rules.
+- SoftEther skips the app's own package when applying excluded-app rules.
+- SSTP explicitly adds its own package to the allow-list when allow-list mode is active, and skips self from excluded-app rules.
+
+That is necessary but not sufficient. The actual IP destination must also resolve to a route installed on the VPN interface. The current probe uses public IPv4 anycast targets (TCP/443 and UDP/53), while all three engines apply bypass CIDRs to their route tables:
+
+- OpenVPN installs the configured bypass CIDRs as excluded routes on API 33+, and on older Android releases subtracts them from the profile's positive routes.
+- SoftEther does the same against its configured included routes using `planSplitRoutes` on API 24–32 and `Builder.excludeRoute` on API 33+.
+- SSTP applies bypass CIDRs against its preference-derived included routes; its default route is configurable, so public internet destinations are not guaranteed to be in the tunnel at all.
+
+Therefore, a successful public-target probe can be a **false positive** when that target is routed outside the VPN. A failed probe can also be a false negative when every selected target is bypassed or the tunnel has no default route. This applies to both the newly added UDP-to-TCP fallback and the original TCP probe.
+
+### Android route-table API evidence
+
+The Android framework implements `VpnService.Builder.excludeRoute()` as a `RouteInfo.RTN_THROW` route; route selection is longest-prefix-wins. For apps targeting Android T and later, `LinkProperties.getRoutes()` returns both included and excluded routes. Before T, the app-visible VPN route list contains only unicast routes; VpnM's API 24–32 route planners materialize the positive-route complement instead. References:
+
+- https://developer.android.com/reference/android/net/VpnService.Builder#excludeRoute(android.net.IpPrefix)
+- https://developer.android.com/reference/android/net/RouteInfo#getType()
+- https://android.googlesource.com/platform/frameworks/base/+/master/core/java/android/net/VpnService.java
+- https://android.googlesource.com/platform/packages/modules/Connectivity/+/66c27c18a265a46bfc89e88a23598c39bc2fe36e
+
+### Safe implementation direction (not yet implemented)
+
+Do **not** force /32 host routes for probe targets: that would silently override the user's explicit split-routing/bypass choice and could leak probe traffic into the VPN. Do not bind probe sockets to the physical network either; that would guarantee a false positive.
+
+The safe direction is to obtain the exact VPN Network owned by this app (using the owner-UID check where the platform exposes it), inspect that network's `LinkProperties.routes`, and select only probe targets whose longest-prefix route is a VPN unicast route. On API 33+, a winning `RTN_THROW` route means the target is bypassed. On API 24–32, only the positive-route complement is visible, so a matching VPN route is required. If no public probe target is actually routed through the owned VPN, active external probing must be marked **not applicable** for that session; it must not be interpreted as a failed probe and must not trigger the silence watchdog. This requires a tri-state probe result (PROVEN_ALIVE / PROBE_FAILED / NO_IN_TUNNEL_TARGET) or disabling the active watchdog for sessions with no eligible target.
+
+Exact network ownership is also important: `VpnOwnerUidReader` intentionally returns unknown below API 30. On those releases the route inspector must fail closed rather than attribute an arbitrary VPN Network to this app. The controller's service-owner ledger remains a separate session-validity check.
+
+### CI result and test repairs
+
+- Android CI #3857 (run ID `50866194776`) on `260579b` completed **failure**: 1,835 tests, 2 failed, 1 skipped. The two failures were stale source-shape assertions, not runtime failures:
+  - `AutoModeControllerTest.publishConnectedChecksRunEpochBeforePublishingTunnelOwnership` still expected the old two-argument watcher call; the assertion now expects the pinned attempt-key argument.
+  - `AutoModeEndToEndTest.fastPathStartsTimeoutAfterLocalStateAndWatcherPreparation` still expected the removed wall-clock `fastDeadlineMs`; the assertion now checks `fastDeadlineNanos = System.nanoTime()` and the monotonic remaining-budget calculation.
+- Test-only fixes are committed as `97ca901` and `99cab3f`.
+- Android CI run #3860 (ID `50875505867`) on `97ca901` and run #3861 (ID `50875524699`) on `99cab3f` were in progress/pending at the last poll. The latter is the current test-fix head; no PASS is claimed.
+- Auto Mode Instrumentation #147 (ID `50866033277`) completed **success** on `d8c88d5`; it predates the two test-only commits and does not validate the latest head.
+
+### Branch status
+
+The branch comparison before this report update was 779 commits ahead, 0 behind `main`. The report commit itself increments the ahead count by one. `main` remains untouched.
+
+**Disposition:** the public-probe/split-routing false-positive is now a confirmed open correctness defect. The UDP fallback must not be considered safe for production until the route-aware eligibility and no-route semantics above are implemented and tested. Auto Mode remains **NOT ACCEPTED** pending current-head CI, route-aware probe implementation, instrumentation, and physical-device validation.
