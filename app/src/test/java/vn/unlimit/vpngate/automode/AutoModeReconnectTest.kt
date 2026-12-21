@@ -1,5 +1,7 @@
 package vn.unlimit.vpngate.automode
 
+import vn.unlimit.vpngate.history.HistoryFailureReason
+
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
