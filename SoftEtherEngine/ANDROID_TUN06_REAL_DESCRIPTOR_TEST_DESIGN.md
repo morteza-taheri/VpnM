@@ -1,6 +1,6 @@
 # TUN-06 — Real Android TUN Descriptor Packet-Boundary Test Design
 
-**Status:** Gate B1 PASS; Gate B2 single-packet Kotlin TUN-to-local-UDP delivery PASS on physical Android 13 / arm64 device; size-sweep test SOURCE/CI/APK VERIFIED and awaiting physical execution; pressure, lifecycle, and JNI gates remain pending  
+**Status:** Gate B1 PASS; Gate B2 single-packet Kotlin TUN-to-local-UDP delivery PASS; Gate B3 packet-size sweep PASS on physical Android 13 / arm64 device through exact MTU 1400; finite-burst/receiver-pressure, lifecycle, and JNI gates remain pending  
 **Target device:** Redmi Note 11 (model 2201117TG, codename `spes`) / Android 13 / SDK 33 / arm64-v8a  
 **Related acceptance evidence:** `PHYSICAL_ACCEPTANCE_REPORT_2026-12-21.md`  
 **Scope:** measure real Android `VpnService.Builder().establish()` descriptor write semantics; do not infer them from the host fake adapter.
@@ -330,7 +330,7 @@ Proceed in this order:
 5. Only after Kotlin topology is robust, add a test-only JNI one-write probe if native syscall/errno evidence is still needed. Verify the JNI symbol is absent from release AAR/APK.
 6. Compare measured results with the production `pending_ofs`/offset-resume behavior. Do not change it unless evidence demonstrates a real packet-boundary defect or an explicit contract mismatch.
 
-The next implementation slice should be the Kotlin size-sweep test, still isolated from production code and still using one write per packet.
+The Kotlin size-sweep implementation and physical result are recorded in §13. The next implementation slice is the conservative finite-burst ordering probe described in §14.2, still isolated from production code and still using one write per packet.
 
 
 ## 13. Kotlin packet-size sweep implementation — CI and APK verified; physical run pending
@@ -453,3 +453,38 @@ For all burst/lifecycle tests:
 - do not retry writes, suppress a failure, or modify the production packet pump to make the test pass.
 
 Only after the Kotlin-only burst and lifecycle evidence is stable should a test-only JNI single-write probe be considered. The JNI probe remains a separate gate and must never own or close the Java descriptor.
+
+## 13.3 Physical Gate B3 result — 2026-12-21
+
+The operator executed `TunPacketSizeSweepProbeTest` on ADB serial `5585fecc`, Android SDK 33 / `arm64-v8a`. The downloaded ZIP and both APK SHA-256 values matched the CI artifact recorded in §13.1. The AndroidTest APK DEX contains the filtered test class in `classes3.dex`.
+
+Artifact hashes verified by the operator:
+
+- ZIP: `4e32847256fd41e556a189649580c80dbab4040d877d120030799ec7b4c12670`
+- Consumer APK: `a888a1a62ce552847d8953cb10c13c21570180da00a8dde0c316e8497daf3081`
+- AndroidTest APK: `7949c0d0a63cf9097609019defbeab59524717deff482a12115613a1c5baefb9`
+
+The first install attempt stopped on `INSTALL_FAILED_UPDATE_INCOMPATIBLE`; no package was removed at that point. After explicit authorization, only `vn.unlimit.softether.engine.consumer.api29` and `vn.unlimit.softether.engine.consumer.api29.test` were uninstalled and reinstalled. The first instrumentation attempt then stopped because VPN consent was not granted. The operator approved Android's standard `Connection request` UI and reran the test. TLS policy remained **Standard validation**; certificate verification was not disabled.
+
+Final instrumentation command:
+
+```sh
+adb shell am instrument -w -e class vn.unlimit.softether.engine.consumer.TunPacketSizeSweepProbeTest vn.unlimit.softether.engine.consumer.api29.test/androidx.test.runner.AndroidJUnitRunner
+```
+
+Final output:
+
+```text
+vn.unlimit.softether.engine.consumer.TunPacketSizeSweepProbeTest:.
+
+Time: 0.429
+
+OK (1 test)
+```
+
+The five UDP payload lengths were 16, 64, 512, 1200, and 1372 bytes. With 20-byte IPv4 and 8-byte UDP headers, the largest packet has total IP length 1400 bytes, exactly the configured TUN MTU. The test makes one `Os.write()` per packet and asserts full-length writes, exact payload and length, expected source address/port, ordered receipt, and no additional datagram in the 300 ms duplicate window. The passing result means these assertions did not fail for this run.
+
+Final-run Logcat records `tun0` creation, address `10.203.0.1/32`, VPN establishment with MTU 1400, interface removal, and instrumentation completion with one test and zero failures. The full operator report and evidence-file hashes are in [PHYSICAL_TUN_PACKET_SIZE_SWEEP_REPORT_2026-12-21.md](PHYSICAL_TUN_PACKET_SIZE_SWEEP_REPORT_2026-12-21.md).
+
+**Disposition:** Gate B3 = **PHYSICAL PASS** for the five tested legal packet sizes through the exact MTU boundary on this device. The initial consent-precondition failure is recorded as setup, not the final result. This does not test above-MTU rejection, receiver pressure, burst ordering, repeated lifecycle, JNI borrowed-FD behavior, positive short writes, or production packet-pump correctness. No production code changed.
+
