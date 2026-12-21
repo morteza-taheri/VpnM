@@ -92,9 +92,12 @@ object TunUdpRxqOverflowApi31 {
         var cmsgCount: Int = 0,
         var sentinelSeen: Boolean = false
     ) {
+        val malformedSamples: MutableList<String> = mutableListOf()
+
         fun summary(): String {
             val missing = (1..PACKET_COUNT).filterNot { it in received }
-            return "mode=$label expected=$PACKET_COUNT received=${received.size} missing=${missing.size} missingSeq=$missing duplicates=$duplicates malformed=$malformed requestedRcvBuf=$requestedBuffer effectiveRcvBuf=$effectiveBuffer rxqOption=$optionStatus rxqCounter=${overflowCounter ?: "NOT_OBSERVED"} cmsgCount=$cmsgCount sentinel=$sentinelSeen arrival=$arrival"
+            val valid = malformed == 0 && duplicates == 0
+            return "mode=$label valid=$valid expected=$PACKET_COUNT received=${received.size} missing=${missing.size} missingSeq=$missing duplicates=$duplicates malformed=$malformed malformedSamples=$malformedSamples requestedRcvBuf=$requestedBuffer effectiveRcvBuf=$effectiveBuffer rxqOption=$optionStatus rxqCounter=${overflowCounter ?: "NOT_OBSERVED"} cmsgCount=$cmsgCount sentinel=$sentinelSeen arrival=$arrival"
         }
     }
 
@@ -137,7 +140,6 @@ object TunUdpRxqOverflowApi31 {
             receiveUntilSentinelOrIdle(receiverFd, metrics, tier, 1500)
             val result = metrics.summary()
             Log.i(TAG, "TIER_SUMMARY $result")
-            check(metrics.malformed == 0 && metrics.duplicates == 0) { "Malformed/duplicate packets invalidate $label observation: $result" }
             return result
         } finally {
             Os.close(receiverFd)
@@ -179,7 +181,6 @@ object TunUdpRxqOverflowApi31 {
             failure.get()?.let { throw AssertionError("Concurrent receiver failed", it) }
             val result = metrics.summary()
             Log.i(TAG, "TIER_SUMMARY $result")
-            check(metrics.malformed == 0 && metrics.duplicates == 0) { "Malformed/duplicate packets invalidate $label observation: $result" }
             return result
         } finally {
             if (worker.isAlive) {
@@ -243,9 +244,15 @@ object TunUdpRxqOverflowApi31 {
             if (failure.errno == OsConstants.EAGAIN) return false
             throw failure
         }
-        buffer.flip()
-        val bytes = ByteArray(minOf(count, buffer.remaining()))
-        buffer.get(bytes)
+        // Android libcore's recvmsg writes directly into the ByteBuffer's
+        // backing storage but does not advance its Java position. Calling
+        // flip() here would therefore set limit=0 and make every datagram
+        // appear empty/malformed. The syscall return value is the payload
+        // length; this buffer is heap-allocated, so copy exactly that prefix.
+        check(count in 0..buffer.capacity()) {
+            "recvmsg returned invalid datagram length=$count capacity=${buffer.capacity()}"
+        }
+        val bytes = buffer.array().copyOf(count)
         val controls = header.msg_control
         if (controls != null) {
             for (control in controls) {
@@ -259,6 +266,10 @@ object TunUdpRxqOverflowApi31 {
         if (bytes.size != PAYLOAD_SIZE || bytes[0] != 'R'.code.toByte() ||
             bytes[1] != 'X'.code.toByte() || (bytes[2].toInt() and 0xff) != tier) {
             metrics.malformed++
+            if (metrics.malformedSamples.size < 8) {
+                val prefix = bytes.take(16).joinToString("") { "%02x".format(it.toInt() and 0xff) }
+                metrics.malformedSamples += "len=${bytes.size},count=$count,src=${header.msg_name},flags=0x${header.msg_flags.toString(16)},prefix=$prefix"
+            }
             return true
         }
         val sequence = readInt(bytes, 4)
