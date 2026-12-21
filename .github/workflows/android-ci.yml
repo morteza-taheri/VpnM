@@ -573,7 +573,7 @@ jobs:
 
       - name: Build AAR, consumer APK and instrumentation APK from Gradle native sources
         run: |
-          ./gradlew --no-daemon -p SoftEtherEngine/android/official-runtime-library \
+          bash ./gradlew --no-daemon -p SoftEtherEngine/android/official-runtime-library \
             :official-runtime:assembleRelease \
             :consumer:assembleDebug \
             :consumer:assembleDebugAndroidTest \
