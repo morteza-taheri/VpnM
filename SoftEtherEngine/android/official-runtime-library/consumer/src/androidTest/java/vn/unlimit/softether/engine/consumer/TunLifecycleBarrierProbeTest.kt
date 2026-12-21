@@ -16,7 +16,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.FileDescriptor
 import java.net.InetAddress
 import java.util.concurrent.CountDownLatch
 import java.util.concurrent.TimeUnit
@@ -56,16 +55,13 @@ class TunLifecycleBarrierProbeTest {
         )
 
         var owner: TunDescriptorProbeService? = null
-        var borrowedFd: FileDescriptor? = null
         val workers = mutableListOf<Thread>()
-        var unbound = false
         try {
             assertTrue("TUN probe Service did not bind", connected.await(WAIT_SECONDS, TimeUnit.SECONDS))
             val boundOwner = service ?: throw AssertionError("Service binder returned no owner")
             owner = boundOwner
             boundOwner.establishProbeTun()
             val fd = boundOwner.borrowedFileDescriptor()
-            borrowedFd = fd
             assertTrue("Borrowed TUN FD is invalid", fd.valid())
 
             // Phase A: stop while parked before the next operation.
@@ -97,7 +93,6 @@ class TunLifecycleBarrierProbeTest {
             // Re-establish for phase B; the same service remains the sole owner.
             boundOwner.establishProbeTun()
             val phaseBFd = boundOwner.borrowedFileDescriptor()
-            borrowedFd = phaseBFd
             val stopB = AtomicBoolean(false)
             val operationCompleted = CountDownLatch(1)
             val allowExit = CountDownLatch(1)
@@ -162,7 +157,6 @@ class TunLifecycleBarrierProbeTest {
             if (!anyAlive) {
                 owner?.closeProbeTun()
                 context.unbindService(connection)
-                unbound = true
             } else {
                 Log.e(TAG, "CLEANUP_PRESERVED_TUN workerAlive=true; owner left bound and descriptor not closed by test")
             }
