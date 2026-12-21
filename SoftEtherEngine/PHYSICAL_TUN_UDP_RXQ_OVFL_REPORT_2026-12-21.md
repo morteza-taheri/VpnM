@@ -164,3 +164,17 @@ Changes:
 - Include partial metrics in worker shutdown/failure assertions.
 
 No production packet pump, JNI, TLS, or native SoftEther code was changed. CI verification and a new physical API33 rerun are still required. Until then, the concurrent tier remains unmeasured and the overall three-mode comparison remains incomplete.
+
+
+## 9. Follow-up hardening — non-blocking concurrent receiver
+
+A second source review found that relying on `SO_RCVTIMEO` still leaves the receiver worker blocked inside `recvmsg()` while waiting for an idle timeout. The concurrent tier has therefore been hardened further in commit `103a2f61849922ce0681101659d541542fcf231d` (final import cleanup: `928fcc216f85a357405bf973649e6fcb62b58715`):
+
+- Set the UDP receiver FD to `O_NONBLOCK` with `fcntl`.
+- The receiver loop now observes producer completion without blocking in the kernel.
+- After producer completion, it waits for a 150 ms quiet window; any late-arriving datagram resets that window. This allows the queue to drain even if the sentinel was dropped.
+- A 15-second internal deadline remains as a hard bound; the join deadline is three seconds longer.
+- Concurrent-tier `valid` now also requires all 256 full data writes, one full sentinel write, and a legitimate receiver stop reason.
+- Per-tier summaries retain the full write counts and receiver stop reason.
+
+This specifically removes dependence on a blocking receive timeout for worker termination. It is still diagnostic-only and has not yet been physically validated. Android CI must compile the API31 helper and the physical API33 concurrent tier must be rerun before accepting the fix.
