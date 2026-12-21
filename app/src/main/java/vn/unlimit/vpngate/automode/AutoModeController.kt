@@ -448,6 +448,10 @@ class AutoModeController(
          */
         fun isCurrentAutoModeTunnelOwner(protocol: AutoModeProtocol): Boolean = true
 
+        /** Attempt-pinned ownership check used by a watcher for one published tunnel. */
+        fun isCurrentAutoModeTunnelOwner(attemptKey: Long, protocol: AutoModeProtocol): Boolean =
+            isCurrentAutoModeTunnelOwner(protocol)
+
         /**
          * v1.0.32 (AUTOCONNECT-FIX-2): the Global Tunnel State's current status, as a
          * read-only diagnostic string (`DISCONNECTED` / `CONNECTING` / `CONNECTED` /
@@ -1710,7 +1714,7 @@ enum class AttemptOutcome {
      * (see [TunnelLivenessProbe]): the watchdog fires when no such round trip
      * has completed for a while, which is the case the passive checks miss.
      */
-    private fun startConnectedWatcher(protocol: AutoModeProtocol, tunnelGeneration: Long) {
+    private fun startConnectedWatcher(protocol: AutoModeProtocol, tunnelGeneration: Long, attemptKey: Long) {
         connectedWatcher?.cancel()
         // A new tunnel invalidates the previous probe entirely.
         stopLivenessProbe()
@@ -1766,7 +1770,7 @@ enum class AttemptOutcome {
                 kotlinx.coroutines.delay(1000)
                 if (_state.value !is AutoModeState.Connected) break
                 val trackerConnected = isGlobalVpnConnected()
-                val attemptOwnerCurrent = adapter.isCurrentAutoModeTunnelOwner(protocol)
+                val attemptOwnerCurrent = adapter.isCurrentAutoModeTunnelOwner(attemptKey, protocol)
                 if (!trackerConnected || !attemptOwnerCurrent) {
                     // A process-wide CONNECTED bit can describe a surviving VPN
                     // stack after this Auto Mode tunnel has been replaced. Require
@@ -3202,6 +3206,7 @@ enum class AttemptOutcome {
         attemptToken: String?,
         attemptNetwork: NetworkType,
         attemptStartedAt: Long?,
+        attemptKey: Long,
         expectedRunEpoch: Int,
     ) {
         // Publication and Stop must have one ordering. The connect operation can
@@ -3278,7 +3283,7 @@ enum class AttemptOutcome {
             // delivered the instant onTunnelLost is installed, and the loss
             // record needs this protocol.
             connectedProtocolForHistory = protocol
-            startConnectedWatcher(protocol, tunnelGeneration)
+            startConnectedWatcher(protocol, tunnelGeneration, attemptKey)
             // A verified handshake is provisional, not a behavioural success.
             // AutoModeEngine records CONNECTED only after the traffic monitor
             // qualifies sustained real bidirectional traffic for this tunnel.
@@ -3688,6 +3693,7 @@ enum class AttemptOutcome {
                         attemptToken = fastToken,
                         attemptNetwork = runNetworkType,
                         attemptStartedAt = fastStartedAt,
+                        attemptKey = fastAttemptKey,
                         expectedRunEpoch = runEpoch,
                     )
                     return
@@ -4029,6 +4035,7 @@ enum class AttemptOutcome {
             // observable slot release instead (see the NATIVE_BUSY branch below).
 
             var connectedProtocol: AutoModeProtocol? = null
+            var connectedAttemptKey: Long? = null
             // AUTOCONNECT-AUDIT D-5: at most one wedge per server per run. The ledger
             // counts "runs in which this server produced no tunnel", so trying a second
             // protocol on the same server must not count as a second strike.
@@ -4261,6 +4268,7 @@ enum class AttemptOutcome {
 
                 if (outcome == AttemptOutcome.TUNNEL_UP) {
                     connectedProtocol = protocol
+                    connectedAttemptKey = attemptKey
                     break
                 }
 
@@ -4362,6 +4370,7 @@ enum class AttemptOutcome {
                                     "connected",
                         )
                         connectedProtocol = protocol
+                        connectedAttemptKey = attemptKey
                         break
                     }
                     // NATIVE_BUSY is an application-wide admission refusal: the selected
@@ -4563,6 +4572,7 @@ enum class AttemptOutcome {
                     }
                     if (retryOutcome == AttemptOutcome.TUNNEL_UP) {
                         connectedProtocol = protocol
+                        connectedAttemptKey = retryAttemptKey
                         break
                     }
                     // The slot was free and the attempt still did not come up. That IS a
@@ -4598,6 +4608,7 @@ enum class AttemptOutcome {
                 if (ownTunnelUp) {
                     adapter.log("[AUTO] Exact attempt tunnel is established (notification missed); treating attempt as connected")
                     connectedProtocol = protocol
+                    connectedAttemptKey = ownershipAttemptKey
                     break
                 }
                 if (adapter.tunnelTrackerStatus() == "CONNECTED") {
@@ -4772,6 +4783,7 @@ enum class AttemptOutcome {
                     attemptToken = lastAttemptToken,
                     attemptNetwork = lastAttemptNetwork,
                     attemptStartedAt = lastAttemptStartedAt,
+                    attemptKey = requireNotNull(connectedAttemptKey) { "Connected tunnel missing attempt identity" },
                     expectedRunEpoch = runEpoch,
                 )
                 return
