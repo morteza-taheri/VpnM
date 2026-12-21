@@ -2712,6 +2712,12 @@ enum class AttemptOutcome {
         // attempts would stay deprioritised after the user pressed the button
         // again, which is not what "start" means.
         synchronized(reconnectLock) { attemptsPerProtocol.clear() }
+        // A fresh operator start begins a new Auto Mode session. Wedge history is
+        // session-scoped too; retaining process-wide strikes made a server that
+        // timed out in two earlier runs stay excluded after an explicit restart,
+        // eventually producing a misleading ERROR_NO_SERVER. Internal recovery
+        // runs do not pass through this method and retain the current exclusions.
+        wedgeTracker.reset()
         recoveryPolicy.reset()
         pendingReconnectServer = null
     }
@@ -5272,27 +5278,24 @@ class WedgeTracker {
         wedges.remove(key)
     }
 
-    /** Drop every record. Test seam only; production never calls this. */
-    @androidx.annotation.VisibleForTesting
+    /** Clear all exclusions when the operator explicitly starts a fresh Auto Mode session. */
     fun reset() {
         wedges.clear()
     }
 
     companion object {
         /**
-         * FIX-3: wedges before a server is excluded for the rest of the process.
-         *
-         * Two, not one: a single wedge can be caused by a leftover operation from a
-         * previous server (see the class note above), so one strike is not evidence about
-         * *this* server. Two wedges on the same server is.
+         * Two timeout wedges exclude a server only for the CURRENT Auto Mode session.
+         * A fresh user start clears the ledger; internal reconnect/continuation runs do not.
+         * One strike can be caused by a leftover native operation, so a single timeout
+         * is not enough evidence to quarantine the endpoint.
          */
         const val EXCLUSION_THRESHOLD = 2
 
         /**
-         * The process-wide ledger production uses.
-         *
-         * "Excluded for this session" has to outlive one run — that is the whole point —
-         * so the default is shared, and a test injects its own instance to stay isolated.
+         * Shared production ledger for the active controller session. It deliberately
+         * survives internal Auto-Reconnect runs, but resetReconnectBudget() clears it
+         * when the user explicitly starts Auto Mode again.
          */
         val process: WedgeTracker = WedgeTracker()
     }
