@@ -5575,6 +5575,19 @@ val sstp = AutoModeCandidate(
          */
 
     @Test
+    fun exceptionalRunCompletionHasAttemptScopedConnectingTerminalizer() {
+        val source = File(
+            "src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt",
+        ).readText()
+        assertTrue(source.contains("thisRunJob?.invokeOnCompletion { cause ->"))
+        assertTrue(source.contains("terminalizeUnexpectedRunCompletion(runEpoch, thisRunJob, cause)"))
+        assertTrue(source.contains("job !== expectedJob || !isRunEpochCurrentLocked(expectedRunEpoch)"))
+        assertTrue(source.contains("_state.value is AutoModeState.Connecting"))
+        assertTrue(source.contains("AutoModeState.Error(ERROR_ATTEMPT_ABORTED)"))
+        assertTrue(source.contains("if (job === expectedJob) job = null"))
+    }
+
+    @Test
     fun staleRunCompletionCannotClearNewerRunJob() {
         val c = controller(servers = emptyList())
         val currentRun = SupervisorJob()
