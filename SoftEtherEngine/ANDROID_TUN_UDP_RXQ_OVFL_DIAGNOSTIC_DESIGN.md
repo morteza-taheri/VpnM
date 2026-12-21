@@ -205,3 +205,88 @@ The revised validity contract is:
 Summaries now expose `lossAccounting=NO_LOSS`, `SO_RXQ_OVFL_CONFIRMED`, or `UNATTRIBUTED_OR_INCONSISTENT`. This intentionally prevents an unexplained missing packet from becoming a green `valid=true`. The changes remain confined to the diagnostic instrumentation helper; production packet pump, JNI, TLS, and upstream SoftEther sources remain untouched.
 
 **Verification status:** source commits are present on `feature/softether-native-engine`; fresh CI and a physical API33 rerun are still required. Do not reuse the earlier APKs for this revision.
+
+## 15. API24/API29 build verification for strict RXQ revision — 2026-12-21
+
+The strict loss-accounting source revision is in commit
+`7b1d6ac3979833eb8c6859f35ecd074bb6c5d2ed`. The branch tip
+`00f3cea373b633c40f1ff37d186a75d99eadfdad` adds only this document's
+verification/design record after that code commit; the RXQ helper and test
+sources are unchanged between those two commits.
+
+Dedicated workflow evidence for the code commit:
+
+- JNI/API matrix run `50818127972`: all three jobs succeeded:
+  - API24 / arm64 / normal native build;
+  - API29 / arm64 / normal native build;
+  - API29 / arm64 / diagnostic native build.
+- API24 official sample run `50818127812`: success.
+- API29 official sample comparison run `50818127877`: success.
+- The API29 diagnostic job completed all steps, including native Cedar,
+  Mayaqua and JNI build, standalone runtime/consumer build, AAR/APK native
+  packaging checks, VpnService manifest checks, and compiled-class checks.
+- The AndroidTest APK DEX was independently inspected after artifact download.
+  It contains `TunUdpRxqOverflowApi31`,
+  `TunUdpRxqOverflowProbeTest`,
+  `comparesSocketOverflowCounterAcrossReceiverModes`,
+  `paused-large`, and the
+  `RXQ_OVFL_DIAGNOSTIC_RESULT` marker.
+
+Matching API29 diagnostic artifact:
+
+- Artifact ID: `17445976462`
+  (`softether-official-runtime-api29-arm64-diagnostics`).
+- ZIP SHA-256:
+  `8ec2c2576321aa2de8e62a2275e214864dac151f639c2c152b6532b6e31fa252`.
+- Consumer APK SHA-256:
+  `9b7d378060e9f71050934b761287221010150e53ccaa6f79caf4d67fa934a82e`.
+- AndroidTest APK SHA-256:
+  `74c7835c51751207673f3c5d9935c75e02a4d884cd34c0e148c59700a627ffe9`.
+- The ZIP contains the matching consumer APK, AndroidTest APK, release AAR,
+  and arm64 `libvpnm_softether_official.so`, `libcedar.so`, and
+  `libmayaqua.so`.
+
+Separate root Android CI evidence:
+
+- Run `50818156377` on documentation-only tip
+  `00f3cea373b633c40f1ff37d186a75d99eadfdad` succeeded.
+- Its JUnit report contains 1,645 tests, 0 failures, 0 errors, and 1 skipped.
+- This root workflow's `:SoftEtherClient:assembleDebugAndroidTest` is a
+  different project/test target; it is not the standalone RXQ consumer build.
+  The standalone RXQ compilation/package proof comes from JNI/API matrix run
+  `50818127972`, not from the root Android CI run.
+
+**Execution boundary:** these workflows compile and package instrumentation;
+they do not execute Android instrumentation tests on a device. No corrected
+physical API33 run is established by these CI results.
+
+### Physical API33 execution
+
+Use the matching consumer + AndroidTest APK pair from artifact
+`17445976462` on the Redmi Note 10 / Android 13 / API33. The consumer package
+is built with `softetherPocApiLevel=29`, so its application ID is
+`vn.unlimit.softether.engine.consumer.api29`; the instrumentation runner is
+`vn.unlimit.softether.engine.consumer.api29.test/androidx.test.runner.AndroidJUnitRunner`.
+
+1. Install the consumer APK, then the matching AndroidTest APK. Do not mix APKs
+   from different workflow runs or artifact IDs.
+2. Run `TunDescriptorProbeTest` first. If VPN consent is not yet granted, the
+   test opens Android's system consent screen and intentionally fails. Approve
+   the prompt and rerun the test; require it to pass before continuing.
+3. Run `TunLifecycleBarrierProbeTest` and require the worker-stop/join
+   assertion to pass.
+4. Run `TunUdpRxqOverflowProbeTest`. It must emit exactly three tier
+   summaries — `paused-small`, `paused-large`, and `concurrent-small` —
+   and every summary must contain `valid=true`.
+5. Preserve the complete instrumentation output and Logcat entries under
+   `VpnMTunRxqOvflProbe` and `VpnMTunLifecycleProbe`. Verify all 256 full
+   data writes, one full sentinel write, missing sequence IDs, overflow
+   counter, `lossAccounting`, and receiver stop reason for each tier.
+6. Verify the probe TUN is closed after the test and no test service/worker
+   remains active.
+
+This diagnostic uses a local test TUN and loopback UDP receiver; it does not
+require a VPNGate or real SoftEther server. Keep production packet-pump,
+JNI, TLS, and upstream Cedar/Mayaqua unchanged until the physical result
+localizes any remaining loss. CI success is build/package evidence only, not
+physical acceptance or proof of lossless delivery.
