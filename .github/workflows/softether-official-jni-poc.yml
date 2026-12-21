@@ -46,6 +46,8 @@ jobs:
         uses: actions/checkout@v7
         with:
           path: vpnm
+          submodules: recursive
+          fetch-depth: 1
           persist-credentials: false
 
       - name: Test native connect cancellation patch and Kotlin wiring
@@ -344,21 +346,9 @@ jobs:
             fi
           fi
 
-      - name: Stage isolated native runtime libraries
-        run: |
-          mkdir -p "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a"
-          cp "$RUNNER_TEMP/softether-official-build/libvpnm_softether_official.so" "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/"
-          cp "$RUNNER_TEMP/softether-official-build/softether-core/libcedar.so" "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/"
-          cp "$RUNNER_TEMP/softether-official-build/softether-core/libmayaqua.so" "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/"
-          test -s "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/libvpnm_softether_official.so"
-          test -s "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/libcedar.so"
-          test -s "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/libmayaqua.so"
-
       - name: Build standalone Android library and consumer APK
         run: |
           MODULE="vpnm/SoftEtherEngine/android/official-runtime-library"
-          mkdir -p "$MODULE/official-runtime/src/main/jniLibs/arm64-v8a"
-          cp "$RUNNER_TEMP/official-runtime-libs/jni/arm64-v8a/"*.so "$MODULE/official-runtime/src/main/jniLibs/arm64-v8a/"
           chmod +x vpnm/gradlew
           ./vpnm/gradlew -p "$MODULE" --no-daemon -PsoftetherPocApiLevel="${{ matrix.api }}" :official-runtime:assembleRelease :consumer:assembleDebug :consumer:assembleDebugAndroidTest
 
