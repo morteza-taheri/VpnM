@@ -214,7 +214,7 @@ The first adapter release should use one native packet pump and preserve the exi
 - The VpnM endpoint fingerprint remains the stable identity reference; exact full-certificate pinning can be used with the official core's saved-certificate mechanism once the certificate mapping is reviewed.
 - A self-signed/untrusted first-use endpoint requires an explicit user action. Auto Mode must never silently trust a new certificate.
 - The DNS hostname used for TLS identity remains separate from a numeric destination IP used for physical-network resolution.
-- The insecure test mode is isolated to the acceptance consumer, requires explicit confirmation, and must never be a production default or an Auto Mode fallback.
+- No insecure TLS mode is supported, including in the acceptance consumer. Both standard and custom-CA modes must keep `CheckServerCert=true`; custom CA only adds a trust anchor and never disables chain or hostname validation.
 - TLS key logging must be absent from Release libraries.
 
 ## 7. Engine API boundary
@@ -277,7 +277,7 @@ Implemented in the feature branch:
 - The packet-pump patcher and native helper are included in the prepared source; a native harness is part of the CI gate.
 - The test VPN service declaration has been moved out of the AAR manifest and into the consumer test application manifest. The AAR manifest check passed in the latest CI run.
 - The Gradle source-set configuration still explicitly compiles `OfficialSoftEtherTestVpnService`, `NativeLifetimeRegistry`, `NativeLifetimeRegistryOfficialProcessLease` and `TunOwnershipCoordinator` into the runtime AAR. The latter three are app-owned classes from `SoftEtherClient`; all four are outside the intended production AAR boundary. Removing only the manifest service declaration is insufficient: these class files can still be packaged and cause duplicate classes or expose a test-only VPN implementation to consumers.
-- The latest API24/API29 jobs failed at the consumer service-presence check. The check used only `classes.dex`, so its failure is not proof that the service is absent; multidex APKs may place it in a later dex file. The workflow was tightened in commit `17062a00ee410cca8baa56693b5006dfc78cfc48`: it now scans every dex file in the consumer APK and separately rejects the test service and the three app-owned classes in AAR `classes.jar`. The stricter AAR boundary gate is expected to remain red until the source sets are corrected.
+- The API24/API29 jobs at commit `f871be65` built the AAR, consumer APK and instrumentation APK successfully (Gradle `BUILD SUCCESSFUL`; 146 tasks). Native libraries and `hamcore.se2` were present, all required JNI exports were found, and Release TLS-keylog exclusion passed. Both jobs then failed exactly at the new AAR class-boundary gate: `classes.jar` contained `vn/unlimit/softether/NativeLifetimeRegistry.class`, `NativeLifetimeRegistryOfficialProcessLease.class`, `TunOwnershipCoordinator.class` and `vn/unlimit/softether/engine/OfficialSoftEtherTestVpnService.class`. This confirms the source-set leak, not a packaging or multidex problem. Artifact upload was skipped. The corrected workflow now scans all consumer DEX files for the test service and rejects these four classes from the AAR.
 
 **Production-integration blocker:** before adding this AAR to VpnM, move the test service and its legacy-registry/TUN fixture dependencies into the consumer test application (or a dedicated test-support module), remove the `SoftEtherClient` source roots from the AAR, and expose only a small intentional engine API. Do not resolve this by renaming or duplicating the production registry; the official backend must use the existing process-wide lease implementation when it is finally composed by the app.
 
@@ -287,6 +287,7 @@ Not yet established:
 - The hamcore asset was verified inside the AAR in both matrix jobs.
 - The new source-preparation pipeline and native packet-pump harness passed in CI; the native harness reported 10/10.
 - The existing test service remains a test fixture and is not wired to the production `SoftEtherVpnService`.
+- A security audit found that the isolated test service previously exposed an `INSECURE` TLS mode that set `CheckServerCert=false`. This contradicted the project TLS invariant even though it was not a production path. Commit `f1d9ae4d` removed the insecure service mode and hard-coded certificate verification on for both anonymous and password CFGs; commit `e52a0503` removed the corresponding UI warning/confirmation path and option; commit `91414836` updated the static TLS contract to require secure-only behavior. The revised contract must pass CI before this is considered verified.
 - No real-server authentication/DHCP, physical TUN data path, or physical-device bidirectional traffic has been certified.
 - No production backend switch is authorized.
 
