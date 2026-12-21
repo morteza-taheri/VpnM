@@ -10,6 +10,9 @@
     <!-- Required for the isolated native SoftEther runtime. The real-server
          instrumentation test deliberately connects to the supplied test endpoint. -->
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
 
     <application
         android:icon="@drawable/ic_launcher"
@@ -26,6 +29,20 @@
             <intent-filter>
                 <action android:name="android.net.VpnService" />
             </intent-filter>
+        </service>
+        <!-- The only VpnService in this APK is a test fixture. The AAR does not
+             register or contribute a competing VPN service to consuming apps. -->
+        <service
+            android:name="vn.unlimit.softether.engine.OfficialSoftEtherTestVpnService"
+            android:permission="android.permission.BIND_VPN_SERVICE"
+            android:exported="false"
+            android:foregroundServiceType="specialUse">
+            <intent-filter>
+                <action android:name="android.net.VpnService" />
+            </intent-filter>
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="isolated SoftEther native-engine acceptance test" />
         </service>
         <activity
             android:name=".MainActivity"
