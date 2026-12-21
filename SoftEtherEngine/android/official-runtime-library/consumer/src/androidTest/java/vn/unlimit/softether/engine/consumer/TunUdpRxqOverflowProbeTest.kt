@@ -31,7 +31,7 @@ class TunUdpRxqOverflowProbeTest {
         check(tiers.size == 3) {
             "Expected exactly three RXQ tier summaries, got ${tiers.size}: $result"
         }
-        val invalidTiers = tiers.filterNot { Regex("""\\bvalid=true\\b""").containsMatchIn(it) }
+        val invalidTiers = tiers.filterNot { Regex("""\bvalid=true\b""").containsMatchIn(it) }
         check(invalidTiers.isEmpty()) {
             "One or more RXQ tiers produced invalid/incomplete measurements: $result"
         }
