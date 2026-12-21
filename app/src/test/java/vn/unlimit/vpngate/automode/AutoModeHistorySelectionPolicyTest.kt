@@ -25,7 +25,7 @@ class AutoModeHistorySelectionPolicyTest {
         assertTrue(
             "OpenVPN profile preparation must use Dispatchers.Default",
             adapter.contains("withContext(Dispatchers.Default)") &&
-                adapter.contains("prepareOpenVpnLaunch(conn, useUdp, excludedApps, bypassCidrs)"),
+                adapter.contains("prepareOpenVpnLaunch(conn, useUdp, excludedApps, bypassCidrs, attemptKey)"),
         )
         val launchBody = adapter.substringAfter("private suspend fun prepareOpenVpnLaunch(")
             .substringBefore("private fun connectOpenVpn(")
