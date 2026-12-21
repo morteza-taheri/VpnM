@@ -1,0 +1,47 @@
+# Auto Mode reconnect-budget loop fix
+
+Date: 2026-12-21  
+Branch: `audit/auto-mode-strict-audit`
+
+## Operator report
+
+Auto Mode successfully established a tunnel, detected that the selected server was unhealthy after roughly ten seconds, disconnected, and reconnected to the same server. The sequence repeated despite Settings > Reconnect Attempts per Protocol being set to its default value of 2.
+
+## Source finding
+
+The per-server/protocol reconnect counter already existed:
+
+- Key: server identity + protocol ID.
+- Increment point: immediately before an actual dial in an `AUTO_RECONNECT` run.
+- Limit: read live from `DataUtil.getAutoMaxAttemptsPerServer()`; default is 2.
+- Successful reconnects intentionally do not clear the counter.
+- A spent protocol is filtered from that server's supported protocol list, while other protocols and other servers remain eligible.
+
+The loop was caused by the all-exhausted preflight in `AutoModeController.runAutoMode()`. When every available server/protocol pair had consumed its allowance, it cleared `attemptsPerProtocol` and deliberately began a fresh cycle. That re-admitted the exact same unstable server/protocol pair, so the configured limit was not a session-wide hard bound.
+
+## Fix
+
+Commit: `965cb300a54acf1a3b8803a9db0bb04583a27ddc`
+
+- Do not clear reconnect counters when all server/protocol allowances are exhausted.
+- If at least one pair still has allowance, continue normally; exhausted pairs stay filtered and Auto Mode can move to another protocol or server.
+- If no pair remains, publish `ERROR_RECONNECT_LIMIT`, release the run job, and stop instead of starting an unbounded fresh cycle.
+- The Auto Mode screen now renders the existing localized `error_reconnect_limit` message rather than a generic error.
+
+## Regression test
+
+Commit: `995020888e244c7b0fec1debc4ee210addbe3723`
+
+Added `defaultTwoReconnectsDoNotRestartAnExhaustedSingleServerCycle` to `AutoModeReconnectTest`:
+
+1. One server and one protocol.
+2. Initial connection succeeds.
+3. Two reconnect dials are allowed by the production default (2).
+4. On the next unexpected loss, Auto Mode must enter `ERROR_RECONNECT_LIMIT`.
+5. A further observation window verifies no fourth dial is started.
+
+The test preserves the intended semantics: the initial dial is not a reconnect; the configured value 2 allows at most two subsequent reconnect dials for that server/protocol pair during the active Auto Mode session.
+
+## Validation boundary
+
+The source and regression test are committed. CI for the resulting head is required before calling the source fix build-verified. Physical validation remains required to confirm that the reported device loop is gone. Do not merge to `main` without explicit authorization.
