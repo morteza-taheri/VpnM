@@ -136,10 +136,9 @@ android {
                         '**/TunOwnershipCoordinator.kt'
             }
             // hamcore.se2 is generated from this exact upstream source by the
-            // host hamcorebuilder in CI and staged in the consumer fixture tree.
-            // It is packaged into the AAR as an asset so the consuming app does
-            // not depend on the test application at runtime.
-            assets.srcDirs = ['src/main/assets', '../consumer/src/main/assets']
+            // host hamcorebuilder in CI and staged directly into this library's assets.
+            // The AAR therefore carries hamcore without depending on the consumer app.
+            assets.srcDirs = ['src/main/assets']
         }
     }
 
