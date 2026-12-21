@@ -606,6 +606,8 @@ fun AutoModeScreen(
                                     stringResource(R.string.error_reconnect_limit)
                                 error.message == AutoModeController.ERROR_TEARDOWN_UNCONFIRMED ->
                                     stringResource(R.string.auto_mode_error_teardown_unconfirmed)
+                                error.message == AutoModeController.ERROR_ATTEMPT_ABORTED ->
+                                    stringResource(R.string.auto_mode_error_attempt_aborted)
                                 // BLOCK v1.0.75 (D-2): every candidate of the
                                 // session has been tried — say so instead of the
                                 // generic failure text.
