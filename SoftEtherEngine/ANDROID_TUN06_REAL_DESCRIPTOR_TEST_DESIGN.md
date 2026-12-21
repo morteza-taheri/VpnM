@@ -1,0 +1,132 @@
+# TUN-06 — Real Android TUN Descriptor Packet-Boundary Test Design
+
+**Status:** design proposal; implementation and device execution not yet started  
+**Target device:** Redmi Note 10 / Android 13 / SDK 33 / arm64-v8a  
+**Related acceptance evidence:** `PHYSICAL_ACCEPTANCE_REPORT_2026-12-21.md`  
+**Scope:** measure real Android `VpnService.Builder().establish()` descriptor write semantics; do not infer them from the host fake adapter.
+
+## 1. Why this test exists
+
+The production-shared `VpnmPacketPumpDrain()` helper retains a BLOCK and advances an offset after a positive short `write()`. The deterministic host harness verifies that state machine under scripted writes. It does not establish whether Android's real VPN TUN descriptor can return a positive short count for one packet, or whether a subsequent write would be interpreted as a second packet.
+
+The physical acceptance report has one successful real tunnel + HTTPS + normal stop cycle. That does not exercise controlled packet sizes, native syscall return values, or a short-write boundary.
+
+**Gate:** TUN-06 remains NOT IMPLEMENTED / NOT RUN until the real descriptor probe below is implemented, built, and executed on the target Android device.
+
+## 2. Relevant Linux/Android semantics to validate
+
+A VPN TUN descriptor is a packet interface, not an ordinary byte stream. A userspace write injects an IP packet into the kernel network stack. The test must therefore record the exact return value and errno for each single packet write, and independently verify what packet(s) the receiving local socket observes.
+
+Do not assume that POSIX stream-socket short-write rules apply. Do not assume a host `/dev/net/tun` result is identical to Android's VPNService descriptor. Do not split one packet into multiple writes in the test merely to force a condition: that would alter the behavior being measured.
+
+## 3. Proposed test topology
+
+Use a dedicated instrumentation-only `VpnService` in the isolated consumer package, not the production VpnM service and not the existing SoftEther native session.
+
+1. Request VPN consent through the standard Android flow.
+2. Establish a minimal TUN with a private test address (for example `10.203.0.1/32`) and only the route needed for the test destination.
+3. Bind a local UDP receiver socket on the device to a dedicated port and wait on a bounded latch.
+4. Construct valid IPv4 + UDP packets with unique sequence IDs and deterministic payload lengths. Include:
+   - small packet;
+   - packet near a representative MTU;
+   - packet at the configured MTU boundary;
+   - packet above MTU (expected rejection/error path, not a partial success).
+5. For each packet, call exactly one native `write(fd, packet, packet_length)` against the real ParcelFileDescriptor's borrowed FD. Record return value, errno (only meaningful when return is -1), requested length, packet ID, and monotonic timestamp.
+6. Verify the UDP receiver gets exactly one datagram with the matching sequence ID and exact payload length for every successful full-packet write.
+7. Repeat under bounded receive pressure: deliberately pause the UDP receiver while sending a finite batch, then resume it. Record each syscall independently; do not assume this necessarily creates TUN write backpressure.
+8. Disconnect only after native/test worker completion, then close the Java-owned ParcelFileDescriptor.
+
+The exact address/route and packet direction must be validated in a small prototype before treating this topology as executable. If local delivery through the test VPN route is blocked by Android routing or UID policy, use a separate controlled peer on the same device/network and document the alternate topology; do not weaken TLS or production VPN settings to make the test pass.
+
+## 4. Native probe interface
+
+Add a narrow JNI method to the test-only consumer runtime, not to the production SoftEther public JNI API. Suggested contract:
+
+```text
+writeTunPacketForTest(fd, packetBytes) -> {
+  requestedLength,
+  returnedLength,
+  errno,
+  elapsedRealtimeNanos
+}
+```
+
+Requirements:
+- Validate `fd >= 0`, byte-array length bounds, and that the service still owns the active test descriptor.
+- Use one `write()` call per packet; no retry loop and no offset advancement inside the probe.
+- Capture errno immediately only when `write()` returns -1.
+- Do not log packet payloads or credentials.
+- Do not close the descriptor in native code; Kotlin remains its sole owner.
+- Serialize probe writes or explicitly tag concurrent calls; first implementation should be single-writer.
+- Return structured results to instrumentation; emit a compact log line with packet ID, requested length, returned length, errno, and monotonic time.
+
+The native test entry point must not be exported in the release app or the official SoftEther AAR. Prefer a test-only JNI source/target compiled only into `consumer-debug` / androidTest harness packaging. Verify the release artifact does not contain the symbol.
+
+## 5. Packet construction and validation
+
+Use a deterministic packet builder in Kotlin or native test code with:
+- IPv4 version/IHL = 4/5;
+- total length exactly matching bytes written;
+- unique source/destination addresses from the isolated test subnet;
+- UDP length matching IP payload;
+- correct IPv4 header checksum;
+- UDP checksum either correctly calculated or zero for IPv4;
+- a sequence marker and payload length in the UDP payload.
+
+The receiver validates source, destination, sequence, and exact payload length. A duplicate sequence, truncated payload, or unexpected second datagram is a failure. A packet rejected by MTU must be reported as an expected negative case only if the observed errno/result matches the platform contract; never count it as a successful packet-boundary pass.
+
+## 6. Required result matrix
+
+| Case | Input / condition | Required evidence |
+|---|---|---|
+| T06-01 | Small valid IPv4 UDP packet | One write result; one exact receiver datagram |
+| T06-02 | MTU-sized valid packet | Full-length result or documented error; exact receiver outcome |
+| T06-03 | Several packet sizes around MTU | Per-call result and per-packet receiver accounting |
+| T06-04 | Receiver paused during finite batch | No missing, duplicated, merged, or truncated packet after resume |
+| T06-05 | Packet larger than configured MTU | Explicit negative result; no false PASS |
+| T06-06 | Stop requested after a write barrier | Native/test writer joins before ParcelFileDescriptor close |
+| T06-07 | Repeated attach/write/detach | No stale FD use, crash, or retained owner |
+
+For each successful write, a full packet-boundary pass requires:
+- `returnedLength == requestedLength`;
+- exactly one received datagram with the matching sequence;
+- exact payload length and content;
+- no additional datagram for that sequence.
+
+A positive short return is a high-priority finding. Stop the test after preserving the result; do not immediately retry the remainder as another write. Determine whether the kernel accepted a partial packet, rejected it, or exposed different semantics before changing the production pump.
+
+## 7. Lifecycle and descriptor ownership
+
+The test Service owns the `ParcelFileDescriptor`. JNI borrows its integer FD. The owner must:
+1. stop admitting new probe writes;
+2. signal the probe worker to stop;
+3. join the worker;
+4. confirm no in-flight write remains;
+5. only then close the `ParcelFileDescriptor`.
+
+Never call `close(fd)` from the JNI probe. Never close/reopen a descriptor while a worker may hold its numeric value; descriptor-number reuse could turn a race into writes against an unrelated file.
+
+The test should include an injected barrier immediately before the syscall and immediately after it, so stop ordering can be checked deterministically without sleeps.
+
+## 8. Failure handling and privacy
+
+- Keep the probe independent of SoftEther authentication and server credentials.
+- Do not use a public VPN server for this test; the test only needs Android's local TUN stack.
+- Do not disable TLS checks in the main SoftEther test app.
+- Preserve raw syscall result and receiver evidence; redact device identifiers if publishing outside the project.
+- If a retained-owner or worker-join failure occurs, stop further cycles and preserve logs.
+
+## 9. Implementation sequence
+
+1. Prototype TUN address/route + local UDP delivery using Kotlin instrumentation only.
+2. Verify one small packet and one MTU-sized packet can be delivered exactly.
+3. Add test-only JNI single-write probe and structured result.
+4. Add deterministic packet builder and receiver assertions.
+5. Add pressure and stop barriers.
+6. Add package/build checks proving probe JNI is absent from release artifacts.
+7. Run instrumentation on API 33 / arm64 target; separately run on API 29 if available.
+8. Only after measured evidence, decide whether production `pending_ofs` behavior should change. Do not modify production packet-pump semantics based solely on theory.
+
+## 10. Acceptance status
+
+This file is a test design only. No TUN-06 code has been implemented by this document commit. No TUN-06 test has been run. The current physical result remains limited to one successful real SoftEther connect → HTTPS → normal disconnect cycle.
