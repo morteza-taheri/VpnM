@@ -90,7 +90,7 @@ class OpenVpnListenerLockingContractTest {
     }
 
     @Test
-    fun `OpenVPN receiver registration does not hold service instance monitor`() {
+    fun `OpenVPN receiver lifecycle remains serialized` {
         val source = sourceOf("vpnLib/src/main/java/de/blinkt/openvpn/core/OpenVPNService.java")
         // Keep receiver lifecycle operations serialized on the service instance.
         // The deadlock is prevented because VpnStatus releases STATUS_LOCK before

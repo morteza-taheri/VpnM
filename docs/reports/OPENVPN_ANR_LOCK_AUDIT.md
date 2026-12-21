@@ -35,7 +35,7 @@ app/src/test/java/vn/unlimit/vpngate/OpenVpnListenerLockingContractTest.kt check
 
 ## Validation and remaining work
 
-- Android CI run #3572 failed before tests completed because the pre-existing Auto Mode adapter file had four Kotlin constants placed before its import declarations. The source was corrected in follow-up commit  pending fresh CI. The #3572 failure was a compile-order error, not a test assertion against the ANR changes.
+- Android CI run #3572 failed before tests completed because the pre-existing Auto Mode adapter file had four Kotlin constants placed before its import declarations. The import order was corrected in commit 1805b93. The #3572 failure was a compile-order error, not a test assertion against the ANR changes. Current CI is tracked in the latest branch run; no pass is claimed.
 - No local Gradle build was performed.
 - No APK was installed and no physical-device retest was performed by the assistant.
 - Physical acceptance remains pending: repeat server-list search, OpenVPN connect/stop/reconnect, and repeated list refresh while monitoring UI responsiveness and fresh ANR traces.
