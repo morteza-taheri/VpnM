@@ -129,6 +129,19 @@ class TunLifecycleBarrierProbeTest {
             stopB.set(true)
             Log.i(TAG, "PHASE_B_STOP_SET t=${SystemClock.elapsedRealtimeNanos()}")
 
+            // Exercise the legacy close entry point too: it must enforce the
+            // same worker-liveness invariant, not merely the new guarded API.
+            var legacyCloseRejected = false
+            try {
+                boundOwner.closeProbeTun()
+            } catch (expected: IllegalStateException) {
+                legacyCloseRejected = true
+                Log.i(TAG, "PHASE_B_LEGACY_CLOSE_REJECTED workerAlive=${workerB.isAlive} t=${SystemClock.elapsedRealtimeNanos()}")
+            }
+            assertTrue("Legacy owner close was not rejected while worker was alive", legacyCloseRejected)
+            assertTrue("Legacy rejected close mutated owner PFD", boundOwner.isProbeTunOpen())
+            assertTrue("Legacy rejected close invalidated borrowed FD", phaseBFd.valid())
+
             var rejected = false
             try {
                 boundOwner.closeProbeTunAfterWorkerStopped(workerB)
