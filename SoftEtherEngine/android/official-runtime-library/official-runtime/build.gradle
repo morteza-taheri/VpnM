@@ -77,6 +77,7 @@ def prepareOfficialHamcore = tasks.register('prepareOfficialHamcoreAsset', Exec)
     group = 'softether'
     description = 'Builds the host hamcorebuilder from the prepared pinned source and generates the runtime AAR asset.'
     inputs.file(new File(preparedUpstreamRoot, 'vpnm-softether-prepared.json'))
+    inputs.file(hamcorePreparationScript)
     inputs.dir(new File(preparedUpstreamRoot, 'src/bin/hamcore'))
     outputs.files(hamcoreAsset, hamcoreManifest)
     if (preparedSourceOverride == null) {
