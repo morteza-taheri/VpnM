@@ -90,6 +90,7 @@ class AutoModeSlotWaitBudgetTest {
         // A per-attempt call the adapter can use to change the setting mid-run.
         val c = AutoModeController(
             scope = scope,
+            maxAttemptsPerServer = { 2 },
             adapter = object : AutoModeController.ConnectionAdapter by adapter {
                 override suspend fun disconnect() {
                     adapter.logs += "disconnect"
