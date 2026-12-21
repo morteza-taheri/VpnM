@@ -114,3 +114,25 @@ Additional negative controls:
 A passing JVM suite proves controller policy only. Android instrumentation proves service/lifecycle wiring in its test environment. Only physical tests with the selected protocol, confirmed tunnel routing, and actual traffic prove the device path. Keep those three evidence classes separate.
 
 No production code is changed by this report. The audit branch remains separate from `main` and the OpenVPN audit branch.
+
+## Follow-up implementation — exceptional run terminalization (2026-12-21)
+
+Implemented on the audit branch after the initial source review:
+
+- `AutoModeController.runAutoMode` now registers a completion handler on the exact run Job.
+- If that Job completes exceptionally while it still owns the current session epoch and the controller state is still `Connecting`, the controller publishes `ERROR_ATTEMPT_ABORTED`.
+- The guard checks both Job identity and session epoch. A stale run cannot overwrite Stop or a replacement run.
+- The completed Job handle is released in a `finally` block, so a synchronous state/notification callback cannot strand the admission slot or clear a newer Job.
+- Normal completion (`cause == null`) is untouched; explicit Stop invalidates the epoch before cancellation and is therefore untouched.
+
+Commits:
+- `6b024a7068a0f1fac7f744c77827bca5e42a3d6c` — initial completion-handler guard.
+- `13c6b7ac9b5f2710e54bcdd0e4abfb3aeba417e9` — source-contract regression.
+- `3d952578180486a0149e8cce2af2e0cf856619bf` — release the run handle in finally.
+- `89926f67d41f9ed87305c878e22c28a0194086c6` — assert the finally ownership-release contract.
+
+Validation boundary:
+- Android CI and Auto Mode Android Instrumentation were queued for commit `3d95257` (runs 3695 and 115 respectively) when this note was written.
+- The latest test-only commit `89926f6` has no separately reported workflow run yet.
+- The added regression is a source-contract test, not a coroutine race simulation. A deterministic behavioural test that drives an actual CONNECTING run into exceptional completion remains required before treating this guard as fully validated.
+- No physical-device result is claimed.
