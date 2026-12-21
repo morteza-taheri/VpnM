@@ -225,7 +225,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     private Thread mProcessThread = null;
     private VpnProfile mProfile;
 
-    private DeviceStateReceiver mDeviceStateReceiver;
+    private volatile DeviceStateReceiver mDeviceStateReceiver;
     private boolean mDisplayBytecount = false;
     private boolean mStarting = false;
     private boolean mIsUserDisconnect = false;
@@ -666,7 +666,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
 
     }
 
-    synchronized void registerDeviceStateReceiver(DeviceStateReceiver newDeviceStateReceiver) {
+    void registerDeviceStateReceiver(DeviceStateReceiver newDeviceStateReceiver) {
         // Registers BroadcastReceiver to track network connection changes.
         IntentFilter filter = new IntentFilter();
         filter.addAction(ConnectivityManager.CONNECTIVITY_ACTION);
@@ -680,17 +680,15 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         VpnStatus.addByteCountListener(newDeviceStateReceiver);
     }
 
-    synchronized void unregisterDeviceStateReceiver(DeviceStateReceiver deviceStateReceiver) {
-        if (mDeviceStateReceiver != null)
-            try {
-                VpnStatus.removeByteCountListener(deviceStateReceiver);
-                this.unregisterReceiver(deviceStateReceiver);
-            } catch (IllegalArgumentException iae) {
-                // I don't know why  this happens:
-                // java.lang.IllegalArgumentException: Receiver not registered: de.blinkt.openvpn.NetworkSateReceiver@41a61a10
-                // Ignore for now ...
-                iae.printStackTrace();
-            }
+    void unregisterDeviceStateReceiver(DeviceStateReceiver deviceStateReceiver) {
+        if (deviceStateReceiver == null) return;
+        VpnStatus.removeByteCountListener(deviceStateReceiver);
+        try {
+            this.unregisterReceiver(deviceStateReceiver);
+        } catch (IllegalArgumentException iae) {
+            // The receiver may already have been unregistered during teardown.
+            iae.printStackTrace();
+        }
     }
 
     public void userPause(boolean shouldBePaused) {

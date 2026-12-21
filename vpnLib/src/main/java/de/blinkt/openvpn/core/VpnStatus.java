@@ -25,6 +25,9 @@ import java.util.Vector;
 import de.blinkt.openvpn.R;
 
 public class VpnStatus {
+    // Protects status snapshots and mutable collections only. Listener code must
+    // never execute while this lock is held.
+    private static final Object STATUS_LOCK = new Object();
     private static final LinkedList<LogItem> logbuffer;
 
     private static final Vector<LogListener> logListener;
@@ -144,10 +147,13 @@ public class VpnStatus {
             mLogFileHandler.sendEmptyMessage(LogFileHandler.FLUSH_TO_DISK);
     }
 
-    public synchronized static void setConnectedVPNProfile(String uuid) {
-        mLastConnectedVPNUUID = uuid;
-        for (StateListener sl: stateListener)
-            sl.setConnectedVPN(uuid);
+    public static void setConnectedVPNProfile(String uuid) {
+        StateListener[] listeners;
+        synchronized (STATUS_LOCK) {
+            mLastConnectedVPNUUID = uuid;
+            listeners = stateListener.toArray(new StateListener[0]);
+        }
+        for (StateListener listener : listeners) listener.setConnectedVPN(uuid);
     }
 
 
@@ -238,13 +244,12 @@ public class VpnStatus {
         void updateByteCount(long in, long out, long diffIn, long diffOut);
     }
 
-    public synchronized static void logMessage(LogLevel level, String prefix, String message) {
+    public static void logMessage(LogLevel level, String prefix, String message) {
         newLogItem(new LogItem(level, prefix + message));
-
     }
 
-    public synchronized static void clearLog() {
-        logbuffer.clear();
+    public static void clearLog() {
+        synchronized (STATUS_LOCK) { logbuffer.clear(); }
         logInformation();
         if (mLogFileHandler != null)
             mLogFileHandler.sendEmptyMessage(LogFileHandler.TRIM_LOG_FILE);
@@ -262,39 +267,53 @@ public class VpnStatus {
                 nativeAPI, Build.VERSION.RELEASE, Build.ID, Build.FINGERPRINT, "", "");
     }
 
-    public synchronized static void addLogListener(LogListener ll) {
-        logListener.add(ll);
+    public static void addLogListener(LogListener ll) {
+        synchronized (STATUS_LOCK) { if (!logListener.contains(ll)) logListener.add(ll); }
     }
 
-    public synchronized static void removeLogListener(LogListener ll) {
-        logListener.remove(ll);
+    public static void removeLogListener(LogListener ll) {
+        synchronized (STATUS_LOCK) { logListener.remove(ll); }
     }
 
-    public synchronized static void addByteCountListener(ByteCountListener bcl) {
-        TrafficHistory.LastDiff diff = trafficHistory.getLastDiff(null);
-        bcl.updateByteCount(diff.getIn(), diff.getOut(), diff.getDiffIn(),diff.getDiffOut());
-        byteCountListener.add(bcl);
-    }
-
-    public synchronized static void removeByteCountListener(ByteCountListener bcl) {
-        byteCountListener.remove(bcl);
-    }
-
-
-    public synchronized static void addStateListener(StateListener sl) {
-        if (!stateListener.contains(sl)) {
-            stateListener.add(sl);
-            if (mLaststate != null)
-                sl.updateState(mLaststate, mLaststatemsg, mLastStateresid, mLastLevel, mLastIntent);
+    public static void addByteCountListener(ByteCountListener bcl) {
+        TrafficHistory.LastDiff diff;
+        synchronized (STATUS_LOCK) {
+            diff = trafficHistory.getLastDiff(null);
+            if (!byteCountListener.contains(bcl)) byteCountListener.add(bcl);
         }
+        // Initial callback is external code and must run outside STATUS_LOCK.
+        bcl.updateByteCount(diff.getIn(), diff.getOut(), diff.getDiffIn(), diff.getDiffOut());
     }
 
-    public synchronized static void addProfileStateListener(ProfileNotifyListener pl) {
-        profileListener.add(pl);
+    public static void removeByteCountListener(ByteCountListener bcl) {
+        synchronized (STATUS_LOCK) { byteCountListener.remove(bcl); }
     }
 
-    public synchronized static void removeProfileStateListener(ProfileNotifyListener pl) {
-        profileListener.remove(pl);
+    public static void addStateListener(StateListener sl) {
+        String state, message;
+        int resourceId;
+        ConnectionStatus level;
+        Intent intent;
+        boolean notify;
+        synchronized (STATUS_LOCK) {
+            if (stateListener.contains(sl)) return;
+            stateListener.add(sl);
+            notify = mLaststate != null;
+            state = mLaststate;
+            message = mLaststatemsg;
+            resourceId = mLastStateresid;
+            level = mLastLevel;
+            intent = mLastIntent;
+        }
+        if (notify) sl.updateState(state, message, resourceId, level, intent);
+    }
+
+    public static void addProfileStateListener(ProfileNotifyListener pl) {
+        synchronized (STATUS_LOCK) { if (!profileListener.contains(pl)) profileListener.add(pl); }
+    }
+
+    public static void removeProfileStateListener(ProfileNotifyListener pl) {
+        synchronized (STATUS_LOCK) { profileListener.remove(pl); }
     }
 
     private static int getLocalizedState(String state) {
@@ -359,17 +378,14 @@ public class VpnStatus {
     }
 
 
-    public synchronized static void removeStateListener(StateListener sl) {
-        stateListener.remove(sl);
+    public static void removeStateListener(StateListener sl) {
+        synchronized (STATUS_LOCK) { stateListener.remove(sl); }
     }
 
-
-    synchronized public static LogItem[] getlogbuffer() {
-
-        // The stoned way of java to return an array from a vector
-        // brought to you by eclipse auto complete
-        return logbuffer.toArray(new LogItem[logbuffer.size()]);
-
+    public static LogItem[] getlogbuffer() {
+        synchronized (STATUS_LOCK) {
+            return logbuffer.toArray(new LogItem[logbuffer.size()]);
+        }
     }
 
     static void updateStateString(String state, String msg) {
@@ -382,31 +398,34 @@ public class VpnStatus {
         updateStateString(state, msg, rid, level);
     }
 
-    public synchronized static void updateStateString(String state, String msg, int resid, ConnectionStatus level)
+    public static void updateStateString(String state, String msg, int resid, ConnectionStatus level)
     {
         updateStateString(state, msg, resid, level, null);
     }
 
-    public synchronized static void updateStateString(String state, String msg, int resid, ConnectionStatus level, Intent intent) {
-        // Workound for OpenVPN doing AUTH and wait and being connected
-        // Simply ignore these state
-        if (mLastLevel == ConnectionStatus.LEVEL_CONNECTED &&
-                (state.equals("WAIT") || state.equals("AUTH"))) {
-            newLogItem(new LogItem((LogLevel.DEBUG), String.format("Ignoring OpenVPN Status in CONNECTED state (%s->%s): %s", state, level.toString(), msg)));
+    public static void updateStateString(String state, String msg, int resid, ConnectionStatus level, Intent intent) {
+        StateListener[] listeners;
+        boolean ignored;
+        synchronized (STATUS_LOCK) {
+            ignored = mLastLevel == ConnectionStatus.LEVEL_CONNECTED &&
+                    (state.equals("WAIT") || state.equals("AUTH"));
+            if (ignored) {
+                listeners = new StateListener[0];
+            } else {
+                mLaststate = state;
+                mLaststatemsg = msg;
+                mLastStateresid = resid;
+                mLastLevel = level;
+                mLastIntent = intent;
+                listeners = stateListener.toArray(new StateListener[0]);
+            }
+        }
+        if (ignored) {
+            newLogItem(new LogItem((LogLevel.DEBUG), String.format(
+                    "Ignoring OpenVPN Status in CONNECTED state (%s->%s): %s", state, level.toString(), msg)));
             return;
         }
-
-        mLaststate = state;
-        mLaststatemsg = msg;
-        mLastStateresid = resid;
-        mLastLevel = level;
-        mLastIntent = intent;
-
-
-        for (StateListener sl : stateListener) {
-            sl.updateState(state, msg, resid, level, intent);
-        }
-        //newLogItem(new LogItem((LogLevel.DEBUG), String.format("New OpenVPN Status (%s->%s): %s",state,level.toString(),msg)));
+        for (StateListener listener : listeners) listener.updateState(state, msg, resid, level, intent);
     }
 
     public static void logInfo(String message) {
@@ -438,7 +457,7 @@ public class VpnStatus {
         newLogItem(logItem, cachedLine, false);
     }
 
-    synchronized static void newLogItem(LogItem logItem, boolean cachedLine, boolean enforceUnique) {
+    static void newLogItem(LogItem logItem, boolean cachedLine, boolean enforceUnique) {
         // v1.0.88 — optional logcat mirror for the OpenVPN core.
         //
         // The core's own log only ever reached the in-app log window, so a
@@ -460,26 +479,26 @@ public class VpnStatus {
             }
             Log.d("OpenVPNCore", String.valueOf(logItem.getLogLevel()) + " " + line);
         }
-        if (cachedLine) {
-            logbuffer.addFirst(logItem);
-        } else {
-            insertLogItemByLogTime(logItem, enforceUnique);
-            if (mLogFileHandler != null) {
-                Message m = mLogFileHandler.obtainMessage(LogFileHandler.LOG_MESSAGE, logItem);
-                mLogFileHandler.sendMessage(m);
+        LogListener[] listeners;
+        synchronized (STATUS_LOCK) {
+            if (cachedLine) {
+                logbuffer.addFirst(logItem);
+            } else {
+                insertLogItemByLogTime(logItem, enforceUnique);
+                if (mLogFileHandler != null) {
+                    Message m = mLogFileHandler.obtainMessage(LogFileHandler.LOG_MESSAGE, logItem);
+                    mLogFileHandler.sendMessage(m);
+                }
             }
+            if (logbuffer.size() > MAXLOGENTRIES + MAXLOGENTRIES / 2) {
+                while (logbuffer.size() > MAXLOGENTRIES) logbuffer.removeFirst();
+                if (mLogFileHandler != null)
+                    mLogFileHandler.sendMessage(mLogFileHandler.obtainMessage(LogFileHandler.TRIM_LOG_FILE));
+            }
+            listeners = logListener.toArray(new LogListener[0]);
         }
-
-        if (logbuffer.size() > MAXLOGENTRIES + MAXLOGENTRIES / 2) {
-            while (logbuffer.size() > MAXLOGENTRIES)
-                logbuffer.removeFirst();
-            if (mLogFileHandler != null)
-                mLogFileHandler.sendMessage(mLogFileHandler.obtainMessage(LogFileHandler.TRIM_LOG_FILE));
-        }
-
-        for (LogListener ll : logListener) {
-            ll.newLog(logItem);
-        }
+        // Listener callbacks may enter service code: always invoke after unlocking.
+        for (LogListener listener : listeners) listener.newLog(logItem);
     }
 
     private static void insertLogItemByLogTime(LogItem logItem, boolean enforceUnique) {
@@ -548,20 +567,25 @@ public class VpnStatus {
                     "the OpenSSL legacy provider to be able to use this profile.");
     }
 
-    public static synchronized void updateByteCount(long in, long out) {
-        TrafficHistory.LastDiff diff = trafficHistory.add(in, out);
-
-        for (ByteCountListener bcl : byteCountListener) {
-            bcl.updateByteCount(in, out, diff.getDiffIn(), diff.getDiffOut());
+    public static void updateByteCount(long in, long out) {
+        TrafficHistory.LastDiff diff;
+        ByteCountListener[] listeners;
+        synchronized (STATUS_LOCK) {
+            diff = trafficHistory.add(in, out);
+            listeners = byteCountListener.toArray(new ByteCountListener[0]);
         }
+        for (ByteCountListener listener : listeners)
+            listener.updateByteCount(in, out, diff.getDiffIn(), diff.getDiffOut());
     }
 
-    public static synchronized void notifyProfileVersionChanged(String uuid, int version, boolean changedInThisProcess)
+    public static void notifyProfileVersionChanged(String uuid, int version, boolean changedInThisProcess)
     {
-        for(ProfileNotifyListener pl:profileListener)
-        {
-            pl.notifyProfileVersionChanged(uuid, version, changedInThisProcess);
+        ProfileNotifyListener[] listeners;
+        synchronized (STATUS_LOCK) {
+            listeners = profileListener.toArray(new ProfileNotifyListener[0]);
         }
+        for (ProfileNotifyListener listener : listeners)
+            listener.notifyProfileVersionChanged(uuid, version, changedInThisProcess);
     }
 
 }
