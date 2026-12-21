@@ -393,6 +393,7 @@ class AutoModeControllerTest {
         persistOrigin = persistOrigin,
         isNetworkAvailable = isNetworkAvailable,
         isConnectingToAnotherServer = isConnectingToAnotherServer,
+        ambiguousLossBackoff = AmbiguousLossBackoff(baseDelayMs = 0L, maxDelayMs = 0L),
         // AUTOCONNECT-AUDIT D-5: a fresh ledger per controller so the process-wide
         // WedgeTracker.process never leaks wedges across tests in the same JVM.
         // AUTOCONNECT-FIX-4: overridable, so the terminal-wedge test can share one ledger.
