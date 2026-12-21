@@ -53,6 +53,8 @@ class AutoModeControllerTest {
         val nonAutomatable = mutableSetOf<AutoModeProtocol>()
         /** Every connect() the controller actually invoked, with its protocol. */
         val connects = java.util.concurrent.CopyOnWriteArrayList<Pair<String?, AutoModeProtocol>>()
+        /** Timeout budget supplied to each protocol's armed outcome wait. */
+        val awaitedProtocolBudgets = java.util.concurrent.CopyOnWriteArrayList<Pair<AutoModeProtocol, Long>>()
         /** Keyed controller-to-adapter trace: each dial must use one fresh key end-to-end. */
         val keyedDialEvents = java.util.concurrent.CopyOnWriteArrayList<Triple<String, Long, AutoModeProtocol>>()
         /**
@@ -250,6 +252,7 @@ class AutoModeControllerTest {
             protocol: AutoModeProtocol,
             timeoutMs: Long,
         ): AutoModeController.AttemptOutcome {
+            awaitedProtocolBudgets += protocol to timeoutMs
             val hostname = logs.lastOrNull { it.startsWith("connect:") }
                 ?.removePrefix("connect:") ?: return AutoModeController.AttemptOutcome.TIMED_OUT
             // Stage 2F-F.28AL-Y-IMPL: per-protocol scripts take precedence so a
@@ -332,6 +335,8 @@ class AutoModeControllerTest {
         servers: List<AutoModeCandidate>,
         onSuccess: (AutoModeCandidate, AutoModeProtocol) -> Unit = { _, _ -> },
         timeout: Long = 500,
+        /** Optional live provider, allowing tests to prove a fresh budget is read for every protocol. */
+        attemptTimeoutProvider: (() -> Long)? = null,
         /** Stage 2F-F.13: a multi-protocol priority profile, in user order. */
         priorities: List<AutoModeProtocol>? = null,
         /** Stage 2F-F.15 (D4/Y1-b): the measured RTT per server/protocol. */
@@ -376,7 +381,7 @@ class AutoModeControllerTest {
         protocolPriorityProvider = { priorities ?: listOf(protocol) },
         serverProvider = serverProviderOverride ?: { servers },
         onSuccess = onSuccess,
-        attemptTimeoutMsProvider = { timeout },
+        attemptTimeoutMsProvider = attemptTimeoutProvider ?: { timeout },
         maxAttemptsPerServer = { 2 },
         reachabilityFilter = reachabilityFilter,
         activeRttProvider = activeRttProvider ?: { _, _ -> null },
@@ -2900,6 +2905,85 @@ val sstp = AutoModeCandidate(
      * stored-preference fallback to the same value, so they cannot drift
      * independently again.
      */
+    @Test
+    fun eachProtocolGetsItsOwnFreshTimeoutBudgetAndWalkContinuesToNextServer() = runBlocking {
+        val reads = java.util.concurrent.atomic.AtomicInteger(0)
+        val budgets = listOf(500L, 700L, 1_300L)
+        val c = controller(
+            servers = listOf(server("alpha"), server("beta")),
+            priorities = listOf(AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_TCP),
+            attemptTimeoutProvider = {
+                budgets[reads.getAndIncrement().coerceAtMost(budgets.lastIndex)]
+            },
+        )
+        adapter.scriptOutcomes(
+            "alpha",
+            AutoModeProtocol.SOFTETHER_UDP,
+            AutoModeController.AttemptOutcome.TIMED_OUT,
+        )
+        adapter.scriptOutcomes(
+            "alpha",
+            AutoModeProtocol.SOFTETHER_TCP,
+            AutoModeController.AttemptOutcome.TIMED_OUT,
+        )
+        adapter.scriptOutcomes(
+            "beta",
+            AutoModeProtocol.SOFTETHER_UDP,
+            AutoModeController.AttemptOutcome.TUNNEL_UP,
+        )
+
+        c.start()
+        c.awaitConnected()
+
+        val alphaBudgets = adapter.awaitedProtocolBudgets.take(2)
+        assertEquals(
+            listOf(AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_TCP),
+            alphaBudgets.map { it.first },
+        )
+        assertTrue("UDP must receive its own ~700 ms budget: $alphaBudgets",
+            alphaBudgets[0].second in 600L..700L)
+        assertTrue("TCP must receive a fresh ~1300 ms budget, not UDP's remainder: $alphaBudgets",
+            alphaBudgets[1].second in 1_200L..1_300L)
+        assertTrue(
+            "both protocol timeouts on alpha must rotate to beta instead of terminating Auto Mode: ${adapter.connects}",
+            adapter.connects.any { it.first == "beta" && it.second == AutoModeProtocol.SOFTETHER_UDP },
+        )
+        assertTrue("the provider must be read independently for each protocol", reads.get() >= 4)
+    }
+
+    @Test
+    fun freshUserStartClearsOldTimeoutExclusions() = runBlocking {
+        val ledger = WedgeTracker()
+        val wedged = server("fresh-session-server")
+        adapter.failing += "fresh-session-server"
+        val c = controller(servers = listOf(wedged), wedgeTracker = ledger)
+
+        c.start()
+        val first = c.awaitTerminal()
+        assertEquals(AutoModeController.ERROR_NO_SERVER, (first as AutoModeState.Error).message)
+        assertEquals(1, c.wedgeCountFor(wedged))
+
+        // Pressing Auto Connect again is a new operator session. The old process-wide
+        // wedge must not silently blacklist the only candidate before this new run.
+        c.onButtonPressed()
+        val second = c.awaitTerminal()
+        assertEquals(AutoModeController.ERROR_NO_SERVER, (second as AutoModeState.Error).message)
+        assertEquals(
+            "fresh user start clears the prior strike, then this run records exactly one new strike",
+            1,
+            c.wedgeCountFor(wedged),
+        )
+        assertEquals(
+            "the server must be dialled again in the new session",
+            2,
+            adapter.connects.count { it.first == "fresh-session-server" },
+        )
+        assertFalse(
+            "the old session's exclusion must not survive the user's restart: ${adapter.logs}",
+            adapter.logs.any { it.contains("excluded for this session") },
+        )
+    }
+
     @Test
     fun defaultAttemptTimeoutMatchesTheSettingsDefault() {
         assertEquals(
