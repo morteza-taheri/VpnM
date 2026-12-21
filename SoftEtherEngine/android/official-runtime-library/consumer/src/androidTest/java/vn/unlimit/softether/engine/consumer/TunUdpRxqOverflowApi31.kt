@@ -90,14 +90,17 @@ object TunUdpRxqOverflowApi31 {
         var duplicates: Int = 0,
         var overflowCounter: Long? = null,
         var cmsgCount: Int = 0,
-        var sentinelSeen: Boolean = false
+        var sentinelSeen: Boolean = false,
+        var fullDataWrites: Int = 0,
+        var sentinelWrites: Int = 0,
+        @Volatile var receiverStopReason: String = "NOT_STARTED"
     ) {
         val malformedSamples: MutableList<String> = mutableListOf()
 
         fun summary(): String {
             val missing = (1..PACKET_COUNT).filterNot { it in received }
             val valid = malformed == 0 && duplicates == 0
-            return "mode=$label valid=$valid expected=$PACKET_COUNT received=${received.size} missing=${missing.size} missingSeq=$missing duplicates=$duplicates malformed=$malformed malformedSamples=$malformedSamples requestedRcvBuf=$requestedBuffer effectiveRcvBuf=$effectiveBuffer rxqOption=$optionStatus rxqCounter=${overflowCounter ?: "NOT_OBSERVED"} cmsgCount=$cmsgCount sentinel=$sentinelSeen arrival=$arrival"
+            return "mode=$label valid=$valid expected=$PACKET_COUNT fullDataWrites=$fullDataWrites sentinelWrites=$sentinelWrites received=${received.size} missing=${missing.size} missingSeq=$missing duplicates=$duplicates malformed=$malformed malformedSamples=$malformedSamples requestedRcvBuf=$requestedBuffer effectiveRcvBuf=$effectiveBuffer rxqOption=$optionStatus rxqCounter=${overflowCounter ?: "NOT_OBSERVED"} cmsgCount=$cmsgCount sentinel=$sentinelSeen receiverStopReason=$receiverStopReason arrival=$arrival"
         }
     }
 
@@ -134,9 +137,9 @@ object TunUdpRxqOverflowApi31 {
         try {
             val port = (Os.getsockname(receiverFd) as InetSocketAddress).port
             Log.i(TAG, "TIER_START mode=$label port=$port requestedRcvBuf=$requestedBuffer effectiveRcvBuf=${metrics.effectiveBuffer} rxqOption=${metrics.optionStatus}")
-            writeDataBatch(tunFd, source, destination, port, tier)
+            writeDataBatch(tunFd, source, destination, port, tier, metrics)
             drainUntilIdle(receiverFd, metrics, tier)
-            writeSentinel(tunFd, source, destination, port, tier)
+            writeSentinel(tunFd, source, destination, port, tier, metrics)
             receiveUntilSentinelOrIdle(receiverFd, metrics, tier, 1500)
             val result = metrics.summary()
             Log.i(TAG, "TIER_SUMMARY $result")
@@ -159,14 +162,22 @@ object TunUdpRxqOverflowApi31 {
         val ready = CountDownLatch(1)
         val failure = AtomicReference<Throwable?>(null)
         val port = (Os.getsockname(receiverFd) as InetSocketAddress).port
+        val producerDone = CountDownLatch(1)
         val worker = Thread({
             try {
                 ready.countDown()
                 val deadline = SystemClock.elapsedRealtime() + CONCURRENT_TIMEOUT_MS
                 while (!metrics.sentinelSeen && SystemClock.elapsedRealtime() < deadline) {
-                    receiveOne(receiverFd, metrics, tier)
+                    val receivedDatagram = receiveOne(receiverFd, metrics, tier)
+                    if (!receivedDatagram && producerDone.count == 0L) {
+                        metrics.receiverStopReason = "IDLE_AFTER_PRODUCER_DONE"
+                        break
+                    }
                 }
+                if (metrics.sentinelSeen) metrics.receiverStopReason = "SENTINEL"
+                if (metrics.receiverStopReason == "NOT_STARTED") metrics.receiverStopReason = "DEADLINE"
             } catch (problem: Throwable) {
+                metrics.receiverStopReason = "WORKER_EXCEPTION"
                 failure.set(problem)
             }
         }, "tun-rxq-overflow-receiver")
@@ -174,21 +185,30 @@ object TunUdpRxqOverflowApi31 {
             Log.i(TAG, "TIER_START mode=$label port=$port requestedRcvBuf=$requestedBuffer effectiveRcvBuf=${metrics.effectiveBuffer} rxqOption=${metrics.optionStatus}")
             worker.start()
             check(ready.await(3, TimeUnit.SECONDS)) { "Concurrent receiver did not start" }
-            writeDataBatch(tunFd, source, destination, port, tier)
-            writeSentinel(tunFd, source, destination, port, tier)
-            worker.join(CONCURRENT_TIMEOUT_MS.toLong())
-            check(!worker.isAlive) { "Concurrent receiver did not finish before timeout" }
-            failure.get()?.let { throw AssertionError("Concurrent receiver failed", it) }
+            try {
+                writeDataBatch(tunFd, source, destination, port, tier, metrics)
+                writeSentinel(tunFd, source, destination, port, tier, metrics)
+            } finally {
+                producerDone.countDown()
+            }
+            // Give the receiver deadline additional time for socket timeout and scheduling.
+            worker.join(CONCURRENT_TIMEOUT_MS.toLong() + 2000L)
+            if (worker.isAlive) {
+                worker.interrupt()
+                worker.join(1000)
+            }
+            check(!worker.isAlive) { "Concurrent receiver remained alive; metrics=${metrics.summary()}" }
+            failure.get()?.let { throw AssertionError("Concurrent receiver failed; metrics=${metrics.summary()}", it) }
             val result = metrics.summary()
             Log.i(TAG, "TIER_SUMMARY $result")
             return result
         } finally {
+            producerDone.countDown()
             if (worker.isAlive) {
-                // Socket timeout bounds the receive call; interrupt + join before close.
                 worker.interrupt()
                 worker.join(1000)
             }
-            check(!worker.isAlive) { "Refusing to close receiver FD while its worker remains alive" }
+            check(!worker.isAlive) { "Refusing to close receiver FD while worker remains alive; metrics=${metrics.summary()}" }
             Os.close(receiverFd)
         }
     }
@@ -198,7 +218,8 @@ object TunUdpRxqOverflowApi31 {
         source: InetAddress,
         destination: InetAddress,
         port: Int,
-        tier: Int
+        tier: Int,
+        metrics: Metrics
     ) {
         for (sequence in 1..PACKET_COUNT) {
             val packet = buildIpv4UdpPacket(source, destination, SOURCE_PORT, port, IPV4_ID_BASE + (tier - 1) * PACKET_COUNT + sequence, payload(tier, sequence))
@@ -206,6 +227,7 @@ object TunUdpRxqOverflowApi31 {
             check(written == packet.size) {
                 "TUN write incomplete modeTier=$tier seq=$sequence requested=${packet.size} returned=$written; no retry/split performed"
             }
+            metrics.fullDataWrites++
         }
     }
 
@@ -214,11 +236,13 @@ object TunUdpRxqOverflowApi31 {
         source: InetAddress,
         destination: InetAddress,
         port: Int,
-        tier: Int
+        tier: Int,
+        metrics: Metrics
     ) {
         val packet = buildIpv4UdpPacket(source, destination, SOURCE_PORT, port, IPV4_ID_BASE + (tier - 1) * PACKET_COUNT + 300, payload(tier, -1))
         val written = Os.write(tunFd, packet, 0, packet.size)
         check(written == packet.size) { "Sentinel TUN write incomplete: $written/${packet.size}" }
+        metrics.sentinelWrites++
     }
 
     private fun drainUntilIdle(fd: java.io.FileDescriptor, metrics: Metrics, tier: Int) {
