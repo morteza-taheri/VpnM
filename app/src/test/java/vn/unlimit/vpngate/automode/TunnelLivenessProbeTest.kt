@@ -15,6 +15,9 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.net.DatagramPacket
+import java.net.DatagramSocket
+import java.net.InetAddress
 import java.net.ServerSocket
 
 /**
@@ -291,6 +294,75 @@ class TunnelLivenessProbeTest {
         } finally {
             p.stop()
             s.cancel()
+        }
+    }
+
+    @Test
+    fun udpProbeRequiresMatchingDnsResponseTransactionId() = runBlocking {
+        DatagramSocket(0, InetAddress.getByName("127.0.0.1")).use { responder ->
+            val s = scope()
+            val server = s.launch {
+                val requestBytes = ByteArray(512)
+                val request = DatagramPacket(requestBytes, requestBytes.size)
+                responder.receive(request)
+                val idHigh = requestBytes[0]
+                val idLow = requestBytes[1]
+                val response = ByteArray(12)
+                response[0] = idHigh
+                response[1] = idLow
+                response[2] = 0x81.toByte() // QR + recursion available
+                response[3] = 0x80.toByte()
+                responder.send(DatagramPacket(response, response.size, request.address, request.port))
+            }
+            val p = TunnelLivenessProbe(
+                scope = s,
+                probeHost = "127.0.0.1",
+                probePort = responder.localPort,
+                probeTimeoutMs = 500,
+                intervalMs = 10_000L,
+            )
+            p.start(AutoModeProtocol.OPENVPN_UDP)
+            try {
+                assertTrue("a matching DNS response must prove the UDP path", awaitProof(p))
+                withTimeout(2_000L) { server.join() }
+            } finally {
+                p.stop()
+                s.cancel()
+            }
+        }
+    }
+
+    @Test
+    fun udpProbeRejectsMismatchedDnsTransactionId() = runBlocking {
+        DatagramSocket(0, InetAddress.getByName("127.0.0.1")).use { responder ->
+            val s = scope()
+            val server = s.launch {
+                val requestBytes = ByteArray(512)
+                val request = DatagramPacket(requestBytes, requestBytes.size)
+                responder.receive(request)
+                val response = ByteArray(12)
+                response[0] = requestBytes[0]
+                response[1] = (requestBytes[1].toInt() xor 0x01).toByte()
+                response[2] = 0x81.toByte()
+                response[3] = 0x80.toByte()
+                responder.send(DatagramPacket(response, response.size, request.address, request.port))
+            }
+            val p = TunnelLivenessProbe(
+                scope = s,
+                probeHost = "127.0.0.1",
+                probePort = responder.localPort,
+                probeTimeoutMs = 500,
+                intervalMs = 10_000L,
+            )
+            p.start(AutoModeProtocol.SOFTETHER_UDP)
+            try {
+                withTimeout(2_000L) { server.join() }
+                delay(100L)
+                assertFalse("an unrelated UDP packet must not count as proof", p.hasProof)
+            } finally {
+                p.stop()
+                s.cancel()
+            }
         }
     }
 
