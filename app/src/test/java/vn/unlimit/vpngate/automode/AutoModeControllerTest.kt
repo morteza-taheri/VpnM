@@ -2823,9 +2823,8 @@ val sstp = AutoModeCandidate(
             "override fun isCurrentAutoModeTunnelOwner(protocol: AutoModeProtocol)",
         )
         assertTrue(
-            "the Android adapter must reject a watcher whose attempt was replaced, even for the same protocol",
-            pinnedCheck.contains("activeControllerAttemptKey == attemptKey") &&
-                pinnedCheck.contains("currentProtocol == protocol") &&
+            "the Android adapter must use the shared exact-attempt identity predicate",
+            pinnedCheck.contains("AttemptIdentity.matches(") &&
                 pinnedCheck.contains("isCurrentAutoModeTunnelOwner(protocol)"),
         )
     }

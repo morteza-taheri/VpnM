@@ -1338,17 +1338,23 @@ class AndroidConnectionAdapter(
         // be armed while ConnectivityManager is being queried on Dispatchers.IO.
         if (!isOwnTunnelEstablished()) return false
         return synchronized(attemptIdentityLock) {
-            activeControllerAttemptKey == attemptKey &&
-                currentProtocol == protocol &&
-                isCurrentAutoModeTunnelOwner(protocol)
+            AttemptIdentity.matches(
+                activeAttemptKey = activeControllerAttemptKey,
+                activeProtocol = currentProtocol,
+                expectedAttemptKey = attemptKey,
+                expectedProtocol = protocol,
+            ) && isCurrentAutoModeTunnelOwner(protocol)
         }
     }
 
     override fun isCurrentAutoModeTunnelOwner(attemptKey: Long, protocol: AutoModeProtocol): Boolean =
         synchronized(attemptIdentityLock) {
-            activeControllerAttemptKey == attemptKey &&
-                currentProtocol == protocol &&
-                isCurrentAutoModeTunnelOwner(protocol)
+            AttemptIdentity.matches(
+                activeAttemptKey = activeControllerAttemptKey,
+                activeProtocol = currentProtocol,
+                expectedAttemptKey = attemptKey,
+                expectedProtocol = protocol,
+            ) && isCurrentAutoModeTunnelOwner(protocol)
         }
 
     override fun isCurrentAutoModeTunnelOwner(protocol: AutoModeProtocol): Boolean =

@@ -1395,3 +1395,13 @@ The audit branch remains separate from `main`; the most recent confirmed compari
 - The selector's fail-closed handling of any Network with unreadable capabilities is safe against ambiguous ownership but may cause repeated `NOT_APPLICABLE` rounds on OEMs with transient capability-read failures. Measure this on the target device before relaxing it; do not silently ignore unknown Networks.
 
 **Disposition:** Android CI is green, but Auto Mode remains **NOT ACCEPTED** pending the ownership/watcher behavior test and Android device evidence.
+
+
+## 2026-12-22 — exact attempt identity regression seam
+
+- Extracted the adapter's synchronized attempt/protocol comparison into the pure AttemptIdentity.matches predicate. Both the attempt-aware passive-owner check and the connected-watcher check now use the same predicate while retaining the existing attemptIdentityLock critical section.
+- Added direct JVM behavior tests proving: the exact published attempt/protocol is accepted; a replacement attempt using the same protocol is rejected; a protocol change is rejected; and missing identity fails closed.
+- Updated the source-contract assertion to verify that the adapter delegates to the shared predicate. This is stronger than checking duplicated comparison strings, but it remains a unit test of the identity predicate plus source wiring—not an Android service race or real VPN integration test.
+- Latest verified Android CI before this commit: run 50959093209 completed success on e17da16515848ce676f19122d001708a7668d87f. This new commit requires its own CI run.
+- Route ownership remains conservative: API below 30 is intentionally NOT_APPLICABLE; API 30+ owner UID is read reflectively and unknown UID fails closed. The target Android 13 device must still confirm that the OEM exposes a readable owner UID and that LinkProperties.routes reflects the VPN include/exclude decisions as expected.
+- Disposition remains NOT ACCEPTED for production rollout until the current-head CI is green and the Redmi Note 10 Android 13 physical validation is recorded. No physical-device result is inferred from CI.
