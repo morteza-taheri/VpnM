@@ -451,3 +451,16 @@ The same Android CI workflow's unrelated `build-pro` job failed before executing
 The three dedicated JNI matrix jobs (API24; API29 diagnostics off; API29 diagnostics on) completed successfully on parent source commit `c0b261921fe47eeba23e65705bdb732a70ab5b0c`, 46/46 steps each (workflow `50973641960`). API24 and API29 compatibility probes also passed 19/19 steps each. These validate build/source integration, not a live VPN Gate session.
 
 No real-server run has yet been executed on the Redmi Note 10. The VPN Gate endpoint, TLS SAN/chain, anonymous-auth acceptance and DHCP remain pending physical-device verification. No production VpnService/TUN changes or main-branch changes were made.
+
+
+### Physical VPN Gate probe: harness assertion correction (2026-12-22)
+
+Operator-reported Redmi Note 10 / Android 13 / API 33 run against VPN Gate `219.100.37.185:443` reached the instrumentation harness but failed before `REAL_SERVER_NATIVE_CONNECT_BEGIN`. Two attempts produced the same assertion at `SoftEtherRealServerIntegrationTest.kt:246`: the test required normalized CFG `HashedPassword == "0"` and `EncryptedPassword == "0"` for Anonymous auth. No TCP/TLS/auth/Hub/DHCP attempt occurred in the app. Device-side prerequisite checks reported DNS resolution to the supplied IP and TCP/443 reachability; those checks are not evidence of a SoftEther session.
+
+Root cause: `SeCfgFromTriples` omits zero-length BYTE items when composing normalized CFG. Therefore an explicit zero sentinel may be absent (`null`) after parse/compose/parse. This is consistent with Cedar's anonymous client-auth serialization, which emits no password credential fields. The original assertion incorrectly treated absence as a retained password.
+
+Correction committed as `c15b21cef3bec4e53b7ab69eabfa5d3b8f14dfd1`: the instrumentation contract accepts only `null` or `"0"` for both password fields and continues to reject any non-empty value. `AuthType == "0"`, certificate verification, platform CA seeding, IPv4/DHCP profile checks and native CFG loading assertions remain unchanged. No production authentication code, TLS policy, VpnService/TUN owner or `main` branch was changed.
+
+The operator reports that the failed pre-connect attempt reached `nativeRelease` cleanup and produced Mayaqua counters with zero memory blocks and balanced thread/lock/ref creation and release. Because no native session handle was created, this does not validate teardown of a live server session.
+
+Rebuild/CI triggered by the correction: Android CI `50988337011`, JNI POC `50988337144`, API24 compatibility `50988337068`, API29 comparison `50988337205`. At documentation time these runs were queued. Physical real-server retest remains pending; do not claim TCP/TLS/auth/Hub/DHCP success or a live-session teardown pass until the new instrumentation APK runs on-device and emits the corresponding markers.
