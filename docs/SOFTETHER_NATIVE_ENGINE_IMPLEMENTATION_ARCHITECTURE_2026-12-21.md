@@ -509,3 +509,16 @@ Accordingly, current evidence supports the SoftEther control/session plane and s
 6. Repeat on API 24 and API 29 build variants, then on physical API 33; record artifact hashes and device logs. Only after all gates pass should a separate production adapter proposal be considered.
 
 No production VpnService, TUN owner, packet-pump, or `main` changes were made as part of this audit.
+
+## 2026-12-22 clarification: isolated real-session-to-TUN composition exists
+
+A source re-audit found that the isolated consumer already contains a composed real-session-to-TUN test path; it is more advanced than the standalone fixture probes summarized above. This corrects the earlier evidence description without changing the production boundary.
+
+The exact test-only composition is:
+`OfficialSoftEtherTestVpnService` → `OfficialSoftEtherAndroidSessionOwner` → `OfficialSoftEtherNativeSessionLifecycleImpl` → `SeNative.nativeSetTunFd(handle, fd)` → patched official `VLanAndroidSetTunFd` / VLan packet pump.
+
+The service establishes its own Android `VpnService.Builder` interface using the negotiated address, borrows the session-owned descriptor under `TunOwnershipCoordinator.withHandle`, and does not close it itself. Native socket callbacks call the actual `VpnService.protect(fd)` and bind the socket to the selected validated physical `Network`; the DNS resolver is installed before native startup. Stop follows the native worker join and callback barriers before releasing the service-owned descriptor.
+
+This path is packaged only in the isolated consumer APK. The release-intended AAR excludes `OfficialSoftEtherTestVpnService`, `TunOwnershipCoordinator`, and the process-lifetime registry classes; the consumer DEX contains the test service. The API29 Gradle workflow run [51029416577](https://github.com/morteza-taheri/VpnM/actions/runs/51029416577) completed successfully, compiled both consumer and instrumentation APKs, checked the AAR class boundary, and uploaded artifact [17533749215](https://github.com/morteza-taheri/VpnM/actions/runs/51029416577/artifacts/17533749215), SHA-256 `da13c1995797a702fabb6f4c7a1e503645d9245c10f27e34e050ced12f99f20d`.
+
+**Evidence status:** source composition and packaging are verified; physical TUN attach plus real browser traffic through the real server has not yet been run/reported. The physical sequence and validated VPN Gate endpoint are recorded in `SoftEtherEngine/ANDROID_TUN_PHYSICAL_ACCEPTANCE_PLAN.md`. This remains a test-only consumer service; no production `SoftEtherVpnService` or `main` wiring is approved.
