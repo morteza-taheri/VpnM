@@ -1,6 +1,7 @@
 package vn.unlimit.vpngate.automode
 
 import android.net.IpPrefix
+import java.net.InetAddress
 import android.net.VpnService
 import android.os.Build
 import android.os.ParcelFileDescriptor
@@ -31,7 +32,7 @@ class AutoModeRouteTestVpnService : VpnService() {
             // A default VPN route plus a more-specific THROW route exercises
             // the same include/exclude semantics used by production split routing.
             builder.addRoute("0.0.0.0", 0)
-                .excludeRoute(IpPrefix("1.1.1.0/24"))
+                .excludeRoute(IpPrefix(InetAddress.getByName("1.1.1.0"), 24))
         } else {
             builder.addRoute("1.1.1.0", 24)
                 .addRoute("8.8.8.0", 24)

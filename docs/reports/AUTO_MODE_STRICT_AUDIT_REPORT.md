@@ -1544,3 +1544,9 @@ The audit branch remains separate from `main`; the most recent confirmed compari
 - Updated the instrumentation emulator system image to API 33. The debug VPN fixture now installs a default IPv4 VPN route and a more-specific `1.1.1.0/24` exclusion using `excludeRoute(IpPrefix)`.
 - The live test now requires the probe target sets to omit `1.1.1.1` while retaining other targets covered by the default route, for both TCP and UDP. It also inspects the exact app-owned VPN Network's `LinkProperties` and requires an `RTN_THROW` route for `1.1.1.0/24`.
 - This is a stronger API 33 route-table test, not a packet-forwarding/end-to-end VPN test. The API 33 run is pending; production-device OEM behavior remains unverified.
+
+### API 33 compile correction (2026-12-22)
+
+- First API 33 CI attempt `51022182926` and Instrumentation `51022182976` both failed at Kotlin compilation, before tests ran.
+- Root cause: Android's `IpPrefix` constructor expects an `InetAddress` and prefix length, not a CIDR string. The fixture now constructs the exclusion as `IpPrefix(InetAddress.getByName("1.1.1.0"), 24)`.
+- This is a compile-only correction; API 33 runtime behavior remains unverified until both workflows pass.
