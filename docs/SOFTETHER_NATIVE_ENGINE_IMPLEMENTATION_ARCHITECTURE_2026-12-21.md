@@ -464,3 +464,20 @@ Correction committed as `c15b21cef3bec4e53b7ab69eabfa5d3b8f14dfd1`: the instrume
 The operator reports that the failed pre-connect attempt reached `nativeRelease` cleanup and produced Mayaqua counters with zero memory blocks and balanced thread/lock/ref creation and release. Because no native session handle was created, this does not validate teardown of a live server session.
 
 Rebuild/CI triggered by the correction: Android CI `50988337011`, JNI POC `50988337144`, API24 compatibility `50988337068`, API29 comparison `50988337205`. At documentation time these runs were queued. Physical real-server retest remains pending; do not claim TCP/TLS/auth/Hub/DHCP success or a live-session teardown pass until the new instrumentation APK runs on-device and emits the corresponding markers.
+
+
+### Rebuild completed after anonymous CFG harness fix (2026-12-22)
+
+All four workflows triggered by `c15b21cef3bec4e53b7ab69eabfa5d3b8f14dfd1` completed successfully:
+- Android CI `50988337011`: API24 Gradle job 17/17, API29 Gradle job 17/17, `build-pro` 32/32.
+- JNI POC `50988337144`: API24, API29 diagnostics-off, API29 diagnostics-on each 46/46.
+- API24 compatibility `50988337068`: 19/19.
+- API29 compatibility `50988337205`: 19/19.
+
+The API29 JNI POC artifact `softether-official-runtime-api29-arm64` (artifact ID `17517831596`, GitHub SHA-256 `295f651f69ce0a0e933c87c1f2303753325d1f911d4e1720c1d44d2ddace146d`) was downloaded and inspected. It contains all three required files: `official-runtime-release.aar`, `consumer-debug.apk`, and `consumer-debug-androidTest.apk`. Extracted APK SHA-256:
+- consumer app: `d76be6c471c6a2bfeb408f3fecad072e8e6f3edc3a2aa227d2d59cc466ffe6f0`
+- instrumentation APK: `92a502c0d06f7b3976eda5ea676a503d59891e9bb5dd8ea8fad94fe7d64d289c`
+
+The separate Gradle API29 artifact `17516758747` contains the AAR and consumer app APK only; it does not contain the instrumentation APK. The separate `softether-instrumentation-apks` artifact `17518002380` contains a 56.7 MB `SoftEtherClient-debug-androidTest.apk`, not the matching consumer instrumentation APK. For the physical retest, use the matched app + instrumentation pair from artifact `17517831596`, not a cross-workflow mix.
+
+The checked-in PowerShell runner was re-read at blob `4aa82f100c00a8910270316e5a2fb8fe4d9d254b`; it expects `API29/consumer-debug.apk` and `API29/consumer-debug-androidTest.apk` under `-BundleRoot`, and supports the supplied VPN Gate invocation with `-Port 443`, `-AuthMethod anonymous`, and `-TlsTrustSource platform`. TLS verification remains enabled. These CI/build results do not establish a real-server session; device retest and both runtime markers remain pending.
