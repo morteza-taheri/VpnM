@@ -372,3 +372,36 @@ The API 24/29 upstream sample builds completed successfully, but their compiler 
 3. **Other Cedar warnings** include assignment-in-condition style warnings and const/pointer-sign mismatches in generic source. They require individual call-site and execution-path triage before any modification; do not disable warning classes globally.
 
 This triage is based on the pinned upstream source revision `5be682bda753b65a24b9ee87edf336a105a9a87a`. It does not change or weaken the VpnM TLS certificate-verification requirement, socket-protection fail-closed behavior, or single-owner TUN architecture.
+
+
+## Production JNI pointer correction: verified Android CI and API matrix (2026-12-22)
+
+The production socket-protector JNI correction and regression guard are now verified by a complete Android CI run on documentation commit `b423099244fe92b5b3332ce89c466e7e95108821`:
+
+- Android CI run `50959624523`: `build-pro`, API 29 Gradle AAR/consumer/instrumentation build, and API 24 Gradle AAR/consumer/instrumentation build all completed successfully.
+- API 24 official Android compatibility probe run `50959197057`: 19/19 steps passed.
+- API 29 comparison probe run `50959197019`: 19/19 steps passed.
+- Official JNI build-inclusion POC run `50959197106`: API 24, API 29 non-diagnostics, and API 29 diagnostics configurations all completed successfully (46 steps each).
+
+The latest Android CI native compiler logs for the two Gradle AAR jobs contain no warnings at either VpnM-owned JNI attach site (`SoftEtherClient/src/main/cpp/jni/softether_jni.c` or `SoftEtherEngine/android/vpnm_dns_resolver_jni.c`). This verifies that the earlier `AttachCurrentThread` pointer-type diagnostics are absent from those builds. It does not imply that all upstream warnings are eliminated: the Kotlin deprecation warning for `ConnectivityManager.allNetworks` and AGP's "Unable to strip" notices for the three packaged native libraries remain visible and are not compile failures.
+
+Artifacts from Android CI run `50959624523` (all on branch `feature/softether-native-engine`, commit `b423099...`):
+
+| Artifact | Artifact ID | Size | SHA-256 of artifact archive |
+|---|---:|---:|---|
+| API 24 official Gradle AAR + consumer/instrumentation bundle | `17505814406` | 20,815,055 bytes | `7d67feffef5dbc7d7b058ad036ce3f1e25344aae27c5a00924d2492692a6224c` |
+| API 29 official Gradle AAR + consumer/instrumentation bundle | `17506669059` | 20,672,641 bytes | `b965c6cfbd484984c355d647aee1dfae893b6947dc0fc134523eabdf4c54c845` |
+| SoftEther instrumentation APK pair | `17507776272` | 25,431,359 bytes | `01660348784d3f21064c03077baf3c005c38205c334566a24214e883ad4f9234` |
+| VpnM arm64 Android 8+ release APK | `17508250321` | 14,196,559 bytes | `f455264830a670f64d6240d7542b625a4b389e226c0f3929f7d36f04a93c9204` |
+
+The API 24 and API 29 AAR jobs re-verified the three ARM64 libraries, `hamcore.se2`, absence of the VpnM-owned service/lifecycle fixture classes from AAR `classes.jar`, and presence of the probe service in consumer DEX. The instrumentation APK bundle was produced, but these are build/package checks; no instrumentation test was executed on a physical device by these workflows.
+
+### Physical real-server probe readiness and remaining acceptance
+
+The checked-in runner `SoftEtherEngine/tools/run_real_server_probe.ps1` and `SoftEtherEngine/REAL_SERVER_PROBE.md` define the next physical-device test. The integration test requires a reachable TCP listener, exact hub and disposable password user, numeric reachable IPv4 injected for the TLS hostname, and either (a) a matching custom DER CA or (b) a chain trusted by Android's effective platform trust store. `CheckServerCert=true` and hostname verification remain enabled. The password is transferred over ADB stdin into the debuggable consumer app's private files, not passed as an instrumentation argument.
+
+Important test boundary: the current real-server probe's bound callback Service acknowledges the socket-protection callback but does not itself call `VpnService.protect()` or bind a socket to a selected Android Network. The probe also establishes no Android TUN. Its PASS markers can prove native session authentication, negotiated IPv4 DHCP configuration, callback invocation and teardown only; they cannot prove production socket protection, TUN ownership, routed user traffic, DNS leak prevention or bidirectional tunnel traffic.
+
+The negative TLS probe separately requires both an untrusted-chain rejection (native error 85) and a trusted-chain hostname-mismatch rejection (native error 149), with teardown markers. Do not run the positive real-server test against a private-CA server in platform mode, or pass a custom CA in platform mode.
+
+No physical-device execution result is available yet. Keep the SoftEther module isolated and do not merge it into `main` or alter production VpnService/TUN ownership until real-server TLS/authentication/DHCP, negative TLS, callback lifecycle, physical TUN traffic and production adapter gates have independently passed.
