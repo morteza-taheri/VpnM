@@ -1479,3 +1479,19 @@ The audit branch remains separate from `main`; the most recent confirmed compari
 - This was a test-fixture compilation error, not a production Route Inspector failure. No instrumentation assertion ran in that attempt.
 - Reworked the owner-UID test to obtain `NetworkCapabilities` from the emulator's real `ConnectivityManager.activeNetwork`; it now checks reflective access to `getOwnerUid()` against the framework-provided object and permits a legitimate non-VPN owner value of `-1`.
 - The follow-up instrumentation run is required before this API compatibility check can be considered passed.
+
+### Android instrumentation green on API 30 emulator (2026-12-22)
+
+- Commit under test: `aaf97f5b298a851b9aebe787b12d89927922ae4c`.
+- Auto Mode Android Instrumentation run `50982909843` completed successfully; job `157395034697`.
+- Downloaded and inspected artifact `17515393489` (`auto-mode-android-instrumentation-results`), including the JUnit XML, test-result.textproto, and instrumentation test log.
+- Exact result: **4 tests, 0 failures, 0 errors, 0 skipped** on emulator `emulator-5554 - 11`:
+  - `AndroidProbeRouteInspectorInstrumentedTest.ownerUidReaderCanAccessPublicFrameworkApiOnApi30Plus` — passed.
+  - `AndroidProbeRouteInspectorInstrumentedTest.routeInspectorDoesNotInventTargetsWithoutAnAppOwnedVpn` — passed.
+  - `AutoModeMainLooperDispatchTest.teardownDispatchRunsAfterEarlierMainLooperConnectWork` — passed.
+  - `AutoModeMainLooperDispatchTest.rejectedMainLooperPostReleasesAdmissionGateWithoutDispatch` — passed.
+- Instrumentation task completed with `BUILD SUCCESSFUL`; report artifact contains four test cases and confirms `OK (4 tests)`.
+- Android CI run `50982909886` also completed successfully on the same commit. This confirms the compile/unit/build workflow after the instrumentation fixture correction.
+- Scope limitation: this emulator run validates public API reflection against a framework-provided active NetworkCapabilities object and verifies fail-closed behavior when no app-owned VPN exists. It does **not** create an app-owned VPN, exercise owner UID matching for a live VPN, validate actual include/exclude route snapshots, or establish physical-device OEM behavior.
+
+**Disposition remains:** CI + JVM + API30 no-owned-VPN instrumentation gates ACCEPTED; full Auto Mode production acceptance remains pending a live VPN route instrumentation scenario and Redmi Note 10 Android 13 physical validation.
