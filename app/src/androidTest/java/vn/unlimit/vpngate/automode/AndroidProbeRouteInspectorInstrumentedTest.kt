@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.SystemClock
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -68,8 +69,17 @@ class AndroidProbeRouteInspectorInstrumentedTest {
             assertTrue("debug VPN fixture must establish", AutoModeRouteTestVpnService.isEstablished)
             assertNotNull("inspector must identify the app-owned VPN", targets)
             val tcpHosts = targets!!.tcp.map { it.first }.toSet()
-            assertTrue("route 1.1.1.0/24 must admit probe target 1.1.1.1", "1.1.1.1" in tcpHosts)
-            assertTrue("route 8.8.8.0/24 must admit probe target 8.8.8.8", "8.8.8.8" in tcpHosts)
+            val udpHosts = targets.udp.map { it.first }.toSet()
+            assertEquals(
+                "only TCP probe destinations covered by the fixture routes may be published",
+                setOf("1.1.1.1", "8.8.8.8"),
+                tcpHosts,
+            )
+            assertEquals(
+                "only UDP probe destinations covered by the fixture routes may be published",
+                setOf("1.1.1.1", "8.8.8.8"),
+                udpHosts,
+            )
         } finally {
             stopFixtureAndAwaitNoOwnedVpn(context)
         }

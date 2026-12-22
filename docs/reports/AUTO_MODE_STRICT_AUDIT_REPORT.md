@@ -1526,3 +1526,12 @@ The audit branch remains separate from `main`; the most recent confirmed compari
 - The prior barrier exposed that calling `Context.stopService()` alone did not reliably drive the test service's destruction path within the test window; the fixture's static established flag remained true. The earlier hypothesis of only a ConnectivityManager propagation delay was insufficient.
 - Added an explicit debug-fixture stop action. The service now closes its TUN file descriptor, clears its established state, and calls `stopSelf(startId)` on that action. The instrumentation teardown sends this action before waiting for both service-state and route-inspector disappearance.
 - This directly closes the VPN interface rather than weakening the test or resetting a static flag from the test process. Awaiting CI/instrumentation to validate.
+
+### Live VPN route test strengthened to prove exclusion (2026-12-22)
+
+- Instrumentation run `50997110268` on `3c486776eeb2cb8c33c78e401243c28cd9611fa4` passed all five tests (3 `AndroidProbeRouteInspectorInstrumentedTest`, 2 `AutoModeMainLooperDispatchTest`; zero failures/errors/skips). The result XML was downloaded and inspected, not inferred from the workflow's green status.
+- The live test established a debug VPN with only `1.1.1.0/24` and `8.8.8.0/24` routes. It confirmed the app-owned VPN was discoverable and the two covered TCP destinations were returned.
+- Review of the actual test source showed its previous assertions were positive-only: they proved the two expected destinations were present but did not prove that uncovered defaults (`9.9.9.9`, `1.0.0.1`) were excluded. The test therefore did not yet justify its "only targets" name.
+- Strengthened the live test to assert exact TCP and UDP destination sets, both exactly `{1.1.1.1, 8.8.8.8}`. This verifies that uncovered default destinations are filtered for both transports, rather than merely verifying two positive matches.
+- Android CI run `50997110113` also completed successfully on the same source commit. The strengthened assertions are a new change and require a fresh Instrumentation run.
+- Scope limit: this fixture inspects Android's installed LinkProperties routes and owner UID; it intentionally does not forward packets or prove end-to-end traffic through a real VPN server. Workflow emulator is API 30; API 33+ excludeRoute behavior and physical-device OEM behavior remain unvalidated.
