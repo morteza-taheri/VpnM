@@ -66,6 +66,7 @@ import vn.unlimit.vpngate.utils.ExcludeAppsManager
 import vn.unlimit.vpngate.utils.Ipv6Ula
 import vn.unlimit.vpngate.utils.NotificationUtil
 import vn.unlimit.vpngate.utils.OpenVpnAuthDefaults
+import vn.unlimit.vpngate.utils.VpnDnsConfig
 import vn.unlimit.vpngate.utils.SplitRoutingSettings
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -1078,25 +1079,11 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
         sendBroadcast(intent)
     }
 
-    private fun resolvePrimaryDns(): String {
-        // v1.0.54 (§1.6.47) PART 2.2: the Block-Ads DNS branch is gone with the
-        // switch. Custom DNS, when enabled, is the only override — exactly the
-        // behaviour that applied when ads blocking was OFF.
-        return when {
-            dataUtil.getBooleanSetting(DataUtil.USE_CUSTOM_DNS, false) ->
-                dataUtil.getStringSetting(DataUtil.CUSTOM_DNS_IP_1, "9.9.9.9") ?: "9.9.9.9"
-            else -> "9.9.9.9"
-        }
-    }
-
-    private fun resolveSecondaryDns(): String {
-        return when {
-            dataUtil.getBooleanSetting(DataUtil.USE_CUSTOM_DNS, false) ->
-                dataUtil.getStringSetting(DataUtil.CUSTOM_DNS_IP_2, "149.112.112.112")
-                    ?.takeIf { it.isNotEmpty() } ?: "149.112.112.112"
-            else -> "149.112.112.112"
-        }
-    }
+    private fun resolveDnsServers() = VpnDnsConfig.resolve(
+        useCustomDns = dataUtil.getBooleanSetting(DataUtil.USE_CUSTOM_DNS, false),
+        customPrimary = dataUtil.getStringSetting(DataUtil.CUSTOM_DNS_IP_1, "9.9.9.9"),
+        customSecondary = dataUtil.getStringSetting(DataUtil.CUSTOM_DNS_IP_2, "149.112.112.112"),
+    )
 
     private fun prepareVpn(useUdp: Boolean) {
         if (loadVpnProfile(useUdp)) {
@@ -1233,8 +1220,9 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
             vpnProfile.mName = connection.getName(useUDP)
             vpnProfile.mCompatMode = App.VPN_PROFILE_COMPAT_MODE_24X
             vpnProfile.mOverrideDNS = true
-            vpnProfile.mDNS1 = resolvePrimaryDns()
-            vpnProfile.mDNS2 = resolveSecondaryDns()
+            val dnsServers = resolveDnsServers()
+            vpnProfile.mDNS1 = dnsServers.primary
+            vpnProfile.mDNS2 = dnsServers.secondary
             SplitRoutingSettings.applyOpenVpn(dataUtil, applicationContext)
             excludeAppsManager.configureSplitTunneling(vpnProfile)
             ProfileManager.setTemporaryProfile(applicationContext, vpnProfile)

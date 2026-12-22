@@ -1575,3 +1575,12 @@ The audit branch remains separate from `main`; the most recent confirmed compari
 - The live route test's exact expected TCP and UDP host sets were `{8.8.8.8, 9.9.9.9, 1.0.0.1}`. It also inspected the uniquely app-owned VPN Network and asserted that LinkProperties contains `RTN_THROW` for `1.1.1.0/24`. This verifies Android 13 route-table exposure and the route-inspector filtering behavior against the installed include/exclude routes.
 - Android CI run `51032989288` on the same commit completed successfully. The earlier Maven Central HTTP 502 did not recur.
 - Scope remains limited: the debug fixture intentionally does not forward packets. This is not proof of packet delivery or end-to-end VPN operation, not a physical Redmi Note 10 result, and not full Auto Mode recovery validation. API 33 emulator route semantics are now validated; OEM/device behavior remains open.
+
+### Custom DNS regression guard (2026-12-22)
+
+- Added one pure `VpnDnsConfig` policy shared by manual OpenVPN and Auto Mode's OpenVPN/SoftEther preparation.
+- Custom DNS OFF always resolves to Quad9 even when old custom values remain stored. Custom DNS ON preserves the user-supplied primary and secondary addresses; missing/blank entries independently fall back to the corresponding Quad9 address, preventing an empty DNS server from being installed.
+- Added direct JVM tests for enabled, disabled, and partial/malformed preference states.
+- Added source-wiring regression assertions for Auto Mode SoftEther `ConnectionConfig`, Auto Mode OpenVPN profile override, manual OpenVPN, Settings persistence into SSTP preferences, and SSTP `IPTerminal` consumption of both DNS entries.
+- SSTP's service path remains preference-driven: Settings writes `DNS_DO_USE_CUSTOM_SERVER`, `DNS_CUSTOM_ADDRESS`, and `DNS_CUSTOM_ADDRESS_SECONDARY`; SSTP `IPTerminal` reads both and calls `VpnService.Builder.addDnsServer`.
+- These are code/unit regression checks, not yet proof of the DNS servers actually selected by a live Android VPN. Runtime validation should inspect the established VPN's `LinkProperties.dnsServers` for each engine and after Auto Mode recovery.
