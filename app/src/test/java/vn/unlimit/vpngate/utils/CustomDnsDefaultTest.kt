@@ -2,7 +2,6 @@ package vn.unlimit.vpngate.utils
 
 import java.io.File
 import org.junit.Assert.assertEquals
-import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -63,8 +62,8 @@ class CustomDnsDefaultTest {
     @Test
     fun autoModeAppliesTheResolvedDnsToSoftEtherAndOpenVpn() {
         val source = sourceOf("src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt")
-        assertTrue(source.contains("dnsServer = resolveDnsServers().primary"))
-        assertTrue(source.contains("secondaryDnsServer = resolveDnsServers().secondary"))
+        assertTrue(source.contains("dnsServer = dnsServers.primary"))
+        assertTrue(source.contains("secondaryDnsServer = dnsServers.secondary"))
         assertTrue(source.contains("val dnsServers = resolveDnsServers()"))
         assertTrue(source.contains("profile.mOverrideDNS = true"))
         assertTrue(source.contains("profile.mDNS1 = dnsServers.primary"))

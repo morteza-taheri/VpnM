@@ -1543,6 +1543,7 @@ class AndroidConnectionAdapter(
             (attemptTimeoutMs * NATIVE_TIMEOUT_FRACTION_NUM / NATIVE_TIMEOUT_FRACTION_DEN)
                 .coerceAtLeast(MIN_NATIVE_CONNECT_TIMEOUT_MS)
 
+        val dnsServers = resolveDnsServers()
         val config = ConnectionConfig(
             serverHost = serverHost,
             serverPort = serverPort,
@@ -1552,8 +1553,8 @@ class AndroidConnectionAdapter(
             sessionName = serverName,
             localAddress = "10.21.0.2",
             prefixLength = 19,
-            dnsServer = resolveDnsServers().primary,
-            secondaryDnsServer = resolveDnsServers().secondary,
+            dnsServer = dnsServers.primary,
+            secondaryDnsServer = dnsServers.secondary,
             routes = listOf(Route("0.0.0.0", 0)),
             mtu = 1500,
             useTcp = useTcp,
