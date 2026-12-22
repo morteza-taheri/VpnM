@@ -192,8 +192,6 @@ try {
     if ($AuthMethod -eq "password") {
         $testArgs += @("-e", "password_file", $secretFileName)
     }
-    $testArgs += @(
-    )
     if ($TlsTrustSource -eq "custom-ca") {
         $testArgs += @("-e", "ca_der_base64", $caDerBase64)
     }
