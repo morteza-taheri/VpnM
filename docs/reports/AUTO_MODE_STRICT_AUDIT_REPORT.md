@@ -1538,7 +1538,7 @@ The audit branch remains separate from `main`; the most recent confirmed compari
 
 ### Android 13+ live excludeRoute instrumentation (2026-12-22)
 
-- Android SDK reference confirms `VpnService.Builder.excludeRoute(IpPrefix)` was added in API 33 and that longest-prefix match decides between overlapping routes: https://developer.android.com/reference/android/net/VpnService.Builder#excludeRoute(android.net.IpPrefix
+- Android SDK reference confirms `VpnService.Builder.excludeRoute(IpPrefix)` was added in API 33 and that longest-prefix match decides between overlapping routes: https://developer.android.com/reference/android/net/VpnService.Builder#excludeRoute(android.net.IpPrefix)
 - AOSP implements this API by adding the prefix with `RouteInfo.RTN_THROW`; Android Connectivity CTS documents excluded-route visibility for target SDK 33+ and behavior changes across SDK levels.
 - The prior live instrumentation used API 30 and two positive narrow routes. It did not exercise Android 13's `excludeRoute` behavior.
 - Updated the instrumentation emulator system image to API 33. The debug VPN fixture now installs a default IPv4 VPN route and a more-specific `1.1.1.0/24` exclusion using `excludeRoute(IpPrefix)`.
@@ -1564,3 +1564,14 @@ The audit branch remains separate from `main`; the most recent confirmed compari
 - Therefore that green run does **not** validate `excludeRoute` / `RTN_THROW` on API 33. The earlier API 33 claim is withdrawn; it only validates the pre-33 narrow-route fixture and the two MainLooper tests.
 - Added a workflow preflight that records and requires `ro.build.version.sdk == 33` before running instrumentation. Added an explicit instrumentation assertion that fails if the suite is accidentally run below API 33. This prevents another false-green API-level mismatch.
 - Android CI run `51029722824` failed before unit tests could start because Maven Central returned HTTP 502 while resolving `okio-bom:3.15.0` and related dependencies. This is an external dependency-resolution failure, not a test assertion result; CI must be rerun.
+
+
+### API 33 instrumentation verified from artifact (2026-12-22)
+
+- Corrected workflow commit: `1ab10066dd613df9f815249bef09b7f789ba5a3e`.
+- Auto Mode Android Instrumentation run `51032989300` completed successfully; job `157561515416`. Its log reports: `Starting 6 tests on emulator-5554 - 13`, `Finished 6 tests`, and `BUILD SUCCESSFUL`.
+- Downloaded artifact `17536322149` and inspected the raw XML, `device-info.pb`, and `emulator.log`. Device identity is `emulator-5554 - 13`, Android API `33`, system image `android-33/google_apis/x86_64`, AVD `auto-mode-api33`.
+- XML result: 6 tests, 0 failures, 0 errors, 0 skipped. Four route-inspector tests passed, including `api33ExcludedRouteFixtureRunsOnAndroid13` and `liveAppOwnedVpnPublishesOnlyTargetsCoveredByItsInstalledRoutes`; two MainLooper dispatch tests passed.
+- The live route test's exact expected TCP and UDP host sets were `{8.8.8.8, 9.9.9.9, 1.0.0.1}`. It also inspected the uniquely app-owned VPN Network and asserted that LinkProperties contains `RTN_THROW` for `1.1.1.0/24`. This verifies Android 13 route-table exposure and the route-inspector filtering behavior against the installed include/exclude routes.
+- Android CI run `51032989288` on the same commit completed successfully. The earlier Maven Central HTTP 502 did not recur.
+- Scope remains limited: the debug fixture intentionally does not forward packets. This is not proof of packet delivery or end-to-end VPN operation, not a physical Redmi Note 10 result, and not full Auto Mode recovery validation. API 33 emulator route semantics are now validated; OEM/device behavior remains open.
