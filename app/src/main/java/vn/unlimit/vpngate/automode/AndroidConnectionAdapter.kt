@@ -524,21 +524,36 @@ class AndroidConnectionAdapter(
             // SAME critical section. Splitting these allowed a replacement attempt to
             // publish its owner between invalidation and snapshot, so a stale global
             // stop could accidentally target the replacement.
-            val snapshot = synchronized(attemptIdentityLock) {
+            val captured = synchronized(attemptIdentityLock) {
+                val hadActiveControllerAttempt = activeControllerAttemptKey != null
                 activeControllerAttemptKey = null
-                captureAutoModeDisconnectSnapshot(
+                val snapshot = captureAutoModeDisconnectSnapshot(
                     protocol = currentProtocol,
                     softEtherOwnerToken = softEtherSessionOwnerToken,
                     sstpOwnerToken = sstpSessionOwnerToken,
                     openVpnOwnerToken = openVpnSessionOwnerToken,
                 )
+                hadActiveControllerAttempt to snapshot
             }
+            val hadActiveControllerAttempt = captured.first
+            val snapshot = captured.second
             if (snapshot == null) {
+                // Do not let a stop racing a still-preparing Auto Mode attempt
+                // fall through and disconnect an unrelated manual connection.
+                if (hadActiveControllerAttempt) {
+                    log("[AUTO] Disconnect snapshot absent while an Auto Mode attempt was active; external fallback refused")
+                    return
+                }
                 // The visible tunnel may be manual or may have survived process
-                // recreation. In that case this adapter has no in-memory attempt
-                // identity; use the service's persisted owner token instead.
-                log("[AUTO] No in-memory Auto Mode owner; resolving external tunnel owner from tracker")
-                ExternalTunnelDisconnect.request(context, GlobalVpnTracker.vpnState.value)
+                // recreation. In that case there is no in-memory attempt identity;
+                // use the service's persisted owner token instead.
+                if (!teardownDispatched.compareAndSet(false, true)) return
+                try {
+                    log("[AUTO] No in-memory Auto Mode owner; resolving external tunnel owner from tracker")
+                    ExternalTunnelDisconnect.request(context, GlobalVpnTracker.vpnState.value)
+                } finally {
+                    teardownDispatched.set(false)
+                }
                 return
             }
             reportDisconnectingIfCurrentOwner(

@@ -40,7 +40,9 @@ class ExternalTunnelDisconnectTest {
     @Test
     fun adapterFallsBackToPersistedExternalOwnerOnlyWhenItHasNoAttemptSnapshot() {
         val source = sourceOf("src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt")
+        assertTrue(source.contains("val hadActiveControllerAttempt = activeControllerAttemptKey != null"))
         assertTrue(source.contains("if (snapshot == null)"))
+        assertTrue(source.contains("if (hadActiveControllerAttempt)"))
         assertTrue(source.contains("ExternalTunnelDisconnect.request(context, GlobalVpnTracker.vpnState.value)"))
         assertTrue(source.contains("No in-memory Auto Mode owner"))
         assertTrue(source.contains("if (!teardownDispatched.compareAndSet(false, true)) return"))
