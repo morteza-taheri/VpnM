@@ -7,7 +7,7 @@ This probe is intentionally separate from the production VpnM engine and is buil
 The Android instrumentation test uses the pinned official Cedar/Mayaqua runtime and the VpnM account-CFG mapper to:
 
 1. install DNS and outbound-socket callback gates before native initialization;
-2. create a password-authenticated SoftEther account CFG using the official Cedar password hash;
+2. create a SoftEther account CFG using either official Cedar password hashing or the official anonymous-auth CFG path;
 3. resolve the configured server hostname through the injected DNS callback;
 4. open a real TCP connection to a reachable SoftEther VPN Server;
 5. complete the SoftEther session/authentication and wait for the Android VLAN adapter to obtain IPv4 configuration from the hub;
@@ -29,7 +29,7 @@ Use a reachable SoftEther VPN Server with:
 
 - a TCP listener reachable from the Android device;
 - an existing virtual hub matching `-Hub`;
-- a dedicated password-authenticated test user in that hub;
+- an account permitted by the hub policy: a disposable password-authenticated test user for password mode, or an anonymous-enabled hub/user policy for anonymous mode;
 - IPv4 enabled and a working DHCP service for the hub (for example, SecureNAT DHCP or an explicitly configured external DHCP service).
 
 The `-HostName` value is the hostname placed in the SoftEther account and is also retained as TLS SNI and certificate identity. The test's injected DNS callback maps that name directly to `-ServerIPv4`; an external DNS record is not required. The physical underlay must be validated and must be able to reach that numeric IPv4 address and port. The IPv4 address must be reachable from the Android device on the selected TCP listener port. For `custom-ca`, supply the matching CA DER with `-CaCertificateDerPath`; the certificate SAN must match `-HostName`. For `platform`, omit `-CaCertificateDerPath` entirely. Supplying a custom CA in platform mode is rejected so it cannot hide a missing Android trust anchor.
@@ -110,8 +110,8 @@ The real-server test's instrumentation arguments are not interchangeable:
 | `dns_ipv4` | Numeric IPv4 literal injected by the test DNS callback as the actual connection destination |
 | `port` | Reachable TCP listener port on that server |
 | `hub` | Exact virtual hub name |
-| `username` | Disposable password-authenticated user in that hub |
-| `password_file` | Must be exactly `vpnm-real-server-password.tmp`; the runner transfers the password through ADB stdin into app-private storage, not an instrumentation argument |
+| `username` | Account username; VPN Gate's anonymous profile uses `vpn` |
+| `auth_method` | `password` (default) or `anonymous` |\n| `password_file` | Required only for password mode; exactly `vpnm-real-server-password.tmp`, transferred through ADB stdin into app-private storage, not an instrumentation argument |
 | `tls_trust_source` | `custom-ca` or `platform`; certificate and hostname verification stay enabled |
 | `ca_der_base64` | Required only for `custom-ca`; forbidden in `platform` mode |
 
@@ -119,7 +119,7 @@ Do not put the numeric IP into `host` merely because the server is reached by IP
 
 A previous instrumentation result reporting **Missing instrumentation argument: host** is a preflight/configuration failure. The test throws while reading required arguments, before native initialization, TCP connection, TLS, authentication, or DHCP. It therefore says nothing about whether the selected server is reachable or whether its credentials are correct.
 
-Use the checked-in `SoftEtherEngine/tools/run_real_server_probe.ps1` runner rather than manually assembling `am instrument -e` arguments. It validates the selected API/ABI, installs the matching APK pair, prompts for the disposable password without echoing it, transfers it through ADB stdin, supplies the required arguments, and checks the authentication/DHCP and teardown markers. Review its uninstall behavior before running; it removes only the selected API probe package and its instrumentation package.
+Use the checked-in `SoftEtherEngine/tools/run_real_server_probe.ps1` runner rather than manually assembling `am instrument -e` arguments. It validates the selected API/ABI, installs the matching APK pair, supplies the required arguments, and checks the authentication/DHCP and teardown markers. In password mode it prompts for a disposable password without echoing it and transfers it through ADB stdin; in anonymous mode it does not request or stage a password. Review its uninstall behavior before running; it removes only the selected API probe package and its instrumentation package.
 
 For the existing three local server instances, test one at a time only after confirming each is running and reachable from the phone over its configured TCP listener. For each instance, use its own exact hostname/TLS identity, numeric reachable IPv4, port, hub, disposable user, and matching CA trust input. A different server is useful only if its configuration is independently known; randomly switching public servers will not repair a missing or malformed instrumentation argument.
 
