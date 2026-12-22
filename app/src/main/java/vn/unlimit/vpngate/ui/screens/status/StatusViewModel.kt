@@ -44,6 +44,7 @@ import vn.unlimit.vpngate.models.VPNGateConnection
 import vn.unlimit.vpngate.utils.AppConfig
 import vn.unlimit.vpngate.utils.DataUtil
 import vn.unlimit.vpngate.utils.NotificationUtil
+import vn.unlimit.vpngate.utils.VpnDnsConfig
 import java.io.ByteArrayInputStream
 import java.io.IOException
 import java.io.InputStreamReader
@@ -919,8 +920,8 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
             sessionName = serverName,
             localAddress = "10.21.0.2",
             prefixLength = 19,
-            dnsServer = resolvePrimaryDns(),
-            secondaryDnsServer = resolveSecondaryDns(),
+            dnsServer = resolveDnsServers().primary,
+            secondaryDnsServer = resolveDnsServers().secondary,
             routes = listOf(vn.unlimit.softether.model.Route("0.0.0.0", 0)),
             mtu = 1500,
             useTcp = useTcp,
@@ -1059,24 +1060,11 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
 
     // --------------------------------------------------------------- DNS
 
-    private fun resolvePrimaryDns(): String {
-        // v1.0.54 (§1.6.47) PART 2.2: Block-Ads DNS branch removed with the
-        // setting. Custom DNS is the only override; the fallback is unchanged.
-        return when {
-            dataUtil.getBooleanSetting(DataUtil.USE_CUSTOM_DNS, false) ->
-                dataUtil.getStringSetting(DataUtil.CUSTOM_DNS_IP_1, "9.9.9.9") ?: "9.9.9.9"
-            else -> "9.9.9.9"
-        }
-    }
-
-    private fun resolveSecondaryDns(): String {
-        return when {
-            dataUtil.getBooleanSetting(DataUtil.USE_CUSTOM_DNS, false) ->
-                dataUtil.getStringSetting(DataUtil.CUSTOM_DNS_IP_2, "149.112.112.112")
-                    ?.takeIf { it.isNotEmpty() } ?: "149.112.112.112"
-            else -> "149.112.112.112"
-        }
-    }
+    private fun resolveDnsServers() = VpnDnsConfig.resolve(
+        useCustomDns = dataUtil.getBooleanSetting(DataUtil.USE_CUSTOM_DNS, false),
+        customPrimary = dataUtil.getStringSetting(DataUtil.CUSTOM_DNS_IP_1, "9.9.9.9"),
+        customSecondary = dataUtil.getStringSetting(DataUtil.CUSTOM_DNS_IP_2, "149.112.112.112"),
+    )
 
     // ---------------------------------------------------------- OpenVPN
 
@@ -1110,8 +1098,9 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
             vpnProfile?.mCompatMode = App.VPN_PROFILE_COMPAT_MODE_24X
             excludeAppsManager.configureSplitTunneling(vpnProfile)
             vpnProfile!!.mOverrideDNS = true
-            vpnProfile!!.mDNS1 = resolvePrimaryDns()
-            vpnProfile!!.mDNS2 = resolveSecondaryDns()
+            val dnsServers = resolveDnsServers()
+            vpnProfile!!.mDNS1 = dnsServers.primary
+            vpnProfile!!.mDNS2 = dnsServers.secondary
             ProfileManager.setTemporaryProfile(appContext, vpnProfile)
         } catch (e: IOException) {
             e.printStackTrace()

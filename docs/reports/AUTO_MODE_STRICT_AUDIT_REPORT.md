@@ -1578,7 +1578,7 @@ The audit branch remains separate from `main`; the most recent confirmed compari
 
 ### Custom DNS regression guard (2026-12-22)
 
-- Added one pure `VpnDnsConfig` policy shared by manual OpenVPN and Auto Mode's OpenVPN/SoftEther preparation.
+- Added one pure `VpnDnsConfig` policy shared by manual and Status-screen SoftEther/OpenVPN preparation and Auto Mode's OpenVPN/SoftEther preparation.
 - Custom DNS OFF always resolves to Quad9 even when old custom values remain stored. Custom DNS ON preserves the user-supplied primary and secondary addresses; missing/blank entries independently fall back to the corresponding Quad9 address, preventing an empty DNS server from being installed.
 - Added direct JVM tests for enabled, disabled, and partial/malformed preference states.
 - Added source-wiring regression assertions for Auto Mode SoftEther `ConnectionConfig`, Auto Mode OpenVPN profile override, manual OpenVPN, Settings persistence into SSTP preferences, and SSTP `IPTerminal` consumption of both DNS entries.
