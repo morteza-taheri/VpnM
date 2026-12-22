@@ -51,6 +51,20 @@ class RealServerProbeContractTest(unittest.TestCase):
         self.assertIn("$caDerBase64 = [Convert]::ToBase64String($caDerBytes)", source)
         self.assertIn('"ca_der_base64", $caDerBase64', source)
 
+    def test_real_server_probe_supports_anonymous_auth_without_password_staging(self):
+        script = SCRIPT.read_text(encoding="utf-8")
+        test = TEST.read_text(encoding="utf-8")
+        self.assertIn('[ValidateSet("password", "anonymous")]', script)
+        self.assertIn('[string]$AuthMethod = "password"', script)
+        self.assertIn('if ($AuthMethod -eq "password")', script)
+        self.assertIn('"-e", "auth_method", $AuthMethod', script)
+        self.assertIn('if ($AuthMethod -eq "anonymous")', test)
+        self.assertIn('SeNative.buildAnonymousAccountCfg(', test)
+        self.assertIn('cfgValues[authRoot + "AuthType"] == "0"', test)
+        self.assertIn('cfgValues[OfficialSoftEtherCfgSecretChecks.ACCOUNT_ROOT + "CheckServerCert"] == "true"', test)
+        self.assertIn('if ($AuthMethod -eq "password") {', script)
+        self.assertIn('Anonymous authentication selected; no password is requested or staged.', script)
+
     def test_probe_dns_callback_uses_explicit_numeric_endpoint(self):
         source = TEST.read_text(encoding="utf-8")
         self.assertIn('required("dns_ipv4")', source)
