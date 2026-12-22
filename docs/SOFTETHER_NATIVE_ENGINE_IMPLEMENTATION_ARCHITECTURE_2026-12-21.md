@@ -359,3 +359,16 @@ The full Android CI log for run `50901974119` exposed a second, independent occu
 - Fresh Android CI is required to establish that the warning disappears in the production build. The prior run `50901974119` did build all jobs successfully, but its log still contained this warning and cannot be used as proof that the production JNI issue was fixed.
 
 The remaining `se_cfg.c` warnings in the official upstream Android sample are const-qualification mismatches in the pinned upstream configuration code. They are distinct from the two VpnM-owned AttachCurrentThread mismatches. They remain open for targeted source review; do not globally suppress them or make speculative upstream edits.
+
+
+### Upstream warning triage from API 24/29 native compiler output
+
+The API 24/29 upstream sample builds completed successfully, but their compiler output contains warnings that should not be collapsed into one category:
+
+1. **Read-only const-qualification warnings in the upstream Android CFG bridge** (`SoftEtherVPN-Android/app/src/main/cpp/se_cfg.c`): `SeCfgJoinPath(const char *path, const char *name)` passes those source strings to legacy `StrCpy`/`StrCat` declarations whose source parameter is non-const. Inspection of the pinned `src/Mayaqua/Str.c` implementations shows these functions read `src` via `StrLen` and `Copy`; they write only to `dst`. The warning is an API const-annotation mismatch at these call sites, not evidence that the source string is modified. No broad upstream signature change or cast suppression is justified by this finding.
+
+2. **Pointer-width warnings in Cedar server-farm management code** (`src/Cedar/Server.c`, `SiCalledDeleteIpTable`): the task handler obtains `Key` via `PackGetInt` into a `UINT`, then casts it to `IP_TABLE_ENTRY *`. The corresponding farm RPC sender `SiCallDeleteIpTable` also accepts `UINT key` and serializes it with `PackAddInt`. This is a real pointer-width hazard if that server-farm deletion path is executed in a 64-bit process; it is not a harmless const warning. Source call-chain inspection shows it is the server-side `deleteiptable` task handler, not the Android client VPN session/TUN path. Do not patch it as part of this Android client work without a separate upstream-compatible redesign of the farm RPC key representation (for example, a stable integer object ID rather than a pointer encoded in a 32-bit field). Keep it tracked as an upstream server-side issue and avoid claiming that all upstream native warnings are harmless.
+
+3. **Other Cedar warnings** include assignment-in-condition style warnings and const/pointer-sign mismatches in generic source. They require individual call-site and execution-path triage before any modification; do not disable warning classes globally.
+
+This triage is based on the pinned upstream source revision `5be682bda753b65a24b9ee87edf336a105a9a87a`. It does not change or weaken the VpnM TLS certificate-verification requirement, socket-protection fail-closed behavior, or single-owner TUN architecture.
