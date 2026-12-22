@@ -200,6 +200,9 @@ class DhcpDiagnosticsPatchTest(unittest.TestCase):
             "DHCP_IP_TX",
         ):
             self.assertIn(marker, patched, marker)
+        self.assertIn("flags=0x%04x ciaddr=0x%08x", patched)
+        self.assertIn("DHCP_ALLOCATE_REQUEST xid=0x%08x requested_ip=%s server_id=%s", patched)
+        self.assertIn("DHCP_RX_NAK xid=0x%08x server_id=0x%08x yiaddr=0x%08x", patched)
         self.assertIn("VpnMSoftEtherDHCP", patched)
 
     def test_vlandroid_logs_dhcp_start_and_negotiated_configuration(self):
