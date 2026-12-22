@@ -36,7 +36,9 @@ For encrypted V2 packets, `UdpAccelProcessRecvPacket()`:
 
 It then advances the remembered tick values with `MAX()`, may create a data block, updates the peer endpoint when the peer tick advances, and refreshes receive/keepalive state.
 
-This is a time-window age check, not a unique-packet replay filter. A previously authenticated packet with the same IV and tick can pass again while its tick remains within the accepted window. A duplicate keepalive (zero-length inner payload) is especially easy to miss in a block-only test: it returns no data block but still updates receive/keepalive state.
+This is a peer-tick-watermark age check, not a unique-packet replay filter. The comparison is against `LastRecvYourTick`, which is the maximum accepted remote `my_tick`; it is not a direct comparison against local wall-clock time (`a->Now`). Consequently, a previously authenticated packet with the same IV and tick can pass again while the peer-tick watermark has not advanced 30,000 ms beyond that packet—even if local wall-clock time has advanced by more than 30 seconds. Only accepted packets with a newer remote tick advance this rejection watermark.
+
+A duplicate keepalive (zero-length inner payload) is especially easy to miss in a block-only test: it returns no data block but still updates receive/keepalive state when its echoed local tick is still fresh relative to `a->Now`.
 
 AEAD authenticates packet contents; it does not by itself reject a replay of an unchanged valid ciphertext.
 
@@ -59,7 +61,7 @@ A replay cache must not be a sliding monotonic sequence check. Valid out-of-orde
 
 ## 4. Window, memory and overflow are unresolved design constraints
 
-The upstream age window is exactly 30,000 ms. A cache intended to cover the full protocol acceptance window must retain accepted IVs for at least that duration, using the same monotonic tick domain. Expiring entries early would reopen replay acceptance while the protocol still considers the corresponding packet tick fresh.
+The upstream age threshold is exactly 30,000 ms, but it is measured against the advancing remote peer-tick watermark (`LastRecvYourTick`), not elapsed local wall-clock time. A cache entry for packet tick `entry.my_tick` is safe to expire only after the accepted watermark satisfies `LastRecvYourTick - entry.my_tick >= 30000` (with guarded subtraction). Expiring an entry merely because 30 seconds passed locally is unsafe: if the peer watermark has not advanced, the original datagram remains acceptable to the upstream parser and can be replayed again. If the peer sends no newer tick, old entries may therefore remain live until the accelerator/session is destroyed.
 
 A fixed small ring is not automatically sufficient. Approximate packet-rate examples at a 1,400-byte datagram size:
 
@@ -69,7 +71,7 @@ A fixed small ring is not automatically sufficient. Approximate packet-rate exam
 | 300 Mbit/s | 26,786 | 803,580 |
 | 1 Gbit/s | 89,286 | 2,678,580 |
 
-These are sizing illustrations, not measured Android throughput. Exact cache memory depends on entry layout, hash/index overhead, alignment, allocator overhead, and whether expiry metadata is stored per entry. A 64K-entry cache would not cover 30 seconds at even the 100-Mbit/s illustration.
+These are sizing illustrations, not measured Android throughput. They approximate the traffic volume over 30 seconds when the peer tick advances normally; they are not a strict upper bound on retention duration. If the peer-tick watermark stalls while new distinct-IV packets are still accepted, entries cannot be expired by wall-clock age and the cache can grow beyond these estimates. Exact cache memory depends on entry layout, hash/index overhead, alignment, allocator overhead, and whether expiry metadata is stored per entry. A 64K-entry cache would not cover 30 seconds at even the 100-Mbit/s illustration.
 
 Do not evict an unexpired IV merely to make room: that makes a replay acceptable again inside the advertised window. Before implementation, choose and test an explicit bounded-memory policy. On capacity exhaustion, the safe behavior is to stop accepting UDP-accelerated traffic rather than silently forget replay history. However, the current upstream fatal UDP socket path marks `UDP_ACCEL.FatalError`, and `SessionMain()` treats that as a session disconnection. Capacity exhaustion must therefore **not** reuse `FatalError` without a separate, reviewed UDP-disable-to-TCP-fallback path.
 
@@ -85,9 +87,10 @@ Do not patch upstream until all of these are satisfied:
 
 - Prove the single-owner invariant for every supported client/server and platform path at the pinned revision.
 - Define a memory budget and a capacity model from measured packet rates, not a guessed small ring.
-- Specify expiry semantics so no IV is forgotten before the 30-second acceptance window ends.
+- Specify expiry semantics against the remote peer-tick watermark (not local wall-clock age), including stalled-watermark behavior and session/key-epoch teardown.
 - Preserve out-of-order delivery for distinct IVs.
 - Track zero-length keepalives as well as data packets.
+- Test replay after local time advances while the peer-tick watermark is static, and test expiry only after the watermark advances by the exact threshold.
 - Prove the overflow transition disables only UDP acceleration and does not disconnect the established TCP session.
 - Prove cleanup cannot free the cache while `UdpAccelPoll()` or `ConnectionReceive()` is still using it.
 - Extend the existing upstream parser harness with duplicate-IV, out-of-order, expiry-boundary, full-cache, keepalive-duplicate, reconnect/key-epoch and cleanup tests.
@@ -114,3 +117,13 @@ and
 Interpretation is intentionally strict: the harness proves the real upstream parser accepts the exact authenticated duplicate twice within its current tick window. It also confirms the existing tests for the 30,000 ms stale boundary, independent authentication of reordered packets, and rejection of IV/ciphertext/tag corruption, truncation, wrong cookie, and invalid inner length. It does **not** prove replay mitigation. The job is green because this behavior is currently characterized as a known issue, not because a replay cache exists.
 
 Workflow evidence: [JNI POC run 50997729439](https://github.com/morteza-taheri/VpnM/actions/runs/50997729439). No replay-cache implementation was introduced. The design gates in section 6 remain mandatory; especially measure actual packet rate/memory and prove UDP-only fallback on cache pressure before implementing.
+
+
+### Replay-harness extension — 2026-12-22
+
+The deterministic harness was extended to characterize two previously implicit edge cases:
+- an identical authenticated data datagram is still accepted after local `a->Now` advances by 60 seconds if `LastRecvYourTick` has not advanced;
+- after a newer accepted peer tick advances `LastRecvYourTick` by 30,000 ms, the old datagram is rejected at the exact boundary;
+- an identical authenticated zero-length keepalive is processed again and refreshes `LastRecvTick` while its echoed local tick remains fresh.
+
+The added harness markers are `PASS: UDP V2 replay age follows peer-tick watermark, not local wall-clock expiry` and `KNOWN_REPLAY_SIDE_EFFECT: duplicate authenticated zero-length keepalive refreshed receive state`. These tests characterize upstream behavior; they do not implement replay protection.
