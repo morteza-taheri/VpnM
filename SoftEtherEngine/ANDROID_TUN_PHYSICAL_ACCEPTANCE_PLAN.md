@@ -152,3 +152,69 @@ adb shell am instrument -w -r -e class vn.unlimit.softether.engine.consumer.Soft
 For the TUN test, open the consumer Activity and fill the server fields locally on the device. Keep TLS mode at **Standard validation**. Approve Android VPN consent, wait for the six ordered startup markers in section 5, then use **Open HTTPS probe through VPN**. Stop only through **Stop test tunnel** and retain the matching close-boundary logs. Do not run repeated cycles after any `FAILED_RETAINED` marker; stop and preserve diagnostics.
 
 The exact current device commands and pass criteria are in sections 3–8 above. TUN-06 remains a separate open engineering task and must not be represented as passed by this sequence.
+
+## 13. Current reachable VPN Gate target and exact TUN-01 physical run — 2026-12-22
+
+The isolated consumer already contains the end-to-end **test-only** composition required for TUN-01; this is not a new production service proposal. Source review confirmed the following real path in `OfficialSoftEtherTestVpnService`:
+
+1. Select a validated non-VPN underlay and publish it to the session owner.
+2. Install `OfficialSoftEtherSocketProtector` and network-scoped DNS callbacks before native startup.
+3. Start the official Cedar session and read the hub-negotiated interface address.
+4. Establish the service-owned Android TUN using that address and a default route.
+5. Borrow the exact descriptor under `TunOwnershipCoordinator.withHandle` and call `OfficialSoftEtherNativeSessionLifecycleImpl.attachTunFd`, which invokes `SeNative.nativeSetTunFd(handle, fd)`.
+6. The pinned-upstream JNI patch validates the live handle and descriptor under the JNI lock; `VLanAndroidSetTunFd` makes it nonblocking, drains stale packets, and atomically publishes the FD to the native VLan packet pump.
+7. On stop, native disconnect/join precedes service-owned descriptor release; unresolved teardown retains ownership.
+
+This is a source-level confirmation of the integrated test-service path. It is **not** physical proof that packet forwarding works on the target handset; the real-server instrumentation test remains a separate no-TUN test.
+
+### Known-good physical endpoint from the operator's three-run report
+
+Use the exact DNS identity and numeric destination separately:
+
+| Field | Value |
+|---|---|
+| TLS hostname / SNI | `vpn868315099.opengw.net` |
+| Destination IPv4 override | `220.126.212.97` |
+| Port | `995` |
+| Virtual Hub | `VPNGATE` |
+| Authentication | Anonymous |
+| Username | `vpn` |
+| Password | Leave blank |
+| TLS mode | Standard validation |
+| Tunnel DNS IPv4 | `10.211.254.254` (server DHCP DNS reported by the operator) |
+| MTU | `1400` |
+
+The server profile is based on the operator's three successful real-server protocol probes. The test app must keep TLS hostname verification enabled. Never substitute the numeric IP into the TLS hostname field and never disable certificate validation.
+
+### Device run sequence
+
+Use the API29 arm64 isolated consumer package and its matching instrumentation APK from successful Android CI run [51029416577](https://github.com/morteza-taheri/VpnM/actions/runs/51029416577), artifact [softether-official-gradle-api29-arm64](https://github.com/morteza-taheri/VpnM/actions/runs/51029416577/artifacts/17533749215). This run built the current test-service code; subsequent commits through this document update are documentation-only. Install the consumer APK and its matching `consumer-debug-androidTest.apk` from the same artifact ZIP together. Do not install an APK from a different run/variant.
+
+Before starting:
+- Confirm API 33 / arm64-v8a and that Android VPN consent is granted.
+- Capture `adb logcat -c`, then capture `adb logcat -v threadtime -s VpnMSoftEtherTestVpn:I VpnMSoftEtherNative:I VpnMSoftEtherDNS:I '*:S'`.
+- Do not run the offline JNI smoke test while a tunnel is active; Cedar/Mayaqua are process-global.
+
+Enter the table values in the consumer Activity. Keep **Standard validation** selected. Start the test tunnel and require these ordered events:
+- `SERVICE_NATIVE_START_BEGIN`
+- `SERVICE_NATIVE_START_RETURN success=true`
+- `SERVICE_NEGOTIATED_ADDRESSES_READ_BEGIN`
+- `SERVICE_ANDROID_TUN_ESTABLISH_BEGIN`
+- `SERVICE_NATIVE_TUN_ATTACH_BEGIN fd=<n>`
+- `Official SoftEther test VPN is running`
+
+Also require successful `SOCKET_PROTECT_CALLBACK` records and no `FAILED_RETAINED` or `START_FAILED` state.
+
+For data-plane verification, use the Activity's separate-browser probe twice:
+1. Keep the default IP-literal URL `https://1.1.1.1/cdn-cgi/trace` to test routed HTTPS without depending on DNS.
+2. Change the URL to `https://example.com/` to test DNS plus routed HTTPS using the configured tunnel DNS.
+
+A page opened by the consumer app itself is not evidence: the VPN app's own UID is excluded from its VPN. The probe must open in a separate browser UID. Record success/failure and timestamps for both URLs. A successful browser response plus the ordered native/TUN attach markers is the minimum TUN-01 pass; it does not replace TUN-06 packet-boundary acceptance or repeated lifecycle/underlay tests.
+
+Stop only through **Stop test tunnel**. Require:
+- native disconnect completed before `SERVICE_TUN_CLOSE_BEGIN`;
+- matching `SERVICE_TUN_CLOSE_RETURN` (or a correctly explained `SERVICE_TUN_CLOSE_SKIP` if the owner already released it);
+- service reaches STOPPED and Android removes the active VPN route;
+- no `FAILED_RETAINED`, native crash, or unresolved callback.
+
+Do not perform repeat cycles if any cleanup barrier fails. Preserve the complete logcat and report the APK artifact/run identity. This run is expected to establish TUN-01/TUN-02 only; TUN-03 through TUN-06 remain separate acceptance gates.
