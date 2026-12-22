@@ -46,7 +46,7 @@ jobs:
         run: |
           set -euo pipefail
           yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager --install "platform-tools" "build-tools;37.0.0" "ndk;28.2.13676358" "emulator" "system-images;android-30;google_apis;x86_64"
+          sdkmanager --install "platform-tools" "build-tools;37.0.0" "ndk;28.2.13676358" "emulator" "system-images;android-33;google_apis;x86_64"
           sdkmanager --list | awk '/^[[:space:]]*platforms;android-37/ { print $1 }' | sort -u > /tmp/android37-packages.txt
           if [[ ! -s /tmp/android37-packages.txt ]]; then
             echo "::error::No Android 37 platform package is available from the configured SDK repository"
@@ -87,18 +87,18 @@ jobs:
             find "$ANDROID_HOME" -maxdepth 5 -type f \( -name avdmanager -o -name emulator \) -print || true
             exit 1
           fi
-          if ! timeout 120s bash -o pipefail -c 'printf "no\\n" | "$1" create avd --force --name auto-mode-api30 --package "system-images;android-30;google_apis;x86_64" --device "pixel_2"' _ "$AVDMANAGER_BIN"; then
+          if ! timeout 120s bash -o pipefail -c 'printf "no\\n" | "$1" create avd --force --name auto-mode-api33 --package "system-images;android-33;google_apis;x86_64" --device "pixel_2"' _ "$AVDMANAGER_BIN"; then
             echo "::error::AVD creation did not complete within 120 seconds"
             "$AVDMANAGER_BIN" list avd || true
             exit 1
           fi
-          if [[ ! -f "$ANDROID_AVD_HOME/auto-mode-api30.ini" ]]; then
+          if [[ ! -f "$ANDROID_AVD_HOME/auto-mode-api33.ini" ]]; then
             echo "::error::AVD manager did not create the expected AVD descriptor"
             "$AVDMANAGER_BIN" list avd || true
             find "$HOME/.android" -maxdepth 4 -type f -name '*.ini' -print || true
             exit 1
           fi
-          "$EMULATOR_BIN" -avd auto-mode-api30 -no-window -no-audio -no-boot-anim -no-snapshot -no-snapshot-load -wipe-data -no-metrics -gpu swiftshader_indirect -accel on -memory 4096 -cores 2 > emulator.log 2>&1 &
+          "$EMULATOR_BIN" -avd auto-mode-api33 -no-window -no-audio -no-boot-anim -no-snapshot -no-snapshot-load -wipe-data -no-metrics -gpu swiftshader_indirect -accel on -memory 4096 -cores 2 > emulator.log 2>&1 &
           echo $! > emulator.pid
           if ! timeout 180s adb wait-for-device; then
             echo "::error::ADB did not detect the emulator within 180 seconds"

@@ -70,16 +70,40 @@ class AndroidProbeRouteInspectorInstrumentedTest {
             assertNotNull("inspector must identify the app-owned VPN", targets)
             val tcpHosts = targets!!.tcp.map { it.first }.toSet()
             val udpHosts = targets.udp.map { it.first }.toSet()
+            val expectedHosts = if (Build.VERSION.SDK_INT >= 33) {
+                // Default route admits all probe endpoints except the more-specific THROW prefix.
+                setOf("8.8.8.8", "9.9.9.9", "1.0.0.1")
+            } else {
+                setOf("1.1.1.1", "8.8.8.8")
+            }
             assertEquals(
-                "only TCP probe destinations covered by the fixture routes may be published",
-                setOf("1.1.1.1", "8.8.8.8"),
+                "TCP probe destinations must follow the effective VPN include/exclude routes",
+                expectedHosts,
                 tcpHosts,
             )
             assertEquals(
-                "only UDP probe destinations covered by the fixture routes may be published",
-                setOf("1.1.1.1", "8.8.8.8"),
+                "UDP probe destinations must follow the effective VPN include/exclude routes",
+                expectedHosts,
                 udpHosts,
             )
+
+            if (Build.VERSION.SDK_INT >= 33) {
+                val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as android.net.ConnectivityManager
+                val vpnNetwork = manager.allNetworks.single { network ->
+                    val caps = manager.getNetworkCapabilities(network)
+                    caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_VPN) == true &&
+                        VpnOwnerUidReader.read(caps, Build.VERSION.SDK_INT) == android.os.Process.myUid()
+                }
+                val routes = manager.getLinkProperties(vpnNetwork)!!.routes
+                assertTrue(
+                    "Android 13+ LinkProperties must expose the installed RTN_THROW exclusion",
+                    routes.any { route ->
+                        route.type == android.net.RouteInfo.RTN_THROW &&
+                            route.destination.address?.hostAddress == "1.1.1.0" &&
+                            route.destination.prefixLength == 24
+                    },
+                )
+            }
         } finally {
             stopFixtureAndAwaitNoOwnedVpn(context)
         }

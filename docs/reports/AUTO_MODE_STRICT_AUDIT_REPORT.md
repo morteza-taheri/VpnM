@@ -1535,3 +1535,12 @@ The audit branch remains separate from `main`; the most recent confirmed compari
 - Strengthened the live test to assert exact TCP and UDP destination sets, both exactly `{1.1.1.1, 8.8.8.8}`. This verifies that uncovered default destinations are filtered for both transports, rather than merely verifying two positive matches.
 - Android CI run `50997110113` also completed successfully on the same source commit. The strengthened assertions are a new change and require a fresh Instrumentation run.
 - Scope limit: this fixture inspects Android's installed LinkProperties routes and owner UID; it intentionally does not forward packets or prove end-to-end traffic through a real VPN server. Workflow emulator is API 30; API 33+ excludeRoute behavior and physical-device OEM behavior remain unvalidated.
+
+### Android 13+ live excludeRoute instrumentation (2026-12-22)
+
+- Android SDK reference confirms `VpnService.Builder.excludeRoute(IpPrefix)` was added in API 33 and that longest-prefix match decides between overlapping routes: https://developer.android.com/reference/android/net/VpnService.Builder#excludeRoute(android.net.IpPrefix
+- AOSP implements this API by adding the prefix with `RouteInfo.RTN_THROW`; Android Connectivity CTS documents excluded-route visibility for target SDK 33+ and behavior changes across SDK levels.
+- The prior live instrumentation used API 30 and two positive narrow routes. It did not exercise Android 13's `excludeRoute` behavior.
+- Updated the instrumentation emulator system image to API 33. The debug VPN fixture now installs a default IPv4 VPN route and a more-specific `1.1.1.0/24` exclusion using `excludeRoute(IpPrefix)`.
+- The live test now requires the probe target sets to omit `1.1.1.1` while retaining other targets covered by the default route, for both TCP and UDP. It also inspects the exact app-owned VPN Network's `LinkProperties` and requires an `RTN_THROW` route for `1.1.1.0/24`.
+- This is a stronger API 33 route-table test, not a packet-forwarding/end-to-end VPN test. The API 33 run is pending; production-device OEM behavior remains unverified.

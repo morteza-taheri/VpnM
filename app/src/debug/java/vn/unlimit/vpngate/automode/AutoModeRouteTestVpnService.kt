@@ -1,14 +1,16 @@
 package vn.unlimit.vpngate.automode
 
+import android.net.IpPrefix
 import android.net.VpnService
+import android.os.Build
 import android.os.ParcelFileDescriptor
 
 /**
  * Debug-only VPN fixture used by Auto Mode instrumentation.
  *
- * It installs two narrow routes and intentionally does not provide a default
- * route or forward packets. Tests use it only to inspect Android's live VPN
- * owner UID and LinkProperties route snapshot, then stop it immediately.
+ * On API 33+, it installs a default VPN route with a more-specific excluded
+ * prefix. Older supported test APIs retain the narrow-route fixture. It does
+ * not forward packets; tests inspect live owner UID and LinkProperties only.
  */
 class AutoModeRouteTestVpnService : VpnService() {
 
@@ -21,12 +23,21 @@ class AutoModeRouteTestVpnService : VpnService() {
             return START_NOT_STICKY
         }
 
-        val establishedTunnel = Builder()
+        val builder = Builder()
             .setSession("VpnM Auto Mode route test")
             .addAddress("10.254.0.2", 32)
-            .addRoute("1.1.1.0", 24)
-            .addRoute("8.8.8.0", 24)
-            .establish()
+
+        if (Build.VERSION.SDK_INT >= 33) {
+            // A default VPN route plus a more-specific THROW route exercises
+            // the same include/exclude semantics used by production split routing.
+            builder.addRoute("0.0.0.0", 0)
+                .excludeRoute(IpPrefix("1.1.1.0/24"))
+        } else {
+            builder.addRoute("1.1.1.0", 24)
+                .addRoute("8.8.8.0", 24)
+        }
+
+        val establishedTunnel = builder.establish()
 
         tunnel = establishedTunnel
         isEstablished = establishedTunnel != null
