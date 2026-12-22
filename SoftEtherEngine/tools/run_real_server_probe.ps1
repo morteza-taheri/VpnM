@@ -12,6 +12,8 @@ param(
     [string]$Hub,
     [Parameter(Mandatory = $true)]
     [string]$Username,
+    [ValidateSet("password", "anonymous")]
+    [string]$AuthMethod = "password",
     [Security.SecureString]$Password,
     [ValidateSet("custom-ca", "platform")]
     [string]$TlsTrustSource = "custom-ca",
@@ -90,12 +92,19 @@ try {
     if ($Probe -eq "negative-tls" -and $TlsTrustSource -ne "custom-ca") {
         throw "The negative TLS probe requires -TlsTrustSource custom-ca and a private CA certificate."
     }
-
-    if (-not $Password) {
-        $Password = Read-Host -AsSecureString -Prompt "Disposable SoftEther test-account password"
+    if ($Probe -eq "negative-tls" -and $AuthMethod -ne "password") {
+        throw "The negative TLS probe currently requires password authentication."
     }
-    $passwordPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($Password)
-    $plainPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($passwordPointer)
+
+    if ($AuthMethod -eq "password") {
+        if (-not $Password) {
+            $Password = Read-Host -AsSecureString -Prompt "Disposable SoftEther test-account password"
+        }
+        $passwordPointer = [Runtime.InteropServices.Marshal]::SecureStringToBSTR($Password)
+        $plainPassword = [Runtime.InteropServices.Marshal]::PtrToStringBSTR($passwordPointer)
+    } elseif ($Password) {
+        throw "Do not supply -Password when -AuthMethod anonymous is selected."
+    }
 
     $apiDir = Join-Path $BundleRoot "API$Api"
     $appCandidates = @(
@@ -160,8 +169,12 @@ try {
     Invoke-Adb @("install", "-r", $testApk) | Out-Host
     Invoke-Adb @("logcat", "-c") | Out-Null
 
-    Write-Host "Transferring the disposable password through adb stdin into app-private storage..."
-    Send-SecretToAppPrivateFile -PackageName $package -FileName $secretFileName -Secret $plainPassword
+    if ($AuthMethod -eq "password") {
+        Write-Host "Transferring the disposable password through adb stdin into app-private storage..."
+        Send-SecretToAppPrivateFile -PackageName $package -FileName $secretFileName -Secret $plainPassword
+    } else {
+        Write-Host "Anonymous authentication selected; no password is requested or staged."
+    }
 
     if ($Probe -eq "negative-tls") { Write-Host "Running both negative TLS rejection probes..." }
     else { Write-Host "Running real SoftEther authentication + IPv4 DHCP integration test..." }
@@ -173,8 +186,13 @@ try {
         "-e", "port", "$Port",
         "-e", "hub", $Hub,
         "-e", "username", $Username,
-        "-e", "password_file", $secretFileName,
+        "-e", "auth_method", $AuthMethod,
         "-e", "tls_trust_source", $TlsTrustSource
+    )
+    if ($AuthMethod -eq "password") {
+        $testArgs += @("-e", "password_file", $secretFileName)
+    }
+    $testArgs += @(
     )
     if ($TlsTrustSource -eq "custom-ca") {
         $testArgs += @("-e", "ca_der_base64", $caDerBase64)
