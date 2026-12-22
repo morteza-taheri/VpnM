@@ -99,6 +99,30 @@ def patch_ipc(source: str) -> str:
 
     source = once(
         source,
+        """\treq.ServerAddress = d->ParsedOptionList->ServerAddress;
+\treq.RequestedIp = d->ParsedOptionList->ClientAddress;
+\tIPCDhcpSetConditionalUserClass(ipc, &req);
+
+\td2 = IPCSendDhcpRequest(ipc, NULL, tran_id, &req, DHCP_ACK, IPC_DHCP_TIMEOUT, discon_poll_tube);""",
+        """\treq.ServerAddress = d->ParsedOptionList->ServerAddress;
+\treq.RequestedIp = d->ParsedOptionList->ClientAddress;
+\tIPCDhcpSetConditionalUserClass(ipc, &req);
+\t{
+\t\tchar vpnm_requested_ip[64], vpnm_server_id[64];
+\t\tvpnm_requested_ip[0] = 0;
+\t\tvpnm_server_id[0] = 0;
+\t\tIPToStr32(vpnm_requested_ip, sizeof(vpnm_requested_ip), req.RequestedIp);
+\t\tIPToStr32(vpnm_server_id, sizeof(vpnm_server_id), req.ServerAddress);
+\t\tVPNM_DHCP_LOG("DHCP_ALLOCATE_REQUEST xid=0x%08x requested_ip=%s server_id=%s",
+\t\t\ttran_id, vpnm_requested_ip, vpnm_server_id);
+\t}
+
+\td2 = IPCSendDhcpRequest(ipc, NULL, tran_id, &req, DHCP_ACK, IPC_DHCP_TIMEOUT, discon_poll_tube);""",
+        "DHCP allocation request details",
+    )
+
+    source = once(
+        source,
         """\td2 = IPCSendDhcpRequest(ipc, NULL, tran_id, &req, DHCP_ACK, IPC_DHCP_TIMEOUT, discon_poll_tube);
 \tif (d2 == NULL)
 \t{
@@ -308,6 +332,15 @@ def patch_ipc(source: str) -> str:
 \t\t\t\t\t\t\t\t\tFreePacketWithData(pkt);""",
         """\t\t\t\t\t\t\t\t\t\telse
 \t\t\t\t\t\t\t\t\t\t{
+\t\t\t\t\t\t\t\t\t\t\tif (dhcp->OpCode == 6 &&
+\t\t\t\t\t\t\t\t\t\t\t    Endian32(dhcp->Header->TransactionId) == ipc->DHCPv4Awaiter.TransCode &&
+\t\t\t\t\t\t\t\t\t\t\t    ipc->DHCPv4Awaiter.OpCode == 5)
+\t\t\t\t\t\t\t\t\t\t\t{
+\t\t\t\t\t\t\t\t\t\t\t\tVPNM_DHCP_LOG("DHCP_RX_NAK xid=0x%08x server_id=0x%08x yiaddr=0x%08x",
+\t\t\t\t\t\t\t\t\t\t\t\t\tEndian32(dhcp->Header->TransactionId),
+\t\t\t\t\t\t\t\t\t\t\t\t\tdhcp->ParsedOptionList->ServerAddress,
+\t\t\t\t\t\t\t\t\t\t\t\t\tdhcp->ParsedOptionList->ClientAddress);
+\t\t\t\t\t\t\t\t\t\t\t}
 \t\t\t\t\t\t\t\t\t\t\tVPNM_DHCP_LOG("DHCP_RX_MISMATCH xid=0x%08x opcode=%u expect_xid=0x%08x expect_op=%u",
 \t\t\t\t\t\t\t\t\t\t\t\tEndian32(dhcp->Header->TransactionId), dhcp->OpCode,
 \t\t\t\t\t\t\t\t\t\t\t\tipc->DHCPv4Awaiter.TransCode, ipc->DHCPv4Awaiter.OpCode);
