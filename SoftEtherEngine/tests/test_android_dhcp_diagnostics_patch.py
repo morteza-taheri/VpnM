@@ -28,7 +28,11 @@ IPC_FIXTURE = (
 
 \t// Send a DHCP Request
 """
-    """\td2 = IPCSendDhcpRequest(ipc, NULL, tran_id, &req, DHCP_ACK, IPC_DHCP_TIMEOUT, discon_poll_tube);
+    """\treq.ServerAddress = d->ParsedOptionList->ServerAddress;
+\treq.RequestedIp = d->ParsedOptionList->ClientAddress;
+\tIPCDhcpSetConditionalUserClass(ipc, &req);
+
+\td2 = IPCSendDhcpRequest(ipc, NULL, tran_id, &req, DHCP_ACK, IPC_DHCP_TIMEOUT, discon_poll_tube);
 \tif (d2 == NULL)
 \t{
 \t\tFreeDHCPv4Data(d);
@@ -178,6 +182,7 @@ class DhcpDiagnosticsPatchTest(unittest.TestCase):
             "DHCP_ALLOCATE_NO_OFFER",
             "DHCP_ALLOCATE_OFFER_OK",
             "DHCP_ALLOCATE_OFFER_INVALID",
+            "DHCP_ALLOCATE_REQUEST",
             "DHCP_ALLOCATE_NO_ACK",
             "DHCP_ALLOCATE_ACK_OK",
             "DHCP_ALLOCATE_ACK_INVALID",
@@ -189,6 +194,7 @@ class DhcpDiagnosticsPatchTest(unittest.TestCase):
             "DHCP_BUILD",
             "DHCP_RX_L2",
             "DHCP_RX_MISMATCH",
+            "DHCP_RX_NAK",
             "DHCP_RX_PARSE_FAIL",
             "DHCP_RX_DROP_DST",
             "DHCP_IP_TX",
