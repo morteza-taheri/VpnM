@@ -1,7 +1,7 @@
 package vn.unlimit.vpngate.automode
 
 import android.content.Context
-import android.net.NetworkCapabilities
+import android.net.ConnectivityManager
 import android.os.Build
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -18,15 +18,18 @@ class AndroidProbeRouteInspectorInstrumentedTest {
     fun ownerUidReaderCanAccessPublicFrameworkApiOnApi30Plus() {
         assumeTrue("NetworkCapabilities owner UID is API 30+", Build.VERSION.SDK_INT >= 30)
 
-        val capabilities = NetworkCapabilities.Builder()
-            .addTransportType(NetworkCapabilities.TRANSPORT_VPN)
-            .build()
+        val context = InstrumentationRegistry.getInstrumentation().targetContext
+        val manager = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
+        val network = manager.activeNetwork
+        assumeTrue("emulator must have an active network", network != null)
+        val capabilities = manager.getNetworkCapabilities(network!!)
+        assertNotNull("active network capabilities must be available", capabilities)
 
-        // A Builder-created capabilities object has an unset owner (-1), but
-        // the public getter must still be reflectively accessible on API 30+.
+        // Exercise the real framework implementation rather than a mock or
+        // SDK-created object. A non-VPN network may legitimately report -1.
         assertNotNull(
-            "getOwnerUid must be readable on API 30+ even when no owner is assigned",
-            VpnOwnerUidReader.read(capabilities, Build.VERSION.SDK_INT),
+            "getOwnerUid must be reflectively readable on API 30+",
+            VpnOwnerUidReader.read(capabilities!!, Build.VERSION.SDK_INT),
         )
     }
 

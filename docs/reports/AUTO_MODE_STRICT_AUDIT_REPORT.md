@@ -1472,3 +1472,10 @@ The audit branch remains separate from `main`; the most recent confirmed compari
 - Physical Auto Connect acceptance must use the VPNGate server database and test the selected protocol through Auto Connect priority; include split-routing/bypass, repeated `NOT_APPLICABLE` neutrality, and subsequent real tunnel-loss detection.
 
 **Disposition: JVM/CI gate ACCEPTED; production Auto Mode remains NOT ACCEPTED pending Android instrumentation expansion and physical Redmi Note 10 validation.**
+
+### Android instrumentation compile failure and correction (2026-12-22)
+
+- Instrumentation run `50979770865` on `4eeaa7390228a128446babb1b368fac42f30c9c1` failed before executing tests: `NetworkCapabilities.Builder` is not available in the compile SDK surface used by this project (`Unresolved reference 'Builder'`).
+- This was a test-fixture compilation error, not a production Route Inspector failure. No instrumentation assertion ran in that attempt.
+- Reworked the owner-UID test to obtain `NetworkCapabilities` from the emulator's real `ConnectivityManager.activeNetwork`; it now checks reflective access to `getOwnerUid()` against the framework-provided object and permits a legitimate non-VPN owner value of `-1`.
+- The follow-up instrumentation run is required before this API compatibility check can be considered passed.
