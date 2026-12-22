@@ -438,3 +438,16 @@ The runner and probe were also reviewed after correction:
 - The final source changes on this path are in commits `d017abf`, `1d1dc5a`, `4feaff9`, `0b8b65d`, `4fc3ee8`, and `c0b2619`; the operator-specific example and safety limitations are recorded in `SoftEtherEngine/REAL_SERVER_PROBE.md`.
 
 A complete fresh workflow matrix is running for the corrected source commit `c0b261921fe47eeba23e65705bdb732a70ab5b0c`: API24 compatibility, API29 comparison, JNI build-inclusion (API24 and API29 diagnostics/non-diagnostics), and Android CI. These results must be polled before describing anonymous probe support as build-verified. The user-provided VPN Gate relay has not yet been tested from the Redmi Note 10. Its client profile's disabled certificate verification is not an acceptable setting for VpnM; only a matching certificate SAN and trusted chain under `CheckServerCert=true` can proceed to authentication/DHCP acceptance.
+
+
+### VPN Gate anonymous probe: CI outcome (2026-12-22)
+
+For commit `46717e0536ec0dab0ec69ab11940f28bfc4cb517`, the dedicated official-source Android builds completed successfully:
+- API24 Gradle AAR + consumer APK + instrumentation APK: workflow `50974050865`, job `157371838652`, 17/17 steps successful. Artifact `softether-official-gradle-api24-arm64`, ID `17513550291`, SHA-256 `99e7b00a1d47509a5057ae0059d365bff90308bd84c8e2605d0bfd88c77bb6ee`.
+- API29 Gradle AAR + consumer APK + instrumentation APK: same workflow, job `157371838682`, 17/17 steps successful. Artifact `softether-official-gradle-api29-arm64`, ID `17513365365`, SHA-256 `e7f1a0993c73816fd3a31e0c193457e9f4101ad7226ce033fa31d74d470b3568`.
+
+The same Android CI workflow's unrelated `build-pro` job failed before executing the scoped DNS unit tests: Gradle could not resolve plugin marker `org.jetbrains.kotlin.jvm:2.4.0` from Google, Maven Central, or Gradle Plugin Portal. The C DNS lifecycle test immediately before it passed. This is a dependency-resolution/build configuration gate, not evidence of an anonymous-auth test failure. Do not mark the overall Android CI green until the Kotlin plugin resolution issue is independently resolved or the job is rerun successfully.
+
+The three dedicated JNI matrix jobs (API24; API29 diagnostics off; API29 diagnostics on) completed successfully on parent source commit `c0b261921fe47eeba23e65705bdb732a70ab5b0c`, 46/46 steps each (workflow `50973641960`). API24 and API29 compatibility probes also passed 19/19 steps each. These validate build/source integration, not a live VPN Gate session.
+
+No real-server run has yet been executed on the Redmi Note 10. The VPN Gate endpoint, TLS SAN/chain, anonymous-auth acceptance and DHCP remain pending physical-device verification. No production VpnService/TUN changes or main-branch changes were made.
