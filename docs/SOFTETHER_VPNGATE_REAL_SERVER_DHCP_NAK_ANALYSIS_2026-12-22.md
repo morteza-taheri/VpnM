@@ -135,3 +135,22 @@ For the next physical DHCP diagnostic run, download the API29 diagnostics artifa
 into `API29\\` under the bundle root. Use the checked-in `SoftEtherEngine/tools/run_real_server_probe.ps1` runner with the same endpoint inputs recorded in section 5. The script expects the two APKs in that API29 directory. Run one session at a time and preserve the complete Logcat output; compare the new request/NAK markers before changing any DHCP behavior.
 
 The archive hash above identifies the downloaded artifact ZIP, not either APK individually. Verify the extracted APKs against local SHA-256 values before installing and retain those values with the physical test report.
+
+## 9. Follow-up CI and API29 diagnostics bundle — 2026-12-22
+
+The expanded JNI/test revision `b8e841789f1cfafac89afd73fa4852e4a576d679` completed successfully:
+- JNI POC [run 51005857595](https://github.com/morteza-taheri/VpnM/actions/runs/51005857595): 3/3 jobs successful (API24, API29, API29 diagnostics); each job completed all 46 steps.
+- API24 upstream compatibility probe [run 51005857637](https://github.com/morteza-taheri/VpnM/actions/runs/51005857637): successful, 19 steps.
+- API29 upstream compatibility probe [run 51005857625](https://github.com/morteza-taheri/VpnM/actions/runs/51005857625): successful, 19 steps.
+- Android CI [run 51005921608](https://github.com/morteza-taheri/VpnM/actions/runs/51005921608), at docs commit `3d6960f85c9feeb287d5166f512adf764197a059`: `build-pro`, API24 Gradle AAR and API29 Gradle AAR all successful. The AAR jobs ran their packaging/boundary validation; this is not physical tunnel evidence.
+
+Fresh API29 diagnostics bundle:
+- Artifact: `softether-official-runtime-api29-arm64-diagnostics`
+- Artifact ID: `17524567987`
+- Size: 21,568,142 bytes
+- Archive SHA-256: `3a2e28b762bc5b9f8a4d8586f970065a9b94dce5b41c5ca0c36e3f2dd5d9983b`
+- Download: https://github.com/morteza-taheri/VpnM/actions/runs/51005857595/artifacts/17524567987
+
+The archive contains three outputs: the official runtime AAR, `consumer-debug.apk`, and `consumer-debug-androidTest.apk`. The hash above identifies the ZIP artifact, not the individual APK files. Verify each extracted APK's SHA-256 before installation.
+
+The API29 diagnostics artifact is the appropriate bundle for the next physical DHCP NAK capture. The upstream API24/API29 compatibility probe artifacts are sample compatibility outputs and are not substitutes for this consumer bundle.
