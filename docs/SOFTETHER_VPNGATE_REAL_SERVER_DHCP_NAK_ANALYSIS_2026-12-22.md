@@ -154,3 +154,21 @@ Fresh API29 diagnostics bundle:
 The archive contains three outputs: the official runtime AAR, `consumer-debug.apk`, and `consumer-debug-androidTest.apk`. The hash above identifies the ZIP artifact, not the individual APK files. Verify each extracted APK's SHA-256 before installation.
 
 The API29 diagnostics artifact is the appropriate bundle for the next physical DHCP NAK capture. The upstream API24/API29 compatibility probe artifacts are sample compatibility outputs and are not substitutes for this consumer bundle.
+
+## 10. Alternate VPN Gate server reachability check — 2026-12-22
+
+An additional public VPN Gate candidate shown in a user-provided screenshot was tested from the Redmi Note 10 and a desktop host:
+
+- Destination: `133.123.63.104:1424`
+- Hub/user/auth: `VPNGATE` / `vpn` / anonymous
+- TLS policy remained fail-closed: platform trust, `checkServerCert=true`; no insecure fallback was used.
+- Two independent probe runs both timed out at the TCP reachability stage (about 11.4 seconds each). Device `toybox nc -w 5` timed out twice; desktop TCP connection also timed out; ping had 100% loss.
+- Control endpoint `219.100.37.185:443` remained reachable from the same phone.
+- No TLS handshake, SoftEther session, authentication, hub negotiation, or DHCP exchange occurred. Both target success markers were absent.
+- Native process cleanup completed with zero reported memory blocks and balanced thread counts, but no live-session teardown was exercised.
+
+Interpretation: this is a reachability failure for this destination from the tested networks at the test time, not evidence of a VpnM protocol, TLS, authentication, or DHCP defect. It also does not establish that the public server is globally offline; the server may be filtered or unreachable from these networks. The failed endpoint must not be used as a substitute for the reachable control server in DHCP analysis.
+
+The user reported that the prior endpoint `219.100.37.185:443` had 11 successful runs out of 12. That is user-provided physical-test evidence, not a CI result. Further DHCP diagnosis should continue against that reachable endpoint and capture the full BOOTP/DHCP request/NAK tuple; do not alter the DHCP client based solely on the unreachable alternate endpoint.
+
+The Android CI run after the current branch revision completed successfully: [run 51022047652](https://github.com/morteza-taheri/VpnM/actions/runs/51022047652), with API24 AAR, API29 AAR and `build-pro` all successful. This CI result is independent of, and does not supersede, physical network reachability evidence.
