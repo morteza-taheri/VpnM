@@ -3,6 +3,7 @@ name: Auto Mode Android Instrumentation
 on:
   push:
     branches:
+      - main
       - audit/auto-mode-strict-audit
     paths:
       - '.github/workflows/auto-mode-instrumentation.yml'

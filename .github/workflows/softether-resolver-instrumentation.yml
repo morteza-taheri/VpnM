@@ -3,6 +3,7 @@ name: SoftEther bounded resolver instrumentation
 on:
   push:
     branches:
+      - main
       - audit/auto-mode-strict-audit
     paths:
       - '.github/workflows/softether-resolver-instrumentation.yml'

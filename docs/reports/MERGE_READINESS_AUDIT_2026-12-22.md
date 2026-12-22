@@ -1,0 +1,137 @@
+# Merge Readiness Audit — 2026-12-22
+
+Repository: `morteza-taheri/VpnM`  
+Audit branch: `audit/auto-mode-strict-audit`  
+Main at audit snapshot: `30bd7c798ecf2a3606bc6ff29888da8761e09be5`  
+Audit head: `7f07c90974ab9d269b1ca5d1b7c89d2269923e87`  
+Disposition: **NOT YET APPROVED FOR MERGE — technically up to date with main, but physical acceptance gates remain open.**
+
+## 1. Scope and branch relationship
+
+GitHub comparison of `main` to the audit branch reports:
+
+- 830 commits ahead, 0 behind.
+- 131 changed files.
+- 15,158 additions and 3,645 deletions (18,803 changed lines).
+- No open pull request was found for this head branch at audit time.
+- `main` was not modified during this audit.
+
+This is not a narrowly scoped Auto Mode patch. The branch carries interdependent changes across Auto Mode, service/session ownership in OpenVPN/SoftEther/SSTP, SoftEther native lifetime and resolver code, split routing and tunnel liveness, custom DNS, history/traffic accounting, UI, and CI. A merge decision must therefore cover the full 131-file diff, not only the recent disconnect fix.
+
+## 2. Verified CI and instrumentation evidence
+
+### Current-head Android CI
+
+Run: [51130704807](https://github.com/morteza-taheri/VpnM/actions/runs/51130704807)  
+Head: `7f07c90974ab9d269b1ca5d1b7c89d2269923e87`  
+Result: **success**.
+
+The single `build-pro` job completed successfully, including:
+
+- `:app:testProDebugUnitTest`
+- `:routingCore:test`
+- `:SoftEtherClient:testDebugUnitTest`
+- `:sstpClient:testDebugUnitTest`
+- App and SoftEther Android instrumentation-test compilation
+- Pro Debug APK assembly
+- ARM64 Android 8+ Debug APK assembly
+- Signed Pro Release APK assembly
+
+The uploaded app JUnit report contains 161 XML files and 1,871 tests: 0 failures, 0 errors, 1 skipped. The one skipped case is `HtmlParserOracleTest.softetherUdpOnlyNeverBorrowsOpenvpnTcp`; its assumption requires a row combination absent from the current snapshot. It is not a failing assertion. The 1,871 count is the app test task's report; sibling module tasks are independently confirmed successful by the CI log, but their test counts are not included in this report artifact.
+
+### Auto Mode Android instrumentation
+
+Run: [51126611559](https://github.com/morteza-taheri/VpnM/actions/runs/51126611559)  
+Head: `db4b219695a229374cf5ede73d45bdcdca52aa70`  
+Result: **success**.
+
+The raw uploaded XML was inspected: 6 tests, 0 failures, 0 errors, 0 skipped, on Android 13 / API 33 emulator. Four route-inspector tests and two MainLooper teardown-dispatch tests passed. The live fixture verified the app-owned VPN Network and exact include/exclude route snapshot, including the API 33 `RTN_THROW` exclusion for `1.1.1.0/24`.
+
+The current head `7f07c909` differs from `db4b219` only in `AutoModeDisconnectSnapshotTest.kt` and the audit report; no production source or instrumentation source changed after that successful run. Thus the production implementation in the current head is the one exercised by this instrumentation run.
+
+Scope limitation: the fixture inspects framework ownership and installed route tables. It does not forward packets, connect to a VPNGate server, or exercise a full Auto Mode recovery cycle.
+
+### SoftEther bounded-resolver instrumentation
+
+Run: [50623485055](https://github.com/morteza-taheri/VpnM/actions/runs/50623485055)  
+Head: `d4621dfb99bfbeaec45ff6fb3bcbcfd840267681`  
+Result: **success**.
+
+The raw XML was inspected: one test, `BoundedResolverInstrumentationTest.boundedResolverWorkerLifecycle`, passed on Android 11 / API 30 emulator. The resolver implementation, resolver header, native test harness, and instrumentation test source are byte-for-byte identical between that tested commit and the current audit head.
+
+Scope limitation: this validates the isolated bounded-resolver worker lifecycle only. It is not a SoftEther server connection test or a full native teardown/reconnect test.
+
+### Earlier failed CI attempts
+
+The branch history contains earlier failed and cancelled CI/instrumentation runs. They were investigated and corrected in subsequent commits; they are not the current-head result. In particular, the immediately preceding current-head CI failure was a stale source-shape assertion that expected the old local variable declaration. The test was updated to verify the new atomic capture pair, and the current-head CI run above passed.
+
+## 3. Disconnect fix and service ownership
+
+The recent disconnect remediation is present in:
+
+- `ExternalTunnelDisconnect.kt`
+- `AndroidConnectionAdapter.requestDisconnect()`
+- OpenVPN, SoftEther, and SSTP service owner-token admission/retirement paths.
+
+For a tracker-visible manual or process-restored tunnel with no in-memory Auto Mode snapshot, the adapter resolves the owning engine from the tracker protocol, reads that engine's persisted session-owner token, and dispatches only that service's disconnect action with the expected token. Each service checks the token before acting. Unknown protocols and missing owner tokens fail closed. If an Auto Mode attempt is still actively preparing but has no published snapshot, external fallback is refused to avoid disconnecting an unrelated manual session.
+
+The user installed the Release APK built from the current head and reported that the previously intermittent hero-button disconnect issue appears to be resolved. This is useful physical smoke-test evidence, but it is not yet a complete, independently reproducible protocol/process-state matrix.
+
+## 4. Custom DNS preservation
+
+Custom DNS remains implemented through the shared `VpnDnsConfig` resolver. The code wiring covers Auto Mode, manual OpenVPN/SoftEther, Status-screen connection paths, and SSTP preference-to-builder handling. The current app JUnit report confirms `CustomDnsDefaultTest`: 8 tests, 0 failures, 0 errors, 0 skips.
+
+The tests verify custom DNS enabled/disabled behavior and per-address fallback for blank/missing values. They are JVM policy/source-wiring tests, not live assertions against `LinkProperties.dnsServers` on an established VPN.
+
+## 5. Material risks and acceptance gaps
+
+### R1 — Physical protocol and ownership matrix (HIGH)
+
+Still required on the Redmi Note 10 / Android 13 device:
+
+- Manual and process-restored disconnect for OpenVPN, SoftEther, and SSTP.
+- Auto Mode connect, Stop while Connecting, Stop while Connected, repeated taps, and replacement by a new session.
+- Confirm that a delayed old-owner disconnect never terminates the replacement owner.
+- Confirm service notification disconnect and app hero-button disconnect agree.
+- Recheck the reported intermittent Connect/Disconnect behavior over repeated cycles.
+
+The user's recent smoke test is positive, but only the reported scenario is covered.
+
+### R2 — Live custom DNS (HIGH)
+
+For each supported engine, enable custom DNS with two distinct valid addresses, connect, and compare the configured values with the active VPN Network's `LinkProperties.dnsServers`. Repeat after Auto Mode recovery and after a manual-to-Auto Mode transition. The current tests do not prove live resolver publication.
+
+### R3 — Route-aware liveness on the physical OEM (HIGH)
+
+API 33 emulator instrumentation passed, but the Redmi Note 10's OEM framework behavior has not been checked in this audit. In particular, `VpnOwnerUidReader` uses reflective access to `NetworkCapabilities.getOwnerUid()`, and `OwnedVpnNetworkSelector` intentionally fails closed if any Network cannot be classified. On some OEM/transient states this may yield `NOT_APPLICABLE` and suspend active silence verdicts. Passive owner/revocation checks remain active, but physical verification is required to establish the real behavior.
+
+### R4 — SoftEther native unresolved-operation policy (HIGH, intentional safety trade-off)
+
+`NativeLifetimeRegistry` now treats deadlines as diagnostic only. The native slot is released only after the owning flow exits and cleanup is confirmed; a timeout, cancellation, or missing callback is not accepted as proof that native code stopped. This is memory-safety conservative and avoids freeing a live native structure. The trade-off is that a truly non-returning native operation can retain the process-wide slot indefinitely, preventing subsequent SoftEther attempts until the process is restarted. This behavior must be explicitly accepted and physically exercised; do not reintroduce timeout-based release without native proof.
+
+### R5 — OpenVPN ANR remediation (MEDIUM/HIGH)
+
+The branch includes the lock-order remediation and a source-contract regression test. Current Android CI passes, and the user has earlier OpenVPN physical test evidence on a prior app build. However, the specific server-list-search ANR scenario documented in `OPENVPN_ANR_LOCK_AUDIT.md` has not been repeated against this branch's current APK. Repeat server-list search and concurrent refresh/connect activity while collecting ANR traces.
+
+### R6 — SSTP runtime behavior (HIGH)
+
+SSTP owner-token, teardown, reconnect and EchoTimer tests compile/pass in the JVM suite, but there is no current-head physical SSTP connect/disconnect/replacement result in this audit.
+
+### R7 — Merge workflow persistence (RESOLVED IN THIS AUDIT)
+
+The Auto Mode and SoftEther resolver instrumentation workflows originally watched only `audit/auto-mode-strict-audit`. After merge they would not run on `main`. Their push branch filters are updated in the merge-preparation commit to include both `main` and the audit branch. This keeps these regression gates active after integration.
+
+## 6. Merge recommendation
+
+**Do not merge directly to main yet.** The branch is 0 commits behind main and the current-head CI is green, so the Git relationship is clean. That does not close the physical acceptance gaps above, especially because this branch contains 15k+ additions across three VPN engines and native lifecycle code.
+
+Recommended sequence:
+
+1. Complete R1–R3 and R6 on the physical Redmi Note 10, recording exact APK SHA, protocol, server source, and logs. Use Auto Connect / server DB for protocol selection rather than manual server picking.
+2. Repeat R5's OpenVPN ANR scenario on the current Release APK.
+3. Review the full 131-file PR diff by subsystem, with particular attention to the SoftEther native lifetime trade-off and the service owner-token checks.
+4. Open a draft PR from this branch to `main`; retain the current CI evidence and this report in the PR description.
+5. Require a fresh CI run for the final PR head and confirm the new `main`-targeted instrumentation workflows are active.
+6. Make the merge decision only after the physical matrix and final PR-head checks are recorded.
+
+No merge, cherry-pick to main, or main-branch edit was performed as part of this audit.
