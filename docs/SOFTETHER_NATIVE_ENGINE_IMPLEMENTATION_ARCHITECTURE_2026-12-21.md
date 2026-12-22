@@ -405,3 +405,22 @@ Important test boundary: the current real-server probe's bound callback Service 
 The negative TLS probe separately requires both an untrusted-chain rejection (native error 85) and a trusted-chain hostname-mismatch rejection (native error 149), with teardown markers. Do not run the positive real-server test against a private-CA server in platform mode, or pass a custom CA in platform mode.
 
 No physical-device execution result is available yet. Keep the SoftEther module isolated and do not merge it into `main` or alter production VpnService/TUN ownership until real-server TLS/authentication/DHCP, negative TLS, callback lifecycle, physical TUN traffic and production adapter gates have independently passed.
+
+
+## VPN Gate public relay: anonymous real-server probe support (2026-12-22)
+
+The operator supplied a currently TCP-connected VPN Gate public relay endpoint: IPv4 `219.100.37.185`, TCP `443`, virtual hub `VPNGATE`, username `vpn`, anonymous authentication, and no proxy. The listing also reports DDNS `public-vpn-227.opengw.net` and machine hostname `public-vpn-12-09.vpngate.v4.open.ad.jp`. These are operator-supplied values, not independently re-probed from the Android device.
+
+Source review found that the CFG mapper and `SeNative.buildAnonymousAccountCfg` already support anonymous auth (`AuthType=0`, no password hash/encrypted password), but the real-server instrumentation test and PowerShell runner had been hard-wired to password authentication. The isolated probe now supports `-AuthMethod anonymous` without requesting or staging a password:
+
+- instrumentation commit `d017abfa4636fb507728d2e7286444af83e4fd41`: select `buildAnonymousAccountCfg`, assert `AuthType=0`, `HashedPassword=0`, and `EncryptedPassword=0`; password mode remains unchanged.
+- runner commit `1d1dc5ae8d92bb2406f9d5ca76f071262ea0670b`, followed by syntax correction `4feaff9914cf0be5c55813e3bfaf5125b46a4872`: add `-AuthMethod password|anonymous`; anonymous mode never prompts or stages a password; negative-TLS remains password-only.
+- regression contract commit `0b8b65d8e49dd94ca7a76e1179053b39afb77311`.
+- public-relay instructions commit `b8cb44512df1506bfc72828f88d4f7bc920a64af`.
+- documentation contract commit `5219d31ac65b5c032550355e0b7bb4d8bbb28d8a`.
+
+The candidate invocation is documented in `SoftEtherEngine/REAL_SERVER_PROBE.md`: `-HostName public-vpn-227.opengw.net -ServerIPv4 219.100.37.185 -Port 443 -Hub VPNGATE -Username vpn -AuthMethod anonymous -TlsTrustSource platform`. The DDNS name is only a candidate TLS identity. The alternate machine hostname may be used only if it is the exact certificate SAN identity. The numeric IP is solely the injected destination; it must not replace the TLS hostname.
+
+Critical security boundary: the existing VPN Gate desktop profile had `Always Verify Server Certificate` disabled. VpnM's probe deliberately keeps `CheckServerCert=true` and hostname validation enabled. Therefore a platform trust or hostname mismatch must be reported as a TLS rejection, not bypassed. The supplied endpoint's advertised TCP support and desktop connection do not prove phone-side reachability, platform CA trust, certificate SAN identity, anonymous authentication acceptance or DHCP. No device test has been run by this source update.
+
+Fresh CI workflows were triggered for the new anonymous-mode test and runner changes. Their pending/running/completed results must be inspected before treating the feature as build-verified. No production VpnService/TUN code or `main` branch was changed. Even a successful anonymous session/DHCP probe will not prove production socket protection, Android TUN traffic, DNS leak prevention or bidirectional routing.
