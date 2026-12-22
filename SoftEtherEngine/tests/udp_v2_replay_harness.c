@@ -84,7 +84,7 @@ static UINT make_packet(
     UINT result;
     UINT i;
 
-    if (packet == NULL || payload == NULL || payload_size == 0 ||
+    if (packet == NULL || payload == NULL ||
         body_size + UDP_ACCELERATION_PACKET_IV_SIZE_V2 +
         UDP_ACCELERATION_PACKET_MAC_SIZE_V2 > capacity ||
         body_size > sizeof(body))
@@ -190,6 +190,71 @@ static void test_authenticated_duplicate_is_delivered_twice(void)
     free_receiver(&receiver);
 
     puts("KNOWN_REPLAY_BEHAVIOR: identical authenticated V2 datagram delivered twice");
+}
+
+static void test_replay_age_tracks_peer_tick_watermark_not_local_wall_clock(void)
+{
+    static const UCHAR payload[] = {0x45,0x00,0x00,0x14,0x12,0x34};
+    UCHAR old_wire[TEST_PACKET_CAPACITY];
+    UCHAR newer_wire[TEST_PACKET_CAPACITY];
+    UINT old_size, newer_size;
+    UDP_ACCEL receiver;
+    BLOCK *block;
+
+    old_size = make_packet(old_wire, sizeof(old_wire), TEST_COOKIE,
+        990000, 989900, payload, sizeof(payload), sizeof(payload), 0x35);
+    newer_size = make_packet(newer_wire, sizeof(newer_wire), TEST_COOKIE,
+        1020000, 1019900, payload, sizeof(payload), sizeof(payload), 0x36);
+    require_true(old_size != 0 && newer_size != 0, "could not construct replay-age datagrams");
+
+    init_receiver(&receiver);
+    block = deliver(&receiver, old_wire, old_size);
+    expect_payload(block, payload, sizeof(payload));
+
+    /* Advancing local time alone does not advance the peer-tick replay watermark. */
+    receiver.Now += 60000;
+    block = deliver(&receiver, old_wire, old_size);
+    expect_payload(block, payload, sizeof(payload));
+
+    /* A fresh peer tick advances the watermark; the old datagram then hits the 30 s boundary. */
+    block = deliver(&receiver, newer_wire, newer_size);
+    expect_payload(block, payload, sizeof(payload));
+    block = deliver(&receiver, old_wire, old_size);
+    require_true(block == NULL, "old datagram was not rejected after peer-tick watermark advanced");
+
+    free_receiver(&receiver);
+    puts("PASS: UDP V2 replay age follows peer-tick watermark, not local wall-clock expiry");
+}
+
+static void test_duplicate_zero_length_keepalive_repeats_receive_state_effects(void)
+{
+    static const UCHAR empty_payload[] = {0};
+    UCHAR wire[TEST_PACKET_CAPACITY];
+    UINT wire_size;
+    UDP_ACCEL receiver;
+    BLOCK *block;
+    UINT64 first_receive_tick;
+
+    wire_size = make_packet(wire, sizeof(wire), TEST_COOKIE,
+        990000, 989900, empty_payload, 0, 0, 0x37);
+    require_true(wire_size != 0, "could not construct zero-length keepalive");
+
+    init_receiver(&receiver);
+    block = deliver(&receiver, wire, wire_size);
+    require_true(block == NULL, "zero-length keepalive unexpectedly produced a data block");
+    require_true(receiver.LastRecvYourTick == 990000, "first keepalive did not advance peer tick");
+    require_true(receiver.LastRecvMyTick == 989900, "first keepalive did not record echoed local tick");
+    first_receive_tick = receiver.LastRecvTick;
+    require_true(first_receive_tick == receiver.Now, "first keepalive did not refresh receive state");
+
+    receiver.Now += 1000;
+    block = deliver(&receiver, wire, wire_size);
+    require_true(block == NULL, "duplicate zero-length keepalive unexpectedly produced a data block");
+    require_true(receiver.LastRecvTick == receiver.Now,
+        "duplicate keepalive did not repeat receive-state refresh (replay was not filtered)");
+
+    free_receiver(&receiver);
+    puts("KNOWN_REPLAY_SIDE_EFFECT: duplicate authenticated zero-length keepalive refreshed receive state");
 }
 
 static void test_tick_window_strict_boundary(void)
@@ -307,6 +372,8 @@ int main(int argc, char **argv)
     InitMayaqua(false, false, 1, argv);
 
     test_authenticated_duplicate_is_delivered_twice();
+    test_replay_age_tracks_peer_tick_watermark_not_local_wall_clock();
+    test_duplicate_zero_length_keepalive_repeats_receive_state_effects();
     test_tick_window_strict_boundary();
     test_reordered_packets_are_independently_authenticated();
     test_authentication_and_structure_rejections();
