@@ -243,8 +243,19 @@ class SoftEtherRealServerIntegrationTest {
             } else {
                 val authRoot = "AccountDatabase/Account0/ClientAuth/"
                 assertTrue("Anonymous probe must set AuthType=0", cfgValues[authRoot + "AuthType"] == "0")
-                assertTrue("Anonymous probe must not retain a password hash", cfgValues[authRoot + "HashedPassword"] == "0")
-                assertTrue("Anonymous probe must not retain an encrypted password", cfgValues[authRoot + "EncryptedPassword"] == "0")
+                // SeCfgFromTriples omits zero-length BYTE items when composing the
+                // normalized CFG. Cedar's anonymous auth path also emits no password
+                // fields, so absence (null) is the canonical safe representation.
+                // Accept an explicit "0" as well for parser/version compatibility,
+                // but reject every non-empty credential value.
+                assertTrue(
+                    "Anonymous probe must not retain a password hash",
+                    cfgValues[authRoot + "HashedPassword"].let { it == null || it == "0" }
+                )
+                assertTrue(
+                    "Anonymous probe must not retain an encrypted password",
+                    cfgValues[authRoot + "EncryptedPassword"].let { it == null || it == "0" }
+                )
             }
             assertTrue(
                 "Real-server probe must enable server certificate verification",
