@@ -1434,3 +1434,41 @@ The audit branch remains separate from `main`; the most recent confirmed compari
 - Physical validation must use the VPNGate server database and Auto Connect; select the target protocol in Auto Connect priority before each protocol-specific run. No physical result is claimed in this report.
 
 **Disposition: NOT ACCEPTED for production rollout.** Current-head CI and the narrowly scoped emulator dispatch tests are green, but the Android framework and physical tunnel acceptance criteria remain open.
+
+## 2026-12-22 — current-head CI green after quarantine test stabilization
+
+### Verified build and JVM test results
+
+- Commit: `9cd061d476b2c32b8e658532442a2b6dfaabd3ac`.
+- Android CI run `50976433143` completed **success** (job `157373918603`).
+- Inspected the completed job steps: Hev 2.20.0 native validation, OpenSSL header build, Unit tests, Routing/SoftEther/SSTP unit tests, app instrumentation compilation, SoftEther instrumentation compilation, Pro Debug APK assembly, ARM64 Android 8+ Debug APK build, Pro Release APK assembly/signing, and artifact uploads all completed successfully. Release AAB packaging and GitHub Release publication were skipped by workflow configuration.
+- Downloaded and parsed unit-test report artifact `17512993211`: 160 JUnit XML files, **1,859 tests, 0 failures, 0 errors, 1 skipped**.
+- Focused results from that artifact:
+  - `AutoModeControllerTest`: 166/166 passed.
+  - `connectedWatcherRejectsReplacementAttemptWithSameProtocolAndRecovers`: present in JUnit and passed (reported duration 1.006s).
+  - `AutoModeQuarantineTest`: 4/4 passed.
+  - `AttemptIdentityTest`: 4/4 passed.
+  - `OwnedVpnNetworkSelectorTest`: 5/5 passed.
+  - `TunnelLivenessProbeTest`: 20/20 passed.
+  - `TunnelLivenessWatchdogTest`: 9/9 passed.
+
+### Failure and correction history
+
+- The immediately preceding Android CI run `50974486226` on `650e14f1dad2e1285be98c6798a8de73820cc814` failed in the existing ambiguous-loss quarantine test. The test waited for a transient non-Connected UI state, which could be skipped when Auto-Reconnect published the replacement connection quickly.
+- Commit `9cd061d476b2c32b8e658532442a2b6dfaabd3ac` changed the test to wait for the durable ambiguous-loss attribution log rather than polling a transient state.
+- The subsequent current-head run `50976433143` passed, and its JUnit artifact confirms all four quarantine tests passed. This stabilizes the test's observation point; it does not alter production loss attribution policy.
+
+### Build artifact availability
+
+- The successful workflow uploaded the ARM64 Android 8+ Release APK artifact `17512319376`, Pro Debug APK artifacts `17513268666` and `17513323410`, SoftEther instrumentation APKs `17513950208`, and unit-test report artifact `17512993211`.
+- These are CI artifacts, not a physical-device acceptance report.
+
+### Branch and disposition
+
+- Branch `audit/auto-mode-strict-audit`: **805 ahead / 0 behind** `main`; head remains `9cd061d476b2c32b8e658532442a2b6dfaabd3ac`. `main` was not modified.
+- The current-head Android CI build and JVM test gate are green, including the deterministic same-protocol watcher replacement regression and route/watchdog unit suites.
+- The separate Auto Mode Android Instrumentation workflow has not run on this head. Its most recent successful run remains limited to two MainLooper dispatch tests and does not exercise VPN ownership or route inspection.
+- No Redmi Note 10 Android 13 evidence has been collected in this run. In particular, API 30+ `NetworkCapabilities.ownerUid` visibility, OEM behavior, actual `LinkProperties.routes` include/exclude representation, and route-ineligible-to-eligible transitions remain unverified on-device.
+- Physical Auto Connect acceptance must use the VPNGate server database and test the selected protocol through Auto Connect priority; include split-routing/bypass, repeated `NOT_APPLICABLE` neutrality, and subsequent real tunnel-loss detection.
+
+**Disposition: JVM/CI gate ACCEPTED; production Auto Mode remains NOT ACCEPTED pending Android instrumentation expansion and physical Redmi Note 10 validation.**
