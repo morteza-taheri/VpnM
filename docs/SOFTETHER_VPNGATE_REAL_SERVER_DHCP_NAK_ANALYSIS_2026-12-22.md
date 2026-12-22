@@ -106,3 +106,32 @@ The diagnostic patch now also records BOOTP header fields on each DHCP packet bu
 - the client BOOTP flags and address fields used for the request.
 
 These remain observation-only diagnostics. No packet fields or DHCP behavior are changed. Latest diagnostic/test commits: `3cb4782561ec519cefcc24f632ecdbea7b5d0f8e` and `e70fb135930015a2a076ca88bf6cee8372f0cb77`.
+
+
+## 7. CI validation of the diagnostic build
+
+The diagnostic patch/test revision `e70fb135930015a2a076ca88bf6cee8372f0cb77` completed these workflows successfully on 2026-12-22:
+
+| Workflow | Run | Result | Evidence |
+|---|---:|---|---|
+| SoftEther official JNI library build-inclusion POC | [50997729439](https://github.com/morteza-taheri/VpnM/actions/runs/50997729439) | success, 3/3 jobs | API24, API29 standard, API29 diagnostics native builds; all 46 job steps passed in each matrix job |
+| API29 comparison probe | [50997729443](https://github.com/morteza-taheri/VpnM/actions/runs/50997729443) | success | upstream API29 arm64 sample compatibility artifact |
+| API24 compatibility probe | [50997729498](https://github.com/morteza-taheri/VpnM/actions/runs/50997729498) | success | upstream API24 arm64 sample compatibility artifact |
+
+The API29 diagnostics artifact contains the release runtime AAR, consumer debug APK, and consumer instrumentation APK. It was uploaded as artifact ID `17522775310` (22? bytes as reported by GitHub: 21,568,222 bytes); archive SHA-256: `67aa7a58c5e06cf464a45182313f3bea641d4aef3e42d1c2fc7b140602a280d6`.
+
+Download: https://github.com/morteza-taheri/VpnM/actions/runs/50997729439/artifacts/17522775310
+
+The Android CI run [50997747739](https://github.com/morteza-taheri/VpnM/actions/runs/50997747739), at documentation commit `ced48319b639c2ccfbb21f9f9bc3b82d25361e0a`, also completed successfully: both Gradle AAR jobs (API24/API29) and `build-pro` passed. Its AAR checks confirmed the runtime AAR contains the required JNI libraries and hamcore asset, excludes the test-only VPN service and app-owned lifecycle/TUN classes, exports the expected JNI entry points, and has the service present in consumer DEX. This is build/package evidence, not a physical Android real-server or TUN traffic result.
+
+The JNI workflow's deterministic UDP V2 harness also completed. Its output deliberately reports `KNOWN_REPLAY_BEHAVIOR: identical authenticated V2 datagram delivered twice`; the harness process exits successfully because it is a characterization test, not because replay protection is implemented. See `docs/SOFTETHER_UDP_V2_REPLAY_WINDOW_DESIGN.md`. This known gap is independent of DHCP NAK handling.
+
+## 8. Next device run
+
+For the next physical DHCP diagnostic run, download the API29 diagnostics artifact above and extract:
+- `consumer-debug.apk`
+- `consumer-debug-androidTest.apk`
+
+into `API29\\` under the bundle root. Use the checked-in `SoftEtherEngine/tools/run_real_server_probe.ps1` runner with the same endpoint inputs recorded in section 5. The script expects the two APKs in that API29 directory. Run one session at a time and preserve the complete Logcat output; compare the new request/NAK markers before changing any DHCP behavior.
+
+The archive hash above identifies the downloaded artifact ZIP, not either APK individually. Verify the extracted APKs against local SHA-256 values before installing and retain those values with the physical test report.
