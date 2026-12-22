@@ -38,8 +38,9 @@ class AndroidProbeRouteInspectorInstrumentedTest {
     fun routeInspectorDoesNotInventTargetsWithoutAnAppOwnedVpn() {
         assumeTrue("This instrumentation contract targets API 30+", Build.VERSION.SDK_INT >= 30)
         val context = InstrumentationRegistry.getInstrumentation().targetContext
+        stopFixtureAndAwaitNoOwnedVpn(context)
         assertNull(
-            "no app-owned VPN must fail closed",
+            "no app-owned VPN must fail closed after fixture teardown",
             AndroidProbeRouteInspector(context).eligibleTargets(),
         )
     }
@@ -70,14 +71,32 @@ class AndroidProbeRouteInspectorInstrumentedTest {
             assertTrue("route 1.1.1.0/24 must admit probe target 1.1.1.1", "1.1.1.1" in tcpHosts)
             assertTrue("route 8.8.8.0/24 must admit probe target 8.8.8.8", "8.8.8.8" in tcpHosts)
         } finally {
-            context.stopService(serviceIntent)
-            val stopDeadline = SystemClock.elapsedRealtime() + 5_000L
-            while (AutoModeRouteTestVpnService.isEstablished &&
-                SystemClock.elapsedRealtime() < stopDeadline
-            ) {
-                SystemClock.sleep(100)
-            }
+            stopFixtureAndAwaitNoOwnedVpn(context)
         }
+    }
+
+    /**
+     * VpnService.stopService() is asynchronous. Wait for both service teardown
+     * and removal of its Network from ConnectivityManager before another test
+     * assumes that this package has no active VPN.
+     */
+    private fun stopFixtureAndAwaitNoOwnedVpn(context: Context) {
+        context.stopService(Intent(context, AutoModeRouteTestVpnService::class.java))
+        val inspector = AndroidProbeRouteInspector(context)
+        val deadline = SystemClock.elapsedRealtime() + 10_000L
+        while (SystemClock.elapsedRealtime() < deadline) {
+            if (!AutoModeRouteTestVpnService.isEstablished &&
+                inspector.eligibleTargets() == null
+            ) {
+                return
+            }
+            SystemClock.sleep(100)
+        }
+        assertTrue("debug VPN fixture must be destroyed", !AutoModeRouteTestVpnService.isEstablished)
+        assertNull(
+            "ConnectivityManager must remove the app-owned VPN Network after teardown",
+            inspector.eligibleTargets(),
+        )
     }
 
     private fun grantVpnConsentForInstrumentation(context: Context) {

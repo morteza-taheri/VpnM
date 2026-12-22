@@ -1511,3 +1511,11 @@ The audit branch remains separate from `main`; the most recent confirmed compari
 - Replaced localized UI-label matching with a CI-emulator-only grant of the test target package's `ACTIVATE_VPN` AppOp through UiAutomation's shell command, then explicitly asserts that `VpnService.prepare(context)` returns null before starting the fixture.
 - The new grant path remains unvalidated until the next instrumentation run. The debug-only VPN fixture remains isolated from Release source sets.
 - Android CI run `50988747235` on the same source commit completed successfully; this confirms compilation and APK build, but it does not validate the failed instrumentation scenario.
+
+### Instrumentation teardown race hardened (2026-12-22)
+
+- Instrumentation run `50990795701` on `56b785380d513db9c57ac90203cec4c8e5024879` completed with Android CI success but Instrumentation failure: `routeInspectorDoesNotInventTargetsWithoutAnAppOwnedVpn` observed an app-owned route snapshot instead of `null`.
+- The failure does not establish a production selector defect. The same instrumentation class starts a debug VPN service, while `stopService()` and ConnectivityManager's removal of its VPN Network are asynchronous. Test execution order is not guaranteed. The exact ordering/race is a plausible explanation, not yet proven from the available failure output.
+- Added a shared teardown barrier that stops the debug fixture and waits for both service destruction and disappearance of the app-owned VPN Network from the route inspector before the no-VPN assertion or the next test can proceed.
+- The live-VPN test now uses the same barrier in `finally`. This is test isolation hardening; it does not weaken the production route-inspector assertion.
+- The updated Instrumentation test remains unvalidated pending a new emulator run.
