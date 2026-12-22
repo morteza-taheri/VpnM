@@ -1405,3 +1405,32 @@ The audit branch remains separate from `main`; the most recent confirmed compari
 - Latest verified Android CI before this commit: run 50959093209 completed success on e17da16515848ce676f19122d001708a7668d87f. This new commit requires its own CI run.
 - Route ownership remains conservative: API below 30 is intentionally NOT_APPLICABLE; API 30+ owner UID is read reflectively and unknown UID fails closed. The target Android 13 device must still confirm that the OEM exposes a readable owner UID and that LinkProperties.routes reflects the VPN include/exclude decisions as expected.
 - Disposition remains NOT ACCEPTED for production rollout until the current-head CI is green and the Redmi Note 10 Android 13 physical validation is recorded. No physical-device result is inferred from CI.
+
+
+## 2026-12-22 — final CI verification for exact attempt identity
+
+### Current-head CI
+
+- Commit: `0d16c96e95fe0039d3d34386e580015a6677558e`.
+- Android CI run `50967793144` completed **success**; job `157345545504`.
+- Downloaded and inspected the `unit-test-reports` artifact (`17508544073`): 160 JUnit XML files, **1,858 tests, 0 failures, 0 errors, 1 skipped**.
+- The newly added `AttemptIdentityTest` executed **4/4 passing**. `AutoModeControllerTest` executed 165/165 passing; `OwnedVpnNetworkSelectorTest` 5/5; `TunnelLivenessProbeTest` 20/20; `TunnelLivenessWatchdogTest` 9/9. These are JVM tests and do not emulate Android's VPN ownership or routing framework.
+- Android CI also completed its app/SoftEther instrumentation compilation and Debug/Release APK build steps. The ARM64 Android 8+ Release APK artifact was uploaded (artifact `17509658792`).
+
+### Emulator instrumentation
+
+- Auto Mode Android Instrumentation run `50967793156` completed **success** on the same commit; job `157345545652`.
+- Inspected the uploaded JUnit XML artifact (`17509497957`): exactly **2 tests, 0 failures, 0 errors, 0 skipped**:
+  - `teardownDispatchRunsAfterEarlierMainLooperConnectWork`
+  - `rejectedMainLooperPostReleasesAdmissionGateWithoutDispatch`
+- The workflow explicitly invokes only `AutoModeMainLooperDispatchTest`. This run does not test `AndroidProbeRouteInspector`, `NetworkCapabilities.ownerUid`, real route tables, a VPN session, or attempt replacement under Android service concurrency.
+
+### Branch state and remaining acceptance criteria
+
+- Branch `audit/auto-mode-strict-audit`: **800 ahead / 0 behind** `main`; current head `0d16c96e95fe0039d3d34386e580015a6677558e`. `main` remains unchanged.
+- The exact-attempt identity predicate and its four JVM regression cases are now green on current head. This closes the narrow pure identity-predicate test gap; it does **not** constitute a full controller watcher race test.
+- `AndroidProbeRouteInspector` is deliberately fail-closed on API <30, unknown owner UID, unknown Network classification, zero/multiple owned VPNs, and unreadable LinkProperties. This avoids false attribution but may yield repeated `NOT_APPLICABLE` on devices/OEMs that do not expose owner UID reliably.
+- Remaining release blockers are still: (1) a deterministic Controller-level test where watcher A is pinned, attempt B replaces it with the same protocol, and A cannot report loss/recovery against B; (2) physical verification of owner UID and include/exclude route enumeration on the Redmi Note 10 Android 13 target; (3) physical Auto Connect runs covering route-ineligible neutrality and subsequent real tunnel-loss detection.
+- Physical validation must use the VPNGate server database and Auto Connect; select the target protocol in Auto Connect priority before each protocol-specific run. No physical result is claimed in this report.
+
+**Disposition: NOT ACCEPTED for production rollout.** Current-head CI and the narrowly scoped emulator dispatch tests are green, but the Android framework and physical tunnel acceptance criteria remain open.
