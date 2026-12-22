@@ -1,0 +1,98 @@
+# SoftEther VPN Gate Real-Server DHCP NAK Analysis
+
+**Date:** 2026-12-22  
+**Branch:** `feature/softether-native-engine`  
+**Pinned upstream:** `SoftEtherVPN/SoftEtherVPN@5be682bda753b65a24b9ee87edf336a105a9a87a`  
+**Device evidence:** Redmi Note 10, Android 13 / API 33, arm64-v8a  
+**Endpoint:** VPN Gate `219.100.37.185:443`, hub `VPNGATE`, anonymous user `vpn`  
+**Scope:** source-level DHCP diagnosis and test-only observability; no production behavior change.
+
+## 1. Physical test evidence
+
+The operator reports that the corrected API29 instrumentation bundle produced both markers on the second run:
+
+- `REAL_SERVER_AUTH_DHCP_PASS auth_method=anonymous dnsCallbacks=1 socketCallbacks=4`
+- `REAL_SERVER_SESSION_TEARDOWN_PASS`
+- instrumentation result: `OK (1 test)`
+
+The successful run negotiated IPv4 `10.244.236.126/16`, gateway/DHCP server `10.244.254.254`, DNS `10.244.254.254` and `8.8.8.8`, lease 3600 seconds. Native teardown reported zero memory blocks and balanced thread/lock/ref counters.
+
+The first run on the same device, package and endpoint received a DHCP OFFER for `10.244.231.249`, then sent DHCPREQUEST. The operator reports three DHCPNAK (opcode 6) responses and eventual `DHCP_ALLOCATE_NO_ACK`. Thus DHCP was present and responding; the run failed because the client did not receive the expected ACK. This is not a DHCP-discovery timeout.
+
+These observations establish one successful real-server DHCP exchange and one NAK-denied exchange. Two runs do not establish a stable DHCP success rate.
+
+## 2. Pinned upstream source trace
+
+### Client request construction — `src/Cedar/IPC.c`
+
+At the pinned revision, `IPCDhcpAllocateIP()`:
+1. Sends DHCPDISCOVER and waits for DHCPOFFER.
+2. Validates the offered client address, server address and subnet mask.
+3. Builds DHCPREQUEST with:
+   - `req.ServerAddress = d->ParsedOptionList->ServerAddress` (DHCP option 54, server identifier);
+   - `req.RequestedIp = d->ParsedOptionList->ClientAddress` (DHCP option 50, requested address);
+   - the same transaction ID as the DISCOVER/OFFER exchange.
+4. Calls `IPCSendDhcpRequest(..., DHCP_ACK, ...)`, so only opcode 5 is accepted as the expected response.
+
+`IPCBuildDhcpRequestOptions()` serializes ServerAddress as option 54 and RequestedIp as option 50 when nonzero. The request also includes client identity/hostname and the configured parameter request list. The DHCP header is zero-initialized before the BOOTP fields are populated.
+
+### Why the NAK is ignored — `src/Cedar/IPC.c`
+
+The receive awaiter accepts a packet only when both transaction ID and opcode equal the awaited values. During the REQUEST phase the expected opcode is DHCP_ACK (5). A DHCPNAK (6), even with the correct transaction ID, falls into the mismatch branch and is freed rather than returned to `IPCDhcpAllocateIP()`.
+
+The REQUEST wait loop continues retransmitting until its timeout. The caller then receives `NULL` and returns false. Therefore a real NAK is currently collapsed into the same failure return as no response/timeout.
+
+### Why the server can legitimately send NAK — `src/Cedar/Virtual.c`
+
+At the pinned revision, `VirtualDhcpServer()` handles DHCPREQUEST by calling `ServeDhcpRequestEx()`. That path can return no assignable address when the requested IP is no longer assignable (for example, it is outside the active allocation range or its lease/pending-lease ownership does not match the requesting MAC). The server then emits DHCPNAK.
+
+There is also an explicit server-side guard: if the incoming IPv4 source address is nonzero and the selected address differs from that source address, the server rejects the request and sends NAK.
+
+The public NAK itself does not explain which server-side condition caused rejection. Without VPN Gate server-side lease/NAT logs, the exact cause cannot be concluded from opcode 6 alone. Do not assert that the pool was exhausted or that option 50/54 was malformed without packet-level evidence.
+
+## 3. Confirmed diagnostic defect
+
+`src/Cedar/VLanAndroid.c` currently reports:
+
+> No DHCP server responded on this hub. The hub's virtual LAN has no DHCP server...
+
+That message is misleading for the observed run: the server sent an OFFER and then NAK. The failure should be distinguished as at least:
+- no OFFER before discovery timeout;
+- OFFER received but REQUEST explicitly NAKed;
+- REQUEST sent but no matching ACK/NAK response before timeout;
+- ACK received but failed validation.
+
+Do not change production error handling until the status propagation design is reviewed. A safe later fix should preserve the existing allocation semantics while carrying a distinct NAK outcome to the VLanAndroid status layer.
+
+## 4. Test-only diagnostic improvement
+
+The isolated JNI POC's upstream patch generator `SoftEtherEngine/patches/apply_android_dhcp_diagnostics.py` was extended to emit:
+- `DHCP_ALLOCATE_REQUEST` with transaction ID, requested IP (option 50) and server ID (option 54);
+- `DHCP_RX_NAK` when opcode 6 matches the currently awaited transaction ID and the awaiter expects ACK;
+- the existing generic `DHCP_RX_MISMATCH` remains for other mismatches.
+
+The source patch only adds bounded diagnostic log statements; it does not accept NAK as ACK, change retry timing, change DHCP options, or modify production authentication/TLS/VpnService/TUN behavior. Regression fixture coverage was updated in `SoftEtherEngine/tests/test_android_dhcp_diagnostics_patch.py`.
+
+Commits:
+- `19cef5caa1c199031792349219432e407c03f667` — diagnostic patch generator.
+- `749b8f9ef33bf4f65e37584b68a742f939ed854b` — diagnostic patch contract test.
+
+## 5. Next physical-test protocol
+
+Use the same endpoint and same APK build, and run a bounded series (recommended 10 independent fresh sessions, one at a time). For every attempt preserve:
+- `DHCP_ALLOCATE_OFFER_OK` offered address, server identifier and lease;
+- `DHCP_ALLOCATE_REQUEST` requested address and option-54 server ID;
+- `DHCP_RX_NAK` and `DHCP_RX_L2` source/destination for matching XID;
+- `DHCP_ALLOCATE_ACK_OK` on success;
+- session status, teardown markers and Mayaqua leak counters.
+
+Compare whether NAKs correlate with a repeated offered address, changing server identifier, same/different inner client MAC, or source-IP behavior. The same inner MAC is expected to remain stable across retries within a session. Do not run parallel DHCP probes against this same public relay; serialize sessions to avoid creating a test-induced lease race.
+
+If the new diagnostic logs confirm a matching-XID NAK, treat it as a server rejection, not as "no DHCP server". If no NAK appears and there is only `DHCP_TX_TIMEOUT`, investigate packet delivery/response matching separately.
+
+## 6. Scope and safety
+
+- The successful real-server run proves SoftEther TCP/TLS, Anonymous authentication, Hub session, DHCP IPv4 negotiation and native teardown for that run.
+- It does not prove VpnService TUN ownership, application traffic routing, DNS behavior through the production VPN, or sustained throughput.
+- TLS certificate validation remains enabled.
+- Keep all changes on `feature/softether-native-engine`; do not merge or synchronize the divergent branch with `main` during this audit.
