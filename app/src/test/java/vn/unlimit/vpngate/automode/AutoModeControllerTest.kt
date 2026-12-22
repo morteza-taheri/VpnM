@@ -2806,6 +2806,31 @@ val sstp = AutoModeCandidate(
     }
 
     @Test
+    fun connectedWatcherPinsOwnershipCheckToPublishedAttemptAndProtocol() {
+        val controllerSource = sourceOf("src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt")
+        val watcherBody = controllerSource.substringAfter("private fun startConnectedWatcher(")
+            .substringBefore("\\n    /**\\n     * BLOCK v1.0.80")
+
+        assertTrue(
+            "the connected watcher must check ownership using its captured attempt key",
+            watcherBody.contains("adapter.isCurrentAutoModeTunnelOwner(attemptKey, protocol)"),
+        )
+
+        val adapterSource = sourceOf("src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt")
+        val pinnedCheck = adapterSource.substringAfter(
+            "override fun isCurrentAutoModeTunnelOwner(attemptKey: Long, protocol: AutoModeProtocol)",
+        ).substringBefore(
+            "override fun isCurrentAutoModeTunnelOwner(protocol: AutoModeProtocol)",
+        )
+        assertTrue(
+            "the Android adapter must reject a watcher whose attempt was replaced, even for the same protocol",
+            pinnedCheck.contains("activeControllerAttemptKey == attemptKey") &&
+                pinnedCheck.contains("currentProtocol == protocol") &&
+                pinnedCheck.contains("isCurrentAutoModeTunnelOwner(protocol)"),
+        )
+    }
+
+    @Test
     fun networkRetryWindowUsesMonotonicElapsedTime() {
         val source = sourceOf("src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt")
         val retryBody = source.substringAfter("private fun scheduleNetworkRetry(")
