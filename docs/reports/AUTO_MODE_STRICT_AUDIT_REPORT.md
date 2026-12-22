@@ -1550,3 +1550,10 @@ The audit branch remains separate from `main`; the most recent confirmed compari
 - First API 33 CI attempt `51022182926` and Instrumentation `51022182976` both failed at Kotlin compilation, before tests ran.
 - Root cause: Android's `IpPrefix` constructor expects an `InetAddress` and prefix length, not a CIDR string. The fixture now constructs the exclusion as `IpPrefix(InetAddress.getByName("1.1.1.0"), 24)`.
 - This is a compile-only correction; API 33 runtime behavior remains unverified until both workflows pass.
+
+### Instrumentation trigger coverage correction (2026-12-22)
+
+- The API 33 VPN fixture implementation lives under `app/src/debug/java/vn/unlimit/vpngate/automode/**`, but the workflow push-path filter previously omitted that directory.
+- Consequently, a push that changed only the debug VPN fixture would not automatically trigger the Instrumentation workflow. The API 33 correction commit changed the debug fixture and therefore produced Android CI but no new Instrumentation run.
+- Added the debug Auto Mode source directory to the workflow path filter. Future changes to the VPN test service now trigger the API 33 Instrumentation workflow.
+- The workflow has push and manual-dispatch triggers. The corrected IpPrefix source compiled successfully in Android CI run `51026344405`; API 33 runtime test remains pending this newly-triggered Instrumentation run.
