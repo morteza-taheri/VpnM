@@ -172,3 +172,21 @@ Interpretation: this is a reachability failure for this destination from the tes
 The user reported that the prior endpoint `219.100.37.185:443` had 11 successful runs out of 12. That is user-provided physical-test evidence, not a CI result. Further DHCP diagnosis should continue against that reachable endpoint and capture the full BOOTP/DHCP request/NAK tuple; do not alter the DHCP client based solely on the unreachable alternate endpoint.
 
 The Android CI run after the current branch revision completed successfully: [run 51022047652](https://github.com/morteza-taheri/VpnM/actions/runs/51022047652), with API24 AAR, API29 AAR and `build-pro` all successful. This CI result is independent of, and does not supersede, physical network reachability evidence.
+
+## 11. Reachable IP with TLS hostname mismatch — 2026-12-22
+
+A second alternate endpoint from a user-provided screenshot was reachable at TCP level but correctly rejected during TLS hostname verification:
+
+- Numeric endpoint: `220.126.212.97:995`
+- Probe inputs: `HostName=220.126.212.97`, `ServerIPv4=220.126.212.97`, port `995`, hub `VPNGATE`, anonymous user `vpn`.
+- TCP connectivity succeeded from both the phone and desktop.
+- TLS platform trust anchors were seeded (129/129); `checkServerCert=true`, `cert=true`, `pinned=false`.
+- OpenSSL inspection from the desktop reported certificate SANs `DNS:*.opengw.net` and `DNS:opengw.net`, with no IP SAN for `220.126.212.97`.
+- Native log: `StartSSL: SSL verification error 62`; SoftEther error 149: destination certificate does not match the specified hostname.
+- No TLS session was established; no SoftEther authentication, hub session, DHCP exchange, or live-session teardown occurred. Native runtime cleanup reported zero memory blocks and balanced worker counts.
+
+This is expected fail-closed behavior, not a client defect. The probe deliberately separates the configured TLS identity (`-HostName`) from the numeric DNS callback destination (`-ServerIPv4`). The script passes these as separate instrumentation arguments, and the integration test injects the numeric address only when resolving the configured hostname. Therefore, the correct follow-up—if an authoritative hostname for this IP becomes available—is to rerun with that exact DNS hostname as `-HostName` and keep `-ServerIPv4 220.126.212.97`. Do not disable certificate or hostname verification, do not use an IP literal as the TLS identity for a DNS-only certificate, and do not guess an `opengw.net` hostname from the certificate wildcard.
+
+The user reports that neither `220.126.212.97` nor the previously tested `133.123.63.104` appears in the current public VPN Gate API list, and that PTR lookup for `220.126.212.97` returned no record. These observations do not establish a valid DNS identity for this endpoint. Until an authoritative hostname is supplied, keep it out of successful real-server TLS/auth/DHCP test coverage.
+
+The existing reachable control endpoint `219.100.37.185:443` remains the suitable target for DHCP diagnosis. Its previously reported 11/12 successful real-server runs are user-supplied physical-test evidence, not CI evidence.
