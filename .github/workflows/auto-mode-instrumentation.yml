@@ -112,6 +112,14 @@ jobs:
             sleep 5
           done
           test "$(adb shell getprop sys.boot_completed | tr -d '\r')" = "1"
+          api_level=$(adb shell getprop ro.build.version.sdk | tr -d '\r')
+          echo "Instrumentation emulator API level: $api_level"
+          if [[ "$api_level" != "33" ]]; then
+            echo "::error::Expected Android 13 / API 33 emulator, got API $api_level"
+            adb shell getprop ro.build.version.release || true
+            cat emulator.log || true
+            exit 1
+          fi
           adb shell settings put global window_animation_scale 0
           adb shell settings put global transition_animation_scale 0
           adb shell settings put global animator_duration_scale 0

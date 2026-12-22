@@ -1557,3 +1557,10 @@ The audit branch remains separate from `main`; the most recent confirmed compari
 - Consequently, a push that changed only the debug VPN fixture would not automatically trigger the Instrumentation workflow. The API 33 correction commit changed the debug fixture and therefore produced Android CI but no new Instrumentation run.
 - Added the debug Auto Mode source directory to the workflow path filter. Future changes to the VPN test service now trigger the API 33 Instrumentation workflow.
 - The workflow has push and manual-dispatch triggers. The corrected IpPrefix source compiled successfully in Android CI run `51026344405`; API 33 runtime test remains pending this newly-triggered Instrumentation run.
+
+### Instrumentation API-level evidence correction (2026-12-22)
+
+- Instrumentation run `51029722964` reported success and its XML contained 5/5 passing tests, but inspection of the downloaded artifact's `device-info.pb` and `emulator.log` proved the emulator was API 30 (`ro.build.version.sdk=30`, system image `android-30`, AVD `auto-mode-api30`), despite the workflow source requesting an API 33 AVD.
+- Therefore that green run does **not** validate `excludeRoute` / `RTN_THROW` on API 33. The earlier API 33 claim is withdrawn; it only validates the pre-33 narrow-route fixture and the two MainLooper tests.
+- Added a workflow preflight that records and requires `ro.build.version.sdk == 33` before running instrumentation. Added an explicit instrumentation assertion that fails if the suite is accidentally run below API 33. This prevents another false-green API-level mismatch.
+- Android CI run `51029722824` failed before unit tests could start because Maven Central returned HTTP 502 while resolving `okio-bom:3.15.0` and related dependencies. This is an external dependency-resolution failure, not a test assertion result; CI must be rerun.

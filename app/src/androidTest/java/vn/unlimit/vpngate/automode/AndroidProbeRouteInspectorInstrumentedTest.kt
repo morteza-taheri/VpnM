@@ -47,6 +47,14 @@ class AndroidProbeRouteInspectorInstrumentedTest {
     }
 
     @Test
+    fun api33ExcludedRouteFixtureRunsOnAndroid13() {
+        assertTrue(
+            "This instrumentation workflow must execute the excludeRoute fixture on API 33+",
+            Build.VERSION.SDK_INT >= 33,
+        )
+    }
+
+    @Test
     fun liveAppOwnedVpnPublishesOnlyTargetsCoveredByItsInstalledRoutes() {
         assumeTrue("Live VPN owner attribution is API 30+", Build.VERSION.SDK_INT >= 30)
         val instrumentation = InstrumentationRegistry.getInstrumentation()
