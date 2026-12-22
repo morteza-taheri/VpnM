@@ -56,6 +56,14 @@ class NativeConnectionTest {
         @JvmStatic
         @org.junit.BeforeClass
         fun findServer() {
+            // The native regression workflow selects only hermetic methods. Do not
+            // perform a live VPNGate lookup in that mode: it would add external
+            // network dependence to tests whose C fixtures use loopback/socketpairs.
+            if (InstrumentationRegistry.getArguments().getString("hermeticOnly") == "true") {
+                sharedServer = null
+                Log.i(TAG, "BeforeClass: hermetic-only run; skipping VPNGate discovery")
+                return
+            }
             Log.d(TAG, "BeforeClass: finding VPNGate server...")
             val context = InstrumentationRegistry.getInstrumentation().targetContext
             val provider = VpngateServerProvider(context)

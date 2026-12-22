@@ -143,3 +143,12 @@ No merge, cherry-pick to main, or main-branch edit was performed as part of this
 - Hardened `beginFlow()` to fail closed when either teardown has begun or an active flow is already registered. The reconnect log now describes both rejection causes accurately.
 - Added `secondNativeFlowCannotReplaceAnAlreadyRegisteredFlow`: a second concurrent registration is rejected, while a later sequential flow is admitted after the first exits.
 - This is a defensive invariant hardening discovered during merge review. It requires fresh SoftEther JVM CI and bounded-resolver instrumentation is unaffected by the source path, but the Android CI is required before accepting the change.
+
+
+### Hermetic SoftEther native instrumentation added (2026-12-22)
+
+- The existing `NativeConnectionTest` contains 31 hermetic loopback/race/bounds/lifetime tests, but the previous workflow only executed `BoundedResolverInstrumentationTest`; the native suite was compiled, not run.
+- Added a `hermeticOnly=true` instrumentation argument that skips live VPNGate server discovery in the test class. The SoftEther native workflow now runs the selected hermetic methods (tests 12–29 and 31–42) after the bounded-resolver test.
+- Test 30 / B3s C5 is deliberately excluded: its own source comment reserves the real no-response timeout case for separate explicit approval. Tests 1–11 are live VPNGate integration tests and are not run in this hermetic CI step.
+- The workflow now watches all SoftEther main/test/androidTest sources and runs on both `main` and the audit branch, so native lifecycle regressions remain covered after merge.
+- This new native instrumentation run is pending for the commit that adds the gate; do not count it as passed until its XML result is inspected.
