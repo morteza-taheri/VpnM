@@ -5,7 +5,6 @@ import android.content.Intent
 import android.net.VpnService
 import android.os.Build
 import android.os.SystemClock
-import android.view.accessibility.AccessibilityNodeInfo
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertNotNull
@@ -51,7 +50,7 @@ class AndroidProbeRouteInspectorInstrumentedTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
 
-        authorizeVpnIfNeeded(context)
+        grantVpnConsentForInstrumentation(context)
         val serviceIntent = Intent(context, AutoModeRouteTestVpnService::class.java)
         context.startService(serviceIntent)
 
@@ -81,38 +80,21 @@ class AndroidProbeRouteInspectorInstrumentedTest {
         }
     }
 
-    private fun authorizeVpnIfNeeded(context: Context) {
-        val consentIntent = VpnService.prepare(context) ?: return
-        val instrumentation = InstrumentationRegistry.getInstrumentation()
-        context.startActivity(consentIntent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+    private fun grantVpnConsentForInstrumentation(context: Context) {
+        if (VpnService.prepare(context) == null) return
 
-        val deadline = SystemClock.elapsedRealtime() + 15_000L
-        while (SystemClock.elapsedRealtime() < deadline) {
-            val root = instrumentation.uiAutomation.rootInActiveWindow
-            if (root != null && clickVpnConsentButton(root)) {
-                SystemClock.sleep(500)
-                if (VpnService.prepare(context) == null) return
-            }
-            SystemClock.sleep(200)
-        }
-        throw AssertionError("VPN consent dialog was not approved by instrumentation")
-    }
+        // CI owns this emulator. Grant only the test target package's VPN
+        // activation AppOp; this avoids brittle localized dialog matching.
+        val command = "appops set ${context.packageName} ACTIVATE_VPN allow"
+        val output = InstrumentationRegistry.getInstrumentation().uiAutomation
+            .executeShellCommand(command)
+        val commandOutput = android.os.ParcelFileDescriptor.AutoCloseInputStream(output)
+            .bufferedReader()
+            .use { it.readText() }
 
-    private fun clickVpnConsentButton(root: AccessibilityNodeInfo): Boolean {
-        val stack = ArrayDeque<AccessibilityNodeInfo>()
-        stack.add(root)
-        while (stack.isNotEmpty()) {
-            val node = stack.removeLast()
-            val label = node.text?.toString()?.trim()?.lowercase().orEmpty()
-            if (node.isEnabled && node.isClickable &&
-                label in setOf("ok", "allow", "allow vpn", "start")
-            ) {
-                return node.performAction(AccessibilityNodeInfo.ACTION_CLICK)
-            }
-            for (index in 0 until node.childCount) {
-                node.getChild(index)?.let(stack::add)
-            }
-        }
-        return false
+        assertNull(
+            "VPN activation AppOp must make VpnService.prepare return null; command output: $commandOutput",
+            VpnService.prepare(context),
+        )
     }
 }

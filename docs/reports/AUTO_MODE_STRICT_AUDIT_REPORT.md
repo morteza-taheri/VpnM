@@ -1503,3 +1503,11 @@ The audit branch remains separate from `main`; the most recent confirmed compari
 - The test stops the fixture in `finally`; it does not intentionally disrupt the emulator's default internet route.
 - This extends coverage beyond the prior no-owned-VPN case to exercise real framework owner attribution and a live VPN route snapshot. It still does not test API 33+ `excludeRoute`/RTN_THROW behavior, physical OEM variations, packet forwarding, or end-to-end Auto Mode connection/recovery.
 - This test and debug-only fixture are newly authored and **not yet CI-validated**. Treat the result as pending until the subsequent Android CI and instrumentation runs complete.
+
+### Live-VPN instrumentation consent failure and test-harness correction (2026-12-22)
+
+- Instrumentation run `50988747222` on `20f0106a41ce5c475c98be16176544c325d62d4d` compiled and started all five tests. Four tests passed; the new live-VPN route test failed before starting the fixture because the test's AccessibilityNodeInfo label matcher did not approve the system VPN consent dialog (`VPN consent dialog was not approved by instrumentation`).
+- This is a test-harness consent automation failure, not a production route-inspector assertion and not evidence that live VPN owner/route logic passed.
+- Replaced localized UI-label matching with a CI-emulator-only grant of the test target package's `ACTIVATE_VPN` AppOp through UiAutomation's shell command, then explicitly asserts that `VpnService.prepare(context)` returns null before starting the fixture.
+- The new grant path remains unvalidated until the next instrumentation run. The debug-only VPN fixture remains isolated from Release source sets.
+- Android CI run `50988747235` on the same source commit completed successfully; this confirms compilation and APK build, but it does not validate the failed instrumentation scenario.
