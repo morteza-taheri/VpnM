@@ -1587,3 +1587,12 @@ The audit branch remains separate from `main`; the most recent confirmed compari
 
 
 - Follow-up edge-case fix: the Settings UI permits an empty DNS field, while SSTP previously passed an empty primary string directly to `VpnService.Builder.addDnsServer`. SSTP now applies independent Quad9 fallbacks to blank primary/secondary entries; the DNS regression test guards both branches.
+
+
+### Custom DNS regression CI evidence (2026-12-22)
+
+- Android CI run `51062219930` completed successfully on code commit `0f72cfdb12ee459ae1bc495c18ba1c07ee9684e4`.
+- The run executed `:app:testProDebugUnitTest`, routingCore/SSTP/SoftEther unit tests, Android instrumentation compilation, and Pro APK assembly/signing.
+- Downloaded and inspected the uploaded JUnit report artifact (`unit-test-reports`): 160 XML suites, 1,866 tests, 0 failures, 0 errors, 1 skipped.
+- `vn.unlimit.vpngate.utils.CustomDnsDefaultTest`: 8 tests, 0 failures, 0 errors, 0 skipped. The eight cases cover shared resolver defaults and custom values, partial blank fallback, Auto Mode OpenVPN/SoftEther wiring, manual OpenVPN/SoftEther wiring, Status screen wiring, and SSTP settings-to-builder wiring.
+- This validates JVM resolver logic and source wiring, not the actual DNS servers published by an established VPN on a physical Android device. The remaining acceptance check is to compare configured custom addresses against the active VPN `LinkProperties.dnsServers` for OpenVPN, SoftEther, and SSTP, including after Auto Mode recovery.
