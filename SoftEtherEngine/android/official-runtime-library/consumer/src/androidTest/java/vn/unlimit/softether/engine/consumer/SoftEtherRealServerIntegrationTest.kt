@@ -371,7 +371,6 @@ class SoftEtherRealServerIntegrationTest {
                 callbacksClosed = false
             }
 
-            passwordFile.delete()
             if (cleanupFailure != null) {
                 throw AssertionError("Fail-closed real-server teardown failed", cleanupFailure)
             }
