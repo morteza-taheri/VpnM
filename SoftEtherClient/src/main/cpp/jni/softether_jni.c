@@ -58,7 +58,7 @@ static int jni_protect_upcall(jni_socket_protector_t* p, int fd) {
     int attached_here = 0;
     jint get = (*p->vm)->GetEnv(p->vm, (void**)&env, JNI_VERSION_1_6);
     if (get == JNI_EDETACHED) {
-        if ((*p->vm)->AttachCurrentThread(p->vm, (void**)&env, NULL) != JNI_OK) {
+        if ((*p->vm)->AttachCurrentThread(p->vm, (JNIEnv**)&env, NULL) != JNI_OK) {
             LOGE("protect: AttachCurrentThread failed (fd=%d)", fd);
             return -1;
         }
