@@ -137,5 +137,12 @@ class PrepareOfficialRuntimeSourceTests(unittest.TestCase):
         self.assertNotIn("resolver->vm, (void **)&env, NULL", source)
 
 
+    def test_production_socket_protector_uses_android_jni_env_pointer_type(self):
+        source = (ROOT / "SoftEtherClient/src/main/cpp/jni/softether_jni.c").read_text(encoding="utf-8")
+        self.assertIn("GetEnv(p->vm, (void**)&env", source)
+        self.assertIn("AttachCurrentThread(p->vm, (JNIEnv**)&env, NULL)", source)
+        self.assertNotIn("AttachCurrentThread(p->vm, (void**)&env, NULL)", source)
+
+
 if __name__ == "__main__":
     unittest.main()
