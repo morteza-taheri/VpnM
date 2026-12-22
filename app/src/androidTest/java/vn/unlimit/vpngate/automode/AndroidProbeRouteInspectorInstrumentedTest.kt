@@ -81,7 +81,10 @@ class AndroidProbeRouteInspectorInstrumentedTest {
      * assumes that this package has no active VPN.
      */
     private fun stopFixtureAndAwaitNoOwnedVpn(context: Context) {
-        context.stopService(Intent(context, AutoModeRouteTestVpnService::class.java))
+        context.startService(
+            Intent(context, AutoModeRouteTestVpnService::class.java)
+                .setAction(AutoModeRouteTestVpnService.ACTION_STOP),
+        )
         val inspector = AndroidProbeRouteInspector(context)
         val deadline = SystemClock.elapsedRealtime() + 10_000L
         while (SystemClock.elapsedRealtime() < deadline) {

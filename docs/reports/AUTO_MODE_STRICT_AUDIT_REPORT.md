@@ -1519,3 +1519,10 @@ The audit branch remains separate from `main`; the most recent confirmed compari
 - Added a shared teardown barrier that stops the debug fixture and waits for both service destruction and disappearance of the app-owned VPN Network from the route inspector before the no-VPN assertion or the next test can proceed.
 - The live-VPN test now uses the same barrier in `finally`. This is test isolation hardening; it does not weaken the production route-inspector assertion.
 - The updated Instrumentation test remains unvalidated pending a new emulator run.
+
+### VPN fixture explicit shutdown action (2026-12-22)
+
+- Instrumentation run `50994139558` reached the live fixture and then failed in teardown: `debug VPN fixture must be destroyed`. The following no-VPN test consequently failed for the same leaked fixture state. Android CI run `50994139629` passed.
+- The prior barrier exposed that calling `Context.stopService()` alone did not reliably drive the test service's destruction path within the test window; the fixture's static established flag remained true. The earlier hypothesis of only a ConnectivityManager propagation delay was insufficient.
+- Added an explicit debug-fixture stop action. The service now closes its TUN file descriptor, clears its established state, and calls `stopSelf(startId)` on that action. The instrumentation teardown sends this action before waiting for both service-state and route-inspector disappearance.
+- This directly closes the VPN interface rather than weakening the test or resetting a static flag from the test process. Awaiting CI/instrumentation to validate.

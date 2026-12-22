@@ -15,6 +15,12 @@ class AutoModeRouteTestVpnService : VpnService() {
     private var tunnel: ParcelFileDescriptor? = null
 
     override fun onStartCommand(intent: android.content.Intent?, flags: Int, startId: Int): Int {
+        if (intent?.action == ACTION_STOP) {
+            closeTunnel()
+            stopSelf(startId)
+            return START_NOT_STICKY
+        }
+
         val establishedTunnel = Builder()
             .setSession("VpnM Auto Mode route test")
             .addAddress("10.254.0.2", 32)
@@ -28,14 +34,20 @@ class AutoModeRouteTestVpnService : VpnService() {
         return START_NOT_STICKY
     }
 
-    override fun onDestroy() {
+    private fun closeTunnel() {
         isEstablished = false
         runCatching { tunnel?.close() }
         tunnel = null
+    }
+
+    override fun onDestroy() {
+        closeTunnel()
         super.onDestroy()
     }
 
     companion object {
+        const val ACTION_STOP = "vn.unlimit.vpngate.automode.action.STOP_ROUTE_TEST_VPN"
+
         @Volatile
         var isEstablished: Boolean = false
             private set
