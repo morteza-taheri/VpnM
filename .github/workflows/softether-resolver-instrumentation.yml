@@ -118,37 +118,7 @@ jobs:
           chmod +x ./gradlew
           ./gradlew --no-daemon :SoftEtherClient:connectedDebugAndroidTest \
             -Pandroid.testInstrumentationRunnerArguments.hermeticOnly=true \
-            -Pandroid.testInstrumentationRunnerArguments.class=\
-vn.unlimit.softether.test.NativeConnectionTest#test12RudpV2Loopback,\
-vn.unlimit.softether.test.NativeConnectionTest#test13RudpTransportLoopback,\
-vn.unlimit.softether.test.NativeConnectionTest#test14A3NatTForceCloseVsDestroy,\
-vn.unlimit.softether.test.NativeConnectionTest#test15A6NatTStress,\
-vn.unlimit.softether.test.NativeConnectionTest#test16B3DhcpVsDisconnect,\
-vn.unlimit.softether.test.NativeConnectionTest#test17A3Stage100,\
-vn.unlimit.softether.test.NativeConnectionTest#test18A3Stage1000,\
-vn.unlimit.softether.test.NativeConnectionTest#test19A3Stage10000,\
-vn.unlimit.softether.test.NativeConnectionTest#test20A3Stage100000,\
-vn.unlimit.softether.test.NativeConnectionTest#test21A6Stage100000,\
-vn.unlimit.softether.test.NativeConnectionTest#test22B3Stage100,\
-vn.unlimit.softether.test.NativeConnectionTest#test23B3Stage1000,\
-vn.unlimit.softether.test.NativeConnectionTest#test24B3Stage10000,\
-vn.unlimit.softether.test.NativeConnectionTest#test25B3sCaseC1,\
-vn.unlimit.softether.test.NativeConnectionTest#test26B3sCaseC2,\
-vn.unlimit.softether.test.NativeConnectionTest#test27B3sCaseC3,\
-vn.unlimit.softether.test.NativeConnectionTest#test28B3sCaseC4,\
-vn.unlimit.softether.test.NativeConnectionTest#test29B3sCaseC6,\
-vn.unlimit.softether.test.NativeConnectionTest#test31NativeSendRejectsOversizedLength,\
-vn.unlimit.softether.test.NativeConnectionTest#test32NativeReceiveRejectsOversizedMaxLength,\
-vn.unlimit.softether.test.NativeConnectionTest#test33NativeReceiveBatchRejectsOversizedLengthsArray,\
-vn.unlimit.softether.test.NativeConnectionTest#test34NativeSendRawRejectsOversizedLength,\
-vn.unlimit.softether.test.NativeConnectionTest#test35NativeSetClientMacRejectsWrongLengthArray,\
-vn.unlimit.softether.test.NativeConnectionTest#test36RudpRecvSmallBufferReleasesLock,\
-vn.unlimit.softether.test.NativeConnectionTest#test37RudpDestroyDuringPoll,\
-vn.unlimit.softether.test.NativeConnectionTest#test38RudpDestroyIsIdempotent,\
-vn.unlimit.softether.test.NativeConnectionTest#test39RudpRefBalance,\
-vn.unlimit.softether.test.NativeConnectionTest#test40SoftetherConnectWithHubTakesLock,\
-vn.unlimit.softether.test.NativeConnectionTest#test41ReconnectNoInfoReturns,\
-vn.unlimit.softether.test.NativeConnectionTest#test42NativeAbortLatchBeforeConnect
+            -Pandroid.testInstrumentationRunnerArguments.class="vn.unlimit.softether.test.NativeConnectionTest#test12RudpV2Loopback,vn.unlimit.softether.test.NativeConnectionTest#test13RudpTransportLoopback,vn.unlimit.softether.test.NativeConnectionTest#test14A3NatTForceCloseVsDestroy,vn.unlimit.softether.test.NativeConnectionTest#test15A6NatTStress,vn.unlimit.softether.test.NativeConnectionTest#test16B3DhcpVsDisconnect,vn.unlimit.softether.test.NativeConnectionTest#test17A3Stage100,vn.unlimit.softether.test.NativeConnectionTest#test18A3Stage1000,vn.unlimit.softether.test.NativeConnectionTest#test19A3Stage10000,vn.unlimit.softether.test.NativeConnectionTest#test20A3Stage100000,vn.unlimit.softether.test.NativeConnectionTest#test21A6Stage100000,vn.unlimit.softether.test.NativeConnectionTest#test22B3Stage100,vn.unlimit.softether.test.NativeConnectionTest#test23B3Stage1000,vn.unlimit.softether.test.NativeConnectionTest#test24B3Stage10000,vn.unlimit.softether.test.NativeConnectionTest#test25B3sCaseC1,vn.unlimit.softether.test.NativeConnectionTest#test26B3sCaseC2,vn.unlimit.softether.test.NativeConnectionTest#test27B3sCaseC3,vn.unlimit.softether.test.NativeConnectionTest#test28B3sCaseC4,vn.unlimit.softether.test.NativeConnectionTest#test29B3sCaseC6,vn.unlimit.softether.test.NativeConnectionTest#test31NativeSendRejectsOversizedLength,vn.unlimit.softether.test.NativeConnectionTest#test32NativeReceiveRejectsOversizedMaxLength,vn.unlimit.softether.test.NativeConnectionTest#test33NativeReceiveBatchRejectsOversizedLengthsArray,vn.unlimit.softether.test.NativeConnectionTest#test34NativeSendRawRejectsOversizedLength,vn.unlimit.softether.test.NativeConnectionTest#test35NativeSetClientMacRejectsWrongLengthArray,vn.unlimit.softether.test.NativeConnectionTest#test36RudpRecvSmallBufferReleasesLock,vn.unlimit.softether.test.NativeConnectionTest#test37RudpDestroyDuringPoll,vn.unlimit.softether.test.NativeConnectionTest#test38RudpDestroyIsIdempotent,vn.unlimit.softether.test.NativeConnectionTest#test39RudpRefBalance,vn.unlimit.softether.test.NativeConnectionTest#test40SoftetherConnectWithHubTakesLock,vn.unlimit.softether.test.NativeConnectionTest#test41ReconnectNoInfoReturns,vn.unlimit.softether.test.NativeConnectionTest#test42NativeAbortLatchBeforeConnect"
 
       - name: Upload SoftEther native instrumentation reports
         if: always()

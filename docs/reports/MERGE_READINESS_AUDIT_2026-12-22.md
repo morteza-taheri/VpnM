@@ -152,3 +152,11 @@ No merge, cherry-pick to main, or main-branch edit was performed as part of this
 - Test 30 / B3s C5 is deliberately excluded: its own source comment reserves the real no-response timeout case for separate explicit approval. Tests 1–11 are live VPNGate integration tests and are not run in this hermetic CI step.
 - The workflow now watches all SoftEther main/test/androidTest sources and runs on both `main` and the audit branch, so native lifecycle regressions remain covered after merge.
 - This new native instrumentation run is pending for the commit that adds the gate; do not count it as passed until its XML result is inspected.
+
+
+### Workflow syntax correction (2026-12-22)
+
+- The first commit adding the hermetic native instrumentation step produced a workflow-level failure before any job was created. The class-list continuation lines were not indented inside the YAML `run: |` scalar.
+- Corrected the command to pass the comma-separated AndroidJUnitRunner class/method list as one quoted shell argument. This is a workflow-only correction; no production code or native test logic changed.
+- The failed workflow parse/run is retained: [51158421630](https://github.com/morteza-taheri/VpnM/actions/runs/51158421630). It had zero jobs and therefore executed zero tests. It is not a native test failure or pass.
+- Fresh SoftEther instrumentation and Android CI are required on the corrected head.
