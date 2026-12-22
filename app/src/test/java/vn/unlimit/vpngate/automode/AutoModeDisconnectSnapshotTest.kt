@@ -194,7 +194,10 @@ class AutoModeDisconnectSnapshotTest {
             "global stop must invalidate preparation and capture the teardown owner atomically",
             true,
             stopInvalidation >= 0 && stopSnapshot > stopInvalidation &&
-                request.contains("val snapshot = synchronized(attemptIdentityLock)"),
+                request.contains("val captured = synchronized(attemptIdentityLock)") &&
+                request.contains("hadActiveControllerAttempt to snapshot") &&
+                request.contains("val hadActiveControllerAttempt = captured.first") &&
+                request.contains("val snapshot = captured.second"),
         )
         assertEquals(
             "invalidation must not happen in a separate critical section before snapshot",

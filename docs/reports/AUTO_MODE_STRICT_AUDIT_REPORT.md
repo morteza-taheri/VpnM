@@ -1608,3 +1608,12 @@ The audit branch remains separate from `main`; the most recent confirmed compari
 
 
 - Safety refinement: the adapter records whether an Auto Mode attempt was still active before invalidating its key. The external-service fallback is refused when an attempt was actively preparing but had not yet published a protocol snapshot; this prevents a stop racing a manual connection from accidentally disconnecting that unrelated tunnel. The no-snapshot fallback is also guarded by the existing teardown-dispatch admission flag.
+
+
+### CI failure diagnosis and test-contract correction (2026-12-22)
+
+- Android CI run `51126611517` on `db4b219695a229374cf5ede73d45bdcdca52aa70` completed with failure in `AutoModeDisconnectSnapshotTest.adapterSerializesConnectLaunchAndDisconnectIdentitySnapshots`; 1,871 tests completed, 1 failed, 1 skipped.
+- The failing assertion at test line 193 required the literal source shape `val snapshot = synchronized(attemptIdentityLock)`. The implementation had correctly evolved to atomically capture a pair as `val captured = synchronized(attemptIdentityLock)`, then split `captured.first` (whether an Auto Mode attempt was active) and `captured.second` (the teardown snapshot). The test's old local-variable-name assertion was stale; this was not a production compile/runtime failure.
+- Updated the source-contract assertion to verify the actual pair capture and both projections, while retaining ordering checks that invalidation and owner snapshot occur inside the same synchronized block.
+- Android Instrumentation run `51126611559` on the same commit completed successfully. This validates the instrumented package's route-inspector/main-looper tests, but does not replace the JVM suite or physical-device validation.
+- Follow-up Android CI for the test-only correction is required; no overall PASS is claimed until it completes.
