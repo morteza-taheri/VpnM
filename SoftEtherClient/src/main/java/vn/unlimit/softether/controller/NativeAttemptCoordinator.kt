@@ -218,7 +218,10 @@ internal class NativeAttemptCoordinator(
      * synchronisation entirely.
      */
     fun beginFlow(): Flow? = synchronized(lock) {
-        if (destroyed) return null
+        // The coordinator tracks one native flow at a time. Replacing this pointer
+        // while an earlier flow is still inside JNI would make teardown wait for
+        // only the newer flow and could free the shared handle under the older one.
+        if (destroyed || activeFlow != null) return null
         Flow().also { activeFlow = it }
     }
 

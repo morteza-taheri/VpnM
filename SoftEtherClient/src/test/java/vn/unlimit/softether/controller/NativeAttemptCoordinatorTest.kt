@@ -904,7 +904,20 @@ class NativeAttemptCoordinatorTest {
     // ------------------------------------------------------- terminal destroyed flag
 
     @Test
-fun noFlowMayBeginAfterTeardownHasStarted() {
+    fun secondNativeFlowCannotReplaceAnAlreadyRegisteredFlow() {
+        val native = FakeNative(initialHandle = 0L)
+        val c = coordinatorFor(native)
+
+        val first = c.beginFlow()
+        assertNotNull("the first native flow must be admitted", first)
+        assertNull("a second flow must not overwrite the active flow reference", c.beginFlow())
+
+        first!!.exit()
+        assertNotNull("a later sequential reconnect flow may start after the first exits", c.beginFlow())
+    }
+
+    @Test
+    fun noFlowMayBeginAfterTeardownHasStarted() {
         val native = FakeNative(initialHandle = HANDLE)
         val c = coordinatorFor(native)
 

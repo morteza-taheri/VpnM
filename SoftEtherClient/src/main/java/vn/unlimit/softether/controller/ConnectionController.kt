@@ -1449,7 +1449,7 @@ class ConnectionController(
             // found in exactly this function.
             val registered = nativeLifecycle.beginFlow()
             if (registered == null) {
-                Log.w(TAG, "Teardown began before the reconnect flow was registered; aborting")
+                Log.w(TAG, "Another native flow is active or teardown began; reconnect flow was not registered")
                 return
             }
             flow = registered

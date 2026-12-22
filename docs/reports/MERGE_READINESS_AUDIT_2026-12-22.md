@@ -135,3 +135,11 @@ Recommended sequence:
 6. Make the merge decision only after the physical matrix and final PR-head checks are recorded.
 
 No merge, cherry-pick to main, or main-branch edit was performed as part of this audit.
+
+
+### Additional native-flow admission guard (2026-12-22)
+
+- Deep review found that `NativeAttemptCoordinator.beginFlow()` stored a single `activeFlow` reference but did not reject a second registration while the first flow was still active. Although current controller paths are intended to sequence initial connect and reconnect, replacing the reference would let teardown wait for only the newer flow and could miss an older native call.
+- Hardened `beginFlow()` to fail closed when either teardown has begun or an active flow is already registered. The reconnect log now describes both rejection causes accurately.
+- Added `secondNativeFlowCannotReplaceAnAlreadyRegisteredFlow`: a second concurrent registration is rejected, while a later sequential flow is admitted after the first exits.
+- This is a defensive invariant hardening discovered during merge review. It requires fresh SoftEther JVM CI and bounded-resolver instrumentation is unaffected by the source path, but the Android CI is required before accepting the change.
