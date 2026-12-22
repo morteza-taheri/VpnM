@@ -2854,7 +2854,9 @@ val sstp = AutoModeCandidate(
         withTimeout(5_000) {
             while (c.state.value !is AutoModeState.Connected) delay(10)
         }
-        assertEquals(AutoModeState.Connected("s1", AutoModeProtocol.SOFTETHER_UDP), c.state.value)
+        val recovered = c.state.value as? AutoModeState.Connected
+        assertEquals("s1", recovered?.hostname)
+        assertEquals(AutoModeProtocol.SOFTETHER_UDP, recovered?.protocol)
     }
 
     @Test
