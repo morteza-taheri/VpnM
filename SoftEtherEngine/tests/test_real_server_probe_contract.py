@@ -76,6 +76,9 @@ class RealServerProbeContractTest(unittest.TestCase):
         source = DOC.read_text(encoding="utf-8")
         self.assertIn("-CaCertificateDerPath", source)
         self.assertIn("maps that name directly to", source)
+        self.assertIn("Anonymous authentication mode for VPN Gate public relays", source)
+        self.assertIn("-AuthMethod anonymous", source)
+        self.assertIn("certificate SAN", source)
 
 
 if __name__ == "__main__":
