@@ -911,6 +911,7 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
         // NAT-T rendezvous, so a UDP port must never be passed here.
         // 0 = no TCP listener published (UDP-only server).
         val serverPort = mVpnGateConnection!!.seTcpPort
+        val dnsServers = resolveDnsServers()
         val config = vn.unlimit.softether.model.ConnectionConfig(
             serverHost = serverHost,
             serverPort = serverPort,
@@ -920,8 +921,8 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
             sessionName = serverName,
             localAddress = "10.21.0.2",
             prefixLength = 19,
-            dnsServer = resolveDnsServers().primary,
-            secondaryDnsServer = resolveDnsServers().secondary,
+            dnsServer = dnsServers.primary,
+            secondaryDnsServer = dnsServers.secondary,
             routes = listOf(vn.unlimit.softether.model.Route("0.0.0.0", 0)),
             mtu = 1500,
             useTcp = useTcp,

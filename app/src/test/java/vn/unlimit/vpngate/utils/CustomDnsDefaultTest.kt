@@ -93,8 +93,8 @@ class CustomDnsDefaultTest {
     fun statusScreenConnectionFlowsUseTheSharedDnsResolver() {
         val source = sourceOf("src/main/java/vn/unlimit/vpngate/ui/screens/status/StatusViewModel.kt")
         assertTrue(source.contains("VpnDnsConfig.resolve("))
-        assertTrue(source.contains("dnsServer = resolveDnsServers().primary"))
-        assertTrue(source.contains("secondaryDnsServer = resolveDnsServers().secondary"))
+        assertTrue(source.contains("dnsServer = dnsServers.primary"))
+        assertTrue(source.contains("secondaryDnsServer = dnsServers.secondary"))
         assertTrue(source.contains("vpnProfile!!.mDNS1 = dnsServers.primary"))
         assertTrue(source.contains("vpnProfile!!.mDNS2 = dnsServers.secondary"))
     }
