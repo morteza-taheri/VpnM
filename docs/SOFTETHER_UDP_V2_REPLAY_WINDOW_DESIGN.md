@@ -127,3 +127,24 @@ The deterministic harness was extended to characterize two previously implicit e
 - an identical authenticated zero-length keepalive is processed again and refreshes `LastRecvTick` while its echoed local tick remains fresh.
 
 The added harness markers are `PASS: UDP V2 replay age follows peer-tick watermark, not local wall-clock expiry` and `KNOWN_REPLAY_SIDE_EFFECT: duplicate authenticated zero-length keepalive refreshed receive state`. These tests characterize upstream behavior; they do not implement replay protection.
+
+## 9. Expanded replay characterization CI — 2026-12-22
+
+The expanded deterministic harness from commit `b8e841789f1cfafac89afd73fa4852e4a576d679` passed in all three JNI build matrix jobs:
+
+| Variant | Job | Result |
+|---|---:|---|
+| API29 arm64, diagnostics enabled | `157469800831` | PASS |
+| API29 arm64, diagnostics disabled | `157469801397` | PASS |
+| API24 arm64 | `157469801770` | PASS |
+
+The logs explicitly contain all of these results in every variant:
+- `KNOWN_REPLAY_BEHAVIOR: identical authenticated V2 datagram delivered twice`
+- `PASS: UDP V2 replay age follows peer-tick watermark, not local wall-clock expiry`
+- `KNOWN_REPLAY_SIDE_EFFECT: duplicate authenticated zero-length keepalive refreshed receive state`
+- `PASS: UDP V2 stale-tick comparison rejects at the exact 30000 ms boundary`
+- `UDP V2 parser harness: PASS (replay acceptance is reported as a known gap)`
+
+This confirms the characterization tests themselves pass and the documented replay gap remains present. It is not a security fix and must not be represented as replay protection.
+
+Workflow: [JNI POC run 51005857595](https://github.com/morteza-taheri/VpnM/actions/runs/51005857595).
