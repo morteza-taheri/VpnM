@@ -481,3 +481,31 @@ The API29 JNI POC artifact `softether-official-runtime-api29-arm64` (artifact ID
 The separate Gradle API29 artifact `17516758747` contains the AAR and consumer app APK only; it does not contain the instrumentation APK. The separate `softether-instrumentation-apks` artifact `17518002380` contains a 56.7 MB `SoftEtherClient-debug-androidTest.apk`, not the matching consumer instrumentation APK. For the physical retest, use the matched app + instrumentation pair from artifact `17517831596`, not a cross-workflow mix.
 
 The checked-in PowerShell runner was re-read at blob `4aa82f100c00a8910270316e5a2fb8fe4d9d254b`; it expects `API29/consumer-debug.apk` and `API29/consumer-debug-androidTest.apk` under `-BundleRoot`, and supports the supplied VPN Gate invocation with `-Port 443`, `-AuthMethod anonymous`, and `-TlsTrustSource platform`. TLS verification remains enabled. These CI/build results do not establish a real-server session; device retest and both runtime markers remain pending.
+
+## 2026-12-22 physical real-server evidence and TUN integration boundary
+
+### Real-server protocol evidence (user-reported physical runs)
+
+Three consecutive Redmi Note 10 / Android 13 API 33 runs against `vpn868315099.opengw.net` (numeric destination override `220.126.212.97:995`) passed TCP, TLS with hostname verification enabled, anonymous authentication, `VPNGATE` hub session, DHCP ACK/IPv4 configuration, and native teardown. Each run emitted `REAL_SERVER_AUTH_DHCP_PASS` and `REAL_SERVER_SESSION_TEARDOWN_PASS`; assigned addresses were `10.211.1.66/16`, `10.211.1.67/16`, and `10.211.1.8/16`; no DHCP NAK or native memory leak was reported. This is user-provided physical evidence, not CI evidence. See the detailed run table in `SOFTETHER_VPNGATE_REAL_SERVER_DHCP_NAK_ANALYSIS_2026-12-22.md`.
+
+### TUN evidence boundary re-audit
+
+Inspection of the current consumer instrumentation sources confirms that existing TUN probes must not be described as native SoftEther production data-path validation:
+
+- `TunDescriptorProbeTest` establishes and inspects a real Android `VpnService` descriptor, but does not attach that descriptor to the native SoftEther VLan packet pump.
+- `TunPacketDeliveryProbeTest` writes one synthetic IPv4/UDP packet to the isolated fixture TUN and verifies local UDP delivery. Its own class documentation explicitly says no JNI or production packet-pump code is involved.
+- `TunLifecycleBarrierProbeTest` validates worker-stop-before-close behavior with fixture-created Java threads and a fixture service; its own documentation says it does not exercise the production SoftEther packet worker or native packet pump.
+- `OfficialSoftEtherTunCoordinator` and `OfficialSoftEtherNativeTunOperationsAdapter` encode the intended ordering and failure-retention contract (native disconnect/join before service-owned TUN close), but source-level coordinator tests and fixture probes are not proof that a live real-server session is wired through this adapter in the production VpnService.
+
+Accordingly, current evidence supports the SoftEther control/session plane and separate Android TUN fixture/ownership contracts. It does **not** yet establish end-to-end native packet forwarding, VpnService socket protection, DNS forwarding for application traffic, or production VpnService lifecycle integration. No production service wiring is approved by this audit.
+
+### Required next integration gates (keep isolated until passed)
+
+1. Build a consumer-only integration harness that uses the existing VpnM-owned TUN descriptor owner and the exact native session handle from the real-server connection; do not introduce a competing VpnService or second TUN owner.
+2. Prove native attach success and verify that the attached FD is the descriptor owned by the service. Fail closed if descriptor validation or socket protection fails.
+3. Exercise bidirectional traffic with a deterministic local/remote test endpoint: app-originated packet through TUN/native SoftEther and return packet back to the app. Capture packet counts, lengths, checksums, and sequence identifiers at both boundaries.
+4. Verify DNS resolution and application traffic independently; native DNS callback counts alone are not proof of application DNS forwarding.
+5. Inject stop/disconnect races and prove VLan/IPv6 worker join completes before the service owner closes the descriptor. On timeout/failure, retain descriptor/handle ownership rather than closing a descriptor still visible to native workers.
+6. Repeat on API 24 and API 29 build variants, then on physical API 33; record artifact hashes and device logs. Only after all gates pass should a separate production adapter proposal be considered.
+
+No production VpnService, TUN owner, packet-pump, or `main` changes were made as part of this audit.
