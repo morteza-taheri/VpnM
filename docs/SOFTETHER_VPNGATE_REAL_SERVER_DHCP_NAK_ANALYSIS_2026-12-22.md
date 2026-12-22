@@ -118,7 +118,7 @@ The diagnostic patch/test revision `e70fb135930015a2a076ca88bf6cee8372f0cb77` co
 | API29 comparison probe | [50997729443](https://github.com/morteza-taheri/VpnM/actions/runs/50997729443) | success | upstream API29 arm64 sample compatibility artifact |
 | API24 compatibility probe | [50997729498](https://github.com/morteza-taheri/VpnM/actions/runs/50997729498) | success | upstream API24 arm64 sample compatibility artifact |
 
-The API29 diagnostics artifact contains the release runtime AAR, consumer debug APK, and consumer instrumentation APK. It was uploaded as artifact ID `17522775310` (22? bytes as reported by GitHub: 21,568,222 bytes); archive SHA-256: `67aa7a58c5e06cf464a45182313f3bea641d4aef3e42d1c2fc7b140602a280d6`.
+The API29 diagnostics artifact contains the release runtime AAR, consumer debug APK, and consumer instrumentation APK. It was uploaded as artifact ID `17522775310` (21,568,222 bytes as reported by GitHub); archive SHA-256: `67aa7a58c5e06cf464a45182313f3bea641d4aef3e42d1c2fc7b140602a280d6`.
 
 Download: https://github.com/morteza-taheri/VpnM/actions/runs/50997729439/artifacts/17522775310
 
