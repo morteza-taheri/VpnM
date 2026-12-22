@@ -118,7 +118,7 @@ jobs:
       - name: Run Auto Mode Android instrumentation tests
         run: |
           chmod +x ./gradlew
-          ./gradlew --no-daemon :app:connectedProDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=vn.unlimit.vpngate.automode.AutoModeMainLooperDispatchTest
+          ./gradlew --no-daemon :app:connectedProDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.package=vn.unlimit.vpngate.automode
 
       - name: Upload instrumentation reports
         if: always()
