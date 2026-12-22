@@ -10,7 +10,6 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.launch
 import vn.unlimit.vpngate.App
 import vn.unlimit.vpngate.automode.AutoModeEngine
-import vn.unlimit.vpngate.automode.ExternalTunnelDisconnect
 import vn.unlimit.vpngate.automode.AutoModeProtocol
 import vn.unlimit.vpngate.automode.AutoModeState
 import vn.unlimit.vpngate.automode.ConnectionOrigin
@@ -241,12 +240,7 @@ class AutoModeViewModel(application: Application) : AndroidViewModel(application
      * start but leaves the user no way to disconnect from this screen.
      * `stopAndDisconnect` issues the teardown unconditionally.
      */
-    fun disconnectExternalTunnel() {
-        // External/manual/restored sessions are not necessarily represented by
-        // this process's AutoMode adapter owner fields. Dispatch an owner-token
-        // scoped command directly to the service identified by the global tracker.
-        ExternalTunnelDisconnect.request(getApplication(), GlobalVpnTracker.vpnState.value)
-    }
+    fun disconnectExternalTunnel() = AutoModeEngine.stopAndDisconnect()
 
     /**
      * AUTOCONNECT-DEVICE-BUGS-FIX (BUG-3): remember that the battery prompt has

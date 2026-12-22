@@ -38,10 +38,18 @@ class ExternalTunnelDisconnectTest {
     }
 
     @Test
-    fun externalButtonPathDoesNotDependOnInMemoryAutoModeAdapterOwnership() {
+    fun adapterFallsBackToPersistedExternalOwnerOnlyWhenItHasNoAttemptSnapshot() {
+        val source = sourceOf("src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt")
+        assertTrue(source.contains("if (snapshot == null)"))
+        assertTrue(source.contains("ExternalTunnelDisconnect.request(context, GlobalVpnTracker.vpnState.value)"))
+        assertTrue(source.contains("No in-memory Auto Mode owner"))
+        assertTrue(source.contains("if (!teardownDispatched.compareAndSet(false, true)) return"))
+    }
+
+    @Test
+    fun viewModelStillRunsControllerCleanupBeforeAdapterDispatch() {
         val source = sourceOf("src/main/java/vn/unlimit/vpngate/viewmodels/AutoModeViewModel.kt")
-        assertTrue(source.contains("ExternalTunnelDisconnect.request(getApplication(), GlobalVpnTracker.vpnState.value)"))
-        assertFalse(source.contains("fun disconnectExternalTunnel() = AutoModeEngine.stopAndDisconnect()"))
+        assertTrue(source.contains("fun disconnectExternalTunnel() = AutoModeEngine.stopAndDisconnect()"))
     }
 
     private fun sourceOf(relativePath: String): String {

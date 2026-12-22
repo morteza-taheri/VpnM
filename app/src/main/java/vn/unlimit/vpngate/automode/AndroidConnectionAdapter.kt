@@ -532,7 +532,15 @@ class AndroidConnectionAdapter(
                     sstpOwnerToken = sstpSessionOwnerToken,
                     openVpnOwnerToken = openVpnSessionOwnerToken,
                 )
-            } ?: return
+            }
+            if (snapshot == null) {
+                // The visible tunnel may be manual or may have survived process
+                // recreation. In that case this adapter has no in-memory attempt
+                // identity; use the service's persisted owner token instead.
+                log("[AUTO] No in-memory Auto Mode owner; resolving external tunnel owner from tracker")
+                ExternalTunnelDisconnect.request(context, GlobalVpnTracker.vpnState.value)
+                return
+            }
             reportDisconnectingIfCurrentOwner(
                 snapshot.protocol,
                 snapshot.softEtherOwnerToken,
