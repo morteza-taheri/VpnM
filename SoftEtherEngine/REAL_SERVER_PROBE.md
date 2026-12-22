@@ -124,3 +124,27 @@ Use the checked-in `SoftEtherEngine/tools/run_real_server_probe.ps1` runner rath
 For the existing three local server instances, test one at a time only after confirming each is running and reachable from the phone over its configured TCP listener. For each instance, use its own exact hostname/TLS identity, numeric reachable IPv4, port, hub, disposable user, and matching CA trust input. A different server is useful only if its configuration is independently known; randomly switching public servers will not repair a missing or malformed instrumentation argument.
 
 This real-server probe is separate from the local TUN RXQ test. The RXQ test uses only a local UDP receiver and the Android TUN descriptor; no VPN server, hub, account, or server credential is read by it.
+
+
+## Anonymous authentication mode for VPN Gate public relays
+
+The real-server probe now supports both `-AuthMethod password` (the backward-compatible default) and `-AuthMethod anonymous`. In anonymous mode it calls the existing official-CFG-backed `SeNative.buildAnonymousAccountCfg`, requires the supplied username, sets `AuthType=0`, verifies that both password fields remain `0`, and does not prompt for, stage, or pass a password file. TLS certificate and hostname verification remain enabled in both modes. The negative-TLS runner remains password-authenticated until its separate test fixture is generalized.
+
+Example for the user-supplied VPN Gate relay (endpoint details are supplied by the operator and must be rechecked immediately before execution):
+
+```powershell
+.\SoftEtherEngine\tools\run_real_server_probe.ps1 `
+  -Probe real-server `
+  -Api 29 `
+  -HostName public-vpn-227.opengw.net `
+  -ServerIPv4 219.100.37.185 `
+  -Port 443 `
+  -Hub VPNGATE `
+  -Username vpn `
+  -AuthMethod anonymous `
+  -TlsTrustSource platform
+```
+
+The supplied DDNS name is only a candidate TLS identity. Before interpreting the result as an authentication test, confirm that the server certificate SAN contains the chosen `-HostName` and that its chain is trusted by the Android app's effective platform trust configuration. The alternative reported machine hostname `public-vpn-12-09.vpngate.v4.open.ad.jp` may be used as `-HostName` only if that exact name matches the certificate SAN. The numeric `-ServerIPv4` remains the injected TCP destination and must not replace the TLS hostname. If platform trust or hostname verification fails, preserve the failure as a TLS rejection; do not switch off `CheckServerCert`, accept all certificates, or silently add an unverified certificate.
+
+This public relay is not under VpnM's administrative control. Its advertised TCP reachability and the operator's existing desktop-client session do not prove that the Android device can reach it from its current underlay, that its public certificate is platform-trusted, or that its anonymous hub policy will issue DHCP to this client. The probe also remains a session/DHCP test only, not a production TUN or socket-protection acceptance test.
