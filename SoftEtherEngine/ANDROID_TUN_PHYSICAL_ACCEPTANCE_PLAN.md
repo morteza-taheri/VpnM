@@ -188,7 +188,7 @@ The server profile is based on the operator's three successful real-server proto
 
 ### Device run sequence
 
-Use the API29 arm64 isolated consumer package and its matching instrumentation APK from successful Android CI run [51029416577](https://github.com/morteza-taheri/VpnM/actions/runs/51029416577), artifact [softether-official-gradle-api29-arm64](https://github.com/morteza-taheri/VpnM/actions/runs/51029416577/artifacts/17533749215). This run built the current test-service code; subsequent commits through this document update are documentation-only. Install the consumer APK and its matching `consumer-debug-androidTest.apk` from the same artifact ZIP together. Do not install an APK from a different run/variant.
+Use the API29 arm64 isolated consumer package and its matching instrumentation APK from successful Android CI run [51029416577](https://github.com/morteza-taheri/VpnM/actions/runs/51029416577), artifact [softether-official-gradle-api29-arm64](https://github.com/morteza-taheri/VpnM/actions/runs/51029416577/artifacts/17533749215). This run built the current test-service code; subsequent commits through this document update are documentation-only. Install the consumer APK and its matching `consumer-debug-androidTest.apk` from the same artifact ZIP together. Do not install an APK from a different run/variant. The uploaded artifact ZIP SHA-256 reported by GitHub Actions is `da13c1995797a702fabb6f4c7a1e503645d9245c10f27e34e050ced12f99f20d` (20,673,160 bytes).
 
 Before starting:
 - Confirm API 33 / arm64-v8a and that Android VPN consent is granted.
