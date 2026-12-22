@@ -1596,3 +1596,13 @@ The audit branch remains separate from `main`; the most recent confirmed compari
 - Downloaded and inspected the uploaded JUnit report artifact (`unit-test-reports`): 160 XML suites, 1,866 tests, 0 failures, 0 errors, 1 skipped.
 - `vn.unlimit.vpngate.utils.CustomDnsDefaultTest`: 8 tests, 0 failures, 0 errors, 0 skipped. The eight cases cover shared resolver defaults and custom values, partial blank fallback, Auto Mode OpenVPN/SoftEther wiring, manual OpenVPN/SoftEther wiring, Status screen wiring, and SSTP settings-to-builder wiring.
 - This validates JVM resolver logic and source wiring, not the actual DNS servers published by an established VPN on a physical Android device. The remaining acceptance check is to compare configured custom addresses against the active VPN `LinkProperties.dnsServers` for OpenVPN, SoftEther, and SSTP, including after Auto Mode recovery.
+
+
+### External/manual tunnel disconnect regression (2026-12-22)
+
+- Device report: the Auto Mode hero button intermittently appeared ineffective while the VPN notification's Disconnect action still tore down the tunnel.
+- Root cause found in code: the combined Auto Mode display correctly surfaced a tracker-owned external tunnel and routed the tap to `disconnectExternalTunnel()`, but that method called `AutoModeEngine.stopAndDisconnect()`. The controller's `AndroidConnectionAdapter.requestDisconnect()` only snapshots its in-memory `currentProtocol` and owner-token fields. For manual or process-restored sessions those fields can be empty, so the adapter returns without dispatching a service command. Notification disconnect works because the notification itself carries the persisted service owner token.
+- Fix: `ExternalTunnelDisconnect` resolves the owning service from the exact protocol label in `GlobalVpnTracker`, reads that service's persisted owner token, and dispatches only that service's existing disconnect action with its expected-owner-token extra. The service validates the token again on receipt. No unscoped `stopService`, no broadcast to every engine, and unknown protocols fail closed.
+- `AutoModeViewModel.disconnectExternalTunnel()` now uses this dedicated external-session path. Auto Mode-owned sessions continue through the controller's attempt-pinned teardown path.
+- Added JVM regression tests for tracker-label mapping, unknown protocol rejection, exact service/owner-token wiring, and ensuring the external UI path no longer depends on the in-memory Auto Mode adapter owner.
+- Validation status at commit time: pending CI. Physical-device confirmation is still required for a manual session and a process-restored session for each supported service family.
