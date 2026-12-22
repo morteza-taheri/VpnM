@@ -1370,3 +1370,28 @@ The audit branch remains separate from `main`; the most recent confirmed compari
 - The two-test emulator workflow is intentionally narrow and should not be described as broad Auto Mode integration coverage.
 
 **Validation pending:** the above source/test changes require a new Android CI and instrumentation run. No result from those runs is claimed here. The audit branch remains isolated from `main`; physical Redmi Note 10 validation is still required.
+
+
+## 2026-12-22 — CI recovery after route-neutral assertion correction
+
+### Verified current-head build
+
+- Android CI run `50901863048` (#3899) completed **success** on commit `5f7f0dd53615eb99a91173ef5ae09acc84aad14f`.
+- The completed job `157124101747` reports success for Unit tests, Routing/SoftEther/SSTP unit tests, app and SoftEther instrumentation-test compilation, Pro Debug APK assembly, ARM64 Android 8+ Debug APK, and Pro Release APK assembly/signing.
+- The preceding failure on `1479770` was a stale source-shape assertion: the controller had moved from `wd.onProvenAlive(now)` to the explicit neutral-evidence API `wd.onNotApplicable(now)`, but the test still expected the old call. The test now asserts the new call and verifies that `onNotApplicable` delegates to the watchdog baseline refresh.
+- This is a test expectation correction; it does not by itself establish controller-level or device-level route behavior.
+
+### Instrumentation scope remains narrow
+
+- Auto Mode Instrumentation run `50896009248` (#157) completed **success** on `1479770692ede23174a94b36c75ad1cdcbdeb2b9`.
+- Its workflow invokes only `AutoModeMainLooperDispatchTest`. It therefore provides no emulator evidence for VPN ownership attribution, route enumeration, probe eligibility, or watchdog loss decisions.
+- The latest instrumentation run predates `5f7f0dd`; the only source change in `5f7f0dd` is the JVM source-shape assertion correction. Do not represent #157 as having tested the current code's VPN behavior.
+
+### Branch and disposition
+
+- The audit branch compares as **796 commits ahead / 0 behind** `main`; `main` was not modified.
+- Current CI compile/unit/build gate is green on `5f7f0dd`.
+- Remaining acceptance blockers: a direct controller behavior regression for a watcher pinned to attempt A while attempt B replaces it using the same protocol; Android framework owner-UID/route-table verification on API 30+; and physical Redmi Note 10 (Android 13) validation using Auto Connect and the server database.
+- The selector's fail-closed handling of any Network with unreadable capabilities is safe against ambiguous ownership but may cause repeated `NOT_APPLICABLE` rounds on OEMs with transient capability-read failures. Measure this on the target device before relaxing it; do not silently ignore unknown Networks.
+
+**Disposition:** Android CI is green, but Auto Mode remains **NOT ACCEPTED** pending the ownership/watcher behavior test and Android device evidence.
