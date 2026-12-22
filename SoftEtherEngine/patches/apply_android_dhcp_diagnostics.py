@@ -272,9 +272,10 @@ def patch_ipc(source: str) -> str:
 \t\t{
 \t\t\tStrCpy(vpnm_dhcp_dst, sizeof(vpnm_dhcp_dst), "255.255.255.255");
 \t\t}
-\t\tVPNM_DHCP_LOG("DHCP_BUILD opcode=%u xid=0x%08x src=%s dst=%s size=%u ip_len=%u udp_len=%u udp_cksum=0x%04x",
+\t\tVPNM_DHCP_LOG("DHCP_BUILD opcode=%u xid=0x%08x src=%s dst=%s size=%u ip_len=%u udp_len=%u udp_cksum=0x%04x flags=0x%04x ciaddr=0x%08x yiaddr=0x%08x siaddr=0x%08x",
 \t\t\topt->Opcode, tran_id, vpnm_dhcp_src, vpnm_dhcp_dst, ret->Size,
-\t\t\t(UINT)sizeof(IPV4_HEADER) + udp_size, udp_size, (UINT)Endian16(udp->Checksum));
+\t\t\t(UINT)sizeof(IPV4_HEADER) + udp_size, udp_size, (UINT)Endian16(udp->Checksum),
+\t\t\t(UINT)Endian16(dhcp.Flags), dhcp.ClientIP, dhcp.YourIP, dhcp.ServerIP);
 \t}
 
 \tFreeBuf(b);
