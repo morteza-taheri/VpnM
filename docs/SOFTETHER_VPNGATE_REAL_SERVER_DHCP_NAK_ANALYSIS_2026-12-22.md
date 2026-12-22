@@ -190,3 +190,32 @@ This is expected fail-closed behavior, not a client defect. The probe deliberate
 The user reports that neither `220.126.212.97` nor the previously tested `133.123.63.104` appears in the current public VPN Gate API list, and that PTR lookup for `220.126.212.97` returned no record. These observations do not establish a valid DNS identity for this endpoint. Until an authoritative hostname is supplied, keep it out of successful real-server TLS/auth/DHCP test coverage.
 
 The existing reachable control endpoint `219.100.37.185:443` remains the suitable target for DHCP diagnosis. Its previously reported 11/12 successful real-server runs are user-supplied physical-test evidence, not CI evidence.
+
+## 12. Three successful real-server runs using the authoritative DNS hostname — 2026-12-22
+
+A further physical test supplied the authoritative DNS hostname for the previously reachable IP endpoint and completed three consecutive real-server probes successfully:
+
+- Hostname: `vpn868315099.opengw.net`
+- Injected destination IPv4: `220.126.212.97`
+- Port: `995`
+- Hub/user/auth: `VPNGATE` / `vpn` / anonymous
+- Device: Redmi Note 10, Android 13 / API 33, arm64-v8a
+- TLS remained fail-closed: platform trust, `checkServerCert=true`; Android CA seed reported `accepted=129 total=129`.
+- Server identified itself as SoftEther VPN Server (64 bit), version 438.
+- All three runs emitted both `REAL_SERVER_AUTH_DHCP_PASS` and `REAL_SERVER_SESSION_TEARDOWN_PASS`.
+
+Per-run user-supplied physical evidence:
+
+| Run | Duration | Session | Assigned IPv4 | DHCP NAK | Native memory |
+|---|---:|---|---|---:|---|
+| 1 | 6.657 s | `SID-VPN-9464-47D260AFC0` | `10.211.1.66/16` | 0 | 0 blocks |
+| 2 | 6.123 s | `SID-VPN-9493-D7C2CBA34D` | `10.211.1.67/16` | 0 | 0 blocks |
+| 3 | 6.152 s | `SID-VPN-9495-5714FB69DF` | `10.211.1.8/16` | 0 | 0 blocks |
+
+The DHCP request fields were coherent in all three runs: requested IP matched the OFFER, server identifier was `10.211.254.254`, flags `0x0000`, `ciaddr=0.0.0.0`, and source `0.0.0.0`. The server returned ACK and the client recorded negotiated IPv4 configuration. DHCP packets from other clients on the shared L2 hub had different transaction IDs and were correctly ignored; those `DHCP_RX_MISMATCH` records are not failures of this client's transaction.
+
+This resolves the prior IP-literal TLS mismatch for this endpoint: using the exact DNS identity `vpn868315099.opengw.net` while keeping `220.126.212.97` as the injected numeric destination allowed certificate hostname verification to pass. The previous rejection with an IP literal remains correct and must not be weakened.
+
+Scope limitation: this probe validates SoftEther TCP/TLS, anonymous authentication, hub session, IPv4 DHCP configuration, and native teardown. It does not validate VpnM production TUN ownership, `VpnService.protect()`, routing, DNS forwarding for app traffic, or bidirectional application traffic through the tunnel.
+
+Evidence source: user-provided physical-device logs in `C:\VpnM-SoftEther-Test3\results-vpn868315099-run1.txt` through `run3.txt`; these are physical test reports, not GitHub CI logs. Keep this distinction explicit.
