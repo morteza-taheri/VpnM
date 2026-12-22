@@ -58,7 +58,7 @@ class RealServerProbeContractTest(unittest.TestCase):
         self.assertIn('[string]$AuthMethod = "password"', script)
         self.assertIn('if ($AuthMethod -eq "password")', script)
         self.assertIn('"-e", "auth_method", $AuthMethod', script)
-        self.assertIn('if ($AuthMethod -eq "anonymous")', test)
+        self.assertIn('if (authMethod == "anonymous")', test)
         self.assertIn('SeNative.buildAnonymousAccountCfg(', test)
         self.assertIn('cfgValues[authRoot + "AuthType"] == "0"', test)
         self.assertIn('cfgValues[OfficialSoftEtherCfgSecretChecks.ACCOUNT_ROOT + "CheckServerCert"] == "true"', test)
