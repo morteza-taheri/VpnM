@@ -347,3 +347,15 @@ A review of the successful JNI job's compiler output found a VpnM-owned JNI type
 Other compiler warnings in the same JNI build included const-qualification warnings in the pinned upstream Android `se_cfg.c` and legacy assignment-condition warnings in Cedar. These are not the VpnM DNS JNI adapter warning fixed above; do not silence or patch upstream warnings without a source-level correctness review. The DNS JNI pointer correction does not change callback ownership, thread-attach/detach policy, DNS fail-closed behavior or the native clear lifetime barrier.
 
 All existing acceptance restrictions remain: TLS certificate validation stays enabled (`CheckServerCert=true`); no production VpnService/TUN path was changed; no claim is made for real-server authentication, DHCP, physical device routing or bidirectional tunnel traffic.
+
+
+### Follow-up: production socket-protector JNI had the same pointer mismatch
+
+The full Android CI log for run `50901974119` exposed a second, independent occurrence outside the official-runtime DNS adapter: `SoftEtherClient/src/main/cpp/jni/softether_jni.c:61`. Its background-thread socket-protection upcall used `(void **)&env` for Android `AttachCurrentThread`, although the Android NDK declaration expects `JNIEnv **`. This is VpnM-owned production socket-protection code, not an upstream SoftEther warning, and therefore required a direct fix rather than being classified with legacy upstream warnings.
+
+- Source correction: commit `8957470bf87102d770f788b595e9db29ce6e127c`; only the `AttachCurrentThread` output cast changed to `(JNIEnv**)&env`. The `GetEnv` call correctly remains `(void**)&env`.
+- Regression guard: commit `f8e4596024b26a3cbf90281ebbf23d4bf666656c`; asserts both the production socket-protector and official-runtime DNS JNI sites use the Android attach signature and retain the correct GetEnv signature.
+- The socket-protector's existing fail-closed result, mutex/local-reference lifetime, attach-only-if-detached behavior and detach-before-return behavior are unchanged.
+- Fresh Android CI is required to establish that the warning disappears in the production build. The prior run `50901974119` did build all jobs successfully, but its log still contained this warning and cannot be used as proof that the production JNI issue was fixed.
+
+The remaining `se_cfg.c` warnings in the official upstream Android sample are const-qualification mismatches in the pinned upstream configuration code. They are distinct from the two VpnM-owned AttachCurrentThread mismatches. They remain open for targeted source review; do not globally suppress them or make speculative upstream edits.
