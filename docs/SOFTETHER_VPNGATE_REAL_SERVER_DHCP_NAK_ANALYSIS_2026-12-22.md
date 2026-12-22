@@ -96,3 +96,13 @@ If the new diagnostic logs confirm a matching-XID NAK, treat it as a server reje
 - It does not prove VpnService TUN ownership, application traffic routing, DNS behavior through the production VPN, or sustained throughput.
 - TLS certificate validation remains enabled.
 - Keep all changes on `feature/softether-native-engine`; do not merge or synchronize the divergent branch with `main` during this audit.
+
+
+### Diagnostic coverage extension
+
+The diagnostic patch now also records BOOTP header fields on each DHCP packet build: flags, ciaddr, yiaddr and siaddr. Together with `DHCP_ALLOCATE_REQUEST` (option 50 requested IP and option 54 server identifier), `DHCP_RX_NAK` (matching transaction ID, server identifier and yiaddr), and `DHCP_RX_L2` (packet source/destination), the next device run can distinguish:
+- a matching NAK from a different-XID or unrelated DHCP response;
+- the exact requested address/server identifier from the subsequent NAK;
+- the client BOOTP flags and address fields used for the request.
+
+These remain observation-only diagnostics. No packet fields or DHCP behavior are changed. Latest diagnostic/test commits: `3cb4782561ec519cefcc24f632ecdbea7b5d0f8e` and `e70fb135930015a2a076ca88bf6cee8372f0cb77`.
