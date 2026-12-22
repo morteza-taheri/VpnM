@@ -2809,7 +2809,7 @@ val sstp = AutoModeCandidate(
     fun connectedWatcherPinsOwnershipCheckToPublishedAttemptAndProtocol() {
         val controllerSource = sourceOf("src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt")
         val watcherBody = controllerSource.substringAfter("private fun startConnectedWatcher(")
-            .substringBefore("\\n    /**\\n     * BLOCK v1.0.80")
+            .substringBefore("\n    /**\n     * BLOCK v1.0.80")
 
         assertTrue(
             "the connected watcher must check ownership using its captured attempt key",
