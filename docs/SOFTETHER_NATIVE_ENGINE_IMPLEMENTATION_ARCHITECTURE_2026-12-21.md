@@ -424,3 +424,17 @@ The candidate invocation is documented in `SoftEtherEngine/REAL_SERVER_PROBE.md`
 Critical security boundary: the existing VPN Gate desktop profile had `Always Verify Server Certificate` disabled. VpnM's probe deliberately keeps `CheckServerCert=true` and hostname validation enabled. Therefore a platform trust or hostname mismatch must be reported as a TLS rejection, not bypassed. The supplied endpoint's advertised TCP support and desktop connection do not prove phone-side reachability, platform CA trust, certificate SAN identity, anonymous authentication acceptance or DHCP. No device test has been run by this source update.
 
 Fresh CI workflows were triggered for the new anonymous-mode test and runner changes. Their pending/running/completed results must be inspected before treating the feature as build-verified. No production VpnService/TUN code or `main` branch was changed. Even a successful anonymous session/DHCP probe will not prove production socket protection, Android TUN traffic, DNS leak prevention or bidirectional routing.
+
+
+### Anonymous-probe implementation review and CI correction
+
+The first JNI POC run on the anonymous-mode test commit exposed a defect in the newly added Python source-contract assertion (it looked for a PowerShell conditional in the Kotlin instrumentation file). The implementation itself had reached the contract-test stage; the assertion was corrected in `4fc3ee8b372c1028c4498e6a4f84c5159556da00`. A subsequent source review caught and removed a stale reference to the old function-scoped password file in the instrumentation teardown (`c0b261921fe47eeba23e65705bdb732a70ab5b0c`). The actual compile and test result must come from the latest workflow, not from these source edits alone.
+
+The runner and probe were also reviewed after correction:
+- PowerShell builds the instrumentation argument list without an empty nested array.
+- Password mode retains the existing secure stdin handoff and private-file cleanup.
+- Anonymous mode does not request, stage, or pass a password; it supplies `auth_method=anonymous`.
+- The instrumentation only requires `password_file` in password mode and validates the resulting anonymous CFG's three auth fields.
+- The final source changes on this path are in commits `d017abf`, `1d1dc5a`, `4feaff9`, `0b8b65d`, `4fc3ee8`, and `c0b2619`; the operator-specific example and safety limitations are recorded in `SoftEtherEngine/REAL_SERVER_PROBE.md`.
+
+A complete fresh workflow matrix is running for the corrected source commit `c0b261921fe47eeba23e65705bdb732a70ab5b0c`: API24 compatibility, API29 comparison, JNI build-inclusion (API24 and API29 diagnostics/non-diagnostics), and Android CI. These results must be polled before describing anonymous probe support as build-verified. The user-provided VPN Gate relay has not yet been tested from the Redmi Note 10. Its client profile's disabled certificate verification is not an acceptable setting for VpnM; only a matching certificate SAN and trusted chain under `CheckServerCert=true` can proceed to authentication/DHCP acceptance.
