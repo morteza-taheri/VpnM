@@ -100,7 +100,9 @@ class CustomDnsDefaultTest {
         assertTrue(sstp.contains("OscPrefKey.DNS_DO_USE_CUSTOM_SERVER"))
         assertTrue(sstp.contains("OscPrefKey.DNS_CUSTOM_ADDRESS"))
         assertTrue(sstp.contains("OscPrefKey.DNS_CUSTOM_ADDRESS_SECONDARY"))
-        assertTrue(sstp.contains("bridge.builder.addDnsServer(getStringPrefValue(OscPrefKey.DNS_CUSTOM_ADDRESS, bridge.prefs))"))
+        assertTrue(sstp.contains(".takeIf { it.isNotBlank() } ?: \"9.9.9.9\""))
+        assertTrue(sstp.contains(".takeIf { it.isNotBlank() } ?: \"149.112.112.112\""))
+        assertTrue(sstp.contains("bridge.builder.addDnsServer(primaryDns)"))
         assertTrue(sstp.contains("bridge.builder.addDnsServer(secondaryDns)"))
     }
 }

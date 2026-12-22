@@ -48,13 +48,15 @@ internal class IPTerminal(private val bridge: SharedBridge) {
             }
 
             if (doUseCustomDNSServer) {
-                bridge.builder.addDnsServer(getStringPrefValue(OscPrefKey.DNS_CUSTOM_ADDRESS, bridge.prefs))
-
-                // Add secondary custom DNS if available
+                // A blank field is allowed by Settings; never pass an empty
+                // resolver to VpnService.Builder. Fall back independently so
+                // one valid custom address is preserved when the other is blank.
+                val primaryDns = getStringPrefValue(OscPrefKey.DNS_CUSTOM_ADDRESS, bridge.prefs)
+                    .takeIf { it.isNotBlank() } ?: "9.9.9.9"
                 val secondaryDns = getStringPrefValue(OscPrefKey.DNS_CUSTOM_ADDRESS_SECONDARY, bridge.prefs)
-                if (secondaryDns.isNotEmpty()) {
-                    bridge.builder.addDnsServer(secondaryDns)
-                }
+                    .takeIf { it.isNotBlank() } ?: "149.112.112.112"
+                bridge.builder.addDnsServer(primaryDns)
+                bridge.builder.addDnsServer(secondaryDns)
             }
 
             if (!bridge.currentProposedDNS.contentEquals(ByteArray(4))) {
