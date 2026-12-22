@@ -42,8 +42,9 @@ import java.util.concurrent.atomic.AtomicInteger
  *   dns_ipv4   IPv4 address returned by the injected DNS callback for that name
  *   port       server listener port
  *   hub        virtual hub name
- *   username   test account username
- *   password   disposable test account password
+ *   username   account username (VPN Gate anonymous auth uses "vpn")
+ *   auth_method password (default) or anonymous
+ *   password_file   required only for password authentication
  *   tls_trust_source  custom-ca (default) or platform; platform tests Android's effective default roots
  *   ca_der_base64  Base64 DER trust anchor, required only for custom-ca mode
  */
@@ -62,9 +63,18 @@ class SoftEtherRealServerIntegrationTest {
             ?: throw AssertionError("Instrumentation argument 'port' must be an integer")
         val hubName = required("hub")
         val username = required("username")
-        val passwordFileName = required("password_file")
-        require(passwordFileName == "vpnm-real-server-password.tmp") {
-            "Unexpected password file name"
+        val authMethod = args.getString("auth_method")?.trim()?.lowercase() ?: "password"
+        assertTrue("auth_method must be 'password' or 'anonymous'", authMethod == "password" || authMethod == "anonymous")
+        val password = if (authMethod == "password") {
+            val passwordFileName = required("password_file")
+            require(passwordFileName == "vpnm-real-server-password.tmp") { "Unexpected password file name" }
+            val passwordFile = File(InstrumentationRegistry.getInstrumentation().targetContext.filesDir, passwordFileName)
+            val passwordBytes = try { passwordFile.readBytes() } finally { passwordFile.delete() }
+            try { passwordBytes.toString(Charsets.UTF_8) } finally { passwordBytes.fill(0) }
+                .also { require(it.isNotEmpty()) { "Disposable test password file was empty" } }
+        } else {
+            require(username.isNotBlank()) { "Anonymous account username must be supplied (VPN Gate uses 'vpn')" }
+            ""
         }
         assertTrue("Server port is outside 1..65535", port in 1..65535)
         val resolvedAddress = InetAddress.getByName(dnsIpv4).address
@@ -82,19 +92,6 @@ class SoftEtherRealServerIntegrationTest {
         val active = connectivity.activeNetwork?.takeIf(::isEligibleUnderlay)
         val underlay = active ?: connectivity.allNetworks.firstOrNull(::isEligibleUnderlay)
             ?: throw AssertionError("No validated non-VPN physical Network is available for the real-server probe")
-        val passwordFile = File(context.filesDir, passwordFileName)
-        val passwordBytes = try {
-            passwordFile.readBytes()
-        } finally {
-            // Remove the private hand-off file even if reading fails.
-            passwordFile.delete()
-        }
-        val password = try {
-            passwordBytes.toString(Charsets.UTF_8)
-        } finally {
-            passwordBytes.fill(0)
-        }
-        assertTrue("Disposable test password file was empty", password.isNotEmpty())
         assertTrue(
             "Real-server probe APK must declare android.permission.INTERNET",
             context.checkSelfPermission(Manifest.permission.INTERNET) == PackageManager.PERMISSION_GRANTED
@@ -203,15 +200,26 @@ class SoftEtherRealServerIntegrationTest {
             }
             Log.i(TAG, "REAL_SERVER_TLS_TRUST_SOURCE source=$trustSource checkServerCert=true")
 
-            val cfg = SeNative.buildPasswordAccountCfg(
-                accountName = "VpnM real-server integration",
-                hostname = hostname,
-                port = port,
-                hubName = hubName,
-                username = username,
-                password = password,
-                checkServerCert = true
-            )
+            val cfg = if (authMethod == "anonymous") {
+                SeNative.buildAnonymousAccountCfg(
+                    accountName = "VpnM real-server anonymous integration",
+                    hostname = hostname,
+                    port = port,
+                    hubName = hubName,
+                    username = username,
+                    checkServerCert = true
+                )
+            } else {
+                SeNative.buildPasswordAccountCfg(
+                    accountName = "VpnM real-server integration",
+                    hostname = hostname,
+                    port = port,
+                    hubName = hubName,
+                    username = username,
+                    password = password,
+                    checkServerCert = true
+                )
+            }
 
             // Do not let a static-IP profile accidentally satisfy the
             // CONFIG_OK gate and be reported as a DHCP success.
@@ -223,16 +231,21 @@ class SoftEtherRealServerIntegrationTest {
             // Sensitive fields are checked individually. A whole-CFG substring
             // check false-positives when a short password shares characters with
             // the username, hostname or account name.
-            val secretViolations = OfficialSoftEtherCfgSecretChecks.passwordLeakViolations(
-                cfgValues,
-                password,
-                ::decodeCfgBase64
-            )
-            assertTrue(
-                "Generated integration CFG exposed the plaintext password or a malformed hash: " +
-                    secretViolations.joinToString("; "),
-                secretViolations.isEmpty()
-            )
+            if (authMethod == "password") {
+                val secretViolations = OfficialSoftEtherCfgSecretChecks.passwordLeakViolations(
+                    cfgValues, password, ::decodeCfgBase64
+                )
+                assertTrue(
+                    "Generated integration CFG exposed the plaintext password or a malformed hash: " +
+                        secretViolations.joinToString("; "),
+                    secretViolations.isEmpty()
+                )
+            } else {
+                val authRoot = "AccountDatabase/Account0/ClientAuth/"
+                assertTrue("Anonymous probe must set AuthType=0", cfgValues[authRoot + "AuthType"] == "0")
+                assertTrue("Anonymous probe must not retain a password hash", cfgValues[authRoot + "HashedPassword"] == "0")
+                assertTrue("Anonymous probe must not retain an encrypted password", cfgValues[authRoot + "EncryptedPassword"] == "0")
+            }
             assertTrue(
                 "Real-server probe must enable server certificate verification",
                 cfgValues[OfficialSoftEtherCfgSecretChecks.ACCOUNT_ROOT + "CheckServerCert"] == "true"
@@ -247,7 +260,7 @@ class SoftEtherRealServerIntegrationTest {
             assertTrue("Real-server probe must disable IPv6 for this DHCP acceptance gate", cfgValues[androidOptions + "UseIPv6"] == "false")
             assertTrue("Official SeCfgLoadAccount rejected the real-server CFG", SeNative.nativeCfgLoadAccount(cfg))
 
-            Log.i(TAG, "REAL_SERVER_DHCP_PROFILE_VALIDATED")
+            Log.i(TAG, "REAL_SERVER_DHCP_PROFILE_VALIDATED auth_method=$authMethod")
             Log.i(TAG, "REAL_SERVER_NATIVE_CONNECT_BEGIN")
             handle = SeNative.nativeConnect(cfg, false)
             assertTrue("Official nativeConnect rejected the real-server account CFG", handle != 0L)
@@ -300,7 +313,7 @@ class SoftEtherRealServerIntegrationTest {
             Log.i(TAG, "REAL_SERVER_NEGOTIATED_IPV4_INFO_PASS")
             Log.i(
                 TAG,
-                "REAL_SERVER_AUTH_DHCP_PASS dnsCallbacks=${dnsCalls.get()} socketCallbacks=${service.socketCallbackCount()}"
+                "REAL_SERVER_AUTH_DHCP_PASS auth_method=$authMethod dnsCallbacks=${dnsCalls.get()} socketCallbacks=${service.socketCallbackCount()}"
             )
         } finally {
             var workersStopped = handle == 0L
