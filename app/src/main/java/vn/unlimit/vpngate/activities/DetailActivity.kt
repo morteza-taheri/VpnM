@@ -1557,6 +1557,7 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
                 Log.i(TAG, "No SoftEther TCP listener published: NAT-T/UDP race only")
             }
 
+            val dnsServers = resolveDnsServers()
             val config = vn.unlimit.softether.model.ConnectionConfig(
                 serverHost = serverHost,
                 serverPort = serverPort,
@@ -1566,8 +1567,8 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
                 sessionName = serverName,
                 localAddress = "10.21.0.2",
                 prefixLength = 19,
-                dnsServer = resolvePrimaryDns(),
-                secondaryDnsServer = resolveSecondaryDns(),
+                dnsServer = dnsServers.primary,
+                secondaryDnsServer = dnsServers.secondary,
                 routes = listOf(vn.unlimit.softether.model.Route("0.0.0.0", 0)),
                 mtu = 1500,
                 excludedApps = (App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList())

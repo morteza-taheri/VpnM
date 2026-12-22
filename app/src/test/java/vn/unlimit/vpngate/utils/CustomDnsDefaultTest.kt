@@ -72,6 +72,14 @@ class CustomDnsDefaultTest {
     }
 
     @Test
+    fun manualSoftEtherUsesTheSameDnsResolver() {
+        val source = sourceOf("src/main/java/vn/unlimit/vpngate/activities/DetailActivity.kt")
+        assertTrue(source.contains("dnsServer = dnsServers.primary"))
+        assertTrue(source.contains("secondaryDnsServer = dnsServers.secondary"))
+        assertTrue(source.contains("val dnsServers = resolveDnsServers()"))
+    }
+
+    @Test
     fun manualOpenVpnUsesTheSameDnsResolver() {
         val source = sourceOf("src/main/java/vn/unlimit/vpngate/activities/DetailActivity.kt")
         assertTrue(source.contains("val dnsServers = resolveDnsServers()"))
