@@ -2851,6 +2851,14 @@ val sstp = AutoModeCandidate(
         val dials = adapter.keyedDialEvents.filter { it.first == "connect" }
         assertTrue("recovery must publish a fresh attempt key", dials[1].second != firstDial.second)
         assertEquals("recovery must retain the configured protocol", firstDial.third, dials[1].third)
+        assertFalse(
+            "the replaced attempt must no longer own the tunnel",
+            adapter.isCurrentAutoModeTunnelOwner(firstDial.second, firstDial.third),
+        )
+        assertTrue(
+            "the recovered attempt must own the tunnel",
+            adapter.isCurrentAutoModeTunnelOwner(dials[1].second, dials[1].third),
+        )
         withTimeout(5_000) {
             while (c.state.value !is AutoModeState.Connected) delay(10)
         }
