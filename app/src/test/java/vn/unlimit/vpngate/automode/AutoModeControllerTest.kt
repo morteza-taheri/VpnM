@@ -133,6 +133,12 @@ class AutoModeControllerTest {
         @Volatile
         var ownTunnelEstablished = false
 
+        @Volatile
+        var activeOwnerAttemptKey: Long? = null
+
+        @Volatile
+        var activeOwnerProtocol: AutoModeProtocol? = null
+
         override suspend fun isOwnTunnelEstablished(): Boolean = ownTunnelEstablished
 
         // In this fixture, true explicitly means the currently armed attempt owns
@@ -141,6 +147,12 @@ class AutoModeControllerTest {
             attemptKey: Long,
             protocol: AutoModeProtocol,
         ): Boolean = ownTunnelEstablished
+
+        override fun isCurrentAutoModeTunnelOwner(
+            attemptKey: Long,
+            protocol: AutoModeProtocol,
+        ): Boolean =
+            activeOwnerAttemptKey == attemptKey && activeOwnerProtocol == protocol
 
         override suspend fun awaitNativeSlotRelease(timeoutMs: Long): Boolean {
             slotWaits++
@@ -151,6 +163,8 @@ class AutoModeControllerTest {
 
         override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol, attemptKey: Long) {
             keyedDialEvents += Triple("connect", attemptKey, protocol)
+            activeOwnerAttemptKey = attemptKey
+            activeOwnerProtocol = protocol
             connect(candidate, protocol)
         }
 
@@ -382,6 +396,8 @@ class AutoModeControllerTest {
         /** Optional suspending history source for deterministic continuation-race tests. */
         historyProviderOverride: (suspend () -> Map<String, ServerHistoryView>)? = null,
         serverProviderOverride: (suspend () -> List<AutoModeCandidate>)? = null,
+        /** Disable active probes when a test isolates the passive owner watcher. */
+        watcherProbeEnabled: Boolean = true,
     ) = AutoModeController(
         scope = scope,
         adapter = adapter,
@@ -400,6 +416,7 @@ class AutoModeControllerTest {
         persistOrigin = persistOrigin,
         isNetworkAvailable = isNetworkAvailable,
         isConnectingToAnotherServer = isConnectingToAnotherServer,
+        livenessProbeFactory = if (watcherProbeEnabled) ({ probeScope -> TunnelLivenessProbe(probeScope) }) else null,
         ambiguousLossBackoff = AmbiguousLossBackoff(baseDelayMs = 0L, maxDelayMs = 0L),
         // AUTOCONNECT-AUDIT D-5: a fresh ledger per controller so the process-wide
         // WedgeTracker.process never leaks wedges across tests in the same JVM.
@@ -2803,6 +2820,41 @@ val sstp = AutoModeCandidate(
             "wall-clock adjustments must not affect liveness deadlines",
             watcherBody.contains("System.currentTimeMillis()"),
         )
+    }
+
+    @Test
+    fun connectedWatcherRejectsReplacementAttemptWithSameProtocolAndRecovers() = runBlocking {
+        val c = controller(
+            servers = listOf(server("s1")),
+            watcherProbeEnabled = false,
+        )
+        c.start()
+        assertTrue("initial attempt should connect", c.awaitTerminal() is AutoModeState.Connected)
+
+        val firstDial = adapter.keyedDialEvents.first { it.first == "connect" }
+        assertEquals(AutoModeProtocol.SOFTETHER_UDP, firstDial.third)
+
+        // Model a replacement engine attempt that has taken ownership but keeps
+        // the same protocol. The old watcher's pinned key must no longer match.
+        adapter.activeOwnerAttemptKey = firstDial.second + 10_000L
+        adapter.activeOwnerProtocol = firstDial.third
+
+        withTimeout(5_000) {
+            while (adapter.logs.none {
+                it.contains("Active Auto Mode service owner no longer matches this tunnel")
+            }) delay(10)
+        }
+        withTimeout(5_000) {
+            while (adapter.keyedDialEvents.count { it.first == "connect" } < 2) delay(10)
+        }
+
+        val dials = adapter.keyedDialEvents.filter { it.first == "connect" }
+        assertTrue("recovery must publish a fresh attempt key", dials[1].second != firstDial.second)
+        assertEquals("recovery must retain the configured protocol", firstDial.third, dials[1].third)
+        withTimeout(5_000) {
+            while (c.state.value !is AutoModeState.Connected) delay(10)
+        }
+        assertEquals(AutoModeState.Connected("s1", AutoModeProtocol.SOFTETHER_UDP), c.state.value)
     }
 
     @Test
