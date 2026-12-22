@@ -89,12 +89,15 @@ class AutoModeQuarantineTest {
     }
 
     private suspend fun AutoModeController.awaitLossHandled() {
+        // Auto-reconnect may publish the replacement Connected state before a
+        // polling test observes the transient disconnected state. Wait for the
+        // durable loss-attribution log instead of sampling that short-lived UI state.
         val deadline = System.currentTimeMillis() + 5_000
         while (System.currentTimeMillis() < deadline) {
-            if (state.value !is AutoModeState.Connected) return
+            if (adapter.logs.any { it.contains("server/protocol quarantine not applied") }) return
             delay(10)
         }
-        error("loss callback was not handled; state=${state.value}")
+        error("loss callback was not handled; state=${state.value}; logs=${adapter.logs}")
     }
 
     @Test
