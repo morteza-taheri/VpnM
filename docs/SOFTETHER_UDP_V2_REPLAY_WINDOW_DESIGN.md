@@ -96,3 +96,21 @@ Do not patch upstream until all of these are satisfied:
 ## 7. Decision
 
 **No replay-cache code change is approved in this step.** The source trace confirms a clean potential insertion point and a likely session-thread ownership model, but memory sizing and the safe overflow-to-TCP transition are not yet proven. The next investigation should quantify realistic UDP packet rates and inspect the exact session shutdown/reconnect state machine before selecting the data structure or patch location.
+
+
+## 8. Deterministic harness result — 2026-12-22
+
+The pinned-source harness `SoftEtherEngine/tests/udp_v2_replay_harness.c` ran in all three JNI POC matrix jobs on commit `e70fb135930015a2a076ca88bf6cee8372f0cb77`:
+
+- API24 arm64, non-diagnostics: PASS
+- API29 arm64, non-diagnostics: PASS
+- API29 arm64, diagnostics: PASS
+
+All three emitted:
+`KNOWN_REPLAY_BEHAVIOR: identical authenticated V2 datagram delivered twice`
+and
+`UDP V2 parser harness: PASS (replay acceptance is reported as a known gap)`.
+
+Interpretation is intentionally strict: the harness proves the real upstream parser accepts the exact authenticated duplicate twice within its current tick window. It also confirms the existing tests for the 30,000 ms stale boundary, independent authentication of reordered packets, and rejection of IV/ciphertext/tag corruption, truncation, wrong cookie, and invalid inner length. It does **not** prove replay mitigation. The job is green because this behavior is currently characterized as a known issue, not because a replay cache exists.
+
+Workflow evidence: [JNI POC run 50997729439](https://github.com/morteza-taheri/VpnM/actions/runs/50997729439). No replay-cache implementation was introduced. The design gates in section 6 remain mandatory; especially measure actual packet rate/memory and prove UDP-only fallback on cache pressure before implementing.
