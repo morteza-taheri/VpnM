@@ -1495,3 +1495,11 @@ The audit branch remains separate from `main`; the most recent confirmed compari
 - Scope limitation: this emulator run validates public API reflection against a framework-provided active NetworkCapabilities object and verifies fail-closed behavior when no app-owned VPN exists. It does **not** create an app-owned VPN, exercise owner UID matching for a live VPN, validate actual include/exclude route snapshots, or establish physical-device OEM behavior.
 
 **Disposition remains:** CI + JVM + API30 no-owned-VPN instrumentation gates ACCEPTED; full Auto Mode production acceptance remains pending a live VPN route instrumentation scenario and Redmi Note 10 Android 13 physical validation.
+
+### Live app-owned VPN route-inspection instrumentation added (2026-12-22)
+
+- Added a debug-only `AutoModeRouteTestVpnService`; it is not present in release source sets. It establishes a TUN with only two narrow IPv4 routes (`1.1.1.0/24` and `8.8.8.0/24`) and does not install a default route or forward traffic.
+- Added an instrumentation scenario that obtains user VPN consent through the system dialog, starts the fixture, repeatedly reads the actual app-owned VPN Network and its `LinkProperties.routes`, and requires the inspector to admit exactly the two configured probe targets among the TCP target list.
+- The test stops the fixture in `finally`; it does not intentionally disrupt the emulator's default internet route.
+- This extends coverage beyond the prior no-owned-VPN case to exercise real framework owner attribution and a live VPN route snapshot. It still does not test API 33+ `excludeRoute`/RTN_THROW behavior, physical OEM variations, packet forwarding, or end-to-end Auto Mode connection/recovery.
+- This test and debug-only fixture are newly authored and **not yet CI-validated**. Treat the result as pending until the subsequent Android CI and instrumentation runs complete.
