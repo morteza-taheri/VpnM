@@ -358,7 +358,7 @@ class ManualServerQuotaTest {
 
     @Test
     fun `G an over-cap user can still edit and delete`() = runBlocking {
-        val dao = FakeDao((0 until 260).map { entity(it) })
+        val dao = FakeDao((0 until 60).map { entity(it) })
         val store = store(dao)
 
         // Editing an existing record takes no slot, so it must still work —
@@ -372,7 +372,7 @@ class ManualServerQuotaTest {
 
         val firstId = dao.listAll().first { it.host == host(0) }.id
         store.remove(firstId)
-        assertEquals("deleting is how the user recovers", 259, dao.count())
+        assertEquals("deleting is how the user recovers", 59, dao.count())
     }
 
     // ========================================================= H. concurrency
@@ -398,7 +398,7 @@ class ManualServerQuotaTest {
 
     @Test
     fun `H a rejected addition leaves no partial record`() = runBlocking {
-        val dao = FakeDao((0 until 250).map { entity(it) })
+        val dao = FakeDao((0 until 50).map { entity(it) })
         val before = dao.listAll().map { it.host to it.updatedAt }.toSet()
         val store = store(dao)
 
