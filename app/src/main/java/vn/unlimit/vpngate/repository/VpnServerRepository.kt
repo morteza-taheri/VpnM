@@ -896,7 +896,7 @@ class VpnServerRepository(
                 )
                 false
             } else {
-                app.emergencySourceConfigDao.listEnabled().isNotEmpty()
+                app.emergencySourceConfigDao.listAll().isNotEmpty()
             }
         } catch (error: CancellationException) {
             throw error
