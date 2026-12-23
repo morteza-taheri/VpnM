@@ -126,7 +126,7 @@ class App : Application() {
      * collector refresh also awaits this same serialized operation. This
      * removes the first-launch race without blocking Application.onCreate.
      * The existing once-only flag continues to preserve an explicit user
-     * deletion or disable choice.
+     * deletion choice.
      */
     private val emergencySeedMutex = Mutex()
 
@@ -427,22 +427,20 @@ class App : Application() {
          * `R.string.default_emergency_source_url`, but before this phase no
          * Kotlin code read it, so a fresh install had an empty
          * `emergency_source_config` table and `ServerListUpdates`'s
-         * `emergencyDataset()` (which calls `dao.listEnabled()`) never had a
+         * `emergencyDataset()` (which reads the configured source list) never had a
          * source to fetch.
          *
          * Operator decision (2026-11-28): the seeded row is **enabled**, not
          * disabled. The emergency list is the app's last-resort dataset on a
          * censored link, and a fallback the user has to switch on after the
-         * refresh has already failed is not a fallback. The user can still turn
-         * it off in Settings, and that choice is never overridden.
+         * refresh has already failed is not a fallback. The configured source is used automatically when the local server list is empty.
          *
          * Contract:
          *  - **Once only.** Guarded by
          *    [DataUtil.hasSeededEmergencyDefault]. A user who deletes the
          *    seeded row has made an explicit choice, so an empty table after
          *    the flag is set is NOT re-seeded.
-         *  - **Non-destructive.** If the table already holds any row (enabled
-         *    or not — a user may have disabled their own source), nothing is
+         *  - **Non-destructive.** If the table already holds any row (regardless of the legacy enabled column), nothing is
          *    inserted and only the flag is set.
          *  - **Upgrade-safe.** A row seeded by an older build still points at
          *    the retired `emergency-sources/servers.csv` URL; it is rewritten
@@ -523,7 +521,7 @@ class App : Application() {
          *
          * Deliberately narrow: it only ever touches a row whose URL is EXACTLY
          * [LEGACY_DEFAULT_EMERGENCY_URL], i.e. a row this app created. A
-         * user-added source, a user-disabled row with the current URL, and an
+         * user-added source, a row with the current URL, and an
          * empty table (the user deleted the row) are all left alone.
          *
          * @return true when a row was migrated.
