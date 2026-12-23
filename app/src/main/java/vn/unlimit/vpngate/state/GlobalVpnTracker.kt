@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import vn.unlimit.softether.SoftEtherVpnService
 import vn.unlimit.softether.TunnelHealth
 import kittoku.osc.service.SstpVpnService
+import kittoku.osc.service.ACTION_VPN_DISCONNECT
 import vn.unlimit.routing.SessionEventIdentity
 import vn.unlimit.vpngate.automode.TunnelStateWatcher
 
@@ -69,7 +70,7 @@ private fun dispatchOwnedVpnDisconnect(context: Context, lostSession: GlobalVpnS
             putExtra(OpenVPNService.EXTRA_EXPECTED_SESSION_OWNER_TOKEN, target.ownerToken)
         }
         "sstp" -> Intent(context, SstpVpnService::class.java).apply {
-            action = SstpVpnService.ACTION_VPN_DISCONNECT
+            action = ACTION_VPN_DISCONNECT
             putExtra(SstpVpnService.EXTRA_EXPECTED_SESSION_OWNER_TOKEN, target.ownerToken)
         }
         else -> return
