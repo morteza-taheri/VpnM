@@ -82,8 +82,9 @@ import de.blinkt.openvpn.core.VpnStatus.StateListener;
 import de.blinkt.openvpn.utils.TotalTraffic;
 import vn.unlimit.routing.IpCidr;
 import vn.unlimit.routing.RoutePlanner;
+import vn.unlimit.routing.SessionEventIdentity;
 
-public class OpenVPNService extends VpnService implements StateListener, Callback, ByteCountListener, IOpenVPNServiceInternal {
+public class OpenVPNService extends VpnService implements VpnStatus.IdentityStateListener, Callback, ByteCountListener, IOpenVPNServiceInternal {
     public static final String START_SERVICE = "de.blinkt.openvpn.START_SERVICE";
     public static final String START_SERVICE_STICKY = "de.blinkt.openvpn.START_SERVICE_STICKY";
     public static final String ALWAYS_SHOW_NOTIFICATION = "de.blinkt.openvpn.NOTIFICATION_ALWAYS_VISIBLE";
@@ -149,6 +150,29 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     public String getSessionOwnerToken() {
         synchronized (mSessionOwnerLock) {
             return mSessionOwnerToken;
+        }
+    }
+
+    /** Capture the immutable identity of an admitted OpenVPN session. */
+    public SessionEventIdentity getSessionEventIdentity(String expectedOwnerToken) {
+        synchronized (mSessionOwnerLock) {
+            if (expectedOwnerToken == null || mSessionOwnerPolicy == null ||
+                    !mSessionOwnerPolicy.owns(expectedOwnerToken) ||
+                    !expectedOwnerToken.equals(mSessionOwnerToken) || mSessionGeneration <= 0L) {
+                return null;
+            }
+            return new SessionEventIdentity("openvpn", expectedOwnerToken, mSessionGeneration);
+        }
+    }
+
+    /** Reject callbacks whose captured session has since been replaced. */
+    private boolean ownsSessionEventIdentity(SessionEventIdentity identity) {
+        if (identity == null || !"openvpn".equals(identity.getEngineKey())) return false;
+        synchronized (mSessionOwnerLock) {
+            return mSessionOwnerPolicy != null &&
+                    mSessionOwnerPolicy.owns(identity.getOwnerToken()) &&
+                    identity.getOwnerToken().equals(mSessionOwnerToken) &&
+                    identity.getGeneration() == mSessionGeneration;
         }
     }
 
@@ -986,6 +1010,12 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             if (mSessionOwnerToken == null && mManagement == null) stopSelf(startId);
             return;
         }
+        final SessionEventIdentity sessionIdentity = getSessionEventIdentity(ownerToken);
+        if (sessionIdentity == null) {
+            VpnStatus.logError("Rejecting OpenVPN start because its session identity could not be captured");
+            endVpnService(ownerToken);
+            return;
+        }
 
         if (autoModeAttemptKey > 0L && autoModeProtocol != null && !autoModeProtocol.trim().isEmpty()) {
             Intent receipt = new Intent(ACTION_AUTO_MODE_ENGINE_ADMITTED).setPackage(getPackageName());
@@ -1051,7 +1081,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             processThread = (Runnable) mOpenVPN3;
             newManagement = mOpenVPN3;
         } else {
-            processThread = new OpenVPNThread(this, argv, nativeLibraryDirectory, tmpDir);
+            processThread = new OpenVPNThread(this, argv, nativeLibraryDirectory, tmpDir, sessionIdentity);
         }
 
         // Serialize *all* backend admission with onDestroy() and terminal owner
@@ -1070,7 +1100,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                 // Create and publish the management backend only after ownership
                 // has been revalidated under the same lock used by onDestroy().
                 OpenVpnManagementThread ovpnManagementThread =
-                        new OpenVpnManagementThread(mProfile, this);
+                        new OpenVpnManagementThread(mProfile, this, sessionIdentity);
                 if (!ovpnManagementThread.openManagementInterface(this)) {
                     VpnStatus.logError("Could not open OpenVPN management interface");
                     endVpnService(ownerToken);
@@ -1880,6 +1910,16 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                 .setContentIntent(getContentIntent());
 
         mNotificationManager.notify(NOTIFICATION_CHANNEL_ERROR_ID.hashCode(), builder.build());
+    }
+
+    @Override
+    public void updateState(String state, String logmessage, int resid, ConnectionStatus level,
+                            Intent intent, SessionEventIdentity identity) {
+        if (identity != null && !ownsSessionEventIdentity(identity)) {
+            VpnStatus.logDebug("Ignoring stale OpenVPN state event for retired session " + identity);
+            return;
+        }
+        updateState(state, logmessage, resid, level, intent);
     }
 
     public void updateState(String state, String logmessage, int resid, ConnectionStatus level, Intent intent) {
