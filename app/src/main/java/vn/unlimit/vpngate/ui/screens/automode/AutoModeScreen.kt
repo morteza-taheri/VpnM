@@ -155,6 +155,12 @@ fun AutoModeScreen(
     val scope = rememberCoroutineScope()
     val viewModel: AutoModeViewModel = viewModel()
     val state by viewModel.state.observeAsState(AutoModeState.Disconnected)
+    var logAutoScroll by remember { mutableStateOf(viewModel.dataUtil.getAutoModeLogAutoScroll()) }
+    val logRetentionMinutes = remember { viewModel.dataUtil.getAutoModeLogRetentionMinutes() }
+
+    LaunchedEffect(logRetentionMinutes) {
+        AutoModeLogStore.setRetentionMillis(logRetentionMinutes * 60_000L)
+    }
 
     // AUTOCONNECT-DEVICE-BUGS-FIX (BUG-1, spec §1.6.32): the hero button renders
     // from the Auto Mode state *combined with* the app-wide tunnel tracker, so a
@@ -692,7 +698,7 @@ fun AutoModeScreen(
             // Isolated from the parent screen: high-volume log updates must
             // not recompose the connection controls and the whole scroll view.
             if (developerMode) {
-                DeveloperLogPanel(state)
+                DeveloperLogPanel(state, autoScrollEnabled = logAutoScroll)
             }
         }
     }
@@ -1076,7 +1082,7 @@ private fun MetricChip(
 }
 
 @Composable
-private fun DeveloperLogPanel(state: AutoModeState) {
+private fun DeveloperLogPanel(state: AutoModeState, autoScrollEnabled: Boolean) {
     val context = LocalContext.current
     val emptyLogText = stringResource(R.string.auto_mode_log_empty)
     val latestState by rememberUpdatedState(state)
@@ -1103,6 +1109,14 @@ private fun DeveloperLogPanel(state: AutoModeState) {
     }
     LaunchedEffect(logText) {
         logLines = withContext(Dispatchers.Default) { logText.lines() }
+    }
+
+    // Expire old rows even when no new native/module log events arrive.
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(5_000)
+            AutoModeLogStore.pruneExpired()
+        }
     }
 
     Surface(
@@ -1136,7 +1150,8 @@ private fun DeveloperLogPanel(state: AutoModeState) {
                 }
             }
             val logListState = rememberLazyListState()
-            LaunchedEffect(logLines) {
+            LaunchedEffect(logLines, autoScrollEnabled) {
+                if (!autoScrollEnabled) return@LaunchedEffect
                 val layout = logListState.layoutInfo
                 val totalItems = layout.totalItemsCount
                 val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
