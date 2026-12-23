@@ -8,6 +8,7 @@ import de.blinkt.openvpn.core.VpnStatus
 import kittoku.osc.preference.OscPrefKey
 import vn.unlimit.softether.SoftEtherVpnService
 import vn.unlimit.softether.TeardownCompletion
+import vn.unlimit.routing.SessionEventIdentity
 
 /**
  * Lease-based ownership for the process-wide tunnel-loss callback.
@@ -76,6 +77,10 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
     @Volatile
     private var connectedStack: Stack? = null
 
+    /** Exact SoftEther session that produced the currently connected signal. */
+    @Volatile
+    private var connectedSessionIdentity: SessionEventIdentity? = null
+
     /** The three VPN stacks this watcher bridges. */
     private enum class Stack { SOFTETHER, OPENVPN, SSTP }
 
@@ -127,9 +132,16 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
      * dispatching, so a duplicated terminal event from the same stack cannot
      * report the same loss twice.
      */
-    private fun reportLost(stack: Stack) {
+    private fun reportLost(stack: Stack, identity: SessionEventIdentity? = null) {
         if (connectedStack != stack) return
+        if (stack == Stack.SOFTETHER) {
+            // SoftEther terminal events are authoritative only when they carry
+            // the exact identity captured by the session that emitted CONNECTED.
+            // Missing identity is rejected rather than downgraded to protocol-only matching.
+            if (identity == null || identity != connectedSessionIdentity) return
+        }
         connectedStack = null
+        connectedSessionIdentity = null
         onTunnelLost?.invoke()
     }
 
@@ -157,6 +169,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
             // A detached watcher must not retain the connected-stack identity.
             synchronized(this@TunnelStateWatcher) {
                 connectedStack = null
+                connectedSessionIdentity = null
                 currentAttemptId = 0L
                 watching = null
                 onTunnelUp = null
@@ -189,6 +202,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
         // A new attempt means no session is connected yet; a terminal event
         // arriving from the previous one must not be attributed to it.
         connectedStack = null
+        connectedSessionIdentity = null
         // Stage 2F-F.28 Fix D: replay a state that is ALREADY terminal.
         //
         // Auto Connect now arms this watcher BEFORE issuing the connect
@@ -474,28 +488,32 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
 
     @Synchronized
     override fun onSoftEtherStateChanged(state: String, assignedIp: String) {
-        // BLOCK v1.0.81 (review finding #3): one read of the volatile, used for
-        // every decision below.
+        // Legacy callback has no session proof; route it through the identity-aware
+        // path, where it may update neither connected ownership nor terminal loss.
+        onSoftEtherSessionStateChanged(state, assignedIp, null)
+    }
+
+    @Synchronized
+    override fun onSoftEtherSessionStateChanged(
+        state: String,
+        assignedIp: String,
+        identity: SessionEventIdentity?,
+    ) {
         val armed = watching
         if (armed != null && isSoftEtherProtocol(armed)) {
             if (state == SoftEtherVpnService.STATE_CONNECTED) {
                 connectedStack = Stack.SOFTETHER
+                connectedSessionIdentity = identity
                 onTunnelUp?.invoke(armed)
             }
-            // AUTOCONNECT-AUDIT D-4: a terminal failure of the attempt being watched.
-            // SoftEther publishes STATE_ERROR for a connect flow that gave up, which is a
-            // verdict the attempt can act on immediately.
-            if (state == SoftEtherVpnService.STATE_ERROR) {
+            // A terminal attempt failure is accepted only when the publisher
+            // supplied the immutable identity of the session that emitted it.
+            if (state == SoftEtherVpnService.STATE_ERROR && identity != null) {
                 onAttemptFailed?.invoke()
             }
         }
         if (state == SoftEtherVpnService.STATE_DISCONNECTED || state == SoftEtherVpnService.STATE_ERROR) {
-            // Tunnel LOST is still a logical state, so it is reported here. Only
-            // teardown COMPLETION moved to onSoftEtherTeardownComplete().
-            //
-            // BLOCK v1.0.81 (review finding #4): only when SoftEther is the
-            // stack that is actually connected.
-            reportLost(Stack.SOFTETHER)
+            reportLost(Stack.SOFTETHER, identity)
         }
     }
 
