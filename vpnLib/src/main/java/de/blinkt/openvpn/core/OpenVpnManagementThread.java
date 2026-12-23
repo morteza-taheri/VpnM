@@ -828,7 +828,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         else
             // If signalusr1 is called update the state string
             // if there is another for stopping
-            VpnStatus.updateStatePause(lastPauseReason);
+            VpnStatus.updateStatePause(lastPauseReason, mSessionIdentity);
     }
 
     public void reconnect() {
