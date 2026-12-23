@@ -1037,6 +1037,9 @@ class AndroidConnectionAdapter(
 
     @Synchronized
     override fun armTunnelWatch(protocol: AutoModeProtocol) {
+        // The watcher must be subscribed before dispatch; otherwise a fast
+        // CONNECTING/CONNECTED event can be lost before the attempt is armed.
+        TunnelStateWatcher.attach(context.applicationContext)
         // Create every deferred before registration: beginAttempt may replay CONNECTED
         // synchronously. All callbacks are installed atomically with the new attempt id.
         val deferred = CompletableDeferred<Boolean>()
