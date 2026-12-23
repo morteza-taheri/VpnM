@@ -879,6 +879,13 @@ fun SettingsScreen(
                             }
                         }
                     }
+                    SettingDivider()
+                    SettingActionRow(
+                        title = stringResource(R.string.setting_excluded_apps_label),
+                        subtitle = stringResource(R.string.exclude_apps_text, excludedAppsCount),
+                        icon = Icons.Outlined.Apps,
+                        onClick = { showExcludedApps = true },
+                    )
                 }
             }
 
@@ -966,13 +973,6 @@ fun SettingsScreen(
                         icon = Icons.Outlined.DeleteOutline,
                         onClick = { showPurgeServersConfirm = true },
                     )
-                    SettingDivider()
-                    SettingActionRow(
-                        title = stringResource(R.string.setting_excluded_apps_label),
-                        subtitle = stringResource(R.string.exclude_apps_text, excludedAppsCount),
-                        icon = Icons.Outlined.Apps,
-                        onClick = { showExcludedApps = true },
-                    )
                 }
             }
 
@@ -991,7 +991,6 @@ fun SettingsScreen(
                         icon = Icons.Outlined.Hub,
                         onClick = { showSoftetherConnectionsPicker = true },
                     )
-                    SettingDivider()
                 }
             }
 
