@@ -86,7 +86,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
     @Volatile
     private var connectedStack: Stack? = null
 
-    /** Exact SoftEther session that produced the currently connected signal. */
+    /** Exact engine session that produced the currently connected signal. */
     @Volatile
     private var connectedSessionIdentity: SessionEventIdentity? = null
     private var expectedSessionOwner: Pair<String, String>? = null
@@ -133,7 +133,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
     private fun reportLost(stack: Stack, identity: SessionEventIdentity? = null) {
         if (connectedStack != stack) return
         if (stack == Stack.SOFTETHER || stack == Stack.OPENVPN || stack == Stack.SSTP) {
-            // SoftEther terminal events are authoritative only when they carry
+            // Identity-aware terminal events are authoritative only when they carry
             // the exact identity captured by the session that emitted CONNECTED.
             // Missing identity is rejected rather than downgraded to protocol-only matching.
             if (!matchesSessionEventIdentity(connectedSessionIdentity, identity)) return
