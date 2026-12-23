@@ -36,6 +36,10 @@ object AutoModeLogStore {
 
     private const val MAX_LINES = 2000
     private const val PUBLISH_INTERVAL_MS = 150L
+    private const val DEFAULT_RETENTION_MS = 60L * 60L * 1000L
+
+    @Volatile
+    private var retentionMillis: Long = DEFAULT_RETENTION_MS
 
     private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
     private val _lines = MutableStateFlow<List<Line>>(emptyList())
@@ -81,6 +85,7 @@ object AutoModeLogStore {
      */
     private fun flushPending() {
         synchronized(pendingLock) {
+            pruneExpiredLocked(System.currentTimeMillis())
             if (pending.isEmpty()) return
             val current = _lines.value
             val combined = ArrayList<Line>(minOf(MAX_LINES, current.size + pending.size))
@@ -97,8 +102,29 @@ object AutoModeLogStore {
     /** Deterministic flush seam for JVM tests; production uses the batch publisher. */
     internal fun flushPendingForTests() = flushPending()
 
-    /** All published and queued lines joined for clipboard copy. */
+    /** Update the maximum age of visible log entries and immediately discard stale rows. */
+    fun setRetentionMillis(value: Long) {
+        retentionMillis = value.coerceIn(5L * 60L * 1000L, 24L * 60L * 60L * 1000L)
+        pruneExpired()
+    }
+
+    /** Remove expired rows from both the published snapshot and the pending queue. */
+    fun pruneExpired(nowMillis: Long = System.currentTimeMillis()) {
+        synchronized(pendingLock) { pruneExpiredLocked(nowMillis) }
+    }
+
+    private fun pruneExpiredLocked(nowMillis: Long) {
+        val cutoff = nowMillis - retentionMillis
+        while (pending.isNotEmpty() && pending.peekFirst().timestamp < cutoff) pending.removeFirst()
+        val current = _lines.value
+        val firstValid = current.indexOfFirst { it.timestamp >= cutoff }
+        if (firstValid == 0) return
+        _lines.value = if (firstValid < 0) emptyList() else current.subList(firstValid, current.size)
+    }
+
+    /** All currently retained published and queued lines joined for clipboard copy. */
     fun asText(): String {
+        pruneExpired()
         val snapshot = synchronized(pendingLock) {
             (_lines.value + pending.toList()).takeLast(MAX_LINES)
         }
@@ -121,6 +147,7 @@ object AutoModeLogStore {
     }
 
     fun filterFor(protocol: AutoModeProtocol?): List<Line> {
+        pruneExpired()
         val snapshot = _lines.value
         if (protocol == null) return snapshot
         val moduleSource = when (protocol) {
