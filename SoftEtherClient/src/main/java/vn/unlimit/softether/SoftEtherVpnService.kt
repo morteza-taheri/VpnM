@@ -44,6 +44,7 @@ import vn.unlimit.softether.model.ConnectionState
 import vn.unlimit.softether.model.Route
 import vn.unlimit.routing.IpCidr
 import vn.unlimit.routing.RoutePlanner
+import vn.unlimit.routing.SessionEventIdentity
 import java.net.InetAddress
 
 /**
@@ -52,7 +53,15 @@ import java.net.InetAddress
 class SoftEtherVpnService : VpnService() {
     /** Listener interface — same pattern as OpenVPN's VpnStatus.StateListener */
     interface StateListener {
+        /** Legacy state callback retained for consumers not yet identity-aware. */
         fun onSoftEtherStateChanged(state: String, assignedIp: String)
+
+        /** Identity-preserving callback. The default keeps older consumers source-compatible. */
+        fun onSoftEtherSessionStateChanged(
+            state: String,
+            assignedIp: String,
+            identity: SessionEventIdentity?,
+        ) = onSoftEtherStateChanged(state, assignedIp)
     }
 
     interface TrafficListener {
@@ -192,6 +201,9 @@ class SoftEtherVpnService : VpnService() {
             private set
         var currentAssignedIp: String = ""
             private set
+        @Volatile
+        var currentStateIdentity: SessionEventIdentity? = null
+            private set
         var currentTrafficSnapshot: SoftEtherTrafficSnapshot = SoftEtherTrafficSnapshot.EMPTY
             private set
         var lastTrafficSnapshot: SoftEtherTrafficSnapshot = SoftEtherTrafficSnapshot.EMPTY
@@ -279,7 +291,7 @@ class SoftEtherVpnService : VpnService() {
             if (!stateListeners.contains(listener)) {
                 stateListeners.add(listener)
                 // Immediately deliver current state (same as OpenVPN's mLaststate replay)
-                listener.onSoftEtherStateChanged(currentState, currentAssignedIp)
+                listener.onSoftEtherSessionStateChanged(currentState, currentAssignedIp, currentStateIdentity)
             }
         }
 
@@ -331,11 +343,18 @@ class SoftEtherVpnService : VpnService() {
 
         var notificationTargetActivity: Class<*>? = null
 
-        private fun notifyListeners(state: String, assignedIp: String) {
+        private fun notifyListeners(
+            state: String,
+            assignedIp: String,
+            identity: SessionEventIdentity?,
+        ) {
             currentState = state
             currentAssignedIp = assignedIp
+            currentStateIdentity = identity
             mainHandler.post {
-                stateListeners.forEach { it.onSoftEtherStateChanged(state, assignedIp) }
+                stateListeners.toList().forEach {
+                    it.onSoftEtherSessionStateChanged(state, assignedIp, identity)
+                }
             }
         }
 
@@ -376,6 +395,8 @@ class SoftEtherVpnService : VpnService() {
      * place that owns the flags.
      */
     private val sessionPolicy = SoftEtherSessionPolicy()
+    @Volatile
+    private var activeSessionEventIdentity: SessionEventIdentity? = null
     private val ownerLock = Any()
     private val ownerPreferences by lazy {
         getSharedPreferences(SESSION_OWNER_PREFS, Context.MODE_PRIVATE)
@@ -883,6 +904,8 @@ private fun publishAutoModeAdmission(attemptKey: Long, protocol: String, ownerTo
             Log.e(TAG, "Refusing SoftEther start because its owner token could not be committed")
             return
         }
+        val sessionIdentity = SessionEventIdentity("softether", ownerToken, session.toLong())
+        activeSessionEventIdentity = sessionIdentity
         publishAutoModeAdmission(autoModeAttemptKey, autoModeProtocol, ownerToken)
         // Replace any prior session's notification action immediately after owner
         // admission; its PendingIntent is now bound to this exact logical session.
@@ -987,7 +1010,7 @@ private fun publishAutoModeAdmission(attemptKey: Long, protocol: String, ownerTo
                             Log.w(TAG, "Dropping $state from obsolete session $session (current ${sessionPolicy.sessionGeneration})")
                             return@ConnectionController
                         }
-                        handleConnectionState(state, config.serverHost)
+                        handleConnectionState(state, config.serverHost, sessionIdentity)
                     },
                     onError = { error ->
                         // Stage 2F-F.28C (A-1): session-scope the error callback
@@ -1521,9 +1544,17 @@ private fun publishAutoModeAdmission(attemptKey: Long, protocol: String, ownerTo
      * Notify listeners of state change and update notification.
      * Uses in-process listener pattern (no broadcasts) — works on all Android versions.
      */
-    private fun sendConnectionStateBroadcast(state: String, hostname: String = "") {
+    private fun sendConnectionStateBroadcast(
+        state: String,
+        hostname: String = "",
+        identity: SessionEventIdentity? = activeSessionEventIdentity,
+    ) {
         val ip = hostname.ifEmpty { currentAssignedIp }
-        notifyListeners(state, if (state == STATE_DISCONNECTED || state == STATE_ERROR) "" else ip)
+        notifyListeners(
+            state,
+            if (state == STATE_DISCONNECTED || state == STATE_ERROR) "" else ip,
+            identity,
+        )
         Log.d(TAG, if (ip.isNotEmpty()) "State changed: $state ip=$ip" else "State changed: $state")
     }
 
@@ -1951,7 +1982,11 @@ private fun publishAutoModeAdmission(attemptKey: Long, protocol: String, ownerTo
         pendingStateRunnable = null
     }
 
-    private fun handleConnectionState(state: ConnectionState, hostname: String) {
+    private fun handleConnectionState(
+        state: ConnectionState,
+        hostname: String,
+        identity: SessionEventIdentity,
+    ) {
         // Stage 2F-F.28 Fix B: suppression is now state-specific and owned by the
         // policy.
         //
@@ -1984,7 +2019,7 @@ private fun publishAutoModeAdmission(attemptKey: Long, protocol: String, ownerTo
                 ConnectionState.ERROR -> STATE_ERROR
                 else -> STATE_DISCONNECTED
             }
-            sendConnectionStateBroadcast(stateValue, "")
+            sendConnectionStateBroadcast(stateValue, "", identity)
             return
         }
 
@@ -2035,7 +2070,7 @@ private fun publishAutoModeAdmission(attemptKey: Long, protocol: String, ownerTo
             pendingStateRunnable = Runnable {
                 pendingStateRunnable = null
                 updateNotification(message, showDisconnectAction)
-                sendConnectionStateBroadcast(stateValue, "")
+                sendConnectionStateBroadcast(stateValue, "", identity)
             }
             mainHandler.postDelayed(pendingStateRunnable!!, 200)
             return
@@ -2063,7 +2098,8 @@ private fun publishAutoModeAdmission(attemptKey: Long, protocol: String, ownerTo
         }
         sendConnectionStateBroadcast(
             stateValue,
-            if (state == ConnectionState.CONNECTED) (controller?.assignedLocalIp ?: hostname) else ""
+            if (state == ConnectionState.CONNECTED) (controller?.assignedLocalIp ?: hostname) else "",
+            identity,
         )
     }
 
