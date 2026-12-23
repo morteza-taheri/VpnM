@@ -199,3 +199,26 @@ Implementation is intentionally not marked complete in this commit. The source c
 - This run does not execute device/emulator instrumentation. The new hermetic SoftEther native instrumentation gate still requires a separate successful instrumentation run with its XML inspected.
 
 The branch remains 0 commits behind `main`; this follow-up changes only the audit report. No merge or edit to `main` was performed.
+
+
+
+### Session identity propagation trace (2026-12-23)
+
+A second pass traced the existing service-owner tokens to the actual state-publication boundaries. This confirms that the problem is not an absence of owner tokens in the services; it is that the token is dropped before state events reach the two app-level consumers.
+
+- **OpenVPN:** `OpenVPNService` already admits and persists `mSessionOwnerToken`, increments `mSessionGeneration`, and scopes `endVpnService(expectedOwnerToken)`. However, `VpnStatus.StateListener.updateState(..., intent)` is a separate callback path. The current `TunnelStateWatcher.updateState` and `GlobalVpnTracker.updateState` do not validate an owner token from that callback. The callback's `Intent` parameter is not proof of session identity unless the producer explicitly stamps it with the captured process-session token; the current consumer code does not do so.
+- **SSTP:** `SstpVpnService` already has `currentSessionOwnerToken`, an owner policy, and generation-checked reconnect/teardown paths. But `setRootState(Boolean)` writes only `OscPrefKey.ROOT_STATE`; both app consumers react to that boolean preference. The owner token is not part of the observed state transition.
+- **SoftEther:** `SoftEtherVpnService` already maintains `currentSessionOwnerToken` and session-owned controllers. Its static `notifyListeners(state, assignedIp)` currently forwards only those two values. Both `TunnelStateWatcher` and `GlobalVpnTracker` therefore receive a protocol state without the publishing session token.
+- **Global ledger:** `VpnStackEvent` and `VpnStackReport` are keyed by protocol string only. Even though `stateLock` serializes reconciliation, serialization cannot establish which session emitted an event.
+
+This narrows the required change: retain the existing per-service admission/owner policies, but add a token-bearing state-event contract at each publisher and make both consumers reconcile against that exact identity. Do not replace the service's established owner policies or create a second, unrelated Auto Mode token system.
+
+Implementation sequencing is now explicit:
+
+1. Add a small shared immutable event identity contract in a module visible to all three service modules and the app. It must carry engine key, owner token, and service generation where the service already has one.
+2. Publish captured identity with SoftEther state callbacks; publish the process-thread's captured owner identity through OpenVPN's status path (not by reading whichever owner happens to be current when a delayed callback is delivered); replace SSTP's boolean-only state edge with a token-bearing publication while retaining `ROOT_STATE` for UI compatibility.
+3. Change `TunnelStateWatcher` to bind the owner identity on CONNECTED and accept terminal events only for that exact identity.
+4. Change `GlobalVpnTracker` / `VpnStackLedger` to key live records by exact owner identity and reject stale terminal events without deleting a replacement session.
+5. Add deterministic same-protocol replacement and delayed-callback race tests, then run all unit tests, all hermetic instrumentation, and physical protocol tests.
+
+No production code is changed by this trace commit. In particular, it would be unsafe to retrofit the token by reading a service's *current* static owner inside a delayed callback: that can relabel an old callback as belonging to the replacement session, which recreates the very race being closed. The identity must be captured by the producer at the point the session's callback/work is created and carried unchanged to delivery.
