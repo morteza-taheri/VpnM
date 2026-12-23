@@ -873,10 +873,10 @@ class DataUtil(context: Context?) {
             AutoModeProtocol.MS_SSTP,
         )
 
-        /** Fresh-install Wi-Fi default follows the agreed three-protocol priority. */
+        /** Fresh-install Wi-Fi default follows the agreed five-protocol priority. */
         val DEFAULT_AUTO_PROTOCOL_PRIORITY_WIFI: List<AutoModeProtocol> = DEFAULT_AUTO_PROTOCOL_PRIORITY
 
-        /** Fresh-install cellular default follows the agreed three-protocol priority. */
+        /** Fresh-install cellular default follows the agreed five-protocol priority. */
         val DEFAULT_AUTO_PROTOCOL_PRIORITY_CELLULAR: List<AutoModeProtocol> = DEFAULT_AUTO_PROTOCOL_PRIORITY
 
         /**
