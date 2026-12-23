@@ -1171,7 +1171,7 @@ private fun publishAutoModeAdmission(attemptKey: Long, protocol: String, ownerTo
                 // performs its own cleanup above; it simply must not speak for
                 // the current session.
                 if (sessionPolicy.isCurrentSession(session)) {
-                    sendConnectionStateBroadcast(STATE_DISCONNECTED)
+                    sendConnectionStateBroadcast(STATE_DISCONNECTED, identity = sessionIdentity)
                 } else {
                     Log.w(TAG, "Cancel path: not broadcasting DISCONNECTED for obsolete session $session (current ${sessionPolicy.sessionGeneration})")
                 }
@@ -1267,6 +1267,7 @@ private fun publishAutoModeAdmission(attemptKey: Long, protocol: String, ownerTo
     ) {
         var tearingDown = 0
         var tearingDownOwner: String? = null
+        var tearingDownIdentity: SessionEventIdentity? = null
         var currentController = controller
         val teardownAttemptId = if (suppliedAttemptId > 0) {
             Log.d(TAG, "Using caller-supplied teardown attempt id $suppliedAttemptId")
@@ -1287,6 +1288,9 @@ private fun publishAutoModeAdmission(attemptKey: Long, protocol: String, ownerTo
             }
             tearingDown = sessionPolicy.sessionGeneration
             tearingDownOwner = sessionOwnerPolicy.currentOwner()
+            tearingDownIdentity = activeSessionEventIdentity?.takeIf {
+                it.generation == tearingDown.toLong() && it.ownerToken == tearingDownOwner
+            }
 
             // A rate-limited non-terminal update posted before this stop must not
             // fire afterwards and overwrite the terminal state (S2).
@@ -1358,7 +1362,10 @@ private fun publishAutoModeAdmission(attemptKey: Long, protocol: String, ownerTo
             Log.d(TAG, "Teardown already active or complete; skipping duplicate cleanup")
             // Still publish the terminal state so a teardown waiter armed by
             // disconnect() always completes instead of hanging on its timeout.
-            sendConnectionStateBroadcast(if (disconnectByError) STATE_ERROR else STATE_DISCONNECTED)
+            sendConnectionStateBroadcast(
+                if (disconnectByError) STATE_ERROR else STATE_DISCONNECTED,
+                identity = tearingDownIdentity,
+            )
             // Stage 2F-F.28AA: publish a distinct re-entrant outcome rather than
             // fabricating a successful teardown. A repeated stop may arrive while the
             // first call's asynchronous native cleanup is still running.
@@ -1386,7 +1393,10 @@ private fun publishAutoModeAdmission(attemptKey: Long, protocol: String, ownerTo
         Log.d(TAG, "Stopping VPN")
 
         // Send disconnect/error broadcast immediately so the UI reacts right away
-        sendConnectionStateBroadcast(if (disconnectByError) STATE_ERROR else STATE_DISCONNECTED)
+        sendConnectionStateBroadcast(
+            if (disconnectByError) STATE_ERROR else STATE_DISCONNECTED,
+            identity = tearingDownIdentity,
+        )
         notifyTrafficListeners(SoftEtherTrafficSnapshot.EMPTY)
 
         // Cancel the connection coroutine so it won't interfere
@@ -1547,7 +1557,7 @@ private fun publishAutoModeAdmission(attemptKey: Long, protocol: String, ownerTo
     private fun sendConnectionStateBroadcast(
         state: String,
         hostname: String = "",
-        identity: SessionEventIdentity? = activeSessionEventIdentity,
+        identity: SessionEventIdentity?,
     ) {
         val ip = hostname.ifEmpty { currentAssignedIp }
         notifyListeners(
