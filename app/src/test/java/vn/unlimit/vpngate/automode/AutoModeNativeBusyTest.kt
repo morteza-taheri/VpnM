@@ -633,9 +633,8 @@ class AutoModeNativeBusyTest {
         // of them, so the drift was invisible. The assertion is kept — with the corrected
         // value — precisely so it stays a guard against the three drifting apart again.
         //
-        // v1.0.52 (§1.6.44) TASK B.2 moved the shipped default 12 s -> 8 s.
-        // Fresh installs use 8 s; explicit stored values remain user-controlled.
-        assertEquals(8_000L, AutoModeController.DEFAULT_ATTEMPT_TIMEOUT_MS)
+        // The approved fresh-install default is 10 s; explicit stored values remain user-controlled.
+        assertEquals(10_000L, AutoModeController.DEFAULT_ATTEMPT_TIMEOUT_MS)
     }
 
     // ------------------------------------- Stage 2F-F.28AL-AUTOCONNECT-BUG-FIX (BUG 2)

@@ -9,9 +9,9 @@ import vn.unlimit.vpngate.utils.DataUtil
 /**
  * BLOCK v1.0.86 — the operator-configurable server-list ceiling.
  *
- * The ceiling is 500 by default, lives in [10, 2000], and exactly half of it is
- * the manual/import quota. [ServerListCap] is injected with a resolver so these
- * rules are testable without Android/SharedPreferences.
+ * The ceiling is 500 by default, lives in [10, 2000], and allocates 10% to each
+ * user-supplied source (manual form and CSV) independently. [ServerListCap] is
+ * injected with a resolver so these rules are testable without Android.
  */
 class ServerListCapTest {
 
@@ -31,6 +31,7 @@ class ServerListCapTest {
         // No Android instance in a JVM test -> the resolver falls back to DEFAULT.
         assertEquals(500, ServerListCap.current())
         assertEquals(50, ServerListCap.manualQuota())
+        assertEquals(50, ServerListCap.csvQuota())
     }
 
     @Test
@@ -44,14 +45,15 @@ class ServerListCapTest {
     }
 
     @Test
-    fun the_manual_import_quota_is_exactly_half() {
+    fun each_user_supplied_source_gets_its_own_ten_percent_quota() {
         for (cap in listOf(10, 17, 100, 500, 500, 1000, 2000)) {
             ServerListCap.resolver = { cap }
-            assertEquals("manual quota for cap $cap", (cap / 10).coerceAtLeast(1), ServerListCap.manualQuota())
-            // An odd capacity rounds the reserved share UP, so the manual
-            // quota is floor(cap / 2) in both paths.
+            assertEquals("manual-form quota for cap $cap", (cap / 10).coerceAtLeast(1), ServerListCap.manualQuota())
+            assertEquals("CSV quota for cap $cap", (cap / 10).coerceAtLeast(1), ServerListCap.csvQuota())
+            // The feed reserve rounds 80% upward; each user source receives 10%.
             assertEquals((cap / 10).coerceAtLeast(1), manualServerQuota(cap))
-            assertEquals(cap - (cap / 10).coerceAtLeast(1), reservedCapacity(cap))
+            assertEquals((cap / 10).coerceAtLeast(1), csvServerQuota(cap))
+            assertEquals((cap * 80 + 99) / 100, reservedCapacity(cap))
         }
     }
 

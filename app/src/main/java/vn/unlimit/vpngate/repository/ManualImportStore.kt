@@ -77,12 +77,12 @@ class ManualImportStore(private val file: File) {
      *
      * [add] is the storage primitive: it writes whatever it is given. This is
      * the **production** entry point, because an imported row is a manually
-     * added server and must not be able to push the user past the manual
-     * quota by arriving in a file instead of in the form.
+     * added server and must not be able to push the user past the independent
+     * CSV quota by arriving in a file.
      *
      * The whole operation — counting the new rows, deciding how many fit and
-     * writing — runs inside one [ManualServerAdmission] critical section, so
-     * a concurrent import and form-add cannot both take the last slot.
+     * writing — runs inside the shared [ManualServerAdmission] critical section.
+     * Its count and allowance are independent from the manual-add Room table.
      *
      * A batch is **partially** admitted rather than refused whole: rows that
      * already exist are updates and always apply (they take no slot), and as
@@ -92,7 +92,7 @@ class ManualImportStore(private val file: File) {
      */
     suspend fun addWithinQuota(
         items: List<VPNGateItem>,
-        admission: ManualServerAdmission = productionManualServerAdmission(),
+        admission: ManualServerAdmission = productionCsvServerAdmission(),
     ): QuotaAddResult {
         var newRows = 0
         var added = 0
@@ -177,7 +177,7 @@ class ManualImportStore(private val file: File) {
      * Every field is a fact about persisted state, so the caller can build the
      * user-facing message without a second query and without overstating the
      * result: [added] + [updated] were written, [quotaRejected] were refused
-     * because the manual quota was full.
+     * because the CSV quota was full.
      */
     data class QuotaAddResult(
         val added: Int,

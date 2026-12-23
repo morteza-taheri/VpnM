@@ -1098,7 +1098,7 @@ private fun DeveloperLogPanel(state: AutoModeState, autoScrollEnabled: Boolean) 
 
     LaunchedEffect(state) {
         if (!latestPaused) {
-            logText = withContext(Dispatchers.Default) { formatLog(state, emptyLogText) }
+            logText = withContext(Dispatchers.Default) { formatLog(emptyLogText) }
         }
     }
 
@@ -1107,7 +1107,7 @@ private fun DeveloperLogPanel(state: AutoModeState, autoScrollEnabled: Boolean) 
             delay(200)
             if (!latestPaused) {
                 val formatted = withContext(Dispatchers.Default) {
-                    formatLog(latestState, emptyLogText)
+                    formatLog(emptyLogText)
                 }
                 logText = formatted
             }
@@ -1229,14 +1229,11 @@ private fun DeveloperLogPanel(state: AutoModeState, autoScrollEnabled: Boolean) 
     }
 }
 
-private fun formatLog(state: AutoModeState, emptyLogText: String): String {
-    val protocol = when (state) {
-        is AutoModeState.Connecting -> state.protocol
-        is AutoModeState.Connected -> state.protocol
-        else -> null
-    }
-    val filtered = AutoModeLogStore.filterFor(protocol)
-    return if (filtered.isEmpty()) emptyLogText
-    else filtered.joinToString("\n") { AutoModeLogStore.format(it) }
+private fun formatLog(emptyLogText: String): String {
+    // Do not pre-filter by the active protocol: the visible source chips must
+    // be able to inspect AUTO, every engine, and SYSTEM logs during any connection.
+    val snapshot = AutoModeLogStore.lines.value
+    return if (snapshot.isEmpty()) emptyLogText
+    else snapshot.joinToString("\n") { AutoModeLogStore.format(it) }
 }
 

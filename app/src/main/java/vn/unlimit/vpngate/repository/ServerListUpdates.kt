@@ -613,29 +613,21 @@ internal fun withManualRows(
  * capacity value**. `MAX_TOTAL_SERVERS` in the specification is this constant;
  * there is no second copy of the number anywhere in the app.
  *
- * Every other capacity figure (the reserved share, the manual-server quota) is
- * **derived** from it by [reservedCapacity] and [manualServerQuota]. Change this
- * one number and both follow automatically.
+ * Every other capacity figure (the feed reserve and each user-source quota) is
+ * **derived** from it by [reservedCapacity], [manualServerQuota], and [csvServerQuota].
  */
 internal const val MAX_RETAINED_SERVERS: Int = 500
 
 /**
- * REQ-RETENTION-002 — the share of the total capacity that is always kept free
- * of manually added servers, in percent.
- *
- * This is a percentage, not a count: the count is
- * `ceil(MAX_RETAINED_SERVERS × 90%)`, so it scales with the capacity above and
- * can never drift out of step with it.
+ * REQ-RETENTION-002 — the share of the total capacity reserved for network-feed
+ * servers after allocating 10% independently to the manual-add table and CSV
+ * imports. This is a percentage, not a fixed count.
  */
-internal const val RESERVED_CAPACITY_PERCENT: Int = 90
+internal const val RESERVED_CAPACITY_PERCENT: Int = 80
 
 /**
- * REQ-RETENTION-002 — the number of slots reserved from manual-server
- * allocation: `ceil(total × 90%)`.
- *
- * Integer arithmetic only — `(total * 10 + 99) / 100` is exactly
- * `ceil(total * 10 / 100)` for every non-negative total, with no floating-point
- * rounding to drift on values such as 501 (→ 51, not 50).
+ * REQ-RETENTION-002 — the network-feed reservation: `ceil(total × 80%)`.
+ * Integer arithmetic avoids floating-point rounding (501 → 401).
  */
 internal fun reservedCapacity(total: Int = ServerListCap.current()): Int {
     if (total <= 0) return 0
@@ -644,17 +636,20 @@ internal fun reservedCapacity(total: Int = ServerListCap.current()): Int {
 }
 
 /**
- * REQ-RETENTION-002 — the maximum number of manually added servers:
- * `total − reservedCapacity(total)` (ten percent of the cap).
- *
+ * REQ-RETENTION-002 — the independent ten-percent allowance for manual-form
+ * records. The CSV store receives the same size of allowance separately.
  * Derived on every call, never stored: 500 → 50, 501 → 50, 1000 → 100.
  */
 internal fun manualServerQuota(total: Int = ServerListCap.current()): Int =
-    (total - reservedCapacity(total)).coerceAtLeast(0)
+    (total / 10).coerceAtLeast(0)
+
+/** Independent ten-percent allowance for CSV-imported records. */
+internal fun csvServerQuota(total: Int = ServerListCap.current()): Int =
+    (total / 10).coerceAtLeast(0)
 
 /**
  * REQ-RET-001 — cap [rows] at [cap] using the approved priority order:
- * **protocol breadth → successful-connection history → recency**.
+ * **health score → protocol breadth → successful-connection history → recency**.
  *
  * Manual/imported rows and the user's favourites are never pruned: they are
  * excluded from the ranking and kept in full. If they alone exceed [cap], all of
@@ -688,7 +683,8 @@ internal fun capRetainedServers(
     val room = (cap - manual.size).coerceAtLeast(0)
     if (network.size <= room) return rows
     val kept = network.sortedWith(
-        compareByDescending<VPNGateItem> { VPNGateItem.connectOptions(it) }
+        compareByDescending<VPNGateItem> { it.score }
+            .thenByDescending { VPNGateItem.connectOptions(it) }
             .thenByDescending { successCounts[it.hostName.trim()] ?: 0 }
             .thenByDescending { it.lastSeenAt }
             .thenBy { it.hostName.trim() },
@@ -723,8 +719,8 @@ internal fun capRetainedServers(
  * read-then-write.
  *
  * After merging, the retained union is capped. Non-protected network servers
- * are ranked by protocol breadth, successful-connection count, last-seen time,
- * then host name; lower-ranked rows are pruned when the cap is exceeded.
+ * are ranked by health score, protocol breadth, successful-connection count,
+ * last-seen time, then host name; lower-ranked rows are pruned when the cap is exceeded.
  *
  * @param now the observation timestamp; injected so callers and tests share
  *   one clock.

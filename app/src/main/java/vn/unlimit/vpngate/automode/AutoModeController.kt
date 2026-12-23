@@ -2306,43 +2306,41 @@ enum class AttemptOutcome {
             //
             // `plan` above is a SESSION-wide backoff ladder: it bounds how hard the
             // whole run retries, but it cannot answer "this one host has flapped
-            // three times, stop dialling it". That question needs a server/protocol
-            // counter, which is this one. Once a protocol spends its allowance it
-            // is filtered from that server's protocol list; other enabled protocols
-            // remain eligible. The log names the exact numbers for auditability.
+            // three times, stop dialling it". That question needs a server-level
+            // counter, which is this one. Once a server spends its allowance, all
+            // its protocols are skipped. The log names the exact numbers for auditability.
             val droppedKey = droppedServer?.let { serverKey(it) }
-            val protocolKey = if (droppedKey != null && droppedProtocol != null) {
-                "$droppedKey|${droppedProtocol.id}"
-            } else null
-            val perProtocolLimit = maxAttemptsPerServer().coerceAtLeast(1)
-            val retryDecision = if (protocolKey == null) {
+            val serverRetryKey = droppedKey
+            val perServerLimit = maxAttemptsPerServer().coerceAtLeast(1)
+            val retryDecision = if (serverRetryKey == null) {
                 0 to false
             } else {
                 synchronized(reconnectLock) {
-                    val alreadyUsed = attemptsPerProtocol[protocolKey] ?: 0
-                    // Count a retry only when its protocol is actually dialled below.
+                    val alreadyUsed = attemptsPerServer[serverRetryKey] ?: 0
+                    // Count a retry only when this server is actually dialled below.
                     // A network outage or a competing manual connection during
                     // backoff must not consume the user's retry allowance.
-                    (alreadyUsed + 1) to (alreadyUsed >= perProtocolLimit)
+                    (alreadyUsed + 1) to (alreadyUsed >= perServerLimit)
                 }
             }
-            val attemptsOnDropped = retryDecision.first
-            val protocolBudgetSpent = retryDecision.second
+            val attemptsOnDropped = retryDecision.first            val attemptsOnDropped = retryDecision.first
+            val serverBudgetSpent = retryDecision.second
 
             adapter.log(
                 "[AUTO] Unexpected disconnect: ${droppedServer?.hostname ?: droppedServer?.ip ?: "unknown"}; " +
                     (if (plan.paused) "pausing before recovery" else "reconnecting") +
                     " (attempt ${plan.consecutiveFailures}/$RECONNECT_MAX_ATTEMPTS, delay ${maxOf(plan.delayMs, minimumRecoveryDelayMs)}ms" +
-                    (if (protocolKey != null) ", ${droppedProtocol?.id} attempt $attemptsOnDropped/$perProtocolLimit" else "") +
+                    (if (serverRetryKey != null) ", server retry $attemptsOnDropped/$perServerLimit" +
+                        (droppedProtocol?.let { " after ${it.id}" } ?: "") else "") +
                     ")",
             )
-            if (protocolBudgetSpent) {
+            if (serverBudgetSpent) {
                 adapter.log(
-                    "[AUTO] ${droppedServer?.hostname ?: droppedServer?.ip ?: "unknown"}/" +
-                        "${droppedProtocol?.id} reached $perProtocolLimit reconnect attempt(s); " +
-                        "this protocol has used its configured reconnect allowance; skipping it",
+                    "[AUTO] ${droppedServer?.hostname ?: droppedServer?.ip ?: "unknown"} reached " +
+                        "$perServerLimit reconnect attempt(s); this server has used its configured " +
+                        "reconnect allowance; skipping this server",
                 )
-            }
+            }            }
 
             // A-5 (§3.5): the decision is final at this point — every check above
             // has passed — so the state is published exactly once, together with the
@@ -2532,7 +2530,7 @@ enum class AttemptOutcome {
      *
      * Seeded as the FIRST candidate of the reconnect run so remaining enabled
      * protocols on that server are retried before moving to other servers.
-     * Individual exhausted protocols are filtered by [attemptsPerProtocol]. Set by
+     * A server whose retry allowance is exhausted is skipped as a whole. Set by
      * [onUnexpectedDisconnect] and consumed (and nulled) at the top of
      * [runAutoMode].
      */
@@ -2544,10 +2542,10 @@ enum class AttemptOutcome {
     private var pendingReconnectAvoidServerKey: String? = null
 
     /**
-     * How many reconnect dials have been consumed for each server/protocol pair,
-     * keyed by server identity plus [AutoModeProtocol.id].
+     * How many reconnect dials have been consumed for each server, keyed by its
+     * stable identity. All enabled protocols on that server share this allowance.
      *
-     * This is the per-protocol retry budget behind the "max attempts per protocol"
+     * This is the per-server retry budget behind the "max attempts per server"
      * setting. It is deliberately NOT [AutoModeRecoveryPolicy]'s counter:
      * that one is a session-wide backoff ladder, while this one answers the
      * operator's question — "how many times am I willing to sit through this
@@ -2561,7 +2559,7 @@ enum class AttemptOutcome {
      * poll and the liveness watchdog, and two of those can fire for the same
      * loss.
      */
-    private val attemptsPerProtocol = mutableMapOf<String, Int>()
+    private val attemptsPerServer = mutableMapOf<String, Int>()
 
     /**
      * R8 (§11.13.3): the candidate the CURRENT connected tunnel was established
@@ -2852,7 +2850,7 @@ enum class AttemptOutcome {
         // session too. Without this, a server that had already used its
         // attempts would stay deprioritised after the user pressed the button
         // again, which is not what "start" means.
-        synchronized(reconnectLock) { attemptsPerProtocol.clear() }
+        synchronized(reconnectLock) { attemptsPerServer.clear() }
         // A fresh operator start begins a new Auto Mode session. Wedge history is
         // session-scoped too; retaining process-wide strikes made a server that
         // timed out in two earlier runs stay excluded after an explicit restart,
@@ -3808,9 +3806,9 @@ enum class AttemptOutcome {
         adapter.log("[AUTO] Servers available = ${all.size}")
         adapter.log("[AUTO] Sorted by quality")
 
-        // The configured reconnect allowance is a hard bound for each
-        // server/protocol pair throughout this Auto Mode session. Do NOT clear
-        // the counters and start another cycle when all pairs are exhausted:
+        // The configured reconnect allowance is a hard bound for each server
+        // throughout this Auto Mode session, shared by all its protocols. Do NOT
+        // clear the counters and start another cycle when all servers are exhausted:
         // that silently re-admits the same unstable endpoint forever (the
         // connect -> short-lived tunnel -> reconnect loop reported on device).
         // Other servers/protocols remain eligible until their own allowance is
@@ -3819,12 +3817,10 @@ enum class AttemptOutcome {
             val allAllowancesExhausted = withCurrentRun(runEpoch) {
                 val retryLimit = maxAttemptsPerServer().coerceAtLeast(1)
                 qualitySorted.none { candidate ->
-                    usableProtocols(candidate, priorities).any { protocol ->
-                        val key = "${serverKey(candidate)}|${protocol.id}"
+                    usableProtocols(candidate, priorities).isNotEmpty() &&
                         synchronized(reconnectLock) {
-                            (attemptsPerProtocol[key] ?: 0) < retryLimit
+                            (attemptsPerServer[serverKey(candidate)] ?: 0) < retryLimit
                         }
-                    }
                 }
             }
             if (allAllowancesExhausted) {
@@ -4000,10 +3996,10 @@ enum class AttemptOutcome {
                 val reconnectAllowanceSpent = if (runOriginForThisRun != ConnectionOrigin.AUTO_RECONNECT) {
                     false
                 } else {
-                    val protocolKey = "${serverKey(server)}|${protocol.id}"
+                    val serverRetryKey = serverKey(server)
                     withCurrentRun(runEpoch) {
                         synchronized(reconnectLock) {
-                            (attemptsPerProtocol[protocolKey] ?: 0) >= maxAttemptsPerServer().coerceAtLeast(1)
+                            (attemptsPerServer[serverRetryKey] ?: 0) >= maxAttemptsPerServer().coerceAtLeast(1)
                         }
                     }
                 }
@@ -4158,16 +4154,16 @@ enum class AttemptOutcome {
                 // not when the tunnel-loss callback fires. If the network is
                 // unavailable during backoff, no retry has happened yet.
                 if (runOriginForThisRun == ConnectionOrigin.AUTO_RECONNECT) {
-                    val retryKey = "${serverKey(server)}|${protocol.id}"
+                    val serverRetryKey = serverKey(server)
                     val retryLimit = maxAttemptsPerServer().coerceAtLeast(1)
                     val dialNumber = withCurrentRun(runEpoch) {
                         synchronized(reconnectLock) {
-                            val used = attemptsPerProtocol[retryKey] ?: 0
-                            if (used < retryLimit) attemptsPerProtocol[retryKey] = used + 1
+                            val used = attemptsPerServer[serverRetryKey] ?: 0
+                            if (used < retryLimit) attemptsPerServer[serverRetryKey] = used + 1
                             used + 1
                         }
                     }
-                    adapter.log("[AUTO] Reconnect dial $dialNumber/$retryLimit for ${protocol.id}")
+                    adapter.log("[AUTO] Reconnect dial $dialNumber/$retryLimit for ${server.hostname ?: server.ip} (${protocol.id})")
                 }
 
                 var connectCompleted = false

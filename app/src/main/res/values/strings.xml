@@ -272,8 +272,8 @@
          moves on to the next candidate. The value format is deliberately
          "Up to %1$d" rather than a pluralised "N attempts" so it stays
          grammatical for every value in 1..10 in all three locales. -->
-    <string name="setting_auto_max_attempts_label">Reconnect Attempts per Protocol</string>
-    <string name="setting_auto_max_attempts_subtitle">After this many unexpected disconnects on one server/protocol pair, Auto Mode skips that protocol and tries the next enabled protocol.</string>
+    <string name="setting_auto_max_attempts_label">Reconnect Attempts per Server</string>
+    <string name="setting_auto_max_attempts_subtitle">All enabled protocols on a server share this retry allowance. Once it is used, Auto Mode moves to the next server.</string>
     <string name="setting_auto_max_attempts_value">Up to %1$d</string>
     <string name="setting_auto_reconnect_label">Auto-Reconnect in Auto Mode</string>
     <string name="setting_auto_reconnect_hint">Automatically try to reconnect after an unexpected disconnect while Auto Mode is active.</string>

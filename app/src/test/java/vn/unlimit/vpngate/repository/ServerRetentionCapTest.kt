@@ -17,7 +17,7 @@ import vn.unlimit.vpngate.models.VPNGateItem
  * The cap is exercised through the pure [capRetainedServers] helper and through
  * [mergeAll] with an in-memory DAO. No Android/Room runtime is required.
  *
- * Priority order under test: **protocol breadth → successful-connection history → recency**, with a deterministic host-name
+ * Priority order under test: **health score → protocol breadth → successful-connection history → recency**, with a deterministic host-name
  * tie-break. Manual rows are never pruned.
  */
 class ServerRetentionCapTest {
@@ -63,6 +63,7 @@ class ServerRetentionCapTest {
     private fun item(
         host: String,
         lastSeen: Long = 0L,
+        score: Int = 1,
         profile: String? = null,
         seTcp: Int = 0,
         seUdpSupported: Boolean = false,
@@ -72,7 +73,7 @@ class ServerRetentionCapTest {
     ): VPNGateItem = VPNGateItem(
         hostName = host,
         ip = "203.0.113.1",
-        score = 1,
+        score = score,
         ping = 1,
         speed = 1,
         countryLong = "Japan",
@@ -128,7 +129,15 @@ class ServerRetentionCapTest {
     // ── priority order ────────────────────────────────────────────────────
 
     @Test
-    fun `protocol breadth is the first retention priority`() {
+    fun `health score outranks protocol breadth`() {
+        val broadButUnhealthy = item("broad", score = 10, seTcp = 443, seUdpSupported = true, sstp = true, sstpPort = 443, l2tp = true)
+        val healthyButNarrow = item("healthy", score = 90, seTcp = 443)
+        val kept = capRetainedServers(listOf(broadButUnhealthy, healthyButNarrow), emptySet(), cap = 1)
+        assertEquals(listOf("healthy"), kept.map { it.hostName })
+    }
+
+    @Test
+    fun `protocol breadth breaks a health-score tie`() {
         val narrow = item("narrow", seTcp = 443)
         val broad = item("broad", seTcp = 443, seUdpSupported = true, sstp = true, sstpPort = 443, l2tp = true)
 

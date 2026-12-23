@@ -24,14 +24,8 @@ import vn.unlimit.vpngate.models.VPNGateItem
  * REQ-RETENTION-001..009 (v1.0.71) — the configurable total capacity, the
  * derived manual-server quota, and the enforcement that keeps the two apart.
  *
- * The rule under test is arithmetic, not a magic number:
- *
- * ```
- * reserved = ceil(total × 90%)
- * manual   = total − reserved
- * ```
- *
- * so 500 → 450 reserved → 50 manual (operator BLOCK v1.0.86).
+ * Network-feed rows retain 80% of the cap, while manual-form rows and CSV
+ * imports each receive an independent 10% quota (500 → 400 feed + 50 manual + 50 CSV).
  *
  * Pure JVM: an in-memory [ManualServerDao] fake and a temporary file, no
  * Android, no Room, no network.
@@ -111,22 +105,21 @@ class ManualServerQuotaTest {
     // ============================================================ A. defaults
 
     @Test
-    fun `A the default capacity reserves ninety percent and leaves 50 manual slots`() {
+    fun `A the default capacity reserves eighty percent and gives 50 slots to each user source`() {
         assertEquals("the approved total capacity", 500, MAX_RETAINED_SERVERS)
-        assertEquals("90% of 500", 450, reservedCapacity())
-        assertEquals("500 - 450", 50, manualServerQuota())
+        assertEquals("80% of 500", 400, reservedCapacity())
+        assertEquals("manual-form quota", 50, manualServerQuota())
+        assertEquals("CSV quota", 50, csvServerQuota())
     }
 
     @Test
     fun `A the quota is derived, never stored as an independent constant`() {
         // The only literal is the percentage; every count follows from it.
-        assertEquals(RESERVED_CAPACITY_PERCENT, 90)
+        assertEquals(RESERVED_CAPACITY_PERCENT, 80)
         for (total in listOf(100, 250, 500, 501, 1000)) {
-            assertEquals(
-                "manual quota for $total must equal total - reserved",
-                total - reservedCapacity(total),
-                manualServerQuota(total),
-            )
+            assertEquals("manual quota for $total", total / 10, manualServerQuota(total))
+            assertEquals("CSV quota for $total", total / 10, csvServerQuota(total))
+            assertEquals("feed reserve for $total", (total * 80 + 99) / 100, reservedCapacity(total))
         }
     }
 
@@ -208,11 +201,11 @@ class ManualServerQuotaTest {
     @Test
     fun `E the reserved share follows the configured capacity`() {
         val expected = mapOf(
-            100 to (90 to 10),
-            250 to (225 to 25),
-            500 to (450 to 50),
-            501 to (451 to 50),
-            1000 to (900 to 100),
+            100 to (80 to 10),
+            250 to (200 to 25),
+            500 to (400 to 50),
+            501 to (401 to 50),
+            1000 to (800 to 100),
         )
         for ((total, pair) in expected) {
             val (reserved, manual) = pair
@@ -222,20 +215,22 @@ class ManualServerQuotaTest {
     }
 
     @Test
-    fun `E ninety-percent reservation rounds upward`() {
-        // 123 × 90% = 110.7 → 111 reserved (rounds up, never down).
-        assertEquals(111, reservedCapacity(123))
+    fun `E eighty-percent feed reservation rounds upward`() {
+        // 123 × 80% = 98.4 → 99 reserved; each user source gets 12 slots.
+        assertEquals(99, reservedCapacity(123))
         assertEquals(12, manualServerQuota(123))
+        assertEquals(12, csvServerQuota(123))
 
-        // 501 × 90% = 450.9 → 451, so the manual quota is 50.
-        assertEquals(451, reservedCapacity(501))
+        // 501 × 80% = 400.8 → 401, while each user source gets 50.
+        assertEquals(401, reservedCapacity(501))
         assertEquals(50, manualServerQuota(501))
+        assertEquals(50, csvServerQuota(501))
 
-        // Small capacities still reserve something rather than nothing.
         assertEquals(1, reservedCapacity(1))
-        assertEquals(9, reservedCapacity(9))
+        assertEquals(8, reservedCapacity(9))
         assertEquals(0, reservedCapacity(0))
         assertEquals(0, manualServerQuota(0))
+        assertEquals(0, csvServerQuota(0))
     }
 
     @Test
@@ -421,7 +416,7 @@ class ManualServerQuotaTest {
     )
 
     @Test
-    fun `the import surface is bounded by the same quota`() = runBlocking {
+    fun `the CSV import surface is bounded by its independent quota`() = runBlocking {
         val file = tempFolder.newFile("imported.json")
         val store = ManualImportStore(file)
         val admission = ManualServerAdmission(
@@ -488,5 +483,34 @@ class ManualServerQuotaTest {
             "the existing row is still there",
             store.items().firstOrNull { it.hostName == "a.example" },
         )
+    }
+    @Test
+    fun `manual form and CSV each receive an independent ten-percent quota`() = runBlocking {
+        val manualDao = FakeDao()
+        val manualAdmission = ManualServerAdmission(
+            quota = manualServerQuota(),
+            totalCapacity = MAX_RETAINED_SERVERS,
+            count = { manualDao.listAll().size },
+        )
+        val manualStore = ManualServerStore(manualDao, manualAdmission)
+        repeat(manualServerQuota()) { index ->
+            val outcome = manualStore.addDetailed(host(index), "443", VpnProtocolNames.SSTP, null, null)
+            assertTrue("manual row $index should fit: $outcome", outcome is AddOutcome.Stored)
+        }
+
+        val csvStore = ManualImportStore(tempFolder.newFile("independent-csv.json"))
+        val csvAdmission = ManualServerAdmission(
+            quota = csvServerQuota(),
+            totalCapacity = MAX_RETAINED_SERVERS,
+            count = { csvStore.items().size },
+        )
+        val csvRows = (0 until csvServerQuota() + 5).map { item("csv-$it.example") }
+        val csvResult = csvStore.addWithinQuota(csvRows, csvAdmission)
+
+        assertEquals("manual form keeps its full independent quota", 50, manualDao.count())
+        assertEquals("CSV gets its own full ten-percent quota", 50, csvResult.added)
+        assertEquals("only the CSV overflow is rejected", 5, csvResult.quotaRejected)
+        assertEquals(50, csvStore.items().size)
+        assertEquals("both sources may use 20% combined", 100, manualDao.count() + csvStore.items().size)
     }
 }

@@ -470,9 +470,9 @@ object AutoModeEngine {
      *  1. a usable OpenVPN profile, when OpenVPN is one of the enabled protocols —
      *     a row that cannot dial the protocol the user enabled must not shadow one
      *     that can;
-     *  2. the richer verified protocol data (how many of SE/TCP, SE/UDP, SSTP, L2TP,
+     *  2. the higher health/quality score;
+     *  3. the richer verified protocol data (how many of SE/TCP, SE/UDP, SSTP,
      *     OpenVPN the row can actually dial);
-     *  3. the higher score;
      *  4. the lexicographically smaller host name.
      *
      * The survivor keeps the **position of the first row with that IP**, so the rest
@@ -506,10 +506,10 @@ object AutoModeEngine {
         if (openVpnEnabled && aHasUsableOpenVpn != bHasUsableOpenVpn) {
             return aHasUsableOpenVpn
         }
+        if (a.score != b.score) return a.score > b.score
         val ra = richness(a)
         val rb = richness(b)
         if (ra != rb) return ra > rb
-        if (a.score != b.score) return a.score > b.score
         return (a.hostname ?: "").compareTo(b.hostname ?: "") < 0
     }
 

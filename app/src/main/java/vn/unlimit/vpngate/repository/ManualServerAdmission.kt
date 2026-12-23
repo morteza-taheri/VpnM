@@ -15,19 +15,17 @@ import kotlinx.coroutines.sync.withLock
  *  2. the imported-CSV JSON file (`ManualImportStore`), written by the
  *     paste/file import.
  *
- * Both are "manually added servers" and both occupy slots in the server list,
- * so one quota has to cover both. Neither store can see the other's rows, so
- * the count is injected rather than owned: production passes a supplier that
- * reads both surfaces ([productionManualServerRecordCount]); a test passes a
- * fake.
+ * Each surface receives its own ten-percent quota of the configured capacity:
+ * the manual-add table has one allowance and CSV imports have a separate one.
+ * The count is store-specific. Both admission instances share one process-wide
+ * lock, so concurrent writes remain serialized without merging their quotas.
  *
  * ## Atomicity
  *
  * The check and the write run inside one [Mutex] **shared by every instance**
- * (see [lock]), so two concurrent additions — from the same store or from the
- * two different stores — cannot both observe "one slot free" and both take it.
- * The quota is therefore enforced at the persistence boundary, not by
- * disabling a button.
+ * (see [lock]), so concurrent additions to either store cannot both observe
+ * the same remaining slot. The stores have independent counts and allowances;
+ * the lock only serializes the persistence boundary.
  *
  * A write that is a *duplicate* (`requested == 0`) is never rejected: editing
  * an existing entry does not consume a new slot, so it must still work when the
@@ -36,13 +34,17 @@ import kotlinx.coroutines.sync.withLock
  * edit and delete, they just cannot add).
  */
 class ManualServerAdmission(
-    /** Maximum number of user-supplied records, derived from the total capacity. */
-    val quota: Int = ServerListCap.manualQuota(),
-    /** The total server-list capacity this quota was derived from. */
-    val totalCapacity: Int = ServerListCap.current(),
-    /** Authoritative persisted count of user-supplied records (both surfaces). */
+    /** Optional fixed quota for tests; production reads the current setting live. */
+    quota: Int? = null,
+    /** Optional fixed capacity for tests; production reads the current setting live. */
+    totalCapacity: Int? = null,
+    /** Authoritative persisted count for this one store only. */
     private val count: suspend () -> Int,
 ) {
+    private val fixedQuota = quota
+    private val fixedTotalCapacity = totalCapacity
+    val quota: Int get() = fixedQuota ?: ServerListCap.manualQuota()
+    val totalCapacity: Int get() = fixedTotalCapacity ?: ServerListCap.current()
 
     /**
      * Runs [write] with the number of **new** records it may add.
@@ -71,7 +73,8 @@ class ManualServerAdmission(
         // Falling back to 0 is the conservative reading: the write itself still
         // cannot exceed the cap because the quota is only ever a ceiling.
         val current = runCatching { count() }.getOrDefault(0).coerceAtLeast(0)
-        val remaining = (quota - current).coerceAtLeast(0)
+        val currentQuota = quota
+        val remaining = (currentQuota - current).coerceAtLeast(0)
         val want = runCatching { requested() }.getOrDefault(0).coerceAtLeast(0)
 
         val allowance = if (want == 0) 0 else minOf(want, remaining)
@@ -133,34 +136,29 @@ sealed interface AddOutcome {
 }
 
 /**
- * The single production admission instance.
- *
- * Shared so every caller serializes on the same lock and every caller derives
- * the quota from the same capacity constant. Tests construct their own
- * instance with a fake count and (when useful) a smaller quota.
+ * The two production admission instances share [ManualServerAdmission]'s lock,
+ * but each reads only its own persisted store and enforces an independent
+ * ten-percent allowance.
  */
-private val productionAdmission: ManualServerAdmission by lazy {
+private val productionManualAdmission: ManualServerAdmission by lazy {
     ManualServerAdmission(count = ::productionManualServerRecordCount)
 }
-
-/** The production admission, wired to the real persisted count. */
-internal fun productionManualServerAdmission(): ManualServerAdmission = productionAdmission
-
-/**
- * Authoritative persisted count of user-supplied records across **both**
- * surfaces: `manual_server` rows (enabled or not — a disabled row is still a
- * record the user created) plus imported CSV rows.
- *
- * Never throws: a missing database or an unreadable import file counts as 0,
- * which can only ever make the quota *more* permissive for a single call, never
- * let the total exceed the capacity (the write is still bounded by [quota]).
- */
-internal suspend fun productionManualServerRecordCount(): Int {
-    val room = runCatching {
-        vn.unlimit.vpngate.App.instance?.manualServerDao?.listAll()?.size
-    }.getOrNull() ?: 0
-    val imported = runCatching {
-        vn.unlimit.vpngate.App.instance?.manualImportStore?.items()?.size
-    }.getOrNull() ?: 0
-    return room + imported
+private val productionCsvAdmission: ManualServerAdmission by lazy {
+    ManualServerAdmission(count = ::productionCsvServerRecordCount)
 }
+
+/** Admission for the legacy manual-add Room table. */
+internal fun productionManualServerAdmission(): ManualServerAdmission = productionManualAdmission
+
+/** Admission for imported CSV rows. */
+internal fun productionCsvServerAdmission(): ManualServerAdmission = productionCsvAdmission
+
+/** Count manual-form records, including disabled rows. Never throws. */
+internal suspend fun productionManualServerRecordCount(): Int = runCatching {
+    vn.unlimit.vpngate.App.instance?.manualServerDao?.listAll()?.size
+}.getOrNull() ?: 0
+
+/** Count imported CSV records only. Never throws. */
+internal suspend fun productionCsvServerRecordCount(): Int = runCatching {
+    vn.unlimit.vpngate.App.instance?.manualImportStore?.items()?.size
+}.getOrNull() ?: 0
