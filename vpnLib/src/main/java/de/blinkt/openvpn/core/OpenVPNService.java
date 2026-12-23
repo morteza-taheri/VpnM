@@ -33,6 +33,7 @@ import android.content.pm.PackageManager;
 import android.content.pm.ShortcutManager;
 import android.content.res.Configuration;
 import android.content.res.Resources;
+import vn.unlimit.routing.UserInitiatedDisconnectRegistry;
 import android.graphics.Color;
 import android.net.ConnectivityManager;
 import android.net.ProxyInfo;
@@ -654,6 +655,7 @@ public class OpenVPNService extends VpnService implements VpnStatus.IdentityStat
             Intent disconnectVPN = new Intent(this, OpenVPNService.class);
             disconnectVPN.setAction(DISCONNECT_VPN);
             disconnectVPN.putExtra(EXTRA_EXPECTED_SESSION_OWNER_TOKEN, notificationOwner);
+            disconnectVPN.putExtra(UserInitiatedDisconnectRegistry.EXTRA_USER_INITIATED_DISCONNECT, true);
             disconnectVPN.setData(Uri.parse("vpnm://openvpn/disconnect/" + notificationOwner));
             PendingIntent disconnectPendingIntent = PendingIntent.getService(
                     this,
@@ -813,6 +815,9 @@ public class OpenVPNService extends VpnService implements VpnStatus.IdentityStat
                 VpnStatus.logWarning("Ignoring stale/missing OpenVPN disconnect owner");
                 if (mSessionOwnerToken == null && mManagement == null) stopSelf(startId);
                 return START_NOT_STICKY;
+            }
+            if (intent.getBooleanExtra(UserInitiatedDisconnectRegistry.EXTRA_USER_INITIATED_DISCONNECT, false)) {
+                UserInitiatedDisconnectRegistry.mark(expectedOwnerToken);
             }
             try {
                 stopVPNForSession(false, expectedOwnerToken);

@@ -29,6 +29,7 @@ import androidx.preference.PreferenceManager
 import kittoku.osc.R
 import vn.unlimit.routing.IpCidr
 import vn.unlimit.routing.SessionEventIdentity
+import vn.unlimit.routing.UserInitiatedDisconnectRegistry
 import kittoku.osc.SharedBridge
 import kittoku.osc.control.Controller
 import kittoku.osc.control.LogWriter
@@ -452,6 +453,9 @@ class SstpVpnService : VpnService() {
                 if (ownerPolicy.currentOwner() == null && controller == null) stopSelf(startId)
                 return Service.START_NOT_STICKY
             }
+            if (intent.getBooleanExtra(UserInitiatedDisconnectRegistry.EXTRA_USER_INITIATED_DISCONNECT, false)) {
+                UserInitiatedDisconnectRegistry.mark(expectedOwner)
+            }
         }
         if (action == ACTION_VPN_CONNECT) {
             val requestedOwner = intent.getStringExtra(EXTRA_SESSION_OWNER_TOKEN)
@@ -817,6 +821,7 @@ class SstpVpnService : VpnService() {
             action = ACTION_VPN_DISCONNECT
             if (!notificationOwner.isNullOrBlank()) {
                 putExtra(EXTRA_EXPECTED_SESSION_OWNER_TOKEN, notificationOwner)
+                putExtra(UserInitiatedDisconnectRegistry.EXTRA_USER_INITIATED_DISCONNECT, true)
                 data = Uri.parse("vpnm://sstp/disconnect/$notificationOwner")
             }
         }
@@ -898,6 +903,7 @@ class SstpVpnService : VpnService() {
             action = ACTION_VPN_DISCONNECT
             if (!notificationOwner.isNullOrBlank()) {
                 putExtra(EXTRA_EXPECTED_SESSION_OWNER_TOKEN, notificationOwner)
+                putExtra(UserInitiatedDisconnectRegistry.EXTRA_USER_INITIATED_DISCONNECT, true)
                 data = Uri.parse("vpnm://sstp/disconnect/$notificationOwner")
             }
         }

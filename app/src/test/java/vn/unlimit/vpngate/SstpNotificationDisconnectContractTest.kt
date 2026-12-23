@@ -35,4 +35,48 @@ class SstpNotificationDisconnectContractTest {
         assertTrue("teardown completion must remain owner-scoped",
             action.contains("publishTeardownComplete(expectedOwner)"))
     }
+    @Test
+    fun `notification disconnect actions mark only the owning session as user stopped`() {
+        val openVpn = sourceOf("vpnLib/src/main/java/de/blinkt/openvpn/core/OpenVPNService.java")
+        val softEther = sourceOf("SoftEtherClient/src/main/java/vn/unlimit/softether/SoftEtherVpnService.kt")
+        val sstp = sourceOf("sstpClient/src/main/java/kittoku/osc/service/SstpVpnService.kt")
+        val sstpTile = sourceOf("sstpClient/src/main/java/kittoku/osc/service/SstpTileService.kt")
+        val adapter = sourceOf("app/src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt")
+
+        assertTrue(openVpn.contains("putExtra(UserInitiatedDisconnectRegistry.EXTRA_USER_INITIATED_DISCONNECT, true)"))
+        assertTrue(openVpn.contains("UserInitiatedDisconnectRegistry.mark(expectedOwnerToken)"))
+        assertTrue(softEther.contains("putExtra(UserInitiatedDisconnectRegistry.EXTRA_USER_INITIATED_DISCONNECT, true)"))
+        assertTrue(softEther.contains("UserInitiatedDisconnectRegistry.mark(expectedOwner)"))
+        assertTrue(sstp.contains("putExtra(UserInitiatedDisconnectRegistry.EXTRA_USER_INITIATED_DISCONNECT, true)"))
+        assertTrue(sstp.contains("UserInitiatedDisconnectRegistry.mark(expectedOwner)"))
+        assertTrue(sstpTile.contains("UserInitiatedDisconnectRegistry.EXTRA_USER_INITIATED_DISCONNECT, true"))
+        assertFalse("Auto Mode teardown intents must not be mistaken for a user notification tap",
+            adapter.contains("EXTRA_USER_INITIATED_DISCONNECT"))
+    }
+
+    @Test
+    fun `user disconnect is routed to stop instead of unexpected reconnect`() {
+        val watcher = sourceOf("app/src/main/java/vn/unlimit/vpngate/automode/TunnelStateWatcher.kt")
+        val reportStart = watcher.indexOf("private fun reportLost(")
+        val reportEnd = watcher.indexOf("\n    fun attach(", reportStart)
+        assertTrue("missing tunnel loss funnel", reportStart >= 0 && reportEnd > reportStart)
+        val report = watcher.substring(reportStart, reportEnd)
+        assertTrue(report.contains("consumeUserInitiatedDisconnect(ownerToken)"))
+        assertTrue(report.indexOf("consumeUserInitiatedDisconnect(ownerToken)") < report.indexOf("onTunnelLost?.invoke()"))
+
+        val consumeStart = watcher.indexOf("fun consumeUserInitiatedDisconnect(")
+        val consumeEnd = watcher.indexOf("\n    /**", consumeStart)
+        assertTrue(consumeStart >= 0 && consumeEnd > consumeStart)
+        val consume = watcher.substring(consumeStart, consumeEnd)
+        assertTrue(consume.contains("UserInitiatedDisconnectRegistry.consume(ownerToken)"))
+        assertTrue(consume.contains("onTunnelUserDisconnected?.invoke()"))
+
+        val controller = sourceOf("app/src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt")
+        assertTrue(controller.contains("installOwnedTunnelUserDisconnectHandler()"))
+        assertTrue(controller.contains("clearOwnedTunnelUserDisconnectHandler()"))
+
+        val tracker = sourceOf("app/src/main/java/vn/unlimit/vpngate/state/GlobalVpnTracker.kt")
+        assertTrue(tracker.indexOf("consumeUserInitiatedDisconnect(") < tracker.indexOf("lossHandler?.invoke()"))
+    }
+
 }

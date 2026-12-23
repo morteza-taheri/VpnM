@@ -8,6 +8,7 @@ import kittoku.osc.service.SstpVpnService
 import vn.unlimit.softether.SoftEtherVpnService
 import vn.unlimit.softether.TeardownCompletion
 import vn.unlimit.routing.SessionEventIdentity
+import vn.unlimit.routing.UserInitiatedDisconnectRegistry
 
 /**
  * Lease-based ownership for the process-wide tunnel-loss callback.
@@ -104,6 +105,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
     // registering/unregistering would create a lock-order inversion.
     private val lifecycleLock = Any()
     private val lossHandlerRegistry = TunnelLossHandlerRegistry()
+    private val userDisconnectHandlerRegistry = TunnelLossHandlerRegistry()
     @Volatile
     private var attached: Boolean = false
 
@@ -111,8 +113,15 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
     val onTunnelLost: (() -> Unit)?
         get() = lossHandlerRegistry.currentHandler()
 
+    /** Handler for explicit user disconnects; it must stop Auto Mode, not reconnect. */
+    val onTunnelUserDisconnected: (() -> Unit)?
+        get() = userDisconnectHandlerRegistry.currentHandler()
+
     fun installTunnelLossHandler(handlerFactory: (Long) -> (() -> Unit)): Long =
         synchronized(lifecycleLock) { lossHandlerRegistry.install(handlerFactory) }
+
+    fun installTunnelUserDisconnectHandler(handlerFactory: (Long) -> (() -> Unit)): Long =
+        synchronized(lifecycleLock) { userDisconnectHandlerRegistry.install(handlerFactory) }
 
     // Do not acquire this object's monitor here. Tunnel-loss callbacks run
     // under that monitor and may enter AutoModeController.transitionLock;
@@ -120,6 +129,42 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
     // already serializes lease access with its own private lock.
     fun clearTunnelLossHandler(lease: Long): Boolean =
         lossHandlerRegistry.clear(lease)
+
+    fun clearTunnelUserDisconnectHandler(lease: Long): Boolean =
+        userDisconnectHandlerRegistry.clear(lease)
+
+    /**
+     * Consume a one-shot user-stop marker. Dispatch the stop callback only when
+     * the marked owner is still the watcher’s current/expected session; a stale
+     * delayed network event must never stop a replacement tunnel.
+     */
+    @Synchronized
+    fun consumeUserInitiatedDisconnect(ownerToken: String?): Boolean {
+        if (!UserInitiatedDisconnectRegistry.consume(ownerToken)) return false
+        val currentOwnerToken = connectedSessionIdentity?.ownerToken
+            ?: expectedSessionIdentity?.ownerToken
+            ?: expectedSessionOwner?.second
+        if (currentOwnerToken == ownerToken) {
+            connectedStack = null
+            connectedSessionIdentity = null
+            expectedSessionIdentity = null
+            expectedSessionOwner = null
+            sessionOwnerBindingRequired = false
+            onTunnelUserDisconnected?.invoke()
+        }
+        return true
+    }
+
+    /**
+     * Fallback for the controller's liveness poll when the service terminal
+     * callback and OS network callback are delayed. The exact current/expected
+     * owner is used; a marker for another session cannot stop this run.
+     */
+    @Synchronized
+    fun consumeCurrentUserInitiatedDisconnect(): Boolean {
+        val ownerToken = connectedSessionIdentity?.ownerToken ?: expectedSessionIdentity?.ownerToken ?: expectedSessionOwner?.second
+        return consumeUserInitiatedDisconnect(ownerToken)
+    }
 
 
     /**
@@ -130,14 +175,25 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
      * dispatching, so a duplicated terminal event from the same stack cannot
      * report the same loss twice.
      */
+    @Synchronized
     private fun reportLost(stack: Stack, identity: SessionEventIdentity? = null) {
-        if (connectedStack != stack) return
-        if (stack == Stack.SOFTETHER || stack == Stack.OPENVPN || stack == Stack.SSTP) {
-            // Identity-aware terminal events are authoritative only when they carry
-            // the exact identity captured by the session that emitted CONNECTED.
-            // Missing identity is rejected rather than downgraded to protocol-only matching.
-            if (!matchesSessionEventIdentity(connectedSessionIdentity, identity)) return
-        }
+        val isConnectedSession = connectedStack == stack &&
+            matchesSessionEventIdentity(connectedSessionIdentity, identity)
+        val expectedOwnerMatches = identity != null && expectedSessionOwner?.let { (engineKey, ownerToken) ->
+            identity.engineKey == engineKey && identity.ownerToken == ownerToken
+        } == true
+        val isExpectedAttempt = connectedStack == null &&
+            (matchesSessionEventIdentity(expectedSessionIdentity, identity) || expectedOwnerMatches)
+        if (!isConnectedSession && !isExpectedAttempt) return
+
+        val ownerToken = (connectedSessionIdentity ?: expectedSessionIdentity)?.ownerToken
+            ?: identity?.ownerToken
+            ?: expectedSessionOwner?.second
+        if (consumeUserInitiatedDisconnect(ownerToken)) return
+
+        // A terminal event during CONNECTING is handled by the attempt-failure
+        // callback; it is not an unexpected loss of an established tunnel.
+        if (!isConnectedSession) return
         connectedStack = null
         connectedSessionIdentity = null
         onTunnelLost?.invoke()
@@ -165,6 +221,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
             SoftEtherVpnService.removeTeardownListener(this)
             VpnStatus.removeStateListener(this)
             lossHandlerRegistry.clearAll()
+            userDisconnectHandlerRegistry.clearAll()
             // A detached watcher must not retain the connected-stack identity.
             synchronized(this@TunnelStateWatcher) {
                 connectedStack = null

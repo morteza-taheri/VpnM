@@ -847,6 +847,7 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, IdentityStateListen
                     // the tunnel when the event arrived. Looking up the global
                     // callback after the delay could dispatch an old network-loss
                     // event into a replacement tunnel's newly installed handler.
+                    val lossSessionAtEvent = _vpnState.value
                     val lossHandler = TunnelStateWatcher.onTunnelLost
                     // A-2 (§3.2): this re-check used to wait 500 ms, which meant a
                     // lost system VPN stayed published as CONNECTED for half a
@@ -877,10 +878,13 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, IdentityStateListen
                             // callback can mutate tracker state. Never guess SoftEther
                             // merely because it is one of the service implementations.
                             val lostSession = _vpnState.value
-                            lossHandler?.invoke()
+                            val userInitiated = TunnelStateWatcher.consumeUserInitiatedDisconnect(
+                                lossSessionAtEvent.sessionIdentity?.ownerToken,
+                            )
+                            if (!userInitiated) lossHandler?.invoke()
                             updateState(VpnConnectionStatus.DISCONNECTED)
                             val ctx = appContext
-                            if (ctx != null) dispatchOwnedVpnDisconnect(ctx, lostSession)
+                            if (!userInitiated && ctx != null) dispatchOwnedVpnDisconnect(ctx, lostSession)
                         }
                     }, VPN_LOST_RECHECK_MS)
                 }

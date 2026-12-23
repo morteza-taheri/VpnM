@@ -1120,6 +1120,7 @@ enum class AttemptOutcome {
         // A user or network-retry start supersedes any pending recovery.
         recoveryJob?.cancel()
         recoveryJob = null
+        installOwnedTunnelUserDisconnectHandler()
         job = scope.launch { runAutoMode() }
     }
 
@@ -1600,6 +1601,7 @@ enum class AttemptOutcome {
             }
             skipInFlight = true
             clearOwnedTunnelLossHandler()
+            clearOwnedTunnelUserDisconnectHandler()
             stopLivenessProbe()
             job?.cancel()
             // Install the continuation before it can run, even with an immediate dispatcher.
@@ -2092,6 +2094,8 @@ enum class AttemptOutcome {
         expectedTunnelGeneration: Long = connectedTunnelGeneration.get(),
         expectedHandlerLease: Long = 0L,
     ) {
+        if (TunnelStateWatcher.consumeCurrentUserInitiatedDisconnect()) return
+
         // Serialize ownership of the loss event with stop()/disconnectNow().
         //
         // Checking the epoch and Connected state outside transitionLock is not
@@ -2512,6 +2516,7 @@ enum class AttemptOutcome {
 
     /** Lease for the process-wide tunnel-loss handler installed by this controller. */
     private val ownedTunnelLossHandlerLease = java.util.concurrent.atomic.AtomicLong(0L)
+    private val ownedTunnelUserDisconnectHandlerLease = java.util.concurrent.atomic.AtomicLong(0L)
 
     /**
      * Bounded exponential backoff with jitter. A run of bad servers now pauses
@@ -2641,6 +2646,36 @@ enum class AttemptOutcome {
         if (lease != 0L) TunnelStateWatcher.clearTunnelLossHandler(lease)
     }
 
+    /**
+     * An explicit notification disconnect is a user Stop, not an unexpected
+     * tunnel loss. Keep this handler installed across reconnect runs so it also
+     * catches a notification tap while a replacement protocol is CONNECTING.
+     */
+    private fun installOwnedTunnelUserDisconnectHandler() {
+        val lease = TunnelStateWatcher.installTunnelUserDisconnectHandler { handlerLease ->
+            ownedTunnelUserDisconnectHandlerLease.set(handlerLease)
+            val callback: () -> Unit = callback@{
+                if (ownedTunnelUserDisconnectHandlerLease.get() != handlerLease) return@callback
+                val current = _state.value
+                if (current !is AutoModeState.Connecting && current !is AutoModeState.Connected) return@callback
+                adapter.log("[AUTO] User requested disconnect from the VPN notification; stopping without reconnect")
+                // Yield before taking transitionLock: the watcher dispatches this
+                // callback while holding its own monitor.
+                scope.launch {
+                    kotlinx.coroutines.yield()
+                    stop()
+                }
+            }
+            callback
+        }
+        ownedTunnelUserDisconnectHandlerLease.set(lease)
+    }
+
+    private fun clearOwnedTunnelUserDisconnectHandler() {
+        val lease = ownedTunnelUserDisconnectHandlerLease.getAndSet(0L)
+        if (lease != 0L) TunnelStateWatcher.clearTunnelUserDisconnectHandler(lease)
+    }
+
     private fun stopLivenessProbe() {
         livenessProbe?.stop()
         livenessProbe = null
@@ -2658,6 +2693,7 @@ enum class AttemptOutcome {
             connectedWatcher?.cancel()
             connectedWatcher = null
             clearOwnedTunnelLossHandler()
+            clearOwnedTunnelUserDisconnectHandler()
             stopLivenessProbe()
             skipRequested.set(false)
             // v1.0.54 (§1.6.46) PART 1 / R-1: a stop ends any skip that was

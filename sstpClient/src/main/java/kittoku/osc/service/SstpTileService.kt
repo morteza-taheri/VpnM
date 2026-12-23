@@ -12,6 +12,7 @@ import androidx.preference.PreferenceManager
 import kittoku.osc.preference.OscPrefKey
 import kittoku.osc.preference.accessor.getBooleanPrefValue
 import kittoku.osc.preference.checkPreferences
+import vn.unlimit.routing.UserInitiatedDisconnectRegistry
 
 
 @RequiresApi(Build.VERSION_CODES.N)
@@ -94,6 +95,7 @@ internal class SstpTileService : TileService() {
                 val expectedOwner = SstpVpnService.getPersistedSessionOwnerToken(this)
                     ?: return false
                 intent.putExtra(SstpVpnService.EXTRA_EXPECTED_SESSION_OWNER_TOKEN, expectedOwner)
+                intent.putExtra(UserInitiatedDisconnectRegistry.EXTRA_USER_INITIATED_DISCONNECT, true)
             }
             else -> return false
         }

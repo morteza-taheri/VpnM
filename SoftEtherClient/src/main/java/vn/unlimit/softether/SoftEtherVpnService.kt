@@ -45,6 +45,7 @@ import vn.unlimit.softether.model.Route
 import vn.unlimit.routing.IpCidr
 import vn.unlimit.routing.RoutePlanner
 import vn.unlimit.routing.SessionEventIdentity
+import vn.unlimit.routing.UserInitiatedDisconnectRegistry
 import java.net.InetAddress
 
 /**
@@ -653,6 +654,9 @@ class SoftEtherVpnService : VpnService() {
                     stopSelf(startId)
                 }
                 return START_NOT_STICKY
+            }
+            if (intent.getBooleanExtra(UserInitiatedDisconnectRegistry.EXTRA_USER_INITIATED_DISCONNECT, false)) {
+                UserInitiatedDisconnectRegistry.mark(expectedOwner)
             }
         }
         if (intent?.action == ACTION_CONNECT &&
@@ -1894,6 +1898,7 @@ private fun publishAutoModeAdmission(attemptKey: Long, protocol: String, ownerTo
             val disconnectIntent = Intent(this, SoftEtherVpnService::class.java).apply {
                 action = ACTION_DISCONNECT
                 putExtra(EXTRA_EXPECTED_SESSION_OWNER_TOKEN, notificationOwner)
+                putExtra(UserInitiatedDisconnectRegistry.EXTRA_USER_INITIATED_DISCONNECT, true)
                 data = Uri.parse("vpnm://softether/disconnect/$notificationOwner")
             }
             val disconnectPendingIntent = PendingIntent.getService(
