@@ -343,13 +343,23 @@ class SstpVpnService : VpnService() {
         expectedGeneration: Int,
         publishTerminal: Boolean = false,
     ) {
-        if (sessionGeneration.get() != expectedGeneration) {
+        val accepted = synchronized(ownerLock) {
+            if (sessionGeneration.get() != expectedGeneration) {
+                false
+            } else {
+                // Serialize the preference write with generation admission. A
+                // stale controller must not race a replacement and flip its UI
+                // state after the replacement has already published CONNECTING.
+                setBooleanPrefValue(state, OscPrefKey.ROOT_STATE, prefs)
+                if (state) mWasConnected = true
+                true
+            }
+        }
+        if (!accepted) {
             Log.d("SstpVpnService", "Ignoring stale ROOT_STATE=$state from generation=$expectedGeneration")
             return
         }
-        setBooleanPrefValue(state, OscPrefKey.ROOT_STATE, prefs)
         if (state) {
-            mWasConnected = true
             publishSessionState(SessionState.CONNECTED, expectedGeneration, currentConnectedIp)
         } else if (publishTerminal) {
             publishSessionState(SessionState.DISCONNECTED, expectedGeneration, "")
