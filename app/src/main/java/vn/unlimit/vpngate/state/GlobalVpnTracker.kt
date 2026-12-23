@@ -181,8 +181,7 @@ internal object VpnStackLedger {
         // service, so an older event must not overwrite even CONNECTING state.
         val currentIdentity = current.sessionIdentity
         val eventIdentity = event.sessionIdentity
-        if (current.protocol == key &&
-            currentIdentity != null &&
+        if (currentIdentity != null &&
             eventIdentity != null &&
             currentIdentity.engineKey == eventIdentity.engineKey &&
             eventIdentity.generation < currentIdentity.generation
@@ -307,6 +306,7 @@ internal object VpnStackLedger {
                             serverIp = if (blank) null else current.serverIp,
                             assignedIp = if (blank) null else current.assignedIp,
                             errorMessage = event.errorMessage,
+                            sessionIdentity = event.sessionIdentity,
                         ),
                     )
                 } else {
