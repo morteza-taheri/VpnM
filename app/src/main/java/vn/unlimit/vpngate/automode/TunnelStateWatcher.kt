@@ -313,7 +313,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
     private fun acceptsAttemptSession(identity: SessionEventIdentity?): Boolean {
         if (identity == null) return false
         if (!sessionOwnerBindingRequired) return true
-        return expectedSessionIdentity != null && expectedSessionIdentity == identity
+        return matchesExactSessionIdentity(identity, expectedSessionIdentity)
     }
 
     // ---- Teardown completion (Stage 2F-F.28 Fix G) ----
@@ -664,6 +664,12 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
         }
     }
 }
+
+/** Full immutable identity comparison; generation reuse is not accepted. */
+internal fun matchesExactSessionIdentity(
+    event: SessionEventIdentity?,
+    expected: SessionEventIdentity?,
+): Boolean = event != null && expected != null && event == expected
 
 /** Pure owner-token gate used before accepting Auto Mode engine events. */
 internal fun matchesExpectedSessionOwner(
