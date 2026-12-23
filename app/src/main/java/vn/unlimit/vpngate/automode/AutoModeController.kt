@@ -2675,7 +2675,9 @@ enum class AttemptOutcome {
             val callback: () -> Unit = callback@{
                 if (ownedTunnelUserDisconnectHandlerLease.get() != handlerLease) return@callback
                 val current = _state.value
-                if (current !is AutoModeState.Connecting && current !is AutoModeState.Connected) return@callback
+                if (current !is AutoModeState.Connecting && current !is AutoModeState.Connected &&
+                    !isRunning && !skipInFlight
+                ) return@callback
                 userDisconnectRequested.set(true)
                 adapter.log("[AUTO] User requested disconnect from the VPN notification; stopping without reconnect")
                 // Yield before taking transitionLock: the watcher dispatches this
