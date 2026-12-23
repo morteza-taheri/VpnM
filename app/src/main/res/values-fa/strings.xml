@@ -492,4 +492,8 @@
     <string name="setting_log_auto_scroll_summary">با رسیدن سطرهای جدید، آخرین گزارش‌ها در پنجره نمایش داده شوند.</string>
     <string name="setting_log_retention_minutes">%1$d دقیقه</string>
     <string name="setting_log_retention_hours">%1$d ساعت</string>
+
+    <string name="setting_server_list_management_title">مدیریت فهرست سرورها</string>
+    <string name="setting_protocol_settings_title">تنظیمات پروتکل</string>
+    <string name="setting_server_maintenance_title">به‌روزرسانی و نگهداری فهرست سرورها</string>
 </resources>
