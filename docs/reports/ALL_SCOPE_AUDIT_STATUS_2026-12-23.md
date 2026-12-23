@@ -1,0 +1,70 @@
+# VpnM all-scope audit status — 2026-12-23
+
+- Repository: `morteza-taheri/VpnM`
+- Working branch: `audit/auto-mode-strict-audit`
+- Latest reviewed head: `8d44f2401ab92a55d04e8c01fac946a64162d7a4`
+- Main baseline: `30bd7c798ecf2a3606bc6ff29888da8761e09be5`
+- Branch compare: 1,022 commits ahead, 0 behind, 158 changed files.
+- Main has not been modified; no merge has been performed or authorized.
+- Overall decision: **NOT READY FOR MERGE**.
+
+## 1. Changes made during this continuation
+
+### Notification disconnect / Auto Mode
+
+- Fixed the stale source-contract assertion that still expected the old exact text `skipInFlight && job === continuationJob`; the implementation now additionally checks the explicit user-stop flag.
+- Retained the exact owner token of the just-disconnected session in `TunnelStateWatcher` until a new attempt starts, the watcher detaches, or a matching notification-stop marker is consumed.
+- Auto Mode's notification-stop handler now treats active `recoveryJob` and `networkRetryJob` as pending ownership.
+- The reconnect-backoff and offline-network-retry loops consume a matching notification-stop marker before admitting another dial.
+- Added contract assertions for retained owner identity, stop admission during both wait states, and marker consumption before retry.
+- Relevant commits:
+  - `c92702703152859f38f282b2c90960eadddd5f96` — update the external-skip ownership contract test.
+  - `d76ace959e954965646f2f7c865f05c71c5265d8` — retain notification-stop intent through reconnect backoff.
+- Detailed note: `docs/reports/NOTIFICATION_DISCONNECT_EDGE_CASE_AUDIT_2026-12-23.md`.
+
+### Emergency source routing
+
+- Confirmed that `EmergencySourceFetcher()` previously created its own default `OkHttpFetcher`, rather than reusing the fetcher captured for the selected collector route.
+- The repository now chooses an emergency fetcher from the exact primary path:
+  - PHYSICAL → the captured physical fetcher;
+  - TUNNEL / FOREIGN_VPN → the captured VPN-bound fetcher.
+- If a VPN-bound fetcher is unavailable, the emergency rung fails closed rather than silently creating an unbound/default-network request.
+- Removed the production updater-level emergency callback. The repository already owns the emergency rung; leaving the callback enabled could make the updater attempt the same emergency source again after a null result, without access to the captured route-bound fetcher.
+- `ServerListUpdates.emergencyRecords(fetcher)` now requires an injected `HttpFetcher` and constructs `EmergencySourceFetcher(fetcher)`.
+- Updated `EmergencyLadderWiringTest` to assert selected-route injection and absence of a second updater-level fetch.
+- Updated stale KDoc that described the emergency dataset as a bundled local file/no-network path; the configured emergency URLs are remote and must follow the selected route.
+- Relevant commit: `711a5229a4a68b642d1d23cd6045a59faa34591f`, followed by KDoc cleanup `8d44f2401ab92a55d04e8c01fac946a64162d7a4`.
+
+## 2. CI evidence
+
+- Exact head `e9590922`:
+  - Android CI run `51346310016`: **failure**. 1,910 tests completed; one failure was `AutoModeDisconnectScopeTest.externalSkipContinuationChecksCancellationAndJobOwnershipBeforePublishing`, caused by its obsolete source-string expectation.
+  - Auto Mode Android instrumentation run `51346310022`: **success**.
+- The test expectation was corrected and further notification/emergency-route changes were committed after that run. Therefore the old instrumentation success does not validate the latest source.
+- Latest head `8d44f240`:
+  - Android CI run `51351577100`: **pending** at the time of this report; no jobs had started yet.
+  - No completed exact-head result is available.
+- Earlier run `51350740278` (head `d76ace95`) had its Auto Mode instrumentation job running, but it predates the emergency-route changes and is not evidence for the latest head.
+- No latest-head APK artifact has been confirmed.
+
+## 3. Remaining acceptance gates
+
+1. Complete Android CI on exact head `8d44f240`; inspect unit-test reports, compile tasks, instrumentation compilation, APK assembly, and artifacts.
+2. Run Auto Mode Android instrumentation against the exact final head; if the workflow is not automatically triggered, dispatch/enable the appropriate workflow before merge.
+3. Add/execute a deterministic behavioral test for emergency-fetch route identity (the current wiring test is source-contract based); verify no emergency attempt occurs when the selected VPN-bound fetcher is unavailable and no second request occurs through the updater.
+4. Verify notification disconnect physically on Redmi Note 10 / Android 13:
+   - Connected state;
+   - Connecting before UI state publication;
+   - reconnect backoff after an unexpected disconnect;
+   - offline network-retry wait;
+   - manual/external-to-Auto-Mode handoff;
+   - stale notification owner after a replacement tunnel starts.
+5. Confirm the emergency fetch uses the intended selected network during a Wi-Fi/mobile/VPN handover; the code now reuses the captured fetcher, but the physical network transition still needs device evidence.
+6. Continue the all-scope diff review. The branch currently changes 158 files and is 1,022 commits ahead of main. Auto Mode approval must not be treated as approval of protocol module changes.
+7. Review protocol-module files and shared routingCore changes on their own module branches, with separate notes and ownership.
+8. Verify settings migration/backward compatibility on an upgrade install, and perform the full Auto Mode protocol/retry/timeout/health test matrix.
+9. Only after all gates pass, prepare the final merge report and request explicit merge authorization.
+
+## 4. Merge protection
+
+Do not modify `main`. Do not merge this branch. Do not call the latest source validated, physically tested, or release-ready until exact-head CI, artifact verification, and target-device acceptance are complete.
