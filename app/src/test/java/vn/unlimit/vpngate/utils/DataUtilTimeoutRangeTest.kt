@@ -20,13 +20,13 @@ class DataUtilTimeoutRangeTest {
 
     private fun dataUtil() = DataUtil(TimeoutFakeSharedPreferences())
 
-    // ── T-NEW-70: the default is 8 seconds ─────────────────────────────────
+    // ── T-NEW-70: the default is 10 seconds ─────────────────────────────────
 
     @Test
-    fun `T-NEW-70 the default timeout with no stored value is 8 seconds`() {
+    fun `T-NEW-70 the default timeout with no stored value is 10 seconds`() {
         assertEquals(
             "the fresh-install default is 8 s",
-            8,
+            10,
             dataUtil().getAutoModeTimeoutSeconds(),
         )
     }
@@ -118,9 +118,9 @@ class DataUtilTimeoutRangeTest {
     }
 
     @Test
-    fun `server list update timeout defaults to 45 seconds and clamps`() {
+    fun `server list update timeout defaults to 120 seconds and clamps`() {
         val util = dataUtil()
-        assertEquals(45, util.getServerListUpdateTimeoutSeconds())
+        assertEquals(120, util.getServerListUpdateTimeoutSeconds())
         util.setServerListUpdateTimeoutSeconds(5)
         assertEquals(10, util.getServerListUpdateTimeoutSeconds())
         util.setServerListUpdateTimeoutSeconds(300)
