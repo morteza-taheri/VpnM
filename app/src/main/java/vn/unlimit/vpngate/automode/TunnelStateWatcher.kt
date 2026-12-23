@@ -170,6 +170,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
                 connectedStack = null
                 connectedSessionIdentity = null
                 expectedSessionOwner = null
+                expectedSessionIdentity = null
                 sessionOwnerBindingRequired = false
                 currentAttemptId = 0L
                 watching = null
@@ -286,17 +287,34 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
     ): Boolean {
         if (currentAttemptId != expectedAttemptId || expectedAttemptId == 0L) return false
         if (engineKey.isBlank() || ownerToken.isBlank()) return false
-        expectedSessionOwner = engineKey to ownerToken
+        val newOwner = engineKey to ownerToken
+        if (expectedSessionOwner != newOwner) expectedSessionIdentity = null
+        expectedSessionOwner = newOwner
         return true
     }
 
-    private fun acceptsAttemptSession(identity: SessionEventIdentity?): Boolean =
-        matchesExpectedSessionOwner(
-            identity = identity,
-            expectedEngineKey = expectedSessionOwner?.first,
-            expectedOwnerToken = expectedSessionOwner?.second,
-            bindingRequired = sessionOwnerBindingRequired,
-        )
+    private fun bindAttemptSessionIdentity(identity: SessionEventIdentity?): Boolean {
+        if (!matchesExpectedSessionOwner(
+                identity = identity,
+                expectedEngineKey = expectedSessionOwner?.first,
+                expectedOwnerToken = expectedSessionOwner?.second,
+                bindingRequired = sessionOwnerBindingRequired,
+            )
+        ) return false
+        if (!sessionOwnerBindingRequired) return identity != null
+        val previous = expectedSessionIdentity
+        if (previous == null) {
+            expectedSessionIdentity = identity
+            return true
+        }
+        return previous == identity
+    }
+
+    private fun acceptsAttemptSession(identity: SessionEventIdentity?): Boolean {
+        if (identity == null) return false
+        if (!sessionOwnerBindingRequired) return true
+        return expectedSessionIdentity != null && expectedSessionIdentity == identity
+    }
 
     // ---- Teardown completion (Stage 2F-F.28 Fix G) ----
 
