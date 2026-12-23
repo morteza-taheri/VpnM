@@ -104,8 +104,14 @@ class ManualImportStore(private val file: File) {
                 // Counted from the persisted file, not from a caller-supplied
                 // list: a stale UI list is exactly what the quota must not
                 // trust. Duplicates (same trimmed hostName) are not new.
-                val current = read().mapTo(HashSet()) { it.hostName.trim() }
-                newRows = items.count { it.hostName.trim().let { k -> k.isNotEmpty() && k !in current } }
+                val knownHosts = read().mapTo(HashSet()) { it.hostName.trim() }
+                // Count each previously unseen host only once per batch. The
+                // write loop also deduplicates by hostName, so counting raw
+                // input rows here would overstate quota usage and rejected rows.
+                newRows = items.count { item ->
+                    val key = item.hostName.trim()
+                    key.isNotEmpty() && knownHosts.add(key)
+                }
                 newRows
             },
         ) { allowance ->
