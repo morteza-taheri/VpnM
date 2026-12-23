@@ -51,7 +51,6 @@ public class OpenVPNThread implements Runnable {
     private String mNativeDir;
     private String mTmpDir;
     private OpenVPNService mService;
-    private final String mSessionOwnerToken;
     private final SessionEventIdentity mSessionIdentity;
     private String mDumpPath;
     private boolean mNoProcessExitStatus = false;
