@@ -267,7 +267,7 @@ class VPNGateConnection : Parcelable {
         )
 
     private fun useDomainToConnect(): Boolean =
-        instance?.dataUtil?.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false) ?: false
+        instance?.dataUtil?.getUseDomainToConnect() ?: true
 
     fun setOpenVpnConfigDataString(openVpnConfigData: String) {
         this.openVpnConfigData = decodeBase64(openVpnConfigData)?.takeIf { it.isNotBlank() }
@@ -458,7 +458,7 @@ class VPNGateConnection : Parcelable {
 
     fun getName(useUdp: Boolean, useSoftEther: Boolean = false): String {
         var address = ip
-        if (instance!!.dataUtil!!.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)) {
+        if (instance!!.dataUtil!!.getUseDomainToConnect()) {
             address = "$hostName.opengw.net"
         }
         // v1.0.54 (§1.6.47) PART 2.1: the "Include UDP server" branch is gone.
