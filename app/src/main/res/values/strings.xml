@@ -553,4 +553,13 @@
     <string name="openvpn_profile_batch_current">Current server: %1$s</string>
 
     <string name="openvpn_profile_batch_cancelled">Profile update cancelled. Successfully downloaded profiles were kept.</string>
+
+    <string name="setting_connection_notifications_title">Connection &amp; notifications</string>
+    <string name="setting_developer_options_title">Developer options</string>
+    <string name="setting_log_retention_label">Log display duration</string>
+    <string name="setting_log_retention_subtitle">Remove older entries from the in-app log window after this period.</string>
+    <string name="setting_log_auto_scroll_label">Automatically scroll log</string>
+    <string name="setting_log_auto_scroll_summary">Keep the latest log entries in view as new lines arrive.</string>
+    <string name="setting_log_retention_minutes">%1$d minutes</string>
+    <string name="setting_log_retention_hours">%1$d hours</string>
 </resources>
