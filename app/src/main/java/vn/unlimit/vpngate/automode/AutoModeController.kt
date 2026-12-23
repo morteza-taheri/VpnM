@@ -1949,6 +1949,7 @@ enum class AttemptOutcome {
                 return@synchronized false
             }
             pendingReconnectServer = null
+            pendingReconnectProtocol = null
             pendingReconnectAvoidServerKey = null
             overrideServers = remainingCandidates.ifEmpty { null }
             runOrigin = ConnectionOrigin.AUTO_RECONNECT
@@ -2444,6 +2445,7 @@ enum class AttemptOutcome {
             // remains eligible but is ordered after alternatives. Confirmed
             // server faults keep it as the priority target for remaining protocols.
             pendingReconnectServer = if (rotateAway) null else droppedServer
+            pendingReconnectProtocol = droppedProtocol
             pendingReconnectAvoidServerKey = if (rotateAway) droppedKey else null
             runOrigin = ConnectionOrigin.AUTO_RECONNECT
         }
@@ -2579,6 +2581,10 @@ enum class AttemptOutcome {
      */
     @Volatile
     private var pendingReconnectServer: AutoModeCandidate? = null
+
+    /** Protocol whose established tunnel was lost; only its redial consumes retry budget. */
+    @Volatile
+    private var pendingReconnectProtocol: AutoModeProtocol? = null
 
     /** Candidate temporarily moved behind alternatives after an ambiguous loss. */
     @Volatile
@@ -3652,6 +3658,9 @@ enum class AttemptOutcome {
         val reconnectTarget = withCurrentRun(runEpoch) {
             pendingReconnectServer.also { pendingReconnectServer = null }
         }
+        val reconnectProtocolForRun = withCurrentRun(runEpoch) {
+            pendingReconnectProtocol.also { pendingReconnectProtocol = null }
+        }
         val reconnectAvoidServerKey = withCurrentRun(runEpoch) {
             pendingReconnectAvoidServerKey.also { pendingReconnectAvoidServerKey = null }
         }
@@ -4241,7 +4250,10 @@ enum class AttemptOutcome {
                 // Reconnect allowance is consumed at the actual protocol dial,
                 // not when the tunnel-loss callback fires. If the network is
                 // unavailable during backoff, no retry has happened yet.
-                if (runOriginForThisRun == ConnectionOrigin.AUTO_RECONNECT) {
+                if (runOriginForThisRun == ConnectionOrigin.AUTO_RECONNECT &&
+                    reconnectTarget != null && serverKey(server) == serverKey(reconnectTarget) &&
+                    protocol == reconnectProtocolForRun
+                ) {
                     val retryKey = serverProtocolRetryKey(server, protocol)
                     val retryLimit = maxAttemptsPerServer().coerceAtLeast(1)
                     val dialNumber = withCurrentRun(runEpoch) {
