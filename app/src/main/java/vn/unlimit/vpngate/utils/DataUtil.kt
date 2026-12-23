@@ -949,7 +949,7 @@ class DataUtil(context: Context?) {
         const val DEFAULT_DEVELOPER_MODE: Boolean = false
         const val DEFAULT_AUTO_MODE_LOG_RETENTION_MINUTES: Int = 60
         const val MIN_AUTO_MODE_LOG_RETENTION_MINUTES: Int = 5
-        const val MAX_AUTO_MODE_LOG_RETENTION_MINUTES: Int = 1440
+        const val MAX_AUTO_MODE_LOG_RETENTION_MINUTES: Int = 10080
         const val DEFAULT_AUTO_MODE_LOG_AUTO_SCROLL: Boolean = true
 
         const val SETTING_SERVER_LIST_UPDATE_INTERVAL_HOURS: String =
