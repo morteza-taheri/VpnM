@@ -325,7 +325,7 @@ class DataUtil(context: Context?) {
     // outside 5..30 (e.g. 60) reads back as 30 with no migration, and a stored
     // value below 5 reads back as 5.
     fun getAutoModeTimeoutSeconds(): Int =
-        getIntSetting(SETTING_AUTO_MODE_TIMEOUT_SECONDS, 8).coerceIn(5, 30)
+        getIntSetting(SETTING_AUTO_MODE_TIMEOUT_SECONDS, 10).coerceIn(5, 30)
 
     /** Optional disconnect/error alerts; the active VPN foreground notice is separate. */
     fun getDisconnectNotificationsEnabled(): Boolean =
@@ -863,24 +863,18 @@ class DataUtil(context: Context?) {
          * use their own defaults below; an explicit saved choice always wins.
          */
         val DEFAULT_AUTO_PROTOCOL_PRIORITY: List<AutoModeProtocol> = listOf(
+            AutoModeProtocol.OPENVPN_TCP,
+            AutoModeProtocol.OPENVPN_UDP,
+            AutoModeProtocol.SOFTETHER_TCP,
             AutoModeProtocol.SOFTETHER_UDP,
             AutoModeProtocol.MS_SSTP,
-            AutoModeProtocol.OPENVPN_UDP,
         )
 
         /** Fresh-install Wi-Fi default follows the agreed three-protocol priority. */
-        val DEFAULT_AUTO_PROTOCOL_PRIORITY_WIFI: List<AutoModeProtocol> = listOf(
-            AutoModeProtocol.SOFTETHER_UDP,
-            AutoModeProtocol.MS_SSTP,
-            AutoModeProtocol.OPENVPN_UDP,
-        )
+        val DEFAULT_AUTO_PROTOCOL_PRIORITY_WIFI: List<AutoModeProtocol> = DEFAULT_AUTO_PROTOCOL_PRIORITY
 
         /** Fresh-install cellular default follows the agreed three-protocol priority. */
-        val DEFAULT_AUTO_PROTOCOL_PRIORITY_CELLULAR: List<AutoModeProtocol> = listOf(
-            AutoModeProtocol.SOFTETHER_UDP,
-            AutoModeProtocol.MS_SSTP,
-            AutoModeProtocol.OPENVPN_UDP,
-        )
+        val DEFAULT_AUTO_PROTOCOL_PRIORITY_CELLULAR: List<AutoModeProtocol> = DEFAULT_AUTO_PROTOCOL_PRIORITY
 
         /**
          * The one place the stored protocol-priority string is interpreted.
@@ -1005,7 +999,7 @@ class DataUtil(context: Context?) {
         const val MAX_SERVER_LIST_UPDATE_INTERVAL_HOURS: Int = 168
 
         /** Server-list refresh deadline: default 45 s, hard bounds 10..180 s. */
-        const val DEFAULT_SERVER_LIST_UPDATE_TIMEOUT_SECONDS: Int = 45
+        const val DEFAULT_SERVER_LIST_UPDATE_TIMEOUT_SECONDS: Int = 120
         const val MIN_SERVER_LIST_UPDATE_TIMEOUT_SECONDS: Int = 10
         const val MAX_SERVER_LIST_UPDATE_TIMEOUT_SECONDS: Int = 180
         const val AUTO_LAST_SUCCESS_HOST: String = "AUTO_LAST_SUCCESS_HOST"
