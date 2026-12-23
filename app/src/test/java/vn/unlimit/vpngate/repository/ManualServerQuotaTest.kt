@@ -61,6 +61,29 @@ class ManualServerQuotaTest {
         assertFalse("no write may run when the authoritative count is unknown", writeCalled)
     }
 
+    @Test
+    fun `quota admission fails closed when duplicate lookup cannot be completed`() = runBlocking {
+        var writeCalled = false
+        val admission = ManualServerAdmission(
+            quota = 50,
+            totalCapacity = 500,
+            count = { 0 },
+        )
+
+        val result = runCatching {
+            admission.admit(
+                requested = { throw IllegalStateException("duplicate lookup unavailable") },
+                write = {
+                    writeCalled = true
+                    "stored"
+                },
+            )
+        }
+
+        assertTrue("an unknown new-row count must surface as a failure", result.isFailure)
+        assertFalse("no write may run when duplicate lookup is unknown", writeCalled)
+    }
+
     // ------------------------------------------------------------- fakes
 
     /** In-memory stand-in for the generated DAO (unique key by host+port+protocol). */

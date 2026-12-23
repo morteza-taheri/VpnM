@@ -75,7 +75,9 @@ class ManualServerAdmission(
         val current = count().coerceAtLeast(0)
         val currentQuota = quota
         val remaining = (currentQuota - current).coerceAtLeast(0)
-        val want = runCatching { requested() }.getOrDefault(0).coerceAtLeast(0)
+        // A failed duplicate/new-row calculation is also unknown state.
+        // Do not reinterpret it as a no-op and then run a write callback.
+        val want = requested().coerceAtLeast(0)
 
         val allowance = if (want == 0) 0 else minOf(want, remaining)
         val value = write(allowance)
