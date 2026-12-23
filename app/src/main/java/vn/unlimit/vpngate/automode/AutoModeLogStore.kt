@@ -104,7 +104,7 @@ object AutoModeLogStore {
 
     /** Update the maximum age of visible log entries and immediately discard stale rows. */
     fun setRetentionMillis(value: Long) {
-        retentionMillis = value.coerceIn(5L * 60L * 1000L, 24L * 60L * 60L * 1000L)
+        retentionMillis = value.coerceIn(5L * 60L * 1000L, 7L * 24L * 60L * 60L * 1000L)
         pruneExpired()
     }
 
