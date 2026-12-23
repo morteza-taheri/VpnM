@@ -108,6 +108,8 @@ class SstpVpnService : VpnService() {
     private var currentConnectedIp = ""
     @Volatile
     private var currentSessionEventIdentity: SessionEventIdentity? = null
+    @Volatile
+    private var currentSessionIdentitySessionGeneration: Int = 0
     private var totalInBytes = 0L
     private var totalOutBytes = 0L
     private var lastPublishedInBytes = 0L
@@ -385,7 +387,7 @@ class SstpVpnService : VpnService() {
     ): Boolean {
         val identity = synchronized(ownerLock) {
             if (sessionGeneration.get() != expectedGeneration) return@synchronized null
-            currentSessionEventIdentity?.takeIf { it.generation == expectedGeneration.toLong() }
+            currentSessionEventIdentity?.takeIf { currentSessionIdentitySessionGeneration == expectedGeneration }
         } ?: return false
         val listeners = synchronized(sessionStateLock) {
             lastSessionState = state
@@ -585,7 +587,15 @@ class SstpVpnService : VpnService() {
         val generation = sessionGeneration.incrementAndGet()
         val ownerToken = currentSessionOwnerToken ?: ownerPolicy.currentOwner()
         if (!ownerToken.isNullOrBlank()) {
-            currentSessionEventIdentity = SessionEventIdentity("sstp", ownerToken, generation.toLong())
+            currentSessionEventIdentity = SessionEventIdentity(
+                "sstp",
+                ownerToken,
+                SessionEventIdentity.nextGeneration("sstp"),
+            )
+            currentSessionIdentitySessionGeneration = generation
+        } else {
+            currentSessionEventIdentity = null
+            currentSessionIdentitySessionGeneration = 0
         }
         generation
     }
@@ -594,7 +604,7 @@ class SstpVpnService : VpnService() {
     internal fun closeIfCurrent(generation: Int) {
         val current = synchronized(ownerLock) {
             sessionGeneration.get() == generation &&
-                currentSessionEventIdentity?.generation == generation.toLong()
+                currentSessionIdentitySessionGeneration == generation
         }
         if (!current) {
             Log.d(
