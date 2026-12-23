@@ -1605,6 +1605,11 @@ enum class AttemptOutcome {
                 return
             }
             skipInFlight = true
+            // This path starts Auto Mode from an externally-owned/manual tunnel
+            // without going through startLocked(). Install the notification-stop
+            // handler before teardown so a tap on the old session's notification
+            // can cancel this continuation rather than being lost in the handoff.
+            installOwnedTunnelUserDisconnectHandler()
             clearOwnedTunnelLossHandler()
             stopLivenessProbe()
             job?.cancel()

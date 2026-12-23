@@ -87,6 +87,15 @@ class SstpNotificationDisconnectContractTest {
         assertTrue(controller.contains("!userDisconnectRequested.get()"))
         assertTrue(controller.contains("userDisconnectRequested.set(false)"))
 
+        val externalSkipStart = controller.indexOf("private fun skipFromExternal(")
+        val externalSkipEnd = controller.indexOf("\n    /**", externalSkipStart)
+        assertTrue("missing external/manual skip path", externalSkipStart >= 0 && externalSkipEnd > externalSkipStart)
+        val externalSkip = controller.substring(externalSkipStart, externalSkipEnd)
+        assertTrue("external/manual skip must install notification-stop ownership",
+            externalSkip.contains("installOwnedTunnelUserDisconnectHandler()"))
+        assertTrue("notification-stop ownership must be installed before teardown",
+            externalSkip.indexOf("installOwnedTunnelUserDisconnectHandler()") < externalSkip.indexOf("adapter.disconnect()"))
+
         val tracker = sourceOf("app/src/main/java/vn/unlimit/vpngate/state/GlobalVpnTracker.kt")
         assertTrue(tracker.indexOf("consumeUserInitiatedDisconnect(") < tracker.indexOf("lossHandler?.invoke()"))
     }
