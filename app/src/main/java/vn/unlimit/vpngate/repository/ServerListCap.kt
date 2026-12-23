@@ -34,6 +34,6 @@ object ServerListCap {
         return App.instance?.dataUtil?.getServerListCap() ?: DEFAULT
     }
 
-    /** Half of the ceiling is the manual/import quota. */
-    fun manualQuota(): Int = current() / 2
+    /** Ten percent of the ceiling is reserved for manual/CSV servers. */
+    fun manualQuota(): Int = (current() / 10).coerceAtLeast(1)
 }
