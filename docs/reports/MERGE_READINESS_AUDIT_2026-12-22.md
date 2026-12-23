@@ -237,3 +237,36 @@ Commits:
 - Tests: `9b82c49add392d0a5ba67b4465989d0098726d71`
 
 **This is only the shared contract and its tests.** The three publishers, `TunnelStateWatcher`, and `GlobalVpnTracker` have not yet been migrated to carry/require this identity. The original session-event ownership blocker therefore remains open. No test result is claimed here: the GitHub Actions API returned no push workflow run for the test commit at the time of this audit update. Production integration must follow in separate, reviewable slices, beginning with SoftEther's already session-captured callback closure, then OpenVPN's process/status publication path, then SSTP's boolean preference event replacement. The app consumers must not treat a missing identity as an authoritative terminal event.
+
+
+## SoftEther session identity propagation (2026-12-23, follow-up)
+
+Implemented on `audit/auto-mode-strict-audit`:
+
+- `SoftEtherVpnService` now constructs a `SessionEventIdentity("softether", ownerToken, generation)` immediately after successful owner admission. The connection callback closes over that immutable identity and passes it through state handling and listener delivery.
+- The listener API now has an identity-preserving callback. The legacy callback remains as a compatibility fallback for consumers that have not migrated; listener replay includes the last published identity.
+- `TunnelStateWatcher` stores the exact identity associated with SoftEther CONNECTED and accepts DISCONNECTED/ERROR as a tunnel-loss signal only when the event identity matches. Missing identity fails closed. The same-protocol A-connected -> B-replacement -> late-A-terminal case is explicitly represented by a pure matcher test.
+- `GlobalVpnTracker` and `VpnStackLedger` now retain SoftEther session identity in the live-stack record. A terminal event with a missing or mismatched identity cannot retire an identity-owned live record. OpenVPN and SSTP retain their existing protocol-level behavior pending their own identity migrations.
+- Added ledger tests for same-protocol replacement, stale A terminal event, identity-less terminal rejection, and matching B terminal acceptance.
+
+Commits:
+- `c601f14594e03b5adcdf0a639f9985fc1b062394` — preserve session identity in SoftEther state events.
+- `e6c89a2a6e7fe7a8598f4c4244576ed6799511b8` — match Auto Mode SoftEther loss to exact session identity.
+- `f405c55b3038d8985a6ae54a1dae96d5a278f82a` — scope GlobalVpnTracker SoftEther terminal events to session identity.
+- `c1058757e66bdd9e8474a0dd11cd377d6db72069` — add VpnStackLedger same-protocol stale-session tests.
+- `a8e1c0c2cca486a97da49c171664ff9d55578771` and `8c832d4a47e774be3d4284cf608dd125bc67e59f` — fail-closed matcher and its unit tests.
+- `854757d07c6c7a80992484f5e3a47061a593dc98` — clarify identity comparison contract.
+
+Validation status at report update:
+- Source-level review confirms `app` and `SoftEtherClient` both depend on `:routingCore`.
+- GitHub Actions runs triggered during sequential pushes were repeatedly cancelled by subsequent pushes before completion. The Auto Mode instrumentation run triggered by the watcher change was also cancelled by the next push. No passing build/test result is claimed for this set of changes.
+- Android CI run `51254162139` for commit `8c832d4a` was cancelled. A later full Android CI run must complete against the final branch head.
+- Physical-device verification has not been performed.
+
+Remaining merge blockers:
+1. OpenVPN must publish an immutable identity captured at the state-producing source; the current `VpnStatus.StateListener` intent path does not yet prove which OpenVPN service session emitted a terminal event.
+2. SSTP must replace the unscoped `ROOT_STATE` Boolean signal with an identity-bearing event; a preference flip alone cannot distinguish a late old-session loss from a replacement session.
+3. The SoftEther legacy listener callback remains for compatibility. All authoritative consumers must use the identity-preserving callback; remove the compatibility path only after a repository-wide call-site audit.
+4. Add/complete ordering tests at the actual event-publisher/consumer boundaries, then run Android unit tests, instrumentation, and physical A-connected -> B-replacement -> late-A-disconnected scenarios.
+
+**Current assessment: partial production migration; NOT merge-ready.** No merge to `main` has been performed.
