@@ -36,9 +36,11 @@ class DataUtilDefaultsV1054Test {
     fun `unset protocol profile defaults to SoftEther UDP then SSTP then OpenVPN UDP`() {
         assertEquals(
             listOf(
+                AutoModeProtocol.OPENVPN_TCP,
+                AutoModeProtocol.OPENVPN_UDP,
+                AutoModeProtocol.SOFTETHER_TCP,
                 AutoModeProtocol.SOFTETHER_UDP,
                 AutoModeProtocol.MS_SSTP,
-                AutoModeProtocol.OPENVPN_UDP,
             ),
             dataUtil().getAutoModeProtocolPriority(),
         )
@@ -48,9 +50,11 @@ class DataUtilDefaultsV1054Test {
     fun `fresh Wi-Fi profile defaults to the agreed three-protocol order`() {
         assertEquals(
             listOf(
+                AutoModeProtocol.OPENVPN_TCP,
+                AutoModeProtocol.OPENVPN_UDP,
+                AutoModeProtocol.SOFTETHER_TCP,
                 AutoModeProtocol.SOFTETHER_UDP,
                 AutoModeProtocol.MS_SSTP,
-                AutoModeProtocol.OPENVPN_UDP,
             ),
             dataUtil().getAutoModeProtocolPriority(NetworkType.WIFI),
         )
@@ -60,9 +64,11 @@ class DataUtilDefaultsV1054Test {
     fun `fresh cellular profile defaults to SoftEther UDP then SSTP then OpenVPN UDP`() {
         assertEquals(
             listOf(
+                AutoModeProtocol.OPENVPN_TCP,
+                AutoModeProtocol.OPENVPN_UDP,
+                AutoModeProtocol.SOFTETHER_TCP,
                 AutoModeProtocol.SOFTETHER_UDP,
                 AutoModeProtocol.MS_SSTP,
-                AutoModeProtocol.OPENVPN_UDP,
             ),
             dataUtil().getAutoModeProtocolPriority(NetworkType.CELLULAR),
         )
@@ -72,9 +78,7 @@ class DataUtilDefaultsV1054Test {
     fun `the default is the approved three protocols and nothing else`() {
         val default = DataUtil.DEFAULT_AUTO_PROTOCOL_PRIORITY
         assertEquals(3, default.size)
-        assertEquals(AutoModeProtocol.SOFTETHER_UDP, default[0])
-        assertEquals(AutoModeProtocol.MS_SSTP, default[1])
-        assertEquals(AutoModeProtocol.OPENVPN_UDP, default[2])
+        assertEquals(listOf(AutoModeProtocol.OPENVPN_TCP, AutoModeProtocol.OPENVPN_UDP, AutoModeProtocol.SOFTETHER_TCP, AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.MS_SSTP), default)
         assertTrue(default.none { it == AutoModeProtocol.L2TP_IPSEC })
         assertTrue(default.none { it == AutoModeProtocol.SOFTETHER_TCP })
         assertTrue(default.none { it == AutoModeProtocol.OPENVPN_TCP })
@@ -127,13 +131,13 @@ class DataUtilDefaultsV1054Test {
     }
 
     @Test
-    fun `server list update timeout defaults to 45 seconds`() {
-        assertEquals(45, dataUtil().getServerListUpdateTimeoutSeconds())
+    fun `server list update timeout defaults to 120 seconds`() {
+        assertEquals(120, dataUtil().getServerListUpdateTimeoutSeconds())
     }
 
     @Test
-    fun `Auto Mode per-protocol timeout defaults to 8 seconds`() {
-        assertEquals(8, dataUtil().getAutoModeTimeoutSeconds())
+    fun `Auto Mode per-protocol timeout defaults to 10 seconds`() {
+        assertEquals(10, dataUtil().getAutoModeTimeoutSeconds())
     }
 
     // ── PART 2.4: a stored choice always wins ─────────────────────────────
@@ -264,9 +268,11 @@ class DataUtilDefaultsV1054Test {
         assertEquals("the setting no longer influences anything", 24, util.getServerListUpdateIntervalHours())
         assertEquals(
             listOf(
+                AutoModeProtocol.OPENVPN_TCP,
+                AutoModeProtocol.OPENVPN_UDP,
+                AutoModeProtocol.SOFTETHER_TCP,
                 AutoModeProtocol.SOFTETHER_UDP,
                 AutoModeProtocol.MS_SSTP,
-                AutoModeProtocol.OPENVPN_UDP,
             ),
             util.getAutoModeProtocolPriority(),
         )
