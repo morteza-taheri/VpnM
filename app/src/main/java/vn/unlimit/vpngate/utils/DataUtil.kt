@@ -472,6 +472,10 @@ class DataUtil(context: Context?) {
         setStringSetting(key, protocols.joinToString(",") { it.id })
     }
 
+    /** Use the published hostname for server selection and TLS identity by default. */
+    fun getUseDomainToConnect(): Boolean =
+        getBooleanSetting(USE_DOMAIN_TO_CONNECT, true)
+
     // SoftEther client concurrent TCP connections (1..32, native MAX_SE_CONNECTIONS).
     //
     // The app and native layers both default to 8. The protocol/native ceiling
