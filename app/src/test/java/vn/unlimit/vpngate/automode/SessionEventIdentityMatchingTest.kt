@@ -40,6 +40,28 @@ class SessionEventIdentityMatchingTest {
     }
 
     @Test
+    fun `late OpenVPN owner is rejected by strict attempt binding`() {
+        val late = SessionEventIdentity("openvpn", "owner-A", 31L)
+
+        assertFalse(matchesExpectedSessionOwner(late, "openvpn", "owner-B", true))
+        assertTrue(matchesExpectedSessionOwner(
+            SessionEventIdentity("openvpn", "owner-B", 32L),
+            "openvpn",
+            "owner-B",
+            true,
+        ))
+    }
+
+    @Test
+    fun `strict attempt binding rejects missing identity or missing receipt`() {
+        val current = SessionEventIdentity("softether", "owner-B", 32L)
+
+        assertFalse(matchesExpectedSessionOwner(null, "softether", "owner-B", true))
+        assertFalse(matchesExpectedSessionOwner(current, "softether", null, true))
+        assertFalse(matchesExpectedSessionOwner(current, null, "owner-B", true))
+    }
+
+    @Test
     fun `generation change with reused owner token does not match`() {
         val connected = SessionEventIdentity("softether", "reused-owner", 9L)
         val staleEvent = SessionEventIdentity("softether", "reused-owner", 8L)
