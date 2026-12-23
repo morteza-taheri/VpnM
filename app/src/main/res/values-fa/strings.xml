@@ -84,7 +84,7 @@
     </string-array>
     <string name="setting_startup_screen_subtitle">صفحه‌ای که پس از اجرای برنامه (با حداقل یک اتصال موفق) نمایش داده می‌شود.\nاگر اتصال موفقی ثبت نشده باشد همیشه صفحهٔ فهرست نمایش داده می‌شود.\nبا ضربه به اعلان نیز همین صفحه باز می‌شود.</string>
     <string name="enable_notification_speed_hint">نمایش سرعت و آمار ترافیک در اعلان اتصال. در حالت خاموش فقط وضعیت اتصال نمایش داده می‌شود.</string>
-    <string name="emergency_source_title">منابع اضطراری برای راه‌اندازی اولیه</string>
+    <string name="emergency_source_title">منابع اضطراری بازیابی</string>
     <string name="emergency_source_summary">این منابع فقط زمانی استفاده می‌شوند که فهرست محلی سرورها خالی باشد؛ مثلاً در اولین اجرا، پس از حذف همهٔ سرورها یا پاک‌شدن داده‌های برنامه. اگر حتی یک سرور ذخیره‌شده وجود داشته باشد، هنگام شکست بروزرسانی عادی هیچ درخواست اضطراری ارسال نمی‌شود. منبع پیش‌فرض فعال است؛ می‌توانید آن را غیرفعال یا حذف کنید یا منبع دیگری بیفزایید.</string>
     <string name="setting_cache_label">کش</string>
     <string name="setting_cache_clear">پاک‌سازی همین حالا</string>
@@ -383,7 +383,7 @@
     <string name="emergency_source_restore_default">بازگرداندن منبع پیش‌فرض</string>
     <string name="emergency_source_default_label">پیش‌فرض</string>
     <string name="server_pinned_badge">سنجاق‌شده</string>
-    <string name="manual_server_title">وارد کردن سرورها از CSV</string>
+    <string name="manual_server_title">سرورهای واردشده و دستی</string>
     <string name="manual_server_summary">متن CSV را بچسبانید یا یک فایل CSV انتخاب کنید. اپ هم CSV توسعه‌یافتهٔ خودش و هم CSV اصلی API وِی‌پی‌ان‌گیت را می‌شناسد.</string>
     <string name="manual_server_empty">سروری وارد نشده است</string>
     <string name="manual_server_paste_label">متن CSV</string>
@@ -456,7 +456,7 @@
     <string name="setting_auto_protocol_priority_wifi">اولویت پروتکل‌ها در وای‌فای</string>
     <string name="setting_auto_protocol_priority_mobile_data">اولویت پروتکل‌ها در دیتای سیم‌کارت</string>
     <string name="setting_auto_protocol_priority_none">هیچ پروتکلی فعال نیست</string>
-    <string name="setting_split_routing_title">مسیریابی تفکیکی</string>
+    <string name="setting_split_routing_title">مسیریابی ترافیک و استثنای برنامه‌ها</string>
     <string name="setting_split_routing_enabled">عبور مستقیم شبکه‌های IP انتخاب‌شده</string>
     <string name="setting_split_routing_hint">شبکه‌های IPv4 و IPv6 انتخاب‌شده به‌جای VPN از اتصال مستقیم دستگاه استفاده می‌کنند. این قابلیت به‌صورت پیش‌فرض خاموش است و تغییرات در اتصال بعدی اعمال می‌شوند.</string>
     <string name="setting_split_routing_cidrs_label">فهرست CIDRهای مستثنا</string>
