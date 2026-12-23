@@ -32,6 +32,14 @@ class SessionEventIdentityMatchingTest {
     }
 
     @Test
+    fun `OpenVPN replacement session does not match late terminal event`() {
+        val connected = SessionEventIdentity("openvpn", "owner-B", 22L)
+        val lateEvent = SessionEventIdentity("openvpn", "owner-A", 21L)
+
+        assertFalse(matchesSessionEventIdentity(connected, lateEvent))
+    }
+
+    @Test
     fun `generation change with reused owner token does not match`() {
         val connected = SessionEventIdentity("softether", "reused-owner", 9L)
         val staleEvent = SessionEventIdentity("softether", "reused-owner", 8L)
