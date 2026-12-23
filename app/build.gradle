@@ -147,8 +147,10 @@ android {
             // v2.4.33 (167) — strict Auto Mode audit validation build; includes the
             // verified settings seeder failure handling and current audit-branch fixes.
             // v2.4.34 (168) — prevent cross-engine Try Next handoff after an unconfirmed teardown.
-            versionCode 168
-            versionName "2.4.34"
+            // v2.4.35 (169) — reconcile a still-live SoftEther owner during external
+            // handoff and stop showing OpenVPN merely because its service is reconnecting.
+            versionCode 169
+            versionName "2.4.35"
         }
     }
 
