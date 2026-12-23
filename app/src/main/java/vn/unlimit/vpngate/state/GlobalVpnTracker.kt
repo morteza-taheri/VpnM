@@ -176,6 +176,20 @@ internal object VpnStackLedger {
             // state carries none): nothing to reconcile against.
             ?: return VpnStackReconciliation(live, null)
 
+        // Listener replay and delayed callbacks can arrive after a newer
+        // generation has already published. Generation is monotonic per engine
+        // service, so an older event must not overwrite even CONNECTING state.
+        val currentIdentity = current.sessionIdentity
+        val eventIdentity = event.sessionIdentity
+        if (current.protocol == key &&
+            currentIdentity != null &&
+            eventIdentity != null &&
+            currentIdentity.engineKey == eventIdentity.engineKey &&
+            eventIdentity.generation < currentIdentity.generation
+        ) {
+            return VpnStackReconciliation(live, null)
+        }
+
         return when (event.status) {
             VpnConnectionStatus.CONNECTED -> {
                 // A verified tunnel becomes (or refreshes) a live stack and
