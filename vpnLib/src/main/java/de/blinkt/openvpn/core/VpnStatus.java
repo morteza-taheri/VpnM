@@ -23,6 +23,7 @@ import java.util.Locale;
 import java.util.Vector;
 
 import de.blinkt.openvpn.R;
+import vn.unlimit.routing.SessionEventIdentity;
 
 public class VpnStatus {
     // Protects status snapshots and mutable collections only. Listener code must
@@ -42,6 +43,7 @@ public class VpnStatus {
     private static int mLastStateresid = R.string.state_noprocess;
 
     private static Intent mLastIntent = null;
+    private static SessionEventIdentity mLastSessionIdentity = null;
 
     private static HandlerThread mHandlerThread;
 
@@ -236,6 +238,12 @@ public class VpnStatus {
         void setConnectedVPN(String uuid);
     }
 
+    /** State listener that receives the immutable identity captured by the publishing session. */
+    public interface IdentityStateListener extends StateListener {
+        void updateState(String state, String logmessage, int localizedResId,
+                         ConnectionStatus level, Intent intent, SessionEventIdentity identity);
+    }
+
     public interface ProfileNotifyListener {
         void notifyProfileVersionChanged(String uuid, int version, boolean changedInThisProcess);
     }
@@ -294,6 +302,7 @@ public class VpnStatus {
         int resourceId;
         ConnectionStatus level;
         Intent intent;
+        SessionEventIdentity identity;
         boolean notify;
         synchronized (STATUS_LOCK) {
             if (stateListener.contains(sl)) return;
@@ -304,8 +313,15 @@ public class VpnStatus {
             resourceId = mLastStateresid;
             level = mLastLevel;
             intent = mLastIntent;
+            identity = mLastSessionIdentity;
         }
-        if (notify) sl.updateState(state, message, resourceId, level, intent);
+        if (notify) {
+            if (sl instanceof IdentityStateListener) {
+                ((IdentityStateListener) sl).updateState(state, message, resourceId, level, intent, identity);
+            } else {
+                sl.updateState(state, message, resourceId, level, intent);
+            }
+        }
     }
 
     public static void addProfileStateListener(ProfileNotifyListener pl) {
@@ -404,6 +420,11 @@ public class VpnStatus {
     }
 
     public static void updateStateString(String state, String msg, int resid, ConnectionStatus level, Intent intent) {
+        updateStateString(state, msg, resid, level, intent, null);
+    }
+
+    public static void updateStateString(String state, String msg, int resid, ConnectionStatus level,
+                                         Intent intent, SessionEventIdentity identity) {
         StateListener[] listeners;
         boolean ignored;
         synchronized (STATUS_LOCK) {
@@ -417,6 +438,7 @@ public class VpnStatus {
                 mLastStateresid = resid;
                 mLastLevel = level;
                 mLastIntent = intent;
+                mLastSessionIdentity = identity;
                 listeners = stateListener.toArray(new StateListener[0]);
             }
         }
@@ -425,7 +447,13 @@ public class VpnStatus {
                     "Ignoring OpenVPN Status in CONNECTED state (%s->%s): %s", state, level.toString(), msg)));
             return;
         }
-        for (StateListener listener : listeners) listener.updateState(state, msg, resid, level, intent);
+        for (StateListener listener : listeners) {
+            if (listener instanceof IdentityStateListener) {
+                ((IdentityStateListener) listener).updateState(state, msg, resid, level, intent, identity);
+            } else {
+                listener.updateState(state, msg, resid, level, intent);
+            }
+        }
     }
 
     public static void logInfo(String message) {
