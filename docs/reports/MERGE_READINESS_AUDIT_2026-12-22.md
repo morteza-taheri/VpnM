@@ -222,3 +222,18 @@ Implementation sequencing is now explicit:
 5. Add deterministic same-protocol replacement and delayed-callback race tests, then run all unit tests, all hermetic instrumentation, and physical protocol tests.
 
 No production code is changed by this trace commit. In particular, it would be unsafe to retrofit the token by reading a service's *current* static owner inside a delayed callback: that can relabel an old callback as belonging to the replacement session, which recreates the very race being closed. The identity must be captured by the producer at the point the session's callback/work is created and carried unchanged to delivery.
+
+
+### Shared session-event identity foundation (2026-12-23)
+
+The first implementation slice is now committed:
+
+- Added `routingCore/.../SessionEventIdentity.java`, an immutable shared contract carrying a stable engine key, the admitted owner token, and a positive service generation.
+- Added JVM tests for value equality, same-engine owner replacement, generation changes when an owner token is reused, and rejection of blank owners / non-positive generations.
+- The type deliberately excludes mutable service lookups and does not allow a delayed callback to be relabelled with the service's current owner.
+
+Commits:
+- Contract: `d268abf174ef2ee69edd05b990d7617ccb785e6a`
+- Tests: `9b82c49add392d0a5ba67b4465989d0098726d71`
+
+**This is only the shared contract and its tests.** The three publishers, `TunnelStateWatcher`, and `GlobalVpnTracker` have not yet been migrated to carry/require this identity. The original session-event ownership blocker therefore remains open. No test result is claimed here: the GitHub Actions API returned no push workflow run for the test commit at the time of this audit update. Production integration must follow in separate, reviewable slices, beginning with SoftEther's already session-captured callback closure, then OpenVPN's process/status publication path, then SSTP's boolean preference event replacement. The app consumers must not treat a missing identity as an authoritative terminal event.
