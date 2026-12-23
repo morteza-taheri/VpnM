@@ -14,6 +14,7 @@ import android.util.Log
 import de.blinkt.openvpn.core.ConnectionStatus
 import de.blinkt.openvpn.core.VpnStatus
 import de.blinkt.openvpn.core.VpnStatus.IdentityStateListener
+import de.blinkt.openvpn.core.OpenVPNService
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -22,6 +23,60 @@ import vn.unlimit.softether.TunnelHealth
 import kittoku.osc.service.SstpVpnService
 import vn.unlimit.routing.SessionEventIdentity
 import vn.unlimit.vpngate.automode.TunnelStateWatcher
+
+/**
+ * A delayed OS VPN-network loss may only disconnect the exact service owner
+ * that was published when the loss was confirmed. Protocol display labels
+ * are mapped to stable engine keys and cross-checked against the immutable
+ * session identity; unknown or mismatched identities fail closed.
+ */
+internal data class OwnedVpnDisconnectTarget(
+    val engineKey: String,
+    val ownerToken: String,
+)
+
+internal fun resolveOwnedVpnDisconnectTarget(
+    protocol: String?,
+    identity: SessionEventIdentity?,
+): OwnedVpnDisconnectTarget? {
+    val expectedEngine = when (protocol) {
+        "SoftEther" -> "softether"
+        "OpenVPN" -> "openvpn"
+        "SSTP" -> "sstp"
+        else -> return null
+    }
+    if (identity == null || identity.engineKey != expectedEngine) return null
+    return OwnedVpnDisconnectTarget(expectedEngine, identity.ownerToken)
+}
+
+private fun dispatchOwnedVpnDisconnect(context: Context, lostSession: GlobalVpnState) {
+    val target = resolveOwnedVpnDisconnectTarget(lostSession.protocol, lostSession.sessionIdentity)
+    if (target == null) {
+        Log.w(
+            "GlobalVpnTracker",
+            "Not dispatching service disconnect: missing or mismatched session identity " +
+                "(protocol=${lostSession.protocol})",
+        )
+        return
+    }
+    val intent = when (target.engineKey) {
+        "softether" -> Intent(context, SoftEtherVpnService::class.java).apply {
+            action = SoftEtherVpnService.ACTION_DISCONNECT
+            putExtra(SoftEtherVpnService.EXTRA_EXPECTED_SESSION_OWNER_TOKEN, target.ownerToken)
+        }
+        "openvpn" -> Intent(context, OpenVPNService::class.java).apply {
+            action = OpenVPNService.DISCONNECT_VPN
+            putExtra(OpenVPNService.EXTRA_EXPECTED_SESSION_OWNER_TOKEN, target.ownerToken)
+        }
+        "sstp" -> Intent(context, SstpVpnService::class.java).apply {
+            action = SstpVpnService.ACTION_VPN_DISCONNECT
+            putExtra(SstpVpnService.EXTRA_EXPECTED_SESSION_OWNER_TOKEN, target.ownerToken)
+        }
+        else -> return
+    }
+    runCatching { context.startService(intent) }
+        .onFailure { Log.e("GlobalVpnTracker", "Owner-scoped VPN disconnect dispatch failed", it) }
+}
 
 /**
  * High-level connection states across all VPN protocols.
@@ -817,15 +872,14 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, IdentityStateListen
                         }
                         if (!hasVpnTransport && currentStatus == VpnConnectionStatus.CONNECTED) {
                             Log.w("GlobalVpnTracker", "All system VPN transports lost while connected! Triggering fast disconnect.")
+                            // Snapshot the exact published owner BEFORE the loss
+                            // callback can mutate tracker state. Never guess SoftEther
+                            // merely because it is one of the service implementations.
+                            val lostSession = _vpnState.value
                             lossHandler?.invoke()
                             updateState(VpnConnectionStatus.DISCONNECTED)
-                            runCatching {
-                                val ctx = appContext ?: return@runCatching
-                                val seIntent = Intent(ctx, SoftEtherVpnService::class.java).apply {
-                                    action = SoftEtherVpnService.ACTION_DISCONNECT
-                                }
-                                ctx.startService(seIntent)
-                            }
+                            val ctx = appContext
+                            if (ctx != null) dispatchOwnedVpnDisconnect(ctx, lostSession)
                         }
                     }, VPN_LOST_RECHECK_MS)
                 }
