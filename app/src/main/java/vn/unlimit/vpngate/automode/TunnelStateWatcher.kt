@@ -54,7 +54,7 @@ internal fun matchesSessionEventIdentity(
  * signals (§14) into a single suspend wait used by Auto Mode:
  * - SoftEther: [SoftEtherVpnService.StateListener] STATE_CONNECTED
  * - OpenVPN:   [VpnStatus.StateListener] LEVEL_CONNECTED
- * - SSTP:      kittoku OSC ROOT_STATE pref flip
+ * - SSTP:      identity-bearing SstpVpnService session-state event
  *
  * Register/unregister with [attach]/[detach] from an app-scoped
  * context (not an Activity).
