@@ -423,9 +423,9 @@ public class OpenVPNService extends VpnService implements VpnStatus.IdentityStat
     }
 
     // Similar to revoke but do not try to stop process. The process thread
-    // supplies the token it captured when it was created.
-    public void openvpnStopped(String expectedOwnerToken) {
-        endVpnService(expectedOwnerToken);
+    // supplies the complete immutable identity it captured when it was created.
+    public void openvpnStopped(SessionEventIdentity expectedIdentity) {
+        endVpnService(expectedIdentity);
     }
 
     public void openvpnStopped() {
@@ -450,8 +450,21 @@ public class OpenVPNService extends VpnService implements VpnStatus.IdentityStat
 
 
     private void endVpnService(String expectedOwnerToken) {
+        endVpnService(expectedOwnerToken, 0L);
+    }
+
+    private void endVpnService(SessionEventIdentity expectedIdentity) {
+        if (expectedIdentity == null || !"openvpn".equals(expectedIdentity.getEngineKey())) {
+            VpnStatus.logWarning("Ignoring OpenVPN cleanup without a valid session identity");
+            return;
+        }
+        endVpnService(expectedIdentity.getOwnerToken(), expectedIdentity.getGeneration());
+    }
+
+    private void endVpnService(String expectedOwnerToken, long expectedGeneration) {
         synchronized (mSessionOwnerLock) {
-            if (mSessionOwnerPolicy == null || !mSessionOwnerPolicy.owns(expectedOwnerToken)) {
+            if ((expectedGeneration > 0L && mSessionGeneration != expectedGeneration) ||
+                    mSessionOwnerPolicy == null || !mSessionOwnerPolicy.owns(expectedOwnerToken)) {
                 VpnStatus.logWarning("Ignoring terminal OpenVPN cleanup from an obsolete session");
                 return;
             }
