@@ -353,18 +353,22 @@ public class VpnStatus {
     }
 
     public static void updateStatePause(OpenVPNManagement.pauseReason pauseReason) {
+        updateStatePause(pauseReason, null);
+    }
+
+    public static void updateStatePause(OpenVPNManagement.pauseReason pauseReason,
+                                        SessionEventIdentity identity) {
         switch (pauseReason) {
             case noNetwork:
-                VpnStatus.updateStateString("NONETWORK", "", R.string.state_nonetwork, ConnectionStatus.LEVEL_NONETWORK);
+                VpnStatus.updateStateString("NONETWORK", "", R.string.state_nonetwork, ConnectionStatus.LEVEL_NONETWORK, identity);
                 break;
             case screenOff:
-                VpnStatus.updateStateString("SCREENOFF", "", R.string.state_screenoff, ConnectionStatus.LEVEL_VPNPAUSED);
+                VpnStatus.updateStateString("SCREENOFF", "", R.string.state_screenoff, ConnectionStatus.LEVEL_VPNPAUSED, identity);
                 break;
             case userPause:
-                VpnStatus.updateStateString("USERPAUSE", "", R.string.state_userpause, ConnectionStatus.LEVEL_VPNPAUSED);
+                VpnStatus.updateStateString("USERPAUSE", "", R.string.state_userpause, ConnectionStatus.LEVEL_VPNPAUSED, identity);
                 break;
         }
-
     }
 
     private static ConnectionStatus getLevel(String state) {
@@ -421,6 +425,11 @@ public class VpnStatus {
 
     public static void updateStateString(String state, String msg, int resid, ConnectionStatus level, Intent intent) {
         updateStateString(state, msg, resid, level, intent, null);
+    }
+
+    public static void updateStateString(String state, String msg, int resid,
+                                         ConnectionStatus level, SessionEventIdentity identity) {
+        updateStateString(state, msg, resid, level, null, identity);
     }
 
     public static void updateStateString(String state, String msg, int resid, ConnectionStatus level,
