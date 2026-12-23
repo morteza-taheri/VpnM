@@ -315,6 +315,19 @@ class AndroidConnectionAdapter(
                 "Auto Mode ownership ledger rejected dispatch: attempt=$attemptKey protocol=$protocol",
             )
         }
+        val watcherAttemptId = armedAttemptId
+        if (watcherAttemptId != null) {
+            val engineKey = when (slot) {
+                AttemptOwnershipLedger.EngineSlot.SOFTETHER -> "softether"
+                AttemptOwnershipLedger.EngineSlot.OPENVPN -> "openvpn"
+                AttemptOwnershipLedger.EngineSlot.SSTP -> "sstp"
+            }
+            if (!TunnelStateWatcher.bindExpectedSessionOwner(watcherAttemptId, engineKey, ownerToken)) {
+                throw IllegalStateException(
+                    "Auto Mode watcher rejected dispatched owner: attempt=$attemptKey protocol=$protocol",
+                )
+            }
+        }
     }
 
     private fun retireUndispatchedOwner(protocol: AutoModeProtocol, ownerToken: String?) {
