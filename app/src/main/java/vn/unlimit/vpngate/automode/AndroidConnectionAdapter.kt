@@ -1047,6 +1047,9 @@ class AndroidConnectionAdapter(
             onUp = { deferred.complete(true) },
             onBusy = { busy.complete(true) },
             onFailed = { failed.complete(true) },
+            // A keyed Auto Mode attempt must not inherit a previously connected
+            // manual/retired session from the process-wide last-state replay.
+            replayExistingState = activeControllerAttemptKey == null,
         )
         armedTunnel = deferred
         armedNativeBusy = busy
