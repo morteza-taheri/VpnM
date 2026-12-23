@@ -3,16 +3,16 @@
 Repository: `morteza-taheri/VpnM`  
 Audit branch: `audit/auto-mode-strict-audit`  
 Main at audit snapshot: `30bd7c798ecf2a3606bc6ff29888da8761e09be5`  
-Audit head: `7f07c90974ab9d269b1ca5d1b7c89d2269923e87`  
+Audit head before this follow-up: `d21ca09509e13196bef07ad28bb4ce1a0d7e5801`  
 Disposition: **NOT YET APPROVED FOR MERGE — technically up to date with main, but physical acceptance gates remain open.**
 
 ## 1. Scope and branch relationship
 
 GitHub comparison of `main` to the audit branch reports:
 
-- 830 commits ahead, 0 behind.
-- 131 changed files.
-- 15,158 additions and 3,645 deletions (18,803 changed lines).
+- 834 commits ahead, 0 behind.
+- 132 changed files.
+- 15,358 additions and 3,648 deletions (19,006 changed lines).
 - No open pull request was found for this head branch at audit time.
 - `main` was not modified during this audit.
 
@@ -160,3 +160,42 @@ No merge, cherry-pick to main, or main-branch edit was performed as part of this
 - Corrected the command to pass the comma-separated AndroidJUnitRunner class/method list as one quoted shell argument. This is a workflow-only correction; no production code or native test logic changed.
 - The failed workflow parse/run is retained: [51158421630](https://github.com/morteza-taheri/VpnM/actions/runs/51158421630). It had zero jobs and therefore executed zero tests. It is not a native test failure or pass.
 - Fresh SoftEther instrumentation and Android CI are required on the corrected head.
+
+
+### Session-event ownership re-audit (2026-12-23)
+
+Disposition: **OPEN HIGH-SEVERITY MERGE BLOCKER — callback ownership is not yet end-to-end correlated.**
+
+The earlier statement that service owner-token checks were sufficient must be narrowed. Those checks protect command admission and stop requests, but they do not automatically identify the origin session of every asynchronous state callback.
+
+Evidence in the current branch:
+
+1. `TunnelStateWatcher` records `connectedStack: Stack?`, where `Stack` is only `SOFTETHER`, `OPENVPN`, or `SSTP`. `reportLost(stack)` accepts a terminal event when the protocol stack matches; it does not compare a session-owner token or generation.
+2. The OpenVPN `VpnStatus.StateListener.updateState(..., intent)` callback receives an `Intent`, but the current watcher does not extract or validate an immutable session-owner token from it before setting `connectedStack` or reporting loss.
+3. SSTP watcher and `GlobalVpnTracker` observe the shared `ROOT_STATE` preference as a boolean. That preference does not encode which SSTP owner wrote the transition.
+4. `GlobalVpnTracker.VpnStackLedger` stores `VpnStackReport(protocol, ...)` and reconciles terminal events by protocol string. It cannot distinguish a delayed terminal event from SSTP/OpenVPN session A after session B of the same protocol has become current.
+5. The existing `AttemptOwnershipLedger` tracks Auto Mode controller attempts and engine owner tokens for adapter-side operations. It is not currently the identity carried by all service-to-watcher and service-to-global-tracker state events.
+
+Consequently, the prior same-protocol delayed-event scenario remains possible in the state model. This audit does not claim it has been reproduced on the physical device; it is a source-level ownership gap and the current emulator tests do not prove it impossible.
+
+Required implementation contract before merge:
+
+- Define one immutable event identity containing engine/protocol, exact service session-owner token, and (where needed) a monotonic service generation.
+- Publish that identity with every CONNECTED, DISCONNECTED, ERROR, teardown-complete, and SSTP root-state transition. A callback without an attributable identity must not retire or overwrite a currently owned session.
+- Make `TunnelStateWatcher` bind the exact owner identity to the armed Auto Mode attempt and reject every callback whose owner token/generation differs.
+- Key the global live-session ledger by exact session identity, not protocol name. A terminal event may retire only the matching record; a stale event must leave a replacement record and its published state untouched.
+- Preserve compatibility for manual and process-restored sessions by having each service publish its own admitted owner token; do not synthesize identity in the UI or infer it from the protocol.
+- Add deterministic tests for A-connected → B-replacement → late-A-disconnected, same-protocol and cross-protocol variants, stale SSTP preference delivery, OpenVPN stale listener delivery, duplicated terminal events, and concurrent callback ordering.
+
+Why this is not patched by a protocol-only workaround: adding a token check only in `TunnelStateWatcher` would leave `GlobalVpnTracker` vulnerable, while changing only the tracker would leave Auto Mode's loss callback vulnerable. The identity must originate at the service lifecycle boundary and flow through both consumers. In particular, a boolean SharedPreferences edge is not a durable event envelope; SSTP needs a token-bearing event channel (or an equivalent owner-checked publisher), not merely another read of `ROOT_STATE`.
+
+Implementation is intentionally not marked complete in this commit. The source change crosses the public callback contracts of three independent VPN engines and their service lifecycle code. A partial patch would create false confidence and could suppress legitimate manual disconnects or accept stale ones. The next implementation commit must include the service publishers, both consumers, and the deterministic race tests together, followed by full Android CI and physical validation.
+
+### Follow-up CI after native-flow admission guard (2026-12-23)
+
+- Commit: `d21ca09509e13196bef07ad28bb4ce1a0d7e5801` (`fix(softether): reject overlapping native connect flows`).
+- Android CI run: [51155405533](https://github.com/morteza-taheri/VpnM/actions/runs/51155405533), conclusion **success**.
+- The successful `build-pro` job ran unit tests, routing/SoftEther/SSTP unit tests, compiled app and SoftEther instrumentation tests, and assembled the Pro Debug, ARM64 Android 8+ Debug, and signed Pro Release APKs.
+- This run does not execute device/emulator instrumentation. The new hermetic SoftEther native instrumentation gate still requires a separate successful instrumentation run with its XML inspected.
+
+The branch remains 0 commits behind `main`; this follow-up changes only the audit report. No merge or edit to `main` was performed.
