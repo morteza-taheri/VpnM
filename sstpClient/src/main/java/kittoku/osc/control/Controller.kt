@@ -77,7 +77,7 @@ internal class Controller(
             kill(isReconnectionEnabled) {
                 val header = "OSC: ERR_UNEXPECTED"
                 bridge.service.logWriter?.report(header + "\n" + throwable.stackTraceToString())
-                bridge.service.notifyError(header)
+                bridge.service.notifyError(header, generation)
             }
         }
     }
@@ -215,7 +215,7 @@ internal class Controller(
             // IPTerminal sends PROCEEDED only after VpnService.Builder.establish()
             // has returned a live TUN descriptor. Publish CONNECTED at this
             // point, not when the user presses Connect.
-            bridge.service.setRootState(true)
+            bridge.service.setRootState(true, generation)
 
             OutgoingManager(bridge).also {
                 it.launchJobMain()
