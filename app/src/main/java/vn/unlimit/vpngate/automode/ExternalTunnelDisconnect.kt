@@ -27,36 +27,74 @@ internal fun externalVpnServiceStackForTrackerProtocol(protocol: String?): Exter
     }
 
 /**
- * Disconnect a tunnel that is visible in the app-wide tracker but is not owned by
- * the current in-memory AutoMode adapter attempt (manual or process-restored session).
+ * Resolve the service that really owns the external tunnel.
+ *
+ * SoftEther's native session can outlive a stale/missing GlobalVpnTracker publication.
+ * In that case the tracker may already show a failed OpenVPN retry while SoftEther is
+ * still forwarding packets. Prefer the live SoftEther service state when its persisted
+ * owner is present; this is also the safe handoff target before starting another engine.
+ */
+internal fun externalVpnServiceStackForDisconnect(
+    state: GlobalVpnState,
+    softEtherServiceState: String?,
+    hasSoftEtherOwner: Boolean,
+): ExternalVpnServiceStack? {
+    val softEtherStillOwnsTunnel = hasSoftEtherOwner && softEtherServiceState in setOf(
+        SoftEtherVpnService.STATE_CONNECTED,
+        SoftEtherVpnService.STATE_CONNECTING,
+        SoftEtherVpnService.STATE_TLS_HANDSHAKE,
+        SoftEtherVpnService.STATE_PROTOCOL_HANDSHAKE,
+        SoftEtherVpnService.STATE_AUTHENTICATING,
+        SoftEtherVpnService.STATE_SESSION_SETUP,
+        SoftEtherVpnService.STATE_DISCONNECTING,
+    )
+    if (softEtherStillOwnsTunnel) return ExternalVpnServiceStack.SOFTETHER
+
+    if (state.status !in setOf(
+            VpnConnectionStatus.CONNECTED,
+            VpnConnectionStatus.CONNECTING,
+            VpnConnectionStatus.DISCONNECTING,
+        )
+    ) return null
+
+    return externalVpnServiceStackForTrackerProtocol(state.protocol)
+}
+
+/**
+ * Disconnect a tunnel that is visible in the app-wide tracker or is still owned by
+ * a live SoftEther service, but is not owned by the current in-memory AutoMode attempt.
  *
  * Every command carries the service's persisted owner token. Each service rechecks
  * that token on receipt, so a delayed button tap cannot disconnect a replacement owner.
- * This intentionally mirrors the notification action's authority instead of using
- * an unscoped stopService() or broadcasting to all VPN engines.
+ * This intentionally avoids unscoped stopService() and broadcast disconnects.
  */
 internal object ExternalTunnelDisconnect {
     private const val TAG = "ExternalTunnelDisconnect"
 
     fun request(context: Context, state: GlobalVpnState): Boolean {
-        if (state.status !in setOf(
-                VpnConnectionStatus.CONNECTED,
-                VpnConnectionStatus.CONNECTING,
-                VpnConnectionStatus.DISCONNECTING,
-            )
-        ) {
-            Log.w(TAG, "Refusing external disconnect without an active tracker state")
-            return false
-        }
-        val stack = externalVpnServiceStackForTrackerProtocol(state.protocol)
-        if (stack == null) {
-            Log.w(TAG, "Refusing external disconnect for unknown protocol label: ${state.protocol}")
-            return false
-        }
         val appContext = context.applicationContext
+        val softEtherOwner = SoftEtherVpnService.getPersistedSessionOwnerToken(appContext)
+        val stack = externalVpnServiceStackForDisconnect(
+            state = state,
+            softEtherServiceState = SoftEtherVpnService.currentState,
+            hasSoftEtherOwner = !softEtherOwner.isNullOrBlank(),
+        )
+        if (stack == null) {
+            Log.w(
+                TAG,
+                "Refusing external disconnect: tracker=${state.status}/${state.protocol}, " +
+                    "softether=${SoftEtherVpnService.currentState}, ownerPresent=${!softEtherOwner.isNullOrBlank()}",
+            )
+            return false
+        }
+        Log.i(
+            TAG,
+            "Resolved external disconnect owner: stack=$stack tracker=${state.status}/${state.protocol}, " +
+                "softether=${SoftEtherVpnService.currentState}",
+        )
         val intent = when (stack) {
             ExternalVpnServiceStack.SOFTETHER -> {
-                val owner = SoftEtherVpnService.getPersistedSessionOwnerToken(appContext)
+                val owner = softEtherOwner
                 if (owner.isNullOrBlank()) {
                     Log.w(TAG, "SoftEther tracker state has no persisted service owner")
                     return false
