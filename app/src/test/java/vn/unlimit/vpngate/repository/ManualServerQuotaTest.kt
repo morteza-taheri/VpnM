@@ -494,6 +494,33 @@ class ManualServerQuotaTest {
     }
 
     @Test
+    fun `duplicate hosts inside one batch consume one quota slot`() = runBlocking {
+        val file = tempFolder.newFile("imported-with-batch-duplicates.json")
+        val store = ManualImportStore(file)
+        val admission = ManualServerAdmission(
+            quota = 2,
+            totalCapacity = MAX_RETAINED_SERVERS,
+            count = { store.items().size },
+        )
+
+        val result = store.addWithinQuota(
+            listOf(
+                item("a.example"),
+                item("a.example").copy(operator = "updated duplicate"),
+                item("b.example"),
+                item("c.example"),
+            ),
+            admission,
+        )
+
+        assertEquals("two unique hosts fit", 2, result.added)
+        assertEquals("the repeated host updates the first row", 1, result.updated)
+        assertEquals("only the third unique host is rejected", 1, result.quotaRejected)
+        assertEquals("the persisted count is the number of unique hosts", 2, store.items().size)
+        assertEquals(2, result.manualCount)
+    }
+
+    @Test
     fun `a duplicate import consumes no quota slot`() = runBlocking {
         val file = tempFolder.newFile("imported.json")
         val store = ManualImportStore(file)
