@@ -198,7 +198,7 @@ fun SettingsScreen(
     }
     // Which preset the current address pair corresponds to (CUSTOM when hand-typed).
     var dnsPresetId by remember { mutableStateOf(DnsPresets.idFor(dns1, dns2)) }
-    var useDomain by remember { mutableStateOf(dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)) }
+    var useDomain by remember { mutableStateOf(dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, true)) }
     var splitRoutingEnabled by remember {
         mutableStateOf(dataUtil.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_ENABLED, true))
     }
@@ -956,7 +956,7 @@ fun SettingsScreen(
                         title = stringResource(R.string.setting_server_list_cap_label),
                         subtitle = stringResource(
                             R.string.setting_server_list_cap_subtitle,
-                            serverListCap / 2,
+                            (serverListCap / 10).coerceAtLeast(1),
                         ),
                         value = context.getString(
                             R.string.setting_server_list_cap_value,
@@ -1601,13 +1601,12 @@ fun SettingsScreen(
     }
 
     if (showAutoTimeoutPicker) {
-        // The diagnostic minimum is 5 seconds; DataUtil applies the same 5..30
-        // clamp on both read and write. The fresh-install default remains 8 s.
+        // The selected baseline is 10 seconds; supported range remains 5..30.
         val values = (5..30).toList()
         SingleChoiceDialog(
             title = stringResource(R.string.setting_auto_timeout_label),
             options = values.map { "$it seconds" },
-            selectedIndex = values.indexOf(autoTimeout).let { if (it < 0) values.indexOf(8) else it },
+            selectedIndex = values.indexOf(autoTimeout).let { if (it < 0) values.indexOf(10) else it },
             onSelect = { index ->
                 autoTimeout = values[index]
                 dataUtil.setAutoModeTimeoutSeconds(values[index])
@@ -1683,8 +1682,7 @@ fun SettingsScreen(
     }
 
     if (showServerListCapPicker) {
-        // BLOCK v1.0.86: default 300, range 10..2000. Half of whatever is
-        // chosen becomes the manual/CSV import quota (ServerListCap.manualQuota).
+        // Server cap range 10..2000. Ten percent becomes the manual/CSV quota.
         val values = listOf(10, 25, 50, 100, 150, 200, 300, 400, 500, 750, 1000, 1500, 2000)
         SingleChoiceDialog(
             title = stringResource(R.string.setting_server_list_cap_label),
@@ -1692,7 +1690,7 @@ fun SettingsScreen(
                 context.getString(R.string.setting_server_list_cap_value, it)
             },
             selectedIndex = values.indexOf(serverListCap).let {
-                if (it < 0) values.indexOf(300) else it
+                if (it < 0) values.indexOf(500) else it
             },
             onSelect = { index ->
                 serverListCap = values[index]
@@ -1727,7 +1725,7 @@ fun SettingsScreen(
             title = stringResource(R.string.setting_server_update_timeout_label),
             options = values.map { "$it s" },
             selectedIndex = values.indexOf(serverUpdateTimeout)
-                .let { if (it < 0) values.indexOf(45) else it },
+                .let { if (it < 0) values.indexOf(120) else it },
             onSelect = { index ->
                 val seconds = values[index]
                 serverUpdateTimeout = seconds
