@@ -1602,7 +1602,6 @@ enum class AttemptOutcome {
             }
             skipInFlight = true
             clearOwnedTunnelLossHandler()
-            clearOwnedTunnelUserDisconnectHandler()
             stopLivenessProbe()
             job?.cancel()
             // Install the continuation before it can run, even with an immediate dispatcher.
@@ -2919,6 +2918,7 @@ enum class AttemptOutcome {
             connectedWatcher?.cancel()
             connectedWatcher = null
             clearOwnedTunnelLossHandler()
+            clearOwnedTunnelUserDisconnectHandler()
             stopLivenessProbe()
             skipRequested.set(false)
             // v1.0.54 (§1.6.46) PART 1 / R-1: see [stop].
