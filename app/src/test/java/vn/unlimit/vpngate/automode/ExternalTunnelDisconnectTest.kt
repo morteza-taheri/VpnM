@@ -89,6 +89,16 @@ class ExternalTunnelDisconnectTest {
     }
 
     @Test
+    fun adapterDisconnectResolvesExternalTunnelInsteadOfReturningOnMissingAttemptSnapshot() {
+        val source = sourceOf("src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt")
+        assertTrue(source.contains("private fun externalTunnelDisconnectSnapshot()"))
+        assertTrue(source.contains("val snapshot = ownedSnapshot ?: externalTunnelDisconnectSnapshot()"))
+        assertTrue(source.contains("dispatchDisconnectIntents(snapshot, teardownAttemptId)"))
+        assertTrue(source.contains("externalSnapshot || disconnectSnapshotStillOwnsCurrentAttempt"))
+        assertTrue(source.contains("This is the Try-next path for manual/restored tunnels"))
+    }
+
+    @Test
     fun viewModelStillRunsControllerCleanupBeforeAdapterDispatch() {
         val source = sourceOf("src/main/java/vn/unlimit/vpngate/viewmodels/AutoModeViewModel.kt")
         assertTrue(source.contains("fun disconnectExternalTunnel() = AutoModeEngine.stopAndDisconnect()"))
