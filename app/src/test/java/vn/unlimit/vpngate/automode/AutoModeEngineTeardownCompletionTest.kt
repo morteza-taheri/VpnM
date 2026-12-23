@@ -59,9 +59,10 @@ class AutoModeEngineTeardownCompletionTest {
         val source = java.io.File(
             "../vpnLib/src/main/java/de/blinkt/openvpn/core/OpenVPNService.java",
         ).readText()
-        val end = source.indexOf("private void endVpnService(String expectedOwnerToken)")
+        val end = source.indexOf("private void endVpnService(String expectedOwnerToken, long expectedGeneration)")
         val body = source.substring(end, source.indexOf("\n    }", end) + 6)
         assertTrue(body.indexOf("clearSessionOwnerIfCurrentLocked(expectedOwnerToken)") >= 0)
+        assertTrue(body.contains("mSessionIdentityGeneration != expectedGeneration"))
         assertTrue(body.indexOf("sendBroadcast(new Intent(ACTION_TEARDOWN_COMPLETE)") >
             body.indexOf("clearSessionOwnerIfCurrentLocked(expectedOwnerToken)"))
         assertTrue(body.contains("EXTRA_TEARDOWN_COMPLETED_OWNER_TOKEN"))
