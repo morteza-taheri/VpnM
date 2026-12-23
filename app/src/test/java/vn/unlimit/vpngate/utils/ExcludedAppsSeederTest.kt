@@ -179,19 +179,15 @@ class ExcludedAppsSeederTest {
     }
 
     @Test
-    fun `database read failure aborts without treating rows as absent`() {
-        var flagWrites = 0
-        var inserts = 0
-
+    fun `database read failure is reported as unavailable rather than empty`() {
         val existing = ExcludedAppsSeeder.readExistingPackages {
             throw IllegalStateException("Room unavailable")
         }
 
+        // null is the explicit abort signal consumed by runIfNeeded.
+        // This unit test covers the read helper; it does not execute Android
+        // Room wiring or claim to observe the caller's callbacks.
         assertEquals(null, existing)
-        // runIfNeeded checks this null result and returns before seedOnce,
-        // so neither the insert callback nor one-shot flag can be reached.
-        assertEquals(0, flagWrites)
-        assertEquals(0, inserts)
     }
 
     @Test
