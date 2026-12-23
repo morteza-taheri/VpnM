@@ -596,7 +596,8 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
     fun currentProtocolLabel(): String = when {
         isSoftEtherConnected -> "SoftEther"
         isSSTPConnected -> "SSTP"
-        else -> "OpenVPN"
+        checkStatus() -> "OpenVPN"
+        else -> "—"
     }
 
     private fun todayLabels(sessionIn: Long, sessionOut: Long, source: String = "openvpn"): Pair<String, String> {
