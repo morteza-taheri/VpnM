@@ -65,6 +65,28 @@ class AutoModeLogStoreTest {
     }
 
     @Test
+    fun retentionRemovesExpiredPublishedRows() {
+        AutoModeLogStore.setRetentionMillis(5L * 60L * 1000L)
+        AutoModeLogStore.add(AutoModeLogStore.Source.AUTO, "old line")
+        AutoModeLogStore.flushPendingForTests()
+
+        AutoModeLogStore.pruneExpired(System.currentTimeMillis() + 5L * 60L * 1000L + 1L)
+
+        assertTrue(AutoModeLogStore.lines.value.isEmpty())
+        assertEquals("", AutoModeLogStore.asText())
+    }
+
+    @Test
+    fun retentionRemovesExpiredPendingRows() {
+        AutoModeLogStore.setRetentionMillis(5L * 60L * 1000L)
+        AutoModeLogStore.add(AutoModeLogStore.Source.AUTO, "old pending line")
+
+        AutoModeLogStore.pruneExpired(System.currentTimeMillis() + 5L * 60L * 1000L + 1L)
+
+        assertEquals("", AutoModeLogStore.asText())
+    }
+
+    @Test
     fun bufferIsBounded() {
         repeat(2500) { AutoModeLogStore.add(AutoModeLogStore.Source.AUTO, "line $it") }
         AutoModeLogStore.flushPendingForTests()
