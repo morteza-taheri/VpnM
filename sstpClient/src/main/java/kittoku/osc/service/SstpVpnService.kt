@@ -492,9 +492,6 @@ class SstpVpnService : VpnService() {
                 scope.launch(Dispatchers.IO) {
                     jobReconnect?.cancelAndJoin()
                     jobReconnect = null
-                val expectedOwner = requireNotNull(intent?.getStringExtra(EXTRA_EXPECTED_SESSION_OWNER_TOKEN))
-                runBlocking { jobReconnect?.cancelAndJoin() }
-                jobReconnect = null
                 val generation = sessionGeneration.get()
                 val stoppingController = controller
                 controller = null
@@ -521,7 +518,7 @@ class SstpVpnService : VpnService() {
                                     closeIfCurrent(generation)
                                 }
                                 if (ownerPolicy.currentOwner() == null &&
-                                    getPersistedSessionOwnerToken(this) == null
+                                    getPersistedSessionOwnerToken(serviceContext) == null
                                 ) {
                                     publishTeardownComplete(expectedOwner)
                                 } else {
@@ -541,7 +538,7 @@ class SstpVpnService : VpnService() {
                         clearSessionOwnerIfCurrent(expectedOwner)
                         closeIfCurrent(generation)
                         if (ownerPolicy.currentOwner() == null &&
-                            getPersistedSessionOwnerToken(this) == null
+                            getPersistedSessionOwnerToken(serviceContext) == null
                         ) {
                             publishTeardownComplete(expectedOwner)
                         } else {
