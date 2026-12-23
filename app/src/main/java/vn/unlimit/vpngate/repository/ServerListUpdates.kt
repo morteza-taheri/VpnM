@@ -246,7 +246,7 @@ object ServerListUpdates {
                 )
                 return null
             }
-            app.emergencySourceConfigDao.listEnabled()
+            app.emergencySourceConfigDao.listAll()
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
