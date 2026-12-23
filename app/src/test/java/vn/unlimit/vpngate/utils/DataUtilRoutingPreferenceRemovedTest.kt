@@ -162,8 +162,8 @@ class DataUtilRoutingPreferenceRemovedTest {
             DataUtil(withStaleKey).getAutoReconnectInAutoMode(),
         )
         assertEquals(
-            "the default timeout is 8 s regardless of the stale key",
-            8,
+            "the default timeout is 10 s regardless of the stale key",
+            10,
             DataUtil(withStaleKey).getAutoModeTimeoutSeconds(),
         )
     }
