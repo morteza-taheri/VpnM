@@ -485,6 +485,14 @@ class SstpVpnService : VpnService() {
 
             ACTION_VPN_DISCONNECT -> {
                 val expectedOwner = requireNotNull(intent?.getStringExtra(EXTRA_EXPECTED_SESSION_OWNER_TOKEN))
+                val serviceContext = this@SstpVpnService
+                // Notification actions are delivered on the main thread. Never wait there
+                // for a reconnect coroutine or native/TUN teardown: a blocked main looper
+                // makes the notification's Disconnect action appear unresponsive.
+                scope.launch(Dispatchers.IO) {
+                    jobReconnect?.cancelAndJoin()
+                    jobReconnect = null
+                val expectedOwner = requireNotNull(intent?.getStringExtra(EXTRA_EXPECTED_SESSION_OWNER_TOKEN))
                 runBlocking { jobReconnect?.cancelAndJoin() }
                 jobReconnect = null
                 val generation = sessionGeneration.get()
@@ -550,6 +558,7 @@ class SstpVpnService : VpnService() {
                         // Keep the token until that cleanup's closeIfCurrent runs.
                         Log.d("SstpVpnService", "SSTP teardown already in progress; retaining owner")
                     }
+                }
                 }
                 Service.START_NOT_STICKY
             }
