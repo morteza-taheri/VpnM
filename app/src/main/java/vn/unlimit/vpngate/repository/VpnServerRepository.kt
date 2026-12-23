@@ -676,6 +676,14 @@ class VpnServerRepository(
             CollectorPath.FOREIGN_VPN -> runCatching { foreignFetcherFactory() }.getOrNull()
             else -> null
         }
+        // Emergency CSV is a data-source rung, not permission to change network
+        // routes. Reuse the exact fetcher captured for this refresh's one
+        // selected network rung; if that rung could not be bound, fail closed.
+        val emergencyFetcher: HttpFetcher? = when (primary) {
+            CollectorPath.PHYSICAL -> physicalFetcher
+            CollectorPath.TUNNEL, CollectorPath.FOREIGN_VPN -> boundFetcher
+            CollectorPath.EMERGENCY -> null
+        }
 
         // Source discovery is one routed operation. It never switches to a
         // different network rung internally; fetchOnChosenPath keeps the
@@ -768,10 +776,14 @@ class VpnServerRepository(
             //
             // The shared fetch gate checks VPN Gate rows, enabled legacy manual
             // rows and imported CSV rows again before reading any emergency URL.
+            // The same captured fetcher as the primary rung is passed through;
+            // a missing VPN-bound fetcher never degrades to an unbound request.
             // Returned records join the ordinary candidate pipeline and remain
             // subject to DatasetIntegrity before the single persistence write.
             if (hasEmergencySources()) {
-                val emergency = ServerListUpdates.emergencyRecords()
+                val emergency = emergencyFetcher?.let { selectedFetcher ->
+                    ServerListUpdates.emergencyRecords(selectedFetcher)
+                }
                 if (!emergency.isNullOrEmpty()) {
                     fetchLog("[ladder] path=emergency source=${emergency.size}")
                     records.addAll(emergency)

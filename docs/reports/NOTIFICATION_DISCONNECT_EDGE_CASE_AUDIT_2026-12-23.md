@@ -25,10 +25,10 @@ Follow-up fix now on the branch:
 - `TunnelStateWatcher` retains only the just-disconnected session's owner token in `lastDisconnectedOwnerToken`.
 - The retained token is cleared when a new attempt begins, on detach, or after a matching user-stop marker is consumed. It cannot match a replacement session with a different owner token.
 - The Auto Mode notification handler now treats active `recoveryJob` and `networkRetryJob` as pending Auto Mode ownership.
-- The recovery-backoff and offline-network-retry loops consume the current owner's notification-stop marker before admitting another dial.
+- The recovery-backoff and offline-network-retry loops consume the current owner's notification-stop marker before admitting another dial. The last disconnected owner token is retained only until a replacement attempt begins, so a late notification tap can still cancel the pending retry without becoming a global stop.
 - Contract tests assert owner retention, handler admission during both wait states, and marker consumption before redial.
 
-This closes the previously identified backoff gap at source level. The new implementation still requires exact-head CI and physical testing, including the tap-during-backoff scenario.
+This closes the previously identified backoff gap at source level. Exact-head CI and physical testing, including the tap-during-backoff scenario, are still required.
 
 The external/manual-to-Auto-Mode handoff remains a separate physical acceptance case: verify the watcher is already attached when the old service notification is tapped, and verify the owner marker is consumed before the replacement attempt starts. Do not infer that result from the source contract alone.
 

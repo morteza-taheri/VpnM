@@ -17,7 +17,7 @@ import java.io.File
  * `HttpFetcher`s, the Room DAOs) and, on the emergency rung, a real network
  * fetch through `EmergencySourceFetcher`. This module's unit tests run on a
  * plain JVM (no Robolectric, no instrumentation): `GlobalVpnTracker` cannot
- * initialise here, and `emergencyRecords()` performs an HTTP GET, so neither
+ * initialise here, and `emergencyRecords(fetcher)` performs an HTTP GET, so neither
  * `refreshLocked` nor the emergency fetch can be driven end-to-end in this
  * harness. The contract is therefore pinned textually — the same approach
  * `SelfExclusionRemovedTest` and `AutoModeControllerTest` already use.
@@ -40,8 +40,9 @@ import java.io.File
  *  2. Even when configured, the rung was never attempted by `refreshLocked`:
  *     on primary failure it returned the last-known-good snapshot (non-null),
  *     which intercepted the fallthrough, so `ServerListUpdater`'s
- *     `emergencyFetch` — the only other place that reached `emergencyDataset()`
- *     — was almost never invoked. `refreshLocked` now attempts the rung itself.
+ *     updater-level fallback could issue a second, unbound request after the
+ *     repository had already attempted the rung. The updater-level hook is now
+ *     intentionally absent; the repository performs one route-bound attempt.
  *  3. The fetch is the existing v1.0.21 path (`EmergencySourceFetcher` +
  *     `EmergencyCsvParser`), reused — never duplicated.
  *
@@ -94,7 +95,7 @@ class EmergencyLadderWiringTest {
 
         assertTrue(
             "when sources ARE configured the rung must attempt the fetch",
-            repo.contains("ServerListUpdates.emergencyRecords()"),
+            repo.contains("ServerListUpdates.emergencyRecords(selectedFetcher)"),
         )
 
         assertTrue(
@@ -123,7 +124,7 @@ class EmergencyLadderWiringTest {
     /**
      * T-NEW-79 — with a configured source the ladder no longer unconditionally
      * skips: the EMERGENCY branch now reaches the v1.0.21 fetch path, and the
-     * seam `emergencyRecords()` is exposed by `ServerListUpdates`.
+     * seam `emergencyRecords(fetcher)` is exposed by `ServerListUpdates`.
      */
     @Test
     fun `T-NEW-79 a configured source wires the EMERGENCY rung to the v1_0_21 fetch path`() {
@@ -132,7 +133,7 @@ class EmergencyLadderWiringTest {
 
         assertTrue(
             "the ladder must call the emergency fetch seam",
-            repo.contains("ServerListUpdates.emergencyRecords()"),
+            repo.contains("ServerListUpdates.emergencyRecords(selectedFetcher)"),
         )
 
         assertTrue(
@@ -142,12 +143,12 @@ class EmergencyLadderWiringTest {
 
         assertTrue(
             "ServerListUpdates must expose the records-returning seam",
-            updates.contains("fun emergencyRecords()"),
+            updates.contains("fun emergencyRecords(fetcher: HttpFetcher)"),
         )
 
         assertTrue(
             "the seam must be module-visible so the ladder can call it without duplication",
-            updates.contains("internal suspend fun emergencyRecords()"),
+            updates.contains("internal suspend fun emergencyRecords(fetcher: HttpFetcher)"),
         )
     }
 
@@ -176,18 +177,28 @@ class EmergencyLadderWiringTest {
 
         // No duplication: the v1.0.21 fetch logic (EmergencySourceFetcher
         // instantiation) appears exactly once in ServerListUpdates — inside
-        // emergencyRecords(). emergencyDataset() must delegate, not re-implement.
-        val fetcherCalls = updates.split("EmergencySourceFetcher()").size - 1
+        // emergencyRecords(fetcher) must inject the selected route-bound transport.
+        val fetcherCalls = updates.split("EmergencySourceFetcher(fetcher)").size - 1
         assertEquals(
-            "EmergencySourceFetcher must be instantiated exactly once (in emergencyRecords)",
+            "EmergencySourceFetcher must use the selected route-bound HttpFetcher",
             fetcherCalls,
             1,
         )
 
         assertTrue(
-            "emergencyDataset must delegate to emergencyRecords rather than re-fetch",
-            updates.contains("private suspend fun emergencyDataset()") &&
-                updates.contains("val valid = emergencyRecords() ?: return null"),
+            "emergency fetch must receive the exact fetcher selected for this refresh",
+            repo.contains("val emergencyFetcher: HttpFetcher? = when (primary)") &&
+                repo.contains("CollectorPath.PHYSICAL -> physicalFetcher") &&
+                repo.contains("CollectorPath.TUNNEL, CollectorPath.FOREIGN_VPN -> boundFetcher") &&
+                repo.contains("emergencyFetcher?.let { selectedFetcher ->"),
+        )
+        assertTrue(
+            "a missing VPN-bound fetcher must not fall back to an unbound emergency client",
+            repo.contains("a missing VPN-bound fetcher never degrades to an unbound request"),
+        )
+        assertTrue(
+            "the updater-level emergency callback must not issue a second unbound request",
+            !updates.contains("emergencyFetch = {") && !updates.contains("private suspend fun emergencyDataset()"),
         )
     }
     // ------------------------------------------------------- T-NEW-81
@@ -221,7 +232,7 @@ class EmergencyLadderWiringTest {
     @Test
     fun `T-NEW-82 shared emergency fetch refuses a populated local list`() {
         val updates = updates()
-        val emergency = updates.substringAfter("internal suspend fun emergencyRecords()")
+        val emergency = updates.substringAfter("internal suspend fun emergencyRecords(fetcher: HttpFetcher)")
 
         assertTrue("the shared fetch seam must inspect persisted VPN Gate rows",
             emergency.contains("app.vpnGateItemDao.count()"))

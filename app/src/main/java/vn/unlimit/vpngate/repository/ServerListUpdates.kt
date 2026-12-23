@@ -6,6 +6,7 @@ import kotlinx.coroutines.withContext
 import vn.unlimit.vpngate.data.model.CollectorLog
 import vn.unlimit.vpngate.data.model.VpnServerRecord
 import vn.unlimit.vpngate.data.remote.EmergencySourceFetcher
+import vn.unlimit.vpngate.data.remote.HttpFetcher
 import vn.unlimit.vpngate.data.remote.ManualServer
 import vn.unlimit.vpngate.data.remote.ManualServerDao
 import vn.unlimit.vpngate.data.remote.SourceIdentity
@@ -175,57 +176,37 @@ object ServerListUpdates {
             fetchCapability = { capability.value },
             fetchedFromCache = { origin.value },
             store = daoStore(repository, dao, manual, capability, historyCounts) { origin.value },
-            emergencyFetch = {
-                // Re-read at this rung too: the emergency fetch can take
-                // seconds, and the rows written at the end of this run must be
-                // the ones the user has right now.
-                manual.refresh()
-                // v1.0.63 Part B: the emergency rung is a *supplementary*
-                // source — an excerpt of the same feed, not a fresh network
-                // observation — so its rows must be merged with the stored
-                // dataset rather than force-replaced. Force-replacing via
-                // mergeAll would drop retention metadata and any field the
-                // incoming subset does not carry (e.g. a stored OpenVPN config
-                // or SoftEther UDP support). Flagging the origin true makes the
-                // single write route through mergeFallback — the very path the
-                // snapshot / stored / bundled-seed fallbacks use — which
-                // preserves both. `suppliedByEmergency` is already true, so the
-                // snapshot is still never promoted to last-known-good.
-                origin.value = true
-                emergencyDataset()
-            },
+            // Emergency bootstrap is performed inside VpnServerRepository's
+            // selected-route acquisition. Do not install a second updater-level
+            // fetch hook: it has no access to the captured route-bound fetcher
+            // and could repeat a failed emergency request over the default route.
         )
     }
 
     /**
-     * v1.0.49 (§1.6.42): the validated emergency records, or null.
+     * Fetches validated emergency records for the bootstrap-only EMERGENCY
+     * dataset rung. The caller supplies the exact HttpFetcher selected for
+     * this refresh's primary network path; this method never constructs an
+     * unbound/default client or silently changes the route.
      *
-     * Single source of truth for the EMERGENCY rung's data. It reuses the
-     * v1.0.21 fetch path — [EmergencySourceFetcher] (the 1 MiB /
-     * [EmergencySourceFetcher.MAX_BODY_CHARS] body cap and the redirect
-     * authority check) and [EmergencyCsvParser] — and runs the same
-     * merge -> validate -> score the live collector does. Nothing is written
-     * here.
+     * The shared eligibility gate rechecks VPN Gate rows, enabled legacy
+     * manual rows, and imported CSV rows immediately before reading source
+     * URLs. It returns null when the local list is populated, no source is
+     * enabled, transport/parsing fails, or no valid record survives validation.
      *
-     * Both callers share one strict bootstrap gate: emergency sources are
-     * consulted only while the user's local server list is empty. A first
-     * launch, explicit removal of every server, or cleared app data can
-     * therefore recover a usable list; a routine refresh failure must never
-     * replace or supplement an already-populated local list with emergency
-     * data. The gate checks both VPNGate rows and enabled manual-server rows.
-     * The fetch uses the existing default network routing; it does not create
-     * a physical-network bypass around an active VPN.
+     * Nothing is persisted here. VpnServerRepository merges these records into
+     * the normal collected pipeline, and ServerListUpdater retains sole
+     * ownership of the integrity-gated write.
      */
-    internal suspend fun emergencyRecords(): List<VpnServerRecord>? {
+    internal suspend fun emergencyRecords(fetcher: HttpFetcher): List<VpnServerRecord>? {
         val app = try {
             vn.unlimit.vpngate.App.instance
         } catch (e: Exception) {
             null
         } ?: return null
 
-        // Keep the policy at the shared fetch boundary, not only in the
-        // repository ladder: ServerListUpdater also has a legacy emergency
-        // hook, and it must obey exactly the same bootstrap-only rule.
+        // Recheck at the shared fetch boundary immediately before any source
+        // URL is read; the repository's earlier eligibility check is advisory.
         val sources = try {
             app.ensureEmergencyDefaultSeeded()
             val storedServerCount = app.vpnGateItemDao.count()
@@ -255,7 +236,7 @@ object ServerListUpdates {
         }
         if (sources.isEmpty()) return null
 
-        val fetcher = EmergencySourceFetcher()
+        val emergencyFetcher = EmergencySourceFetcher(fetcher)
         val collected = mutableListOf<VpnServerRecord>()
 
         // Existing multi-source policy: read every configured source sequentially
@@ -264,7 +245,7 @@ object ServerListUpdates {
         // skipped. Do not race these user-configured URLs: that would make the
         // resulting list depend on which host happened to answer first.
         for (config in sources) {
-            when (val fetched = fetcher.fetch(config.url)) {
+            when (val fetched = emergencyFetcher.fetch(config.url)) {
                 is EmergencySourceFetcher.FetchResult.Success -> {
                     when (
                         val parsed = EmergencyCsvParser.parse(fetched.body, SourceIdentity.EMERGENCY_TAG)
@@ -329,12 +310,6 @@ object ServerListUpdates {
      * owns the single write, and `DatasetIntegrity` judges the result
      * against what is already stored before it is allowed to happen.
      */
-    private suspend fun emergencyDataset(): List<VPNGateItem>? {
-        val valid = emergencyRecords() ?: return null
-        val connectionList = VpnConnectionMapper.toConnectionList(valid)
-        if (connectionList.size() == 0) return null
-        return connectionList.toVPNGateItems()
-    }
 
     /**
      * The one persistence boundary. [ServerListUpdater] decides when this runs;
