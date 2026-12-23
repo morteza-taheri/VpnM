@@ -505,6 +505,18 @@ class AndroidConnectionAdapter(
                     "Rejected stale or mismatched service admission receipt: attempt=$attemptKey protocol=$protocol",
                 )
             }
+            val watcherAttemptId = armedAttemptId
+                ?: throw IllegalStateException("Auto Mode watcher disappeared before service owner binding")
+            val engineKey = when (slot) {
+                AttemptOwnershipLedger.EngineSlot.SOFTETHER -> "softether"
+                AttemptOwnershipLedger.EngineSlot.OPENVPN -> "openvpn"
+                AttemptOwnershipLedger.EngineSlot.SSTP -> "sstp"
+            }
+            if (!TunnelStateWatcher.bindExpectedSessionOwner(watcherAttemptId, engineKey, ownerToken)) {
+                throw IllegalStateException(
+                    "Auto Mode watcher rejected admitted owner binding: attempt=$attemptKey protocol=$protocol",
+                )
+            }
             log("[AUTO] Service admitted owner: attempt=$attemptKey protocol=$protocol")
         }
         } finally {
@@ -1002,6 +1014,11 @@ class AndroidConnectionAdapter(
             highestControllerAttemptKey = attemptKey
             activeControllerAttemptKey = attemptKey
             armTunnelWatch(protocol)
+            val watcherAttemptId = armedAttemptId
+                ?: throw IllegalStateException("Auto Mode watcher failed to arm for attempt=$attemptKey")
+            if (!TunnelStateWatcher.requireSessionOwnerBinding(watcherAttemptId)) {
+                throw IllegalStateException("Auto Mode watcher refused strict owner binding for attempt=$attemptKey")
+            }
         }
     }
 
