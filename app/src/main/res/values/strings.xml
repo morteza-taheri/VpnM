@@ -428,7 +428,7 @@
     <string name="setting_server_update_interval_24h">Every day</string>
     <string name="setting_server_update_interval_168h">Every week</string>
     <!-- Emergency bootstrap sources: used only when no local VPN Gate or enabled manual servers exist. -->
-    <string name="emergency_source_title">Emergency Bootstrap Sources</string>
+    <string name="emergency_source_title">Emergency recovery sources</string>
     <string name="emergency_source_summary">These sources are used only to build a server list when the local list is empty — for example, on first launch, after all servers are removed, or after app data is cleared. They are not queried during routine update failures when saved servers already exist. The default source is enabled; you can disable it, remove it, or add your own.</string>
     <string name="emergency_source_empty">No emergency sources configured</string>
     <string name="emergency_source_url_label">Source URL</string>
@@ -450,7 +450,7 @@
     <string name="emergency_source_restore_default">Restore default source</string>
     <string name="emergency_source_default_label">Default</string>
     <string name="server_pinned_badge">PINNED</string>
-    <string name="manual_server_title">Import servers from CSV</string>
+    <string name="manual_server_title">Imported &amp; manual servers</string>
     <string name="manual_server_summary">Paste CSV text or pick a CSV file. The app recognises its own extended CSV and the original VPN Gate API CSV.</string>
     <string name="manual_server_empty">No imported servers</string>
     <string name="manual_server_paste_label">CSV text</string>
@@ -526,7 +526,7 @@
     <string name="setting_auto_protocol_priority_wifi">Wi-Fi protocol priority</string>
     <string name="setting_auto_protocol_priority_mobile_data">Mobile data protocol priority</string>
     <string name="setting_auto_protocol_priority_none">No protocols enabled</string>
-    <string name="setting_split_routing_title">Split routing</string>
+    <string name="setting_split_routing_title">Traffic routing &amp; app exclusions</string>
     <string name="setting_split_routing_enabled">Bypass selected IP networks</string>
     <string name="setting_split_routing_hint">Selected IPv4/IPv6 networks use the device\'s direct connection instead of the VPN. Disabled by default; changes apply on the next connection.</string>
     <string name="setting_split_routing_cidrs_label">Bypass CIDR list</string>
