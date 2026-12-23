@@ -88,9 +88,9 @@ class AutoModeLogStoreTest {
 
     @Test
     fun bufferIsBounded() {
-        repeat(2500) { AutoModeLogStore.add(AutoModeLogStore.Source.AUTO, "line $it") }
+        repeat(12_500) { AutoModeLogStore.add(AutoModeLogStore.Source.AUTO, "line $it") }
         AutoModeLogStore.flushPendingForTests()
-        assertEquals(2000, AutoModeLogStore.lines.value.size)
+        assertEquals(10_000, AutoModeLogStore.lines.value.size)
     }
 
     @Test
@@ -105,7 +105,7 @@ class AutoModeLogStoreTest {
     fun concurrentWritersDoNotLoseLines() {
         val threads = (0 until 4).map { t ->
             Thread {
-                repeat(500) { i -> AutoModeLogStore.add(AutoModeLogStore.Source.AUTO, "t$t-$i") }
+                repeat(2500) { i -> AutoModeLogStore.add(AutoModeLogStore.Source.AUTO, "t$t-$i") }
             }
         }
         threads.forEach { it.start() }
@@ -113,7 +113,7 @@ class AutoModeLogStoreTest {
         AutoModeLogStore.flushPendingForTests()
 
         val lines = AutoModeLogStore.lines.value
-        assertEquals(2000, lines.size)
-        assertEquals(2000, lines.map { it.text }.toSet().size)
+        assertEquals(10_000, lines.size)
+        assertEquals(10_000, lines.map { it.text }.toSet().size)
     }
 }
