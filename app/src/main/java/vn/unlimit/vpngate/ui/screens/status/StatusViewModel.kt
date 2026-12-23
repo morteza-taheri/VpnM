@@ -340,6 +340,8 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
                     }
                     dataUtil.setBooleanSetting(DataUtil.USER_ALLOWED_VPN, true)
                     when (status) {
+                        ConnectionStatus.LEVEL_START -> resetOpenVpnTrafficSession()
+
                         ConnectionStatus.LEVEL_CONNECTED -> {
                             isConnecting = false
                             isAuthFailed = false
@@ -408,6 +410,28 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
                     updateOpenVpnTrafficUi()
                 }
             }
+        }
+    }
+
+    /**
+     * OpenVPN byte counters and the BYTECOUNT clock are session-scoped. A new
+     * LEVEL_START must not inherit the previous session's elapsed-time baseline,
+     * or the first rate after reconnect is divided by the entire offline period.
+     * Daily and lifetime totals are intentionally preserved.
+     */
+    private fun resetOpenVpnTrafficSession() {
+        lastOpenVpnInBytes = 0L
+        lastOpenVpnOutBytes = 0L
+        lastOpenVpnDiffInBytes = 0L
+        lastOpenVpnDiffOutBytes = 0L
+        lastByteCountAtMs = 0L
+        update {
+            it.copy(
+                downloadSession = TrafficStats.zeroVolume(),
+                downloadSpeed = TrafficStats.zeroSpeed(),
+                uploadSession = TrafficStats.zeroVolume(),
+                uploadSpeed = TrafficStats.zeroSpeed(),
+            )
         }
     }
 
