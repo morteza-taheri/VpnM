@@ -1117,6 +1117,7 @@ enum class AttemptOutcome {
         // the first one began.
         networkRetryJob?.cancel()
         networkRetryJob = null
+        userDisconnectRequested.set(false)
         // A user or network-retry start supersedes any pending recovery.
         recoveryJob?.cancel()
         recoveryJob = null
@@ -1733,6 +1734,7 @@ enum class AttemptOutcome {
             ownedTunnelLossHandlerLease.set(lease)
             val handler: () -> Unit = {
                 if (_state.value is AutoModeState.Connected &&
+                    !userDisconnectRequested.get() &&
                     sessionEpoch.get() == watcherEpoch &&
                     connectedTunnelGeneration.get() == tunnelGeneration
                 ) {
@@ -2094,7 +2096,7 @@ enum class AttemptOutcome {
         expectedTunnelGeneration: Long = connectedTunnelGeneration.get(),
         expectedHandlerLease: Long = 0L,
     ) {
-        if (TunnelStateWatcher.consumeCurrentUserInitiatedDisconnect()) return
+        if (userDisconnectRequested.get() || TunnelStateWatcher.consumeCurrentUserInitiatedDisconnect()) return
 
         // Serialize ownership of the loss event with stop()/disconnectNow().
         //
@@ -2272,11 +2274,14 @@ enum class AttemptOutcome {
         lossReason: String = HistoryFailureReason.UNKNOWN,
         minimumRecoveryDelayMs: Long = 0L,
     ) {
+        if (userDisconnectRequested.get()) return
         // The synchronous decision and its Disconnected publication must be
         // atomic with Stop/start. Otherwise an old recovery coroutine can pass
         // its first epoch check, lose to Stop + a fresh user start, and publish
         // Disconnected over the new run before it reaches the cancellable delay.
         val recoveryDecision = synchronized(transitionLock) {
+            // A user stop wins over any loss callback captured before it.
+            if (userDisconnectRequested.get()) return
             // A stale callback from an older attempt must never decide anything.
             if (epoch != sessionEpoch.get()) {
                 adapter.log("[AUTO] Ignoring Auto-Reconnect callback from an older session")
@@ -2517,6 +2522,7 @@ enum class AttemptOutcome {
     /** Lease for the process-wide tunnel-loss handler installed by this controller. */
     private val ownedTunnelLossHandlerLease = java.util.concurrent.atomic.AtomicLong(0L)
     private val ownedTunnelUserDisconnectHandlerLease = java.util.concurrent.atomic.AtomicLong(0L)
+    private val userDisconnectRequested = java.util.concurrent.atomic.AtomicBoolean(false)
 
     /**
      * Bounded exponential backoff with jitter. A run of bad servers now pauses
@@ -2658,6 +2664,7 @@ enum class AttemptOutcome {
                 if (ownedTunnelUserDisconnectHandlerLease.get() != handlerLease) return@callback
                 val current = _state.value
                 if (current !is AutoModeState.Connecting && current !is AutoModeState.Connected) return@callback
+                userDisconnectRequested.set(true)
                 adapter.log("[AUTO] User requested disconnect from the VPN notification; stopping without reconnect")
                 // Yield before taking transitionLock: the watcher dispatches this
                 // callback while holding its own monitor.
@@ -2690,6 +2697,7 @@ enum class AttemptOutcome {
     /** Â§12: cancel everything; the loop stops at the next suspension point. */
     fun stop() {
         synchronized(transitionLock) {
+            userDisconnectRequested.set(true)
             connectedWatcher?.cancel()
             connectedWatcher = null
             clearOwnedTunnelLossHandler()
@@ -2905,6 +2913,7 @@ enum class AttemptOutcome {
         // recovery must not pass its epoch check and then race this method's
         // epoch increment, publishing a new run after the user's disconnect.
         synchronized(transitionLock) {
+            userDisconnectRequested.set(true)
             // BLOCK v1.0.69 PART 1A: capture the just-connected server before clearing it.
             recordQualityRejectIfEligible(connectedCandidate)
             connectedWatcher?.cancel()

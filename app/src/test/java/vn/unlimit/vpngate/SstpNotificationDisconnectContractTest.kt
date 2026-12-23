@@ -74,6 +74,9 @@ class SstpNotificationDisconnectContractTest {
         val controller = sourceOf("app/src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt")
         assertTrue(controller.contains("installOwnedTunnelUserDisconnectHandler()"))
         assertTrue(controller.contains("clearOwnedTunnelUserDisconnectHandler()"))
+        assertTrue(controller.contains("userDisconnectRequested.set(true)"))
+        assertTrue(controller.contains("!userDisconnectRequested.get()"))
+        assertTrue(controller.contains("userDisconnectRequested.set(false)"))
 
         val tracker = sourceOf("app/src/main/java/vn/unlimit/vpngate/state/GlobalVpnTracker.kt")
         assertTrue(tracker.indexOf("consumeUserInitiatedDisconnect(") < tracker.indexOf("lossHandler?.invoke()"))
