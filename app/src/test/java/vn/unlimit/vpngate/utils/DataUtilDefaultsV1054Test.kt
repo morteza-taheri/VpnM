@@ -33,7 +33,7 @@ class DataUtilDefaultsV1054Test {
     // ── PART 2.4: fresh install ───────────────────────────────────────────
 
     @Test
-    fun `unset protocol profile defaults to SoftEther UDP then SSTP then OpenVPN UDP`() {
+    fun `unset protocol profile defaults to the requested five-protocol order`() {
         assertEquals(
             listOf(
                 AutoModeProtocol.OPENVPN_TCP,
@@ -47,7 +47,7 @@ class DataUtilDefaultsV1054Test {
     }
 
     @Test
-    fun `fresh Wi-Fi profile defaults to the agreed three-protocol order`() {
+    fun `fresh Wi-Fi profile defaults to the requested five-protocol order`() {
         assertEquals(
             listOf(
                 AutoModeProtocol.OPENVPN_TCP,
@@ -61,7 +61,7 @@ class DataUtilDefaultsV1054Test {
     }
 
     @Test
-    fun `fresh cellular profile defaults to SoftEther UDP then SSTP then OpenVPN UDP`() {
+    fun `fresh cellular profile defaults to the same requested five-protocol order`() {
         assertEquals(
             listOf(
                 AutoModeProtocol.OPENVPN_TCP,
@@ -75,19 +75,19 @@ class DataUtilDefaultsV1054Test {
     }
 
     @Test
-    fun `the default is the approved three protocols and nothing else`() {
+    fun `the default is the approved five protocols and excludes L2TP`() {
         val default = DataUtil.DEFAULT_AUTO_PROTOCOL_PRIORITY
-        assertEquals(3, default.size)
+        assertEquals(5, default.size)
         assertEquals(listOf(AutoModeProtocol.OPENVPN_TCP, AutoModeProtocol.OPENVPN_UDP, AutoModeProtocol.SOFTETHER_TCP, AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.MS_SSTP), default)
         assertTrue(default.none { it == AutoModeProtocol.L2TP_IPSEC })
-        assertTrue(default.none { it == AutoModeProtocol.SOFTETHER_TCP })
-        assertTrue(default.none { it == AutoModeProtocol.OPENVPN_TCP })
+        assertTrue(default.contains(AutoModeProtocol.SOFTETHER_TCP))
+        assertTrue(default.contains(AutoModeProtocol.OPENVPN_TCP))
     }
 
     /**
      * BLOCK v1.0.75 PART D1 — one test per shipped default. Auto-Reconnect is
      * ON for a fresh install; the server-list interval is 24 h (daily)
-     * ([vn.unlimit.vpngate.ServerListUpdaterTest] pins that one); the per-attempt Auto Mode timeout defaults to 8 s and is clamped to 5..30
+     * ([vn.unlimit.vpngate.ServerListUpdaterTest] pins that one); the per-attempt Auto Mode timeout defaults to 10 s and is clamped to 5..30
      * ([DataUtilTimeoutRangeTest]); the
      * emergency default source is pinned by [vn.unlimit.vpngate.db.EmergencyDefaultSeedTest].
      */
