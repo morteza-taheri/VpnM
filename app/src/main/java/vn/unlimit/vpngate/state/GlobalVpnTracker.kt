@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import vn.unlimit.softether.SoftEtherVpnService
 import vn.unlimit.softether.TunnelHealth
+import kittoku.osc.service.SstpVpnService
 import vn.unlimit.routing.SessionEventIdentity
 import vn.unlimit.vpngate.automode.TunnelStateWatcher
 
@@ -318,7 +319,7 @@ internal class TrackedVpnNetworks<T> {
     fun latest(): T? = synchronized(lock) { networks.lastOrNull() }
 }
 
-object GlobalVpnTracker : SoftEtherVpnService.StateListener, IdentityStateListener {
+object GlobalVpnTracker : SoftEtherVpnService.StateListener, IdentityStateListener, SstpVpnService.SessionStateListener {
 
     private val _vpnState = MutableStateFlow(GlobalVpnState())
     val vpnState: StateFlow<GlobalVpnState> = _vpnState.asStateFlow()
@@ -386,22 +387,6 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, IdentityStateListen
 
     private var prefs: SharedPreferences? = null
     private var isInitialized = false
-
-    private val sstpListener = SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-        if (key == OscPrefKey.ROOT_STATE.toString()) {
-            val rootState = prefs?.getBoolean(OscPrefKey.ROOT_STATE.toString(), false) == true
-            if (rootState) {
-                val ip = prefs?.getString(OscPrefKey.HOME_CONNECTED_IP.toString(), "")
-                updateState(
-                    VpnConnectionStatus.CONNECTED,
-                    protocol = "SSTP",
-                    serverIp = ip
-                )
-            } else if (_vpnState.value.protocol == "SSTP" && _vpnState.value.status == VpnConnectionStatus.CONNECTED) {
-                updateState(VpnConnectionStatus.DISCONNECTED)
-            }
-        }
-    }
 
     private var vpnNetworkCallback: ConnectivityManager.NetworkCallback? = null
 
@@ -740,8 +725,8 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, IdentityStateListen
         isInitialized = true
         appContext = context.applicationContext
         prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
-        prefs?.registerOnSharedPreferenceChangeListener(sstpListener)
         SoftEtherVpnService.addStateListener(this)
+        SstpVpnService.addSessionStateListener(this)
         VpnStatus.addStateListener(this)
         registerSystemVpnWatcher(context.applicationContext)
     }
@@ -956,6 +941,37 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, IdentityStateListen
                     sessionIdentity = identity,
                 )
             }
+        }
+    }
+
+    override fun onSstpSessionStateChanged(
+        state: SstpVpnService.SessionState,
+        assignedIp: String,
+        identity: SessionEventIdentity,
+    ) {
+        when (state) {
+            SstpVpnService.SessionState.CONNECTING -> updateState(
+                VpnConnectionStatus.CONNECTING,
+                protocol = "SSTP",
+                sessionIdentity = identity,
+            )
+            SstpVpnService.SessionState.CONNECTED -> updateState(
+                VpnConnectionStatus.CONNECTED,
+                protocol = "SSTP",
+                assignedIp = assignedIp,
+                sessionIdentity = identity,
+            )
+            SstpVpnService.SessionState.DISCONNECTED -> updateState(
+                VpnConnectionStatus.DISCONNECTED,
+                protocol = "SSTP",
+                sessionIdentity = identity,
+            )
+            SstpVpnService.SessionState.ERROR -> updateState(
+                VpnConnectionStatus.ERROR,
+                protocol = "SSTP",
+                errorMessage = "SSTP error",
+                sessionIdentity = identity,
+            )
         }
     }
 
