@@ -7,6 +7,7 @@ import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
 import vn.unlimit.softether.TunnelHealth
+import vn.unlimit.routing.SessionEventIdentity
 import java.io.File
 
 /**
@@ -195,6 +196,72 @@ class GlobalVpnTrackerTest {
             "the delayed callback must invoke its captured owner, not re-read the global callback",
             callback.contains("lossHandler?.invoke()") &&
                 !callback.contains("TunnelStateWatcher.onTunnelLost?.invoke()"),
+        )
+    }
+
+    @Test
+    fun `owned disconnect target maps only matching protocol and session identity`() {
+        assertEquals(
+            OwnedVpnDisconnectTarget("softether", "se-owner"),
+            resolveOwnedVpnDisconnectTarget(
+                "SoftEther",
+                SessionEventIdentity("softether", "se-owner", 1L),
+            ),
+        )
+        assertEquals(
+            OwnedVpnDisconnectTarget("openvpn", "ovpn-owner"),
+            resolveOwnedVpnDisconnectTarget(
+                "OpenVPN",
+                SessionEventIdentity("openvpn", "ovpn-owner", 2L),
+            ),
+        )
+        assertEquals(
+            OwnedVpnDisconnectTarget("sstp", "sstp-owner"),
+            resolveOwnedVpnDisconnectTarget(
+                "SSTP",
+                SessionEventIdentity("sstp", "sstp-owner", 3L),
+            ),
+        )
+    }
+
+    @Test
+    fun `owned disconnect target fails closed for missing unknown or cross protocol identity`() {
+        assertEquals(null, resolveOwnedVpnDisconnectTarget("SoftEther", null))
+        assertEquals(
+            null,
+            resolveOwnedVpnDisconnectTarget(
+                "SoftEther",
+                SessionEventIdentity("openvpn", "foreign-owner", 1L),
+            ),
+        )
+        assertEquals(
+            null,
+            resolveOwnedVpnDisconnectTarget(
+                "Other",
+                SessionEventIdentity("softether", "se-owner", 1L),
+            ),
+        )
+        assertEquals(
+            null,
+            resolveOwnedVpnDisconnectTarget(
+                null,
+                SessionEventIdentity("sstp", "sstp-owner", 1L),
+            ),
+        )
+    }
+
+    @Test
+    fun `system VPN loss dispatches only owner scoped engine specific disconnects`() {
+        val source = sourceOf("src/main/java/vn/unlimit/vpngate/state/GlobalVpnTracker.kt")
+        assertTrue(source.contains("dispatchOwnedVpnDisconnect(ctx, lostSession)"))
+        assertTrue(source.contains("SoftEtherVpnService.EXTRA_EXPECTED_SESSION_OWNER_TOKEN"))
+        assertTrue(source.contains("OpenVPNService.EXTRA_EXPECTED_SESSION_OWNER_TOKEN"))
+        assertTrue(source.contains("SstpVpnService.EXTRA_EXPECTED_SESSION_OWNER_TOKEN"))
+        assertTrue(source.contains("resolveOwnedVpnDisconnectTarget(lostSession.protocol, lostSession.sessionIdentity)"))
+        assertFalse(
+            "the old unscoped SoftEther fallback must not return",
+            Regex("""Intent\(ctx, SoftEtherVpnService::class\.java\).*?ACTION_DISCONNECT""", RegexOption.DOT_MATCHES_ALL)
+                .containsMatchIn(source),
         )
     }
 
