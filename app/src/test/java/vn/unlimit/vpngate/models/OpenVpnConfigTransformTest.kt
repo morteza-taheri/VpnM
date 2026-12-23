@@ -121,6 +121,20 @@ class OpenVpnConfigTransformTest {
     }
 
     @Test
+    fun `domain conversion preserves optional remote arguments and inline comment`() {
+        val profile = "remote 219.126.84.5 443 tcp # primary endpoint"
+        assertEquals(
+            "remote Public-1.opengw.net 443 tcp # primary endpoint",
+            OpenVpnConfigTransform.forDomain(
+                profile,
+                ip = "219.126.84.5",
+                hostName = "Public-1",
+                useDomain = true,
+            ),
+        )
+    }
+
+    @Test
     fun `without the domain setting the profile is untouched`() {
         val result = OpenVpnConfigTransform.forDomain(
             config = tcpProfile,
