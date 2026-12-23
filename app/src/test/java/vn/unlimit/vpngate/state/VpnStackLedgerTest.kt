@@ -372,6 +372,22 @@ class VpnStackLedgerTest {
     }
 
     @Test
+    fun `identity-less connected event cannot replace an identity-owned SoftEther session`() {
+        val owner = SessionEventIdentity("softether", "owner-A", 41L)
+        val live = listOf(report("SoftEther", host = "a.example", identity = owner))
+        val current = connected("SoftEther", host = "a.example")
+
+        val verdict = VpnStackLedger.reconcile(
+            live,
+            current,
+            event(VpnConnectionStatus.CONNECTED, "SoftEther", host = "legacy.example"),
+        )
+
+        assertEquals(live, verdict.live)
+        assertNull(verdict.publish)
+    }
+
+    @Test
     fun `identity-less terminal event cannot retire an identity-owned SoftEther session`() {
         val owner = SessionEventIdentity("softether", "owner-B", 42L)
         val live = listOf(report("SoftEther", host = "b.example", identity = owner))
