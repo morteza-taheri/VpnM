@@ -40,6 +40,12 @@ internal class TunnelLossHandlerRegistry {
     fun clearAll() = synchronized(lock) { current = null }
 }
 
+/** Exact, fail-closed comparison used for SoftEther connected-session ownership. */
+internal fun matchesSessionEventIdentity(
+    connected: SessionEventIdentity?,
+    event: SessionEventIdentity?,
+): Boolean = connected != null && event != null && connected == event
+
 /**
  * Bridges the three existing VPN stacks' "tunnel is genuinely up"
  * signals (§14) into a single suspend wait used by Auto Mode:
@@ -138,7 +144,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
             // SoftEther terminal events are authoritative only when they carry
             // the exact identity captured by the session that emitted CONNECTED.
             // Missing identity is rejected rather than downgraded to protocol-only matching.
-            if (identity == null || identity != connectedSessionIdentity) return
+            if (!matchesSessionEventIdentity(connectedSessionIdentity, identity)) return
         }
         connectedStack = null
         connectedSessionIdentity = null
@@ -501,7 +507,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
     ) {
         val armed = watching
         if (armed != null && isSoftEtherProtocol(armed)) {
-            if (state == SoftEtherVpnService.STATE_CONNECTED) {
+            if (state == SoftEtherVpnService.STATE_CONNECTED && identity != null) {
                 connectedStack = Stack.SOFTETHER
                 connectedSessionIdentity = identity
                 onTunnelUp?.invoke(armed)
