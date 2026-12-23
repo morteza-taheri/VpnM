@@ -317,10 +317,9 @@ class DataUtil(context: Context?) {
 
     // §3 §4 §5 Auto Mode timeout per protocol (5–30 seconds, default 8)
     //
-    // The minimum is now 5 seconds to support short diagnostic attempts.
-    // v1.0.52 (§1.6.44) TASK B.2: the default moved 12 -> 8 seconds.
-    // v1.0.70 (REQ-TIMEOUT-001): the approved baseline restores the fresh-install DEFAULT at
-    // 8 seconds and keeps the supported range at 5..30.
+    // The minimum is 5 seconds to support short diagnostic attempts.
+    // v1.0.52 (§1.6.44) TASK B.2: the default moved to the user-selected 10 seconds.
+    // v1.0.70 (REQ-TIMEOUT-001): the approved baseline is 10 seconds and keeps the supported range at 5..30.
     // Both the reader and the writer clamp, so a value stored by an older build
     // outside 5..30 (e.g. 60) reads back as 30 with no migration, and a stored
     // value below 5 reads back as 5.
@@ -1002,7 +1001,7 @@ class DataUtil(context: Context?) {
         const val MIN_SERVER_LIST_UPDATE_INTERVAL_HOURS: Int = 1
         const val MAX_SERVER_LIST_UPDATE_INTERVAL_HOURS: Int = 168
 
-        /** Server-list refresh deadline: default 45 s, hard bounds 10..180 s. */
+        /** Server-list refresh deadline: default 120 s, hard bounds 10..180 s. */
         const val DEFAULT_SERVER_LIST_UPDATE_TIMEOUT_SECONDS: Int = 120
         const val MIN_SERVER_LIST_UPDATE_TIMEOUT_SECONDS: Int = 10
         const val MAX_SERVER_LIST_UPDATE_TIMEOUT_SECONDS: Int = 180
