@@ -178,7 +178,7 @@ class ManualServerQuotaTest {
 
         assertFalse(
             "a full quota must not look like success",
-            store.add(host(250), "443", VpnProtocolNames.SSTP, null, null),
+            store.add(host(50), "443", VpnProtocolNames.SSTP, null, null),
         )
         assertEquals(50, dao.count())
     }
@@ -187,7 +187,7 @@ class ManualServerQuotaTest {
 
     @Test
     fun `D a duplicate submission at the limit consumes no extra slot`() = runBlocking {
-        val dao = FakeDao((0 until 250).map { entity(it) })
+        val dao = FakeDao((0 until 50).map { entity(it) })
         val store = store(dao)
 
         // Same (host, port, protocol) as row 0 — an edit, not a new server.
@@ -341,18 +341,18 @@ class ManualServerQuotaTest {
 
     @Test
     fun `G data already over the quota is preserved and cannot get worse`() = runBlocking {
-        // 60 persisted manual records against a 250 quota — the state a user
+        // 60 persisted manual records against a 50 quota — the state a user
         // can be in after a capacity change, or from a build without the cap.
-        val dao = FakeDao((0 until 260).map { entity(it) })
+        val dao = FakeDao((0 until 60).map { entity(it) })
         val store = store(dao)
 
         val outcome = store.addDetailed(host(999), "443", VpnProtocolNames.SSTP, null, null)
 
         assertTrue("the add must be refused, got $outcome", outcome is AddOutcome.QuotaReached)
-        assertEquals("nothing may be deleted", 260, dao.count())
+        assertEquals("nothing may be deleted", 60, dao.count())
         assertTrue(
             "the over-cap state must be reported honestly, not rounded down",
-            (outcome as AddOutcome.QuotaReached).manualCount == 260,
+            (outcome as AddOutcome.QuotaReached).manualCount == 60,
         )
     }
 
@@ -368,7 +368,7 @@ class ManualServerQuotaTest {
             store.addDetailed(host(0), "443", VpnProtocolNames.SSTP, "Edited", null)
                 is AddOutcome.Stored,
         )
-        assertEquals(260, dao.count())
+        assertEquals(60, dao.count())
 
         val firstId = dao.listAll().first { it.host == host(0) }.id
         store.remove(firstId)
@@ -402,7 +402,7 @@ class ManualServerQuotaTest {
         val before = dao.listAll().map { it.host to it.updatedAt }.toSet()
         val store = store(dao)
 
-        store.addDetailed(host(250), "443", VpnProtocolNames.SSTP, "Nope", "note")
+        store.addDetailed(host(50), "443", VpnProtocolNames.SSTP, "Nope", "note")
 
         assertEquals("the table is byte-identical", before, dao.listAll().map { it.host to it.updatedAt }.toSet())
     }
