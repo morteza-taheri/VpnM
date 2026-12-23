@@ -315,7 +315,7 @@ class DataUtil(context: Context?) {
     /** Marks the battery optimisation prompt as shown; see [hasAskedBatteryOptimization]. */
     fun setAskedBatteryOptimization() = setBooleanSetting(SETTING_BATTERY_OPT_ASKED, true)
 
-    // §3 §4 §5 Auto Mode timeout per protocol (5–30 seconds, default 8)
+    // §3 §4 §5 Auto Mode timeout per attempt (5–30 seconds, default 10)
     //
     // The minimum is 5 seconds to support short diagnostic attempts.
     // v1.0.52 (§1.6.44) TASK B.2: the default moved to the user-selected 10 seconds.
@@ -409,7 +409,7 @@ class DataUtil(context: Context?) {
      *
      * v1.0.54 (§1.6.47) PART 2.4 (operator requirement): when **nothing** is
      * stored — a fresh install, or an upgrade that never touched the profile —
-     * the fresh-install default is SoftEther UDP, MS-SSTP, then OpenVPN UDP. Before this, an unset profile read as an EMPTY list, and an empty
+     * the fresh-install default is OpenVPN TCP, OpenVPN UDP, SoftEther TCP, SoftEther UDP, then MS-SSTP. Before this, an unset profile read as an EMPTY list, and an empty
      * list is the contract for "the user disabled every protocol", so Auto
      * Connect refused to start on a fresh install. The two states are now
      * distinct:
