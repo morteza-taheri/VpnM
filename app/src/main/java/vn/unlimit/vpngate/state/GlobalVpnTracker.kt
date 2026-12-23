@@ -2,7 +2,6 @@ package vn.unlimit.vpngate.state
 
 import android.content.Context
 import android.content.Intent
-import android.content.SharedPreferences
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -12,11 +11,9 @@ import android.os.Handler
 import android.os.Process
 import android.os.Looper
 import android.util.Log
-import androidx.preference.PreferenceManager
 import de.blinkt.openvpn.core.ConnectionStatus
 import de.blinkt.openvpn.core.VpnStatus
 import de.blinkt.openvpn.core.VpnStatus.IdentityStateListener
-import kittoku.osc.preference.OscPrefKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -329,7 +326,7 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, IdentityStateListen
      *
      * Written only from [updateState], which reads every producer's event on
      * whichever thread that producer runs on (service callbacks, OpenVPN's
-     * listener, the SSTP preference listener). CopyOnWriteArrayList keeps the
+     * listener, the SSTP session-event listener). CopyOnWriteArrayList keeps the
      * list itself consistent across those threads without a lock on the hot
      * path; the read-modify-write window is the same as the pre-A-3 code's.
      */
@@ -385,7 +382,6 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, IdentityStateListen
      */
     internal fun connectedAtMs(): Long = synchronized(stateLock) { connectedAtMsValue }
 
-    private var prefs: SharedPreferences? = null
     private var isInitialized = false
 
     private var vpnNetworkCallback: ConnectivityManager.NetworkCallback? = null
@@ -724,7 +720,6 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, IdentityStateListen
         if (isInitialized) return
         isInitialized = true
         appContext = context.applicationContext
-        prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
         SoftEtherVpnService.addStateListener(this)
         SstpVpnService.addSessionStateListener(this)
         VpnStatus.addStateListener(this)
