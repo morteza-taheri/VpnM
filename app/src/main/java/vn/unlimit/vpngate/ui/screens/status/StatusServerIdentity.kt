@@ -1,5 +1,7 @@
 package vn.unlimit.vpngate.ui.screens.status
 
+import java.util.Locale
+
 /**
  * Prevents the Status report from combining a live tunnel with metadata belonging
  * to a different, merely last-selected server.
