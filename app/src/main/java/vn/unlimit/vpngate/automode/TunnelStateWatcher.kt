@@ -103,6 +103,8 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
     // registering/unregistering would create a lock-order inversion.
     private val lifecycleLock = Any()
     private val lossHandlerRegistry = TunnelLossHandlerRegistry()
+    @Volatile
+    private var attached: Boolean = false
 
     /** Read-only current handler for the OS tracker; owners must clear by lease. */
     val onTunnelLost: (() -> Unit)?
@@ -142,7 +144,8 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
 
     fun attach(context: android.content.Context) {
         synchronized(lifecycleLock) {
-            if (prefs != null) return
+            if (attached) return
+            attached = true
             SstpVpnService.addSessionStateListener(this)
             SoftEtherVpnService.addStateListener(this)
             SoftEtherVpnService.addTeardownListener(this)
@@ -153,6 +156,8 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
 
     fun detach() {
         synchronized(lifecycleLock) {
+            if (!attached) return
+            attached = false
             SstpVpnService.removeSessionStateListener(this)
             SoftEtherVpnService.removeStateListener(this)
             SoftEtherVpnService.removeNativeBusyListener(this)
