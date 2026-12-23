@@ -2761,6 +2761,7 @@ enum class AttemptOutcome {
             // R8: a user stop ends the ownership record; no reconnect may name it.
             connectedCandidate = null
             pendingReconnectServer = null
+            pendingReconnectProtocol = null
             pendingReconnectAvoidServerKey = null
             // BLOCK v1.0.80: a user stop is the operator's "I disconnected" — the
             // pending connectivity retry must not resurrect the tunnel later.
@@ -2953,6 +2954,7 @@ enum class AttemptOutcome {
         recoveryPolicy.reset()
         ambiguousLossBackoff.clear()
         pendingReconnectServer = null
+        pendingReconnectProtocol = null
         pendingReconnectAvoidServerKey = null
     }
 
@@ -5039,6 +5041,7 @@ enum class AttemptOutcome {
                     resumeFromServerKey = null
                     overrideServers = null
                     pendingReconnectServer = null
+                    pendingReconnectProtocol = null
                     pendingReconnectAvoidServerKey = null
                     runOrigin = ConnectionOrigin.AUTO_RECONNECT
                 }
