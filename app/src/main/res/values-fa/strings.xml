@@ -220,8 +220,8 @@
     <string name="dns_preset_quad9">Quad9</string>
     <string name="dns_preset_custom">سفارشی</string>
     <string name="dns_invalid_ip">آدرس IP نامعتبر است</string>
-    <string name="use_domain_label">اتصال با دامنه</string>
-    <string name="use_domain_hint">استفاده از دامنهٔ .opengw.net برای اتصال به سرور VPN به‌جای نشانی IP سرور</string>
+    <string name="use_domain_label">استفاده از نام میزبان برای OpenVPN و SoftEther</string>
+    <string name="use_domain_hint">برای OpenVPN و SoftEther به‌جای IP سرور از نام میزبان استفاده می‌شود. در SSTP نام میزبان برای هویت TLS/SNI حفظ می‌شود و ممکن است نشانی سوکت جداگانه به IP تبدیل شود.</string>
     <string name="empty_search_result">سروری با کلیدواژهٔ «%1$s» پیدا نشد</string>
     <string name="empty_filter_result">سروری با این فیلتر پیدا نشد</string>
     <string name="no_server_available">هیچ سروری در دسترس نیست. لطفاً لیست سرورها را به‌روزرسانی کنید.</string>
