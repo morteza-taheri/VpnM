@@ -159,10 +159,22 @@ class SstpVpnService : VpnService() {
         const val EXTRA_AUTO_MODE_SERVICE_OWNER = "vn.unlimit.vpngate.extra.AUTO_MODE_SERVICE_OWNER"
         const val EXTRA_EXPECTED_SESSION_OWNER_TOKEN = "vpnm.sstp.EXTRA_EXPECTED_SESSION_OWNER_TOKEN"
         private val sessionStateListeners = java.util.concurrent.CopyOnWriteArrayList<SessionStateListener>()
+        private val sessionStateLock = Any()
+        @Volatile private var lastSessionState: SessionState? = null
+        @Volatile private var lastSessionAssignedIp: String = ""
+        @Volatile private var lastSessionIdentity: SessionEventIdentity? = null
 
         @JvmStatic
         fun addSessionStateListener(listener: SessionStateListener) {
-            if (!sessionStateListeners.contains(listener)) sessionStateListeners.add(listener)
+            val replay = synchronized(sessionStateLock) {
+                if (!sessionStateListeners.contains(listener)) sessionStateListeners.add(listener)
+                val state = lastSessionState
+                val identity = lastSessionIdentity
+                if (state != null && identity != null) Triple(state, lastSessionAssignedIp, identity) else null
+            }
+            replay?.let { (state, assignedIp, identity) ->
+                runCatching { listener.onSstpSessionStateChanged(state, assignedIp, identity) }
+            }
         }
 
         @JvmStatic
@@ -375,7 +387,13 @@ class SstpVpnService : VpnService() {
             if (sessionGeneration.get() != expectedGeneration) return@synchronized null
             currentSessionEventIdentity?.takeIf { it.generation == expectedGeneration.toLong() }
         } ?: return false
-        sessionStateListeners.toList().forEach { listener ->
+        val listeners = synchronized(sessionStateLock) {
+            lastSessionState = state
+            lastSessionAssignedIp = assignedIp
+            lastSessionIdentity = identity
+            sessionStateListeners.toList()
+        }
+        listeners.forEach { listener ->
             runCatching { listener.onSstpSessionStateChanged(state, assignedIp, identity) }
                 .onFailure { Log.w("SstpVpnService", "SSTP session-state listener failed", it) }
         }
