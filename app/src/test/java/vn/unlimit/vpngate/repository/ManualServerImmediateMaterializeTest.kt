@@ -72,6 +72,16 @@ class ManualServerImmediateMaterializeTest {
     }
 
     // -------------------------------------------------------------- helpers
+    private fun manualStore(dao: FakeManualServerDao): ManualServerStore =
+        ManualServerStore(
+            dao,
+            ManualServerAdmission(
+                quota = 50,
+                totalCapacity = 500,
+                count = { dao.listAll().size },
+            ),
+        )
+
 
     private val networkHost = "198.51.100.4"
     private val otherNetworkHost = "192.0.2.9"
@@ -95,7 +105,7 @@ class ManualServerImmediateMaterializeTest {
 
     @Test
     fun `adding a manual server materialises it into the stored dataset immediately`() = runBlocking {
-        val store = ManualServerStore(FakeManualServerDao())
+        val store = manualStore(FakeManualServerDao())
         val network = networkRows()
 
         assertTrue(
@@ -117,7 +127,7 @@ class ManualServerImmediateMaterializeTest {
 
     @Test
     fun `materialising into an empty dataset writes only the manual row`() = runBlocking {
-        val store = ManualServerStore(FakeManualServerDao())
+        val store = manualStore(FakeManualServerDao())
         store.add("8.8.8.8", "443", VpnProtocolNames.SOFTETHER, "immediate-test", null)
 
         // The fresh-install case: nothing has ever been refreshed successfully,
@@ -133,7 +143,7 @@ class ManualServerImmediateMaterializeTest {
 
     @Test
     fun `an address the network already serves is not duplicated and nothing is dropped`() = runBlocking {
-        val store = ManualServerStore(FakeManualServerDao())
+        val store = manualStore(FakeManualServerDao())
         // The network already lists 8.8.8.8 with MS-SSTP on 995.
         val network = listOf(
             row("8.8.8.8").copy(isSSTPSupport = true, sstpPort = 995),
@@ -157,7 +167,7 @@ class ManualServerImmediateMaterializeTest {
 
     @Test
     fun `two manual servers added in sequence are both materialised`() = runBlocking {
-        val store = ManualServerStore(FakeManualServerDao())
+        val store = manualStore(FakeManualServerDao())
 
         store.add("8.8.8.8", "443", VpnProtocolNames.SOFTETHER, "first", null)
         val afterFirst = store.materialize(networkRows())
@@ -181,7 +191,7 @@ class ManualServerImmediateMaterializeTest {
     @Test
     fun `removing a manual server does not remove the already materialised row`() = runBlocking {
         val dao = FakeManualServerDao()
-        val store = ManualServerStore(dao)
+        val store = manualStore(dao)
 
         store.add("8.8.8.8", "443", VpnProtocolNames.SOFTETHER, "removed-later", null)
         val table = store.materialize(networkRows())

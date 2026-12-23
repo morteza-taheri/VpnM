@@ -86,6 +86,16 @@ class ManualServerPreservationTest {
     }
 
     private val host = "203.0.113.7"
+    private fun manualStore(dao: FakeManualServerDao): ManualServerStore =
+        ManualServerStore(
+            dao,
+            ManualServerAdmission(
+                quota = 50,
+                totalCapacity = 500,
+                count = { dao.listAll().size },
+            ),
+        )
+
 
     /** Network hosts that are never the manual server's address. */
     private val otherHost = "198.51.100.4"
@@ -126,7 +136,7 @@ class ManualServerPreservationTest {
 
     @Test
     fun `no enabled manual server leaves the network dataset untouched`() = runBlocking {
-        val store = ManualServerStore(FakeManualServerDao())
+        val store = manualStore(FakeManualServerDao())
         val network = networkRows("198.51.100.4")
 
         val manual = store.toItems(store.listEnabled())
@@ -141,7 +151,7 @@ class ManualServerPreservationTest {
     @Test
     fun `a disabled manual server behaves exactly like none`() = runBlocking {
         val dao = FakeManualServerDao()
-        val store = ManualServerStore(dao)
+        val store = manualStore(dao)
         assertTrue(store.add(host, "443", VpnProtocolNames.SSTP, null, null))
 
         val id = store.list().single().id
@@ -162,7 +172,7 @@ class ManualServerPreservationTest {
     @Test
     fun `an enabled manual server survives a refresh that replaces the list`() = runBlocking {
         val dao = FakeManualServerDao()
-        val store = ManualServerStore(dao)
+        val store = manualStore(dao)
         assertTrue(store.add(host, "443", VpnProtocolNames.SSTP, "Home", null))
 
         val manual = store.toItems(store.listEnabled())
@@ -180,7 +190,7 @@ class ManualServerPreservationTest {
     @Test
     fun `a manual server survives two refreshes back to back`() = runBlocking {
         val dao = FakeManualServerDao()
-        val store = ManualServerStore(dao)
+        val store = manualStore(dao)
         assertTrue(store.add(host, "1701", VpnProtocolNames.L2TP_IPSEC, null, null))
 
         // Each refresh replaces the network rows wholesale and re-reads the
@@ -198,7 +208,7 @@ class ManualServerPreservationTest {
     @Test
     fun `removing a manual server makes it disappear on the next refresh`() = runBlocking {
         val dao = FakeManualServerDao()
-        val store = ManualServerStore(dao)
+        val store = manualStore(dao)
         assertTrue(store.add(host, "1194", VpnProtocolNames.OPENVPN, null, null))
         val id = store.list().single().id
 
@@ -220,7 +230,7 @@ class ManualServerPreservationTest {
     @Test
     fun `a manual server whose host the network already serves is not added twice`() = runBlocking {
         val dao = FakeManualServerDao()
-        val store = ManualServerStore(dao)
+        val store = manualStore(dao)
         // The user typed a different port than the feed publishes — exactly
         // the case the frozen policy has to settle.
         assertTrue(store.add(host, "8443", VpnProtocolNames.SSTP, null, null))
@@ -243,7 +253,7 @@ class ManualServerPreservationTest {
     @Test
     fun `two manual servers on one host do not collide on the storage key`() = runBlocking {
         val dao = FakeManualServerDao()
-        val store = ManualServerStore(dao)
+        val store = manualStore(dao)
         // Both are legitimate decisions the user can make: the same address
         // over two different protocols. The unique index covers
         // (host, port, protocol), so nothing is rejected — but the table's
@@ -339,7 +349,7 @@ class ManualServerPreservationTest {
 
     @Test
     fun `the store refuses an address that is not an IPv4 literal`() = runBlocking {
-        val store = ManualServerStore(FakeManualServerDao())
+        val store = manualStore(FakeManualServerDao())
         // The record layer keys a server on a valid IPv4 and
         // normalizeServer rejects anything else, so a DNS name would be
         // accepted here and then silently dropped by the merge.
@@ -351,7 +361,7 @@ class ManualServerPreservationTest {
 
     @Test
     fun `the store refuses a port or protocol it cannot use`() = runBlocking {
-        val store = ManualServerStore(FakeManualServerDao())
+        val store = manualStore(FakeManualServerDao())
         assertFalse(store.add(host, "0", VpnProtocolNames.SSTP, null, null))
         assertFalse(store.add(host, "65536", VpnProtocolNames.SSTP, null, null))
         assertFalse(store.add(host, "not-a-port", VpnProtocolNames.SSTP, null, null))
@@ -362,7 +372,7 @@ class ManualServerPreservationTest {
     @Test
     fun `re-entering the same server updates it instead of duplicating it`() = runBlocking {
         val dao = FakeManualServerDao()
-        val store = ManualServerStore(dao)
+        val store = manualStore(dao)
         assertTrue(store.add(host, "443", VpnProtocolNames.SSTP, "Home", null))
         assertTrue(store.add(host, "443", "SSTP", "Home server", null))
 
@@ -377,7 +387,7 @@ class ManualServerPreservationTest {
     @Test
     fun `each protocol writes only the columns it owns`() = runBlocking {
         val dao = FakeManualServerDao()
-        val store = ManualServerStore(dao)
+        val store = manualStore(dao)
         assertTrue(store.add(host, "5555", VpnProtocolNames.SOFTETHER, null, null))
         assertTrue(store.add(otherHost, "443", VpnProtocolNames.OPENVPN, null, null))
         assertTrue(store.add(secondOtherHost, "1701", VpnProtocolNames.L2TP_IPSEC, null, null))
@@ -406,7 +416,7 @@ class ManualServerPreservationTest {
 
     @Test
     fun `a manual record carries no invented telemetry`() = runBlocking {
-        val store = ManualServerStore(FakeManualServerDao())
+        val store = manualStore(FakeManualServerDao())
         assertTrue(store.add(host, "443", VpnProtocolNames.SSTP, null, null))
         val item = store.toItem(store.list().single())
 
