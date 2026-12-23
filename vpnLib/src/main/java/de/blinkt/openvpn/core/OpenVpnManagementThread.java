@@ -21,6 +21,7 @@ import org.jetbrains.annotations.NotNull;
 
 import de.blinkt.openvpn.R;
 import de.blinkt.openvpn.VpnProfile;
+import vn.unlimit.routing.SessionEventIdentity;
 
 import java.io.FileDescriptor;
 import java.io.IOException;
@@ -39,6 +40,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     private volatile LocalSocket mSocket;
     private VpnProfile mProfile;
     private OpenVPNService mOpenVPNService;
+    private final SessionEventIdentity mSessionIdentity;
     private LinkedList<FileDescriptor> mFDList = new LinkedList<>();
     private volatile LocalServerSocket mServerSocket;
     private boolean mWaitingForRelease = false;
@@ -94,7 +96,8 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     };
     private transient Connection mCurrentProxyConnection;
 
-    public OpenVpnManagementThread(VpnProfile profile, OpenVPNService openVpnService) {
+    public OpenVpnManagementThread(VpnProfile profile, OpenVPNService openVpnService,
+                                   SessionEventIdentity sessionIdentity) {
         mProfile = profile;
         mOpenVPNService = openVpnService;
         mResumeHandler = new Handler(openVpnService.getMainLooper());
