@@ -483,4 +483,13 @@
     <string name="openvpn_profile_batch_current">سرور جاری: %1$s</string>
 
     <string name="openvpn_profile_batch_cancelled">به‌روزرسانی لغو شد؛ کانفیگ‌هایی که با موفقیت دریافت شده بودند حفظ شدند.</string>
+
+    <string name="setting_connection_notifications_title">اتصال و اعلان‌ها</string>
+    <string name="setting_developer_options_title">تنظیمات توسعه‌دهنده</string>
+    <string name="setting_log_retention_label">مدت نمایش گزارش‌ها</string>
+    <string name="setting_log_retention_subtitle">پس از این مدت، سطرهای قدیمی از پنجره گزارش داخل برنامه حذف می‌شوند.</string>
+    <string name="setting_log_auto_scroll_label">پیمایش خودکار گزارش</string>
+    <string name="setting_log_auto_scroll_summary">با رسیدن سطرهای جدید، آخرین گزارش‌ها در پنجره نمایش داده شوند.</string>
+    <string name="setting_log_retention_minutes">%1$d دقیقه</string>
+    <string name="setting_log_retention_hours">%1$d ساعت</string>
 </resources>
