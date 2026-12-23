@@ -1,6 +1,8 @@
 package vn.unlimit.routing;
 
 import java.util.Objects;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Immutable identity of one concrete VPN service session.
@@ -11,9 +13,20 @@ import java.util.Objects;
  *
  * <p>{@code ownerToken} distinguishes admitted owners; {@code generation}
  * distinguishes successive lifetimes even if a token is accidentally reused.
+ * Generations are allocated per engine from a process-wide monotonic counter,
+ * so destroying and recreating an Android service object cannot reset ordering.
  * The engine key is stable and independent of UI/protocol display names.</p>
  */
 public final class SessionEventIdentity {
+    private static final ConcurrentHashMap<String, AtomicLong> ENGINE_GENERATIONS =
+            new ConcurrentHashMap<>();
+
+    /** Allocate a process-monotonic generation for a new service session. */
+    public static long nextGeneration(String engineKey) {
+        String key = requireNonBlank(engineKey, "engineKey");
+        return ENGINE_GENERATIONS.computeIfAbsent(key, ignored -> new AtomicLong(0L)).incrementAndGet();
+    }
+
     private final String engineKey;
     private final String ownerToken;
     private final long generation;
