@@ -1105,15 +1105,6 @@ fun SettingsScreen(
                                     }
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
-                                Switch(
-                                    checked = source.enabled,
-                                    onCheckedChange = {
-                                        connectionListViewModel.toggleEmergencySource(
-                                            source.url,
-                                            it,
-                                        )
-                                    },
-                                )
                                 IconButton(
                                     onClick = {
                                         connectionListViewModel.removeEmergencySource(source.url)
@@ -1155,6 +1146,16 @@ fun SettingsScreen(
                                 Text(stringResource(R.string.emergency_source_restore_default))
                             }
                         }
+                    }
+                    // Emergency sources are bootstrap-only. This action runs the
+                    // normal safe update ladder; the emergency rung is consulted
+                    // only when all local server stores are empty.
+                    androidx.compose.material3.OutlinedButton(
+                        onClick = { connectionListViewModel.getAPIData(isUserInitiated = true) },
+                        modifier = Modifier.fillMaxWidth().padding(horizontal = 16.dp, vertical = 8.dp),
+                        shape = RoundedCornerShape(10.dp),
+                    ) {
+                        Text("Try emergency recovery now")
                     }
                     SettingDivider()
                     Column(
