@@ -95,7 +95,7 @@ class ExternalTunnelDisconnectTest {
         assertTrue(source.contains("val snapshot = ownedSnapshot ?: externalTunnelDisconnectSnapshot()"))
         assertTrue(source.contains("dispatchDisconnectIntents(snapshot, teardownAttemptId)"))
         assertTrue(source.contains("externalSnapshot || disconnectSnapshotStillOwnsCurrentAttempt"))
-        assertTrue(source.contains("This is the Try-next path for manual/restored tunnels"))
+        assertTrue(source.contains("this is the Try-next path for manual/restored tunnels"))
     }
 
     @Test
