@@ -25,6 +25,46 @@ class ExternalTunnelDisconnectTest {
     }
 
     @Test
+    fun liveSoftEtherOwnerWinsOverStaleOpenVpnTrackerDuringHandoff() {
+        val connected = vn.unlimit.vpngate.state.GlobalVpnState(
+            status = vn.unlimit.vpngate.state.VpnConnectionStatus.DISCONNECTED,
+            protocol = null,
+        )
+        assertEquals(
+            ExternalVpnServiceStack.SOFTETHER,
+            externalVpnServiceStackForDisconnect(
+                connected,
+                vn.unlimit.softether.SoftEtherVpnService.STATE_CONNECTED,
+                hasSoftEtherOwner = true,
+            ),
+        )
+    }
+
+    @Test
+    fun softEtherDoesNotWinWithoutItsPersistedOwner() {
+        val staleOpenVpn = vn.unlimit.vpngate.state.GlobalVpnState(
+            status = vn.unlimit.vpngate.state.VpnConnectionStatus.CONNECTING,
+            protocol = "OpenVPN",
+        )
+        assertEquals(
+            ExternalVpnServiceStack.OPENVPN,
+            externalVpnServiceStackForDisconnect(
+                staleOpenVpn,
+                vn.unlimit.softether.SoftEtherVpnService.STATE_CONNECTED,
+                hasSoftEtherOwner = false,
+            ),
+        )
+    }
+
+    @Test
+    fun statusCardDoesNotInferOpenVpnFromAReconnectingManagementService() {
+        val source = sourceOf("src/main/java/vn/unlimit/vpngate/ui/screens/status/StatusScreen.kt")
+        assertTrue(source.contains("protocol = protocolLabel"))
+        assertFalse(source.contains("tracker.protocol ?: viewModel.currentProtocolLabel()"))
+        assertTrue(source.contains("Only the reconciled live tracker owns"))
+    }
+
+    @Test
     fun externalDisconnectUsesPersistedOwnerAndExactServiceActionForEveryEngine() {
         val source = sourceOf("src/main/java/vn/unlimit/vpngate/automode/ExternalTunnelDisconnect.kt")
         assertTrue(source.contains("SoftEtherVpnService.getPersistedSessionOwnerToken(appContext)"))
