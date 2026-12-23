@@ -146,8 +146,9 @@ android {
             // v2.4.32 (166) — fixes Wi-Fi SSID-aware Auto Mode history lookup.
             // v2.4.33 (167) — strict Auto Mode audit validation build; includes the
             // verified settings seeder failure handling and current audit-branch fixes.
-            versionCode 167
-            versionName "2.4.33"
+            // v2.4.34 (168) — prevent cross-engine Try Next handoff after an unconfirmed teardown.
+            versionCode 168
+            versionName "2.4.34"
         }
     }
 
