@@ -181,6 +181,12 @@ internal object VpnStackLedger {
                 // A verified tunnel becomes (or refreshes) a live stack and
                 // takes the slot — last writer wins, exactly as before A-3.
                 val previous = live.lastOrNull { it.protocol == key }
+                // An identity-owned stack cannot be replaced by an identity-less
+                // CONNECTED report: retaining the old identity would let its late
+                // terminal event masquerade as the replacement's own teardown.
+                if (previous?.sessionIdentity != null && event.sessionIdentity == null) {
+                    return VpnStackReconciliation(live, null)
+                }
                 val refreshed = VpnStackReport(
                     protocol = key,
                     serverHost = event.serverHost ?: previous?.serverHost,
