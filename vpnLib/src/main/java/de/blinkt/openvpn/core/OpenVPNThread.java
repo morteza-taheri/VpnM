@@ -62,7 +62,8 @@ public class OpenVPNThread implements Runnable {
         mNativeDir = nativelibdir;
         mTmpDir = tmpdir;
         mService = service;
-        mSessionOwnerToken = service.getSessionOwnerToken();
+        mSessionIdentity = java.util.Objects.requireNonNull(sessionIdentity, "sessionIdentity");
+        mSessionOwnerToken = sessionIdentity.getOwnerToken();
         mStreamFuture = new FutureTask<>(() -> mOutputStream);
     }
 
