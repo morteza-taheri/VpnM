@@ -289,29 +289,6 @@ object ServerListUpdates {
     }
 
     /**
-     * The bootstrap dataset: all user-configured emergency sources,
-     * fetched and parsed into the same `List<VPNGateItem>` shape as the primary
-     * collector. It may be requested only when VPN Gate, enabled legacy manual,
-     * and imported manual stores are all empty.
-     *
-     * This is not a routine fallback after the live collector, cache, or VPN
-     * transport fails. The shared [emergencyRecords] gate rechecks eligibility
-     * immediately before reading source URLs, and requests use the existing
-     * default network routing without a physical-network bypass.
-     *
-     * Returns `null` — never an empty list — whenever there is nothing to
-     * say: no enabled source, an unusable URL, a refused or oversized body,
-     * a body the parser rejects whole, or no record that survives
-     * `validateServers`. `null` is what makes `ServerListUpdater` fall
-     * through to `Preserved`, which keeps the stored list untouched.
-     *
-     * The pipeline is the live one, unchanged (§3.12): parse → merge →
-     * validate → score → map. Nothing is written here — `ServerListUpdater`
-     * owns the single write, and `DatasetIntegrity` judges the result
-     * against what is already stored before it is allowed to happen.
-     */
-
-    /**
      * The one persistence boundary. [ServerListUpdater] decides when this runs;
      * nothing else may call [VPNGateItemDao.replaceAll].
      *

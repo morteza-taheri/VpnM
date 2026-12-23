@@ -388,26 +388,23 @@ class VpnServerRepository(
         }
 
         /**
-         * v1.0.52 (§1.6.44) / BLOCK v1.0.64 — the automatic route ladder for one
-         * refresh.
+         * Selects exactly one network path for a refresh, followed by the
+         * bootstrap-only EMERGENCY data-source rung.
          *
-         * Replaces the v1.0.45 ladder-with-user-reorder. Every rung is an
-         * explicit, bound transport:
+         * - TUNNEL is selected only when this app's tunnel is usable and its
+         *   Android VPN Network handle is available.
+         * - FOREIGN_VPN is selected when this app's tunnel is not usable but
+         *   another validated VPN is the active route.
+         * - PHYSICAL is selected only when neither VPN route applies, and is
+         *   bound to a NOT_VPN + INTERNET network when available.
+         * - EMERGENCY is always last. It is a remote, user-configured CSV
+         *   source, not a transport fallback; its fetch reuses the exact
+         *   HttpFetcher captured for the selected primary network path.
          *
-         *  - `PHYSICAL` is the base rung and is *bound* to a NOT_VPN +
-         *    INTERNET network, so it really leaves outside the tunnel.
-         *  - `TUNNEL` is offered only when the tunnel is usable **and** a VPN
-         *    network handle exists.
-         *  - `EMERGENCY` (bundled `servers.csv`) is always the last rung and is
-         *    **never** promoted.
-         *
-         * BLOCK v1.0.64 — deterministic VPN-first: when a usable, bound VPN
-         * Network exists the TUNNEL rung is the **primary** and is genuinely
-         * attempted (its outcome is recorded by [fetchOnChosenPath] into
-         * [PathMemory]); PHYSICAL is the immediate fallback. When the TUNNEL rung
-         * is not available the ladder is `PHYSICAL -> EMERGENCY`. The
-         * evidence-based promotion below is retained for API stability but is a
-         * no-op once TUNNEL is already leading.
+         * There is no silent PHYSICAL fallback after a VPN-bound request fails.
+         * A user who has an active VPN has not asked the collector to route
+         * around it. The emergency source follows the same routing constraint
+         * and is attempted only while all local server stores are empty.
          */
         internal fun routeLadder(
             input: CollectorRoutingInput,
@@ -430,7 +427,7 @@ class VpnServerRepository(
             // REQ-ROUTE-001 gives for TUNNEL — there is no PHYSICAL fallback
             // behind it: a user who turned a VPN on did not ask for the app to
             // route around it. A failure there is reported and the emergency
-            // dataset (a local file, no network) remains last.
+            // dataset (fetched over that same selected VPN route) remains last.
             val ladder = when {
                 tunnelRungAvailable -> mutableListOf(CollectorPath.TUNNEL)
                 input.foreignVpnAvailable -> mutableListOf(CollectorPath.FOREIGN_VPN)
