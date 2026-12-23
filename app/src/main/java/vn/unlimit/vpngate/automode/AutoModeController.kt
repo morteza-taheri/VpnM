@@ -1117,7 +1117,6 @@ enum class AttemptOutcome {
         // the first one began.
         networkRetryJob?.cancel()
         networkRetryJob = null
-        userDisconnectRequested.set(false)
         // A user or network-retry start supersedes any pending recovery.
         recoveryJob?.cancel()
         recoveryJob = null
@@ -1287,6 +1286,10 @@ enum class AttemptOutcome {
     private var skipInFlight: Boolean = false
 
     fun skipToNextServer() {
+        if (userDisconnectRequested.get()) {
+            adapter.log("[AUTO] Skip ignored after explicit user disconnect")
+            return
+        }
         val current = _state.value
         val observedEntryEpoch = sessionEpoch.get()
         val connecting = current is AutoModeState.Connecting && isRunning
@@ -1412,6 +1415,7 @@ enum class AttemptOutcome {
 
                     fun ownsSkipLocked(): Boolean =
                         skipInFlight &&
+                            !userDisconnectRequested.get() &&
                             job === continuationJob &&
                             sessionEpoch.get() == observedSessionEpoch
 
@@ -1610,7 +1614,8 @@ enum class AttemptOutcome {
                 adapter.disconnect()
                 currentCoroutineContext().ensureActive()
                 val ownsSkip = synchronized(transitionLock) {
-                    skipInFlight && job === continuationJob && continuationJob?.isActive == true
+                    skipInFlight && !userDisconnectRequested.get() &&
+                        job === continuationJob && continuationJob?.isActive == true
                 }
                 if (!ownsSkip) {
                     adapter.log("[AUTO] External skip superseded before candidate resolution")
@@ -1914,7 +1919,9 @@ enum class AttemptOutcome {
      */
     private fun startNetworkRetryIfCurrent(expectedEpoch: Int): Boolean =
         synchronized(transitionLock) {
-            if (sessionEpoch.get() != expectedEpoch || isRunning || !autoReconnectEnabled() || !isNetworkAvailable()) {
+            if (userDisconnectRequested.get() || sessionEpoch.get() != expectedEpoch ||
+                isRunning || !autoReconnectEnabled() || !isNetworkAvailable()
+            ) {
                 return@synchronized false
             }
             pendingReconnectServer = null
@@ -1944,6 +1951,7 @@ enum class AttemptOutcome {
         val self = kotlin.coroutines.coroutineContext[kotlinx.coroutines.Job]
         return synchronized(transitionLock) {
             if (
+                userDisconnectRequested.get() ||
                 sessionEpoch.get() != expectedEpoch ||
                 isRunning ||
                 !autoReconnectEnabled() ||
@@ -2690,7 +2698,10 @@ enum class AttemptOutcome {
     fun start() {
         // v1.0.52 (§1.6.44) TASK B.3(a): the check and the assignment are one
         // atomic transition — see [transitionLock].
-        synchronized(transitionLock) { startLocked() }
+        synchronized(transitionLock) {
+            userDisconnectRequested.set(false)
+            startLocked()
+        }
     }
 
     /** Â§12: cancel everything; the loop stops at the next suspension point. */

@@ -10,6 +10,11 @@ import vn.unlimit.softether.TeardownCompletion
 import vn.unlimit.routing.SessionEventIdentity
 import vn.unlimit.routing.UserInitiatedDisconnectRegistry
 
+internal fun isCurrentUserDisconnectOwner(
+    currentOwnerToken: String?,
+    requestedOwnerToken: String?,
+): Boolean = !currentOwnerToken.isNullOrBlank() && currentOwnerToken == requestedOwnerToken
+
 /**
  * Lease-based ownership for the process-wide tunnel-loss callback.
  *
@@ -144,14 +149,13 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
         val currentOwnerToken = connectedSessionIdentity?.ownerToken
             ?: expectedSessionIdentity?.ownerToken
             ?: expectedSessionOwner?.second
-        if (currentOwnerToken == ownerToken) {
-            connectedStack = null
-            connectedSessionIdentity = null
-            expectedSessionIdentity = null
-            expectedSessionOwner = null
-            sessionOwnerBindingRequired = false
-            onTunnelUserDisconnected?.invoke()
-        }
+        if (!isCurrentUserDisconnectOwner(currentOwnerToken, ownerToken)) return false
+        connectedStack = null
+        connectedSessionIdentity = null
+        expectedSessionIdentity = null
+        expectedSessionOwner = null
+        sessionOwnerBindingRequired = false
+        onTunnelUserDisconnected?.invoke()
         return true
     }
 

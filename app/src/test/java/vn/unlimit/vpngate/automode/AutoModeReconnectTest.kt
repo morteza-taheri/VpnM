@@ -276,6 +276,31 @@ class AutoModeReconnectTest {
         )
     }
 
+    @Test
+    fun internalRecoveryAdmissionCannotClearAnExplicitUserStop() = runBlocking {
+        val controller = controller(servers = listOf(candidate("alpha"), candidate("beta")))
+        controller.start()
+        controller.awaitConnected()
+        val before = adapter.connects.size
+
+        controller.disconnectNow()
+        val stoppedEpoch = controller.sessionEpochForTests()
+
+        assertFalse(
+            "a delayed network retry must not restart after an explicit stop",
+            controller.startNetworkRetryIfCurrentForTests(stoppedEpoch),
+        )
+        assertFalse(
+            "a delayed recovery must not restart after an explicit stop",
+            controller.startRecoveryIfCurrentForTests(stoppedEpoch),
+        )
+
+        controller.skipToNextServer()
+        delay(250)
+        assertTrue(controller.state.value is AutoModeState.Disconnected)
+        assertEquals("no internal or skip path may dial after the user stop", before, adapter.connects.size)
+    }
+
     // ------------------------------------------------------------------
     // T3b — A delayed loss callback from the old SSTP session cannot acquire
     //       the post-Stop epoch and resurrect a manually-started tunnel.

@@ -3,6 +3,7 @@ package vn.unlimit.vpngate
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import vn.unlimit.vpngate.automode.isCurrentUserDisconnectOwner
 import java.io.File
 
 /** Guards against blocking the SSTP notification action's main-thread service callback. */
@@ -55,6 +56,13 @@ class SstpNotificationDisconnectContractTest {
     }
 
     @Test
+    fun `a stale owner marker cannot suppress a replacement tunnel loss`() {
+        assertTrue(isCurrentUserDisconnectOwner("owner-A", "owner-A"))
+        assertFalse(isCurrentUserDisconnectOwner("owner-B", "owner-A"))
+        assertFalse(isCurrentUserDisconnectOwner(null, "owner-A"))
+    }
+
+    @Test
     fun `user disconnect is routed to stop instead of unexpected reconnect`() {
         val watcher = sourceOf("app/src/main/java/vn/unlimit/vpngate/automode/TunnelStateWatcher.kt")
         val reportStart = watcher.indexOf("private fun reportLost(")
@@ -70,6 +78,7 @@ class SstpNotificationDisconnectContractTest {
         val consume = watcher.substring(consumeStart, consumeEnd)
         assertTrue(consume.contains("UserInitiatedDisconnectRegistry.consume(ownerToken)"))
         assertTrue(consume.contains("onTunnelUserDisconnected?.invoke()"))
+        assertTrue(consume.contains("isCurrentUserDisconnectOwner(currentOwnerToken, ownerToken)"))
 
         val controller = sourceOf("app/src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt")
         assertTrue(controller.contains("installOwnedTunnelUserDisconnectHandler()"))
