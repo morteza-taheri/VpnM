@@ -766,7 +766,7 @@ class AutoModeReconnectTest {
 
     @Test
     fun defaultTwoReconnectsDoNotRestartAnExhaustedSingleServerCycle() = runBlocking {
-        // The production default is two reconnect dials per server, shared across protocols.
+        // The production default is two reconnect dials per server/protocol pair.
         // With one candidate and one enabled protocol, the initial dial plus
         // two reconnects are allowed; the next loss must stop, not clear the
         // allowance and dial the same endpoint for a fourth time.
