@@ -91,6 +91,8 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
     /** Exact SoftEther session that produced the currently connected signal. */
     @Volatile
     private var connectedSessionIdentity: SessionEventIdentity? = null
+    private var expectedSessionOwner: Pair<String, String>? = null
+    private var sessionOwnerBindingRequired: Boolean = false
 
     /** The three VPN stacks this watcher bridges. */
     private enum class Stack { SOFTETHER, OPENVPN, SSTP }
@@ -181,6 +183,8 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
             synchronized(this@TunnelStateWatcher) {
                 connectedStack = null
                 connectedSessionIdentity = null
+                expectedSessionOwner = null
+                sessionOwnerBindingRequired = false
                 currentAttemptId = 0L
                 watching = null
                 onTunnelUp = null
@@ -214,6 +218,8 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
         // arriving from the previous one must not be attributed to it.
         connectedStack = null
         connectedSessionIdentity = null
+        expectedSessionOwner = null
+        sessionOwnerBindingRequired = false
         // Stage 2F-F.28 Fix D: replay a state that is ALREADY terminal.
         //
         // Auto Connect now arms this watcher BEFORE issuing the connect
@@ -263,7 +269,42 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
         onTunnelUp = null
         onNativeBusy = null
         onAttemptFailed = null
+        expectedSessionOwner = null
+        sessionOwnerBindingRequired = false
         return true
+    }
+
+    /**
+     * Require a service admission receipt before accepting this attempt's tunnel
+     * events. This closes the interval between arming the watcher and the engine
+     * publishing its admitted owner token.
+     */
+    @Synchronized
+    fun requireSessionOwnerBinding(expectedAttemptId: Long): Boolean {
+        if (currentAttemptId != expectedAttemptId || expectedAttemptId == 0L) return false
+        sessionOwnerBindingRequired = true
+        expectedSessionOwner = null
+        return true
+    }
+
+    /** Bind the owner token delivered by the matching engine-admission receipt. */
+    @Synchronized
+    fun bindExpectedSessionOwner(
+        expectedAttemptId: Long,
+        engineKey: String,
+        ownerToken: String,
+    ): Boolean {
+        if (currentAttemptId != expectedAttemptId || expectedAttemptId == 0L) return false
+        if (engineKey.isBlank() || ownerToken.isBlank()) return false
+        expectedSessionOwner = engineKey to ownerToken
+        return true
+    }
+
+    private fun acceptsAttemptSession(identity: SessionEventIdentity?): Boolean {
+        if (identity == null) return false
+        if (!sessionOwnerBindingRequired) return true
+        val expected = expectedSessionOwner ?: return false
+        return identity.engineKey == expected.first && identity.ownerToken == expected.second
     }
 
     // ---- Teardown completion (Stage 2F-F.28 Fix G) ----
@@ -512,14 +553,14 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
     ) {
         val armed = watching
         if (armed != null && isSoftEtherProtocol(armed)) {
-            if (state == SoftEtherVpnService.STATE_CONNECTED && identity != null) {
+            if (state == SoftEtherVpnService.STATE_CONNECTED && acceptsAttemptSession(identity)) {
                 connectedStack = Stack.SOFTETHER
                 connectedSessionIdentity = identity
                 onTunnelUp?.invoke(armed)
             }
             // A terminal attempt failure is accepted only when the publisher
             // supplied the immutable identity of the session that emitted it.
-            if (state == SoftEtherVpnService.STATE_ERROR && identity != null) {
+            if (state == SoftEtherVpnService.STATE_ERROR && acceptsAttemptSession(identity)) {
                 onAttemptFailed?.invoke()
             }
         }
@@ -556,13 +597,13 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
     ) {
         val armed = watching
         if (armed != null && isOpenVpnProtocol(armed)) {
-            if (status == ConnectionStatus.LEVEL_CONNECTED && identity != null) {
+            if (status == ConnectionStatus.LEVEL_CONNECTED && acceptsAttemptSession(identity)) {
                 connectedStack = Stack.OPENVPN
                 connectedSessionIdentity = identity
                 onTunnelUp?.invoke(armed)
             }
             // An unscoped/stale failure must not fail the currently armed attempt.
-            if (status == ConnectionStatus.LEVEL_AUTH_FAILED && identity != null) {
+            if (status == ConnectionStatus.LEVEL_AUTH_FAILED && acceptsAttemptSession(identity)) {
                 onAttemptFailed?.invoke()
             }
         }
