@@ -417,7 +417,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         if (shouldBeRunning()) {
             if (waittime > 1)
                 VpnStatus.updateStateString("CONNECTRETRY", String.valueOf(waittime),
-                        R.string.state_waitconnectretry, ConnectionStatus.LEVEL_CONNECTING_NO_SERVER_REPLY_YET);
+                        R.string.state_waitconnectretry, ConnectionStatus.LEVEL_CONNECTING_NO_SERVER_REPLY_YET, mSessionIdentity);
             mResumeHandler.postDelayed(mResumeHoldRunnable, waittime * 1000L);
             if (waittime > 5)
                 VpnStatus.logInfo(R.string.state_waitconnectretry, String.valueOf(waittime));
@@ -425,7 +425,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                 VpnStatus.logDebug(R.string.state_waitconnectretry, String.valueOf(waittime));
 
         } else {
-            VpnStatus.updateStatePause(lastPauseReason);
+            VpnStatus.updateStatePause(lastPauseReason, mSessionIdentity);
         }
     }
 
@@ -509,7 +509,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         }
 
         if (proxyType == Connection.ProxyType.ORBOT) {
-            VpnStatus.updateStateString("WAIT_ORBOT", "Waiting for Orbot to start", R.string.state_waitorbot, ConnectionStatus.LEVEL_CONNECTING_NO_SERVER_REPLY_YET);
+            VpnStatus.updateStateString("WAIT_ORBOT", "Waiting for Orbot to start", R.string.state_waitorbot, ConnectionStatus.LEVEL_CONNECTING_NO_SERVER_REPLY_YET, mSessionIdentity);
             OrbotHelper orbotHelper = OrbotHelper.get(mOpenVPNService);
             if (!OrbotHelper.checkTorReceier(mOpenVPNService))
                 VpnStatus.logError("Orbot does not seem to be installed!");
@@ -544,9 +544,9 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         String currentstate = args[1];
 
         if (args[2].equals(",,"))
-            VpnStatus.updateStateString(currentstate, "");
+            VpnStatus.updateStateString(currentstate, "", R.string.unknown_state, ConnectionStatus.UNKNOWN_LEVEL, mSessionIdentity);
         else
-            VpnStatus.updateStateString(currentstate, args[2]);
+            VpnStatus.updateStateString(currentstate, args[2], R.string.unknown_state, ConnectionStatus.UNKNOWN_LEVEL, mSessionIdentity);
     }
 
     private void processByteCount(String argument) {
@@ -754,7 +754,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     }
 
     private void proccessPWFailed(String needed, String args) {
-        VpnStatus.updateStateString("AUTH_FAILED", needed + args, R.string.state_auth_failed, ConnectionStatus.LEVEL_AUTH_FAILED);
+        VpnStatus.updateStateString("AUTH_FAILED", needed + args, R.string.state_auth_failed, ConnectionStatus.LEVEL_AUTH_FAILED, mSessionIdentity);
     }
 
     @Override
