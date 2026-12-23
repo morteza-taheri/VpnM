@@ -1554,6 +1554,20 @@ fun SettingsScreen(
         )
     }
 
+    if (showAutoModeLogRetentionPicker) {
+        SingleChoiceDialog(
+            title = stringResource(R.string.setting_log_retention_label),
+            options = autoModeLogRetentionLabels,
+            selectedIndex = autoModeLogRetentionOptions.indexOf(autoModeLogRetentionMinutes)
+                .coerceAtLeast(0),
+            onSelect = { index ->
+                autoModeLogRetentionMinutes = autoModeLogRetentionOptions[index]
+                dataUtil.setAutoModeLogRetentionMinutes(autoModeLogRetentionMinutes)
+            },
+            onDismiss = { showAutoModeLogRetentionPicker = false },
+        )
+    }
+
     if (showWifiProtocolPriorityDialog) {
         ProtocolPriorityDialog(
             dataUtil = dataUtil,
