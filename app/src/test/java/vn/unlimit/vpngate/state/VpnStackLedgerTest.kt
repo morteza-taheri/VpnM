@@ -374,6 +374,29 @@ class VpnStackLedgerTest {
     }
 
     @Test
+    fun `older CONNECTED replay cannot resurrect a newer terminal session`() {
+        val ownerA = SessionEventIdentity("openvpn", "openvpn-owner-A", 61L)
+        val ownerB = SessionEventIdentity("openvpn", "openvpn-owner-B", 62L)
+        val terminalB = VpnStackLedger.reconcile(
+            listOf(report("OpenVPN", host = "b.example", identity = ownerB)),
+            connected("OpenVPN", host = "b.example", identity = ownerB),
+            event(VpnConnectionStatus.DISCONNECTED, "OpenVPN", identity = ownerB),
+        )
+
+        val staleA = VpnStackLedger.reconcile(
+            terminalB.live,
+            terminalB.publish!!,
+            event(VpnConnectionStatus.CONNECTED, "OpenVPN", host = "a.example", identity = ownerA),
+        )
+
+        assertTrue(terminalB.live.isEmpty())
+        assertEquals(VpnConnectionStatus.DISCONNECTED, terminalB.publish?.status)
+        assertEquals(ownerB, terminalB.publish?.sessionIdentity)
+        assertNull(staleA.publish)
+        assertTrue(staleA.live.isEmpty())
+    }
+
+    @Test
     fun `older generation cannot overwrite newer SSTP CONNECTED state`() {
         val ownerA = SessionEventIdentity("sstp", "sstp-owner-A", 51L)
         val ownerB = SessionEventIdentity("sstp", "sstp-owner-B", 52L)
