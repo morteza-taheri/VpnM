@@ -804,23 +804,64 @@ class AndroidConnectionAdapter(
             }
         }
 
+        /**
+         * Snapshot an externally-owned tunnel when this adapter has no in-memory
+         * attempt identity. Try-next from a manual/process-restored SoftEther session
+         * used to call disconnect(), hit the null snapshot return below, and launch the
+         * next protocol without stopping the native session. The service's persisted
+         * owner token is the authority for this handoff.
+         */
+        private fun externalTunnelDisconnectSnapshot(): AutoModeDisconnectSnapshot? {
+            val tracker = GlobalVpnTracker.vpnState.value
+            val softOwner = SoftEtherVpnService.getPersistedSessionOwnerToken(context)
+            val stack = externalVpnServiceStackForDisconnect(
+                state = tracker,
+                softEtherServiceState = SoftEtherVpnService.currentState,
+                hasSoftEtherOwner = !softOwner.isNullOrBlank(),
+            ) ?: return null
+            return when (stack) {
+                ExternalVpnServiceStack.SOFTETHER ->
+                    captureAutoModeDisconnectSnapshot(
+                        AutoModeProtocol.SOFTETHER_TCP, softOwner, null, null,
+                    )
+                ExternalVpnServiceStack.OPENVPN ->
+                    captureAutoModeDisconnectSnapshot(
+                        AutoModeProtocol.OPENVPN_TCP, null, null,
+                        OpenVPNService.getPersistedSessionOwnerToken(context),
+                    )
+                ExternalVpnServiceStack.SSTP ->
+                    captureAutoModeDisconnectSnapshot(
+                        AutoModeProtocol.MS_SSTP, null,
+                        SstpVpnService.getPersistedSessionOwnerToken(context), null,
+                    )
+            }
+        }
+
         override suspend fun disconnect() {
             // A connect exception, timeout, or cancellation can reach disconnect()
             // without ever entering awaitArmedTunnel(). Release only this adapter's
             // currently owned watcher attempt so it cannot leak into the next protocol.
             disarmArmedTunnelWatch()
             // Capture the active owner, advance its observation epoch, and reset the
-            // teardown verdict under ONE identity-lock acquisition. Splitting these
-            // operations allowed a replacement connect to publish a new owner between
-            // the snapshot and epoch reset; the stale disconnect then invalidated the
-            // replacement's teardown observation even though it could not clear its owner.
+            // teardown verdict under ONE identity-lock acquisition. If no in-memory
+            // owner exists, resolve the live external service owner instead of silently
+            // returning: this is the Try-next path for manual/restored tunnels.
             val observation = synchronized(attemptIdentityLock) {
-                val snapshot = captureAutoModeDisconnectSnapshot(
+                val ownedSnapshot = captureAutoModeDisconnectSnapshot(
                     protocol = currentProtocol,
                     softEtherOwnerToken = softEtherSessionOwnerToken,
                     sstpOwnerToken = sstpSessionOwnerToken,
                     openVpnOwnerToken = openVpnSessionOwnerToken,
-                ) ?: return
+                )
+                if (ownedSnapshot == null && activeControllerAttemptKey != null) {
+                    log("[AUTO] Disconnect snapshot absent during active attempt; refusing external fallback")
+                    return
+                }
+                val snapshot = ownedSnapshot ?: externalTunnelDisconnectSnapshot() ?: run {
+                    log("[AUTO] No in-memory or external VPN owner found for teardown")
+                    return
+                }
+                val externalSnapshot = ownedSnapshot == null
                 val token = teardownObservationEpoch.begin()
                 if (AutoModeDisconnectTarget.SOFTETHER in disconnectTargetsFor(snapshot.protocol)) {
                     lastNonSoftEtherTeardownConfirmed = true
@@ -829,11 +870,12 @@ class AndroidConnectionAdapter(
                     lastNonSoftEtherTeardownConfirmed = false
                     lastTeardownOutcome = null
                 }
-                snapshot to token
+                Triple(snapshot, token, externalSnapshot)
             }
             val snapshot = observation.first
             val protocol = snapshot.protocol
             val observationToken = observation.second
+            val externalSnapshot = observation.third
             val expectedOwnerToken = snapshot.softEtherOwnerToken
             val expectedSstpOwnerToken = snapshot.sstpOwnerToken
             val expectedOpenVpnOwnerToken = snapshot.openVpnOwnerToken
@@ -851,14 +893,14 @@ class AndroidConnectionAdapter(
                 val confirmed = awaitNonSoftEtherTeardown(snapshot)
                 synchronized(attemptIdentityLock) {
                     if (teardownObservationEpoch.isCurrent(observationToken) &&
-                        disconnectSnapshotStillOwnsCurrentAttempt(
+                        (externalSnapshot || disconnectSnapshotStillOwnsCurrentAttempt(
                             snapshot, currentProtocol, softEtherSessionOwnerToken,
                             sstpSessionOwnerToken, openVpnSessionOwnerToken,
-                        )
+                        ))
                     ) {
                         lastNonSoftEtherTeardownConfirmed = confirmed
                         lastTeardownOutcome = null
-                        currentProtocol = null
+                        if (!externalSnapshot) currentProtocol = null
                     }
                 }
                 if (!confirmed) {
@@ -919,7 +961,10 @@ class AndroidConnectionAdapter(
             var result: TeardownCompletion? = null
             try {
                 withContext(Dispatchers.Main) {
-                    dispatchDisconnectIntents(protocol, teardownAttemptId, expectedOwnerToken)
+                    // Dispatch the immutable owner snapshot captured above. The
+                    // protocol-only overload re-reads adapter fields and therefore
+                    // cannot dispatch an externally-owned session.
+                    dispatchDisconnectIntents(snapshot, teardownAttemptId)
                 }
                 result = withTimeoutOrNull(TEARDOWN_TIMEOUT_MS) { teardown.await() }
             } finally {
@@ -972,16 +1017,16 @@ class AndroidConnectionAdapter(
             // pre-v1.0.35 retry behaviour.
             synchronized(attemptIdentityLock) {
                 if (teardownObservationEpoch.isCurrent(observationToken) &&
-                    disconnectSnapshotStillOwnsCurrentAttempt(
+                    (externalSnapshot || disconnectSnapshotStillOwnsCurrentAttempt(
                         snapshot, currentProtocol, softEtherSessionOwnerToken,
                         sstpSessionOwnerToken, openVpnSessionOwnerToken,
-                    )
+                    ))
                 ) {
                     lastTeardownOutcome = teardownOutcomeOrUnresolved(result)
-                    if (result?.nativeCleanupConfirmed == true) {
+                    if (!externalSnapshot && result?.nativeCleanupConfirmed == true) {
                         softEtherSessionOwnerToken = null
                     }
-                    currentProtocol = null
+                    if (!externalSnapshot) currentProtocol = null
                 }
             }
         }
