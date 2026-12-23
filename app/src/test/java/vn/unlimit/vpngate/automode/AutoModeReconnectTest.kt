@@ -714,8 +714,8 @@ class AutoModeReconnectTest {
         awaitDialCount("alpha", AutoModeProtocol.SOFTETHER_UDP, 2)
         controller.awaitConnected()
 
-        // The second drop exhausts alpha's server-wide allowance. Auto Mode
-        // must skip alpha and reach beta.
+        // The second drop exhausts alpha/UDP's allowance. With no other enabled
+        // protocol, Auto Mode must skip alpha and reach beta.
         invokeArmedTunnelLost(controller, TunnelLossPolicy.SERVER_CONFIRMED_FAILURE)
         awaitDialCount("beta", AutoModeProtocol.SOFTETHER_UDP, 1)
         assertEquals(
