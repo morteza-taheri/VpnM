@@ -10,6 +10,7 @@ on:
       - 'app/src/main/java/vn/unlimit/vpngate/automode/**'
       - 'app/src/androidTest/java/vn/unlimit/vpngate/automode/**'
       - 'app/src/debug/java/vn/unlimit/vpngate/automode/**'
+      - 'app/src/main/java/vn/unlimit/vpngate/automode/**'
       - 'app/src/main/java/vn/unlimit/vpngate/state/GlobalVpnTracker.kt'
       - 'app/src/test/java/vn/unlimit/vpngate/automode/**'
       - 'app/src/test/java/vn/unlimit/vpngate/state/**'
