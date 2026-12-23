@@ -562,4 +562,8 @@
     <string name="setting_log_auto_scroll_summary">Keep the latest log entries in view as new lines arrive.</string>
     <string name="setting_log_retention_minutes">%1$d minutes</string>
     <string name="setting_log_retention_hours">%1$d hours</string>
+
+    <string name="setting_server_list_management_title">Server list management</string>
+    <string name="setting_protocol_settings_title">Protocol settings</string>
+    <string name="setting_server_maintenance_title">Server list updates &amp; maintenance</string>
 </resources>
