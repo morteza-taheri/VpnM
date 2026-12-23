@@ -1,12 +1,10 @@
 package vn.unlimit.vpngate.automode
 
-import android.content.SharedPreferences
 import androidx.annotation.VisibleForTesting
-import androidx.preference.PreferenceManager
 import de.blinkt.openvpn.core.ConnectionStatus
 import de.blinkt.openvpn.core.VpnStatus
 import de.blinkt.openvpn.core.VpnStatus.IdentityStateListener
-import kittoku.osc.preference.OscPrefKey
+import kittoku.osc.service.SstpVpnService
 import vn.unlimit.softether.SoftEtherVpnService
 import vn.unlimit.softether.TeardownCompletion
 import vn.unlimit.routing.SessionEventIdentity
@@ -61,7 +59,7 @@ internal fun matchesSessionEventIdentity(
  * Register/unregister with [attach]/[detach] from an app-scoped
  * context (not an Activity).
  */
-object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateListener,
+object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateListener, SstpVpnService.SessionStateListener,
     SoftEtherVpnService.TeardownListener, SoftEtherVpnService.NativeBusyListener {
 
     @Volatile
@@ -120,22 +118,6 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
     fun clearTunnelLossHandler(lease: Long): Boolean =
         lossHandlerRegistry.clear(lease)
 
-    @Volatile
-    private var prefs: SharedPreferences? = null
-    private val sstpListener =
-        SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
-            synchronized(this@TunnelStateWatcher) {
-                if (key == OscPrefKey.ROOT_STATE.toString()) {
-                    val isUp = prefs?.getBoolean(OscPrefKey.ROOT_STATE.toString(), false) == true
-                    if (watching == AutoModeProtocol.MS_SSTP && isUp) {
-                        connectedStack = Stack.SSTP
-                        onTunnelUp?.invoke(AutoModeProtocol.MS_SSTP)
-                    } else if (!isUp && connectedStack == Stack.SSTP) {
-                        reportLost(Stack.SSTP)
-                    }
-                }
-            }
-        }
 
     /**
      * Report a tunnel loss, but only for the stack that is actually connected.
@@ -147,7 +129,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
      */
     private fun reportLost(stack: Stack, identity: SessionEventIdentity? = null) {
         if (connectedStack != stack) return
-        if (stack == Stack.SOFTETHER || stack == Stack.OPENVPN) {
+        if (stack == Stack.SOFTETHER || stack == Stack.OPENVPN || stack == Stack.SSTP) {
             // SoftEther terminal events are authoritative only when they carry
             // the exact identity captured by the session that emitted CONNECTED.
             // Missing identity is rejected rather than downgraded to protocol-only matching.
@@ -161,8 +143,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
     fun attach(context: android.content.Context) {
         synchronized(lifecycleLock) {
             if (prefs != null) return
-            prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
-            prefs?.registerOnSharedPreferenceChangeListener(sstpListener)
+            SstpVpnService.addSessionStateListener(this)
             SoftEtherVpnService.addStateListener(this)
             SoftEtherVpnService.addTeardownListener(this)
             SoftEtherVpnService.addNativeBusyListener(this)
@@ -172,8 +153,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
 
     fun detach() {
         synchronized(lifecycleLock) {
-            prefs?.unregisterOnSharedPreferenceChangeListener(sstpListener)
-            prefs = null
+            SstpVpnService.removeSessionStateListener(this)
             SoftEtherVpnService.removeStateListener(this)
             SoftEtherVpnService.removeNativeBusyListener(this)
             SoftEtherVpnService.removeTeardownListener(this)
@@ -567,6 +547,35 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
         }
         if (state == SoftEtherVpnService.STATE_DISCONNECTED || state == SoftEtherVpnService.STATE_ERROR) {
             reportLost(Stack.SOFTETHER, identity)
+        }
+    }
+
+    @Synchronized
+    override fun onSstpSessionStateChanged(
+        state: SstpVpnService.SessionState,
+        assignedIp: String,
+        identity: SessionEventIdentity,
+    ) {
+        val armed = watching
+        if (armed == AutoModeProtocol.MS_SSTP) {
+            when (state) {
+                SstpVpnService.SessionState.CONNECTED -> {
+                    if (acceptsAttemptSession(identity)) {
+                        connectedStack = Stack.SSTP
+                        connectedSessionIdentity = identity
+                        onTunnelUp?.invoke(AutoModeProtocol.MS_SSTP)
+                    }
+                }
+                SstpVpnService.SessionState.ERROR -> {
+                    if (acceptsAttemptSession(identity)) onAttemptFailed?.invoke()
+                }
+                else -> Unit
+            }
+        }
+        if (state == SstpVpnService.SessionState.DISCONNECTED ||
+            state == SstpVpnService.SessionState.ERROR
+        ) {
+            reportLost(Stack.SSTP, identity)
         }
     }
 
