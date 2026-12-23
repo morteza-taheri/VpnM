@@ -15,6 +15,7 @@ import android.util.Log
 import androidx.preference.PreferenceManager
 import de.blinkt.openvpn.core.ConnectionStatus
 import de.blinkt.openvpn.core.VpnStatus
+import de.blinkt.openvpn.core.VpnStatus.IdentityStateListener
 import kittoku.osc.preference.OscPrefKey
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -317,7 +318,7 @@ internal class TrackedVpnNetworks<T> {
     fun latest(): T? = synchronized(lock) { networks.lastOrNull() }
 }
 
-object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateListener {
+object GlobalVpnTracker : SoftEtherVpnService.StateListener, IdentityStateListener {
 
     private val _vpnState = MutableStateFlow(GlobalVpnState())
     val vpnState: StateFlow<GlobalVpnState> = _vpnState.asStateFlow()
@@ -967,11 +968,34 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
         status: ConnectionStatus,
         intent: android.content.Intent?,
     ) {
+        onOpenVpnSessionStateChanged(state, logmessage, localizedResId, status, intent, null)
+    }
+
+    override fun updateState(
+        state: String,
+        logmessage: String,
+        localizedResId: Int,
+        status: ConnectionStatus,
+        intent: android.content.Intent?,
+        identity: SessionEventIdentity?,
+    ) {
+        onOpenVpnSessionStateChanged(state, logmessage, localizedResId, status, intent, identity)
+    }
+
+    private fun onOpenVpnSessionStateChanged(
+        state: String,
+        logmessage: String,
+        localizedResId: Int,
+        status: ConnectionStatus,
+        intent: android.content.Intent?,
+        identity: SessionEventIdentity?,
+    ) {
         when (status) {
             ConnectionStatus.LEVEL_CONNECTED -> {
                 updateState(
                     VpnConnectionStatus.CONNECTED,
-                    protocol = "OpenVPN"
+                    protocol = "OpenVPN",
+                    sessionIdentity = identity,
                 )
             }
             ConnectionStatus.LEVEL_CONNECTING_NO_SERVER_REPLY_YET,
@@ -980,7 +1004,8 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
             ConnectionStatus.LEVEL_WAITING_FOR_USER_INPUT -> {
                 updateState(
                     VpnConnectionStatus.CONNECTING,
-                    protocol = "OpenVPN"
+                    protocol = "OpenVPN",
+                    sessionIdentity = identity,
                 )
             }
             ConnectionStatus.LEVEL_NOTCONNECTED -> {
@@ -988,6 +1013,7 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
                 updateState(
                     VpnConnectionStatus.DISCONNECTED,
                     protocol = "OpenVPN",
+                    sessionIdentity = identity,
                 )
             }
             ConnectionStatus.LEVEL_AUTH_FAILED -> {
@@ -995,6 +1021,7 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
                     VpnConnectionStatus.ERROR,
                     protocol = "OpenVPN",
                     errorMessage = "Auth failed",
+                    sessionIdentity = identity,
                 )
             }
             else -> Unit
