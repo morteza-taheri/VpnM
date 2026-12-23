@@ -391,6 +391,8 @@ class AutoModeControllerTest {
         persistOrigin: (ConnectionOrigin?, String?) -> Unit = { _, _ -> },
         /** BLOCK v1.0.80: whether the device has any network at all. */
         isNetworkAvailable: () -> Boolean = { true },
+        /** Whether the process-wide tracker has published a connected tunnel. */
+        isGlobalVpnConnected: () -> Boolean = { true },
         /** BLOCK v1.0.80: OQ-7 — is a DIFFERENT server being connected right now? */
         isConnectingToAnotherServer: (AutoModeCandidate?) -> Boolean = { false },
         /** Optional suspending history source for deterministic continuation-race tests. */
@@ -415,6 +417,7 @@ class AutoModeControllerTest {
         networkTypeProvider = { networkType },
         persistOrigin = persistOrigin,
         isNetworkAvailable = isNetworkAvailable,
+        isGlobalVpnConnected = isGlobalVpnConnected,
         isConnectingToAnotherServer = isConnectingToAnotherServer,
         livenessProbeFactory = if (watcherProbeEnabled) ({ probeScope -> TunnelLivenessProbe(probeScope) }) else null,
         ambiguousLossBackoff = AmbiguousLossBackoff(baseDelayMs = 0L, maxDelayMs = 0L),
@@ -440,6 +443,36 @@ class AutoModeControllerTest {
         openVpnTcpPort = 0, openVpnUdpPort = 0,
         l2tpSupported = false, sstpSupported = false,
     )
+
+    @Test
+    fun `live owned tunnel is adopted when GlobalVpnTracker missed CONNECTED`() = runBlocking {
+        val live = server("live-owned")
+        adapter.ownTunnelEstablished = true
+        adapter.protocolOutcomeQueues[live.hostname!! to AutoModeProtocol.SOFTETHER_UDP] =
+            ArrayDeque(listOf(AutoModeController.AttemptOutcome.TIMED_OUT))
+        val c = controller(
+            servers = listOf(live, server("must-not-be-tried")),
+            timeout = 80,
+            watcherProbeEnabled = false,
+            isGlobalVpnConnected = { false },
+        )
+
+        c.start()
+        val connected = c.awaitTerminal()
+        assertTrue("the exact OS-owned attempt must be adopted, got $connected", connected is AutoModeState.Connected)
+        assertEquals("live-owned", (connected as AutoModeState.Connected).hostname)
+        assertEquals(
+            "a live tunnel must terminate the server walk immediately",
+            listOf("live-owned" to AutoModeProtocol.SOFTETHER_UDP),
+            adapter.connects.toList(),
+        )
+
+        // The connected watcher must not immediately tear down/restart the
+        // session merely because the callback-driven global tracker is stale.
+        delay(1_100)
+        assertTrue("tracker lag must not cause a false loss/reconnect: ${adapter.logs}", c.state.value is AutoModeState.Connected)
+        assertTrue(adapter.logs.any { it.contains("Android and the exact service owner confirm") })
+    }
 
     @Test
     fun nativeBusyRetryGetsFreshAttemptKeyAndKeepsKeyAcrossArmConnectWait() = runBlocking {
