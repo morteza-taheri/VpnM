@@ -554,7 +554,12 @@ class SstpVpnService : VpnService() {
 
     /** Starts a new session generation; every older one becomes stale. */
     internal fun beginSessionGeneration(): Int = synchronized(ownerLock) {
-        sessionGeneration.incrementAndGet()
+        val generation = sessionGeneration.incrementAndGet()
+        val ownerToken = currentSessionOwnerToken ?: ownerPolicy.currentOwner()
+        if (!ownerToken.isNullOrBlank()) {
+            currentSessionEventIdentity = SessionEventIdentity("sstp", ownerToken, generation.toLong())
+        }
+        generation
     }
 
     /** Stops the service only if [generation] is still the live session. */
@@ -566,6 +571,7 @@ class SstpVpnService : VpnService() {
             )
             return@synchronized
         }
+        setRootState(false, generation, publishTerminal = true)
         clearSessionOwnerIfCurrent(ownerPolicy.currentOwner())
         close()
     }
@@ -625,7 +631,6 @@ class SstpVpnService : VpnService() {
             var generation = 0
             if (!admitSessionOwner(requestedOwner) {
                 generation = beginSessionGeneration()
-                currentSessionEventIdentity = SessionEventIdentity("sstp", requestedOwner, generation.toLong())
             }) {
                 Log.e("SstpVpnService", "SSTP connect refused: owner token could not be committed")
                 return@withLock
@@ -644,7 +649,7 @@ class SstpVpnService : VpnService() {
             cancelNotification(NOTIFICATION_ERROR_ID)
             resetReconnectionLife(prefs)
             if (getBooleanPrefValue(OscPrefKey.LOG_DO_SAVE_LOG, prefs)) {
-                prepareLogWriter()
+                prepareLogWriter(generation)
             }
 
             logWriter?.write("Establish VPN connection")
@@ -676,7 +681,7 @@ class SstpVpnService : VpnService() {
         }
     }
 
-    private fun prepareLogWriter() {
+    private fun prepareLogWriter(generation: Int) {
         val currentDateTime = SimpleDateFormat("yyyyMMddHHmmss", Locale.getDefault()).format(Date())
         val filename = "log_osc_${currentDateTime}.txt"
 
