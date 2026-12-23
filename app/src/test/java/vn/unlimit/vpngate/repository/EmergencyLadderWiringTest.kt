@@ -79,7 +79,7 @@ class EmergencyLadderWiringTest {
      * enabled manual servers and fails closed if the state cannot be read.
      */
     @Test
-    fun `T-NEW-78 no enabled source keeps the EMERGENCY skip and skips the fetch`() {
+    fun `T-NEW-78 no configured source keeps the EMERGENCY skip and skips the fetch`() {
         val repo = repository()
 
         assertTrue(
@@ -99,7 +99,7 @@ class EmergencyLadderWiringTest {
 
         assertTrue(
             "the emergency decision must consult the configured-source DAO",
-            repo.contains("emergencySourceConfigDao") && repo.contains("listEnabled()"),
+            repo.contains("emergencySourceConfigDao") && repo.contains("listAll()"),
         )
         assertTrue(
             "the repository must use the shared empty-list policy",
@@ -121,12 +121,12 @@ class EmergencyLadderWiringTest {
     // ------------------------------------------------------- T-NEW-79
 
     /**
-     * T-NEW-79 — with an enabled source the ladder no longer unconditionally
+     * T-NEW-79 — with a configured source the ladder no longer unconditionally
      * skips: the EMERGENCY branch now reaches the v1.0.21 fetch path, and the
      * seam `emergencyRecords()` is exposed by `ServerListUpdates`.
      */
     @Test
-    fun `T-NEW-79 an enabled source wires the EMERGENCY rung to the v1_0_21 fetch path`() {
+    fun `T-NEW-79 a configured source wires the EMERGENCY rung to the v1_0_21 fetch path`() {
         val repo = repository()
         val updates = updates()
 
@@ -207,7 +207,7 @@ class EmergencyLadderWiringTest {
         assertTrue("the repository must await seeding", check.contains("app.ensureEmergencyDefaultSeeded()"))
         assertTrue(
             "the DAO must only be queried after seeding",
-            check.indexOf("app.ensureEmergencyDefaultSeeded()") < check.indexOf("listEnabled()"),
+            check.indexOf("app.ensureEmergencyDefaultSeeded()") < check.indexOf("listAll()"),
         )
     }
 
@@ -231,7 +231,7 @@ class EmergencyLadderWiringTest {
             emergency.contains("app.manualImportStore?.items()?.size"))
         assertTrue("a populated list must return before source URLs are read",
             emergency.indexOf("EmergencyBootstrapPolicy.shouldFetch") in
-                0 until emergency.indexOf("app.emergencySourceConfigDao.listEnabled()"))
+                0 until emergency.indexOf("app.emergencySourceConfigDao.listAll()"))
         assertTrue("an existing local list must be explicitly skipped",
             emergency.contains("Emergency bootstrap skipped: local server list is not empty"))
         assertTrue("cancellation must propagate through the shared fetch seam",
