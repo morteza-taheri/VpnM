@@ -24,6 +24,16 @@ public class SessionEventIdentityTest {
         assertNotEquals(a, b);
     }
 
+    @Test
+    public void allocatesMonotonicGenerationsPerEngineAcrossServiceInstances() {
+        long first = SessionEventIdentity.nextGeneration("identity-counter-test");
+        long second = SessionEventIdentity.nextGeneration("identity-counter-test");
+        long otherEngine = SessionEventIdentity.nextGeneration("identity-counter-other");
+
+        assertTrue(second > first);
+        assertEquals(1L, otherEngine);
+    }
+
     @Test(expected = IllegalArgumentException.class)
     public void blankOwnerIsRejected() {
         new SessionEventIdentity("softether", "  ", 1L);
