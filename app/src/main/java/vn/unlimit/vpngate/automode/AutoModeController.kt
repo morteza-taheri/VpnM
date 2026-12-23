@@ -1430,6 +1430,25 @@ enum class AttemptOutcome {
                     adapter.disconnect()
                     ensureSkipOwnership()
 
+                    // A connected-server skip is a hard engine handoff. The old
+                    // VPN must have completed teardown before ANY replacement
+                    // protocol is launched; otherwise its TUN/default route can
+                    // remain active while the next engine starts (observed with
+                    // SoftEther keepalives continuing during OpenVPN TCP retries).
+                    // Check both engine families: SoftEther reports native cleanup
+                    // through lastTeardownWasResolved(), while OpenVPN/SSTP publish
+                    // their service teardown receipt through lastEngineTeardownConfirmed().
+                    if (!adapter.lastTeardownWasResolved() || !adapter.lastEngineTeardownConfirmed()) {
+                        adapter.log("[AUTO] Try-next aborted: previous VPN engine teardown is UNCONFIRMED")
+                        synchronized(transitionLock) {
+                            if (ownsSkipLocked()) {
+                                job = null
+                                setState(AutoModeState.Error(ERROR_TEARDOWN_UNCONFIRMED))
+                            }
+                        }
+                        return@launch
+                    }
+
                     // Resolve every suspendable input before touching session state.
                     val priorities = protocolPriorityProvider()
                     val history = loadHistory()
