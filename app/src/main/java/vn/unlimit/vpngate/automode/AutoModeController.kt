@@ -1763,6 +1763,7 @@ enum class AttemptOutcome {
         connectedWatcher = scope.launch {
             val graceMs = rampupGraceMsProvider()
             val graceUntil = watcherStartedAtMs + graceMs
+            var trackerMismatchLogged = false
             if (graceMs > 0) {
                 adapter.log("[AUTO] Liveness grace ${graceMs / 1000}s while the multi-connection ramp-up settles")
             }
@@ -1801,7 +1802,8 @@ enum class AttemptOutcome {
                     )
                     break
                 }
-                if (!trackerConnected) {
+                if (!trackerConnected && !trackerMismatchLogged) {
+                    trackerMismatchLogged = true
                     adapter.log(
                         "[AUTO] GlobalVpnTracker has not published CONNECTED, but Android and " +
                             "the exact service owner confirm this tunnel is still live",
