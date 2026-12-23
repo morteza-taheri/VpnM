@@ -40,7 +40,11 @@ internal class TunnelLossHandlerRegistry {
     fun clearAll() = synchronized(lock) { current = null }
 }
 
-/** Exact, fail-closed comparison used for SoftEther connected-session ownership. */
+/**
+ * Exact, fail-closed comparison used for SoftEther connected-session ownership.
+ * The engine key, owner token and generation all participate through value equality;
+ * protocol-name equality is deliberately insufficient for a terminal event.
+ */
 internal fun matchesSessionEventIdentity(
     connected: SessionEventIdentity?,
     event: SessionEventIdentity?,
