@@ -95,6 +95,32 @@ class OpenVpnConfigTransformTest {
     }
 
     @Test
+    fun `domain conversion changes only the matching remote authority`() {
+        val profile = """
+            client
+            dev tun
+            proto tcp
+            remote 219.126.84.5 443
+            route 219.126.84.5 255.255.255.255
+            dhcp-option DNS 219.126.84.5
+            # fallback 219.126.84.5
+        """.trimIndent()
+        val expected = profile.replaceFirst(
+            "remote 219.126.84.5 443",
+            "remote Public-1.opengw.net 443",
+        )
+        assertEquals(
+            expected,
+            OpenVpnConfigTransform.forDomain(
+                profile,
+                ip = "219.126.84.5",
+                hostName = "Public-1",
+                useDomain = true,
+            ),
+        )
+    }
+
+    @Test
     fun `without the domain setting the profile is untouched`() {
         val result = OpenVpnConfigTransform.forDomain(
             config = tcpProfile,
