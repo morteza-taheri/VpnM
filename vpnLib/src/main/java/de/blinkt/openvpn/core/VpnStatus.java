@@ -408,6 +408,16 @@ public class VpnStatus {
         }
     }
 
+    public static void updateStateString(String state, String msg, SessionEventIdentity identity) {
+        // Preserve the upstream state-to-resource/level mapping while attaching
+        // the identity captured by the management thread that parsed this event.
+        if (mLastLevel == ConnectionStatus.LEVEL_WAITING_FOR_USER_INPUT && state.equals("GET_CONFIG"))
+            return;
+        int rid = getLocalizedState(state);
+        ConnectionStatus level = getLevel(state);
+        updateStateString(state, msg, rid, level, null, identity);
+    }
+
     static void updateStateString(String state, String msg) {
         // We want to skip announcing that we are trying to get the configuration since
         // this is just polling until the user input has finished.be
