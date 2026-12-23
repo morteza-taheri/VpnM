@@ -2981,6 +2981,7 @@ enum class AttemptOutcome {
             // reconnect a tunnel the user deliberately closed.
             connectedCandidate = null
             pendingReconnectServer = null
+            pendingReconnectProtocol = null
             pendingReconnectAvoidServerKey = null
             // BLOCK v1.0.80: an explicit disconnect cancels a pending network retry.
             networkRetryJob?.cancel()
