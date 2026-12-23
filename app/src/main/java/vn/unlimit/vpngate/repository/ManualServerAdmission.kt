@@ -68,11 +68,11 @@ class ManualServerAdmission(
         requested: suspend () -> Int,
         write: suspend (allowance: Int) -> T,
     ): Admitted<T> = lock.withLock {
-        // A count that cannot be read must not become "0 free" (which would
-        // reject every addition) nor "unlimited" (which would break the cap).
-        // Falling back to 0 is the conservative reading: the write itself still
-        // cannot exceed the cap because the quota is only ever a ceiling.
-        val current = runCatching { count() }.getOrDefault(0).coerceAtLeast(0)
+        // The persisted count is the authority for this quota. If it cannot be
+        // read, fail closed: treating an unavailable store as empty would grant
+        // a fresh quota and could push an already-full store further over cap.
+        // Let the read failure reach the caller; no write is attempted.
+        val current = count().coerceAtLeast(0)
         val currentQuota = quota
         val remaining = (currentQuota - current).coerceAtLeast(0)
         val want = runCatching { requested() }.getOrDefault(0).coerceAtLeast(0)
@@ -154,11 +154,11 @@ internal fun productionManualServerAdmission(): ManualServerAdmission = producti
 internal fun productionCsvServerAdmission(): ManualServerAdmission = productionCsvAdmission
 
 /** Count manual-form records, including disabled rows. Never throws. */
-internal suspend fun productionManualServerRecordCount(): Int = runCatching {
+internal suspend fun productionManualServerRecordCount(): Int =
     vn.unlimit.vpngate.App.instance?.manualServerDao?.listAll()?.size
-}.getOrNull() ?: 0
+        ?: throw IllegalStateException("Manual server storage is not available")
 
-/** Count imported CSV records only. Never throws. */
-internal suspend fun productionCsvServerRecordCount(): Int = runCatching {
+/** Count imported CSV records only; unavailable storage must not look empty. */
+internal suspend fun productionCsvServerRecordCount(): Int =
     vn.unlimit.vpngate.App.instance?.manualImportStore?.items()?.size
-}.getOrNull() ?: 0
+        ?: throw IllegalStateException("CSV import storage is not available")

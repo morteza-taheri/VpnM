@@ -106,11 +106,10 @@ class ManualServerStore(
                 // Re-entering an existing server keeps its id and its original
                 // creation order — the user is editing a decision, not making a
                 // second one — so it asks for no new slot.
-                existing = try {
-                    dao.findByKey(hostKey, port, proto)
-                } catch (e: Exception) {
-                    null
-                }
+                // A failed duplicate lookup is not evidence that the row
+                // is new. Propagate the storage error rather than consuming a
+                // slot or attempting an unsafe insert on an unknown state.
+                existing = dao.findByKey(hostKey, port, proto)
                 if (existing != null) 0 else 1
             },
         ) { allowance ->

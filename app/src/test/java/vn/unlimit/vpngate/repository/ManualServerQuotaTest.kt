@@ -38,6 +38,29 @@ class ManualServerQuotaTest {
     @Before fun pinCapacity() { ServerListCap.resolver = { 500 } }
     @After fun releaseCapacity() { ServerListCap.resolver = null }
 
+    @Test
+    fun `quota admission fails closed when persisted count cannot be read`() = runBlocking {
+        var writeCalled = false
+        val admission = ManualServerAdmission(
+            quota = 50,
+            totalCapacity = 500,
+            count = { throw IllegalStateException("database unavailable") },
+        )
+
+        val result = runCatching {
+            admission.admit(
+                requested = { 1 },
+                write = {
+                    writeCalled = true
+                    "stored"
+                },
+            )
+        }
+
+        assertTrue("an unavailable count must surface as a failure", result.isFailure)
+        assertFalse("no write may run when the authoritative count is unknown", writeCalled)
+    }
+
     // ------------------------------------------------------------- fakes
 
     /** In-memory stand-in for the generated DAO (unique key by host+port+protocol). */
