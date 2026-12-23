@@ -1387,9 +1387,9 @@ class AndroidConnectionAdapter(
 
     /**
      * Confirms that the exact service owner admitted for the current Auto Mode
-     * attempt still owns the selected engine. GlobalVpnTracker is checked as an
-     * additional protocol/state guard, but its process-wide CONNECTED bit alone
-     * is insufficient when another stack survives a replacement.
+     * attempt still owns the selected engine. The accepted attempt ledger and
+     * persisted service token are authoritative here; GlobalVpnTracker is
+     * deliberately excluded because its CONNECTED callback can be late or lost.
      */
     override suspend fun isOwnTunnelEstablishedForAttempt(
         attemptKey: Long,
@@ -1456,10 +1456,11 @@ class AndroidConnectionAdapter(
                         SstpVpnService.getPersistedSessionOwnerToken(context)
                 }
             }.getOrNull()
-            val tracker = GlobalVpnTracker.vpnState.value
-            tracker.status == vn.unlimit.vpngate.state.VpnConnectionStatus.CONNECTED &&
-                tracker.protocol == protocol.displayName &&
-                persistedOwner == expectedOwnerToken
+            // Do not require GlobalVpnTracker here. It is driven by the
+            // same service callback chain that can lose/delay CONNECTED; making
+            // it an admission prerequisite defeats this independent OS-owner
+            // recovery check and can rotate servers while this exact tunnel is up.
+            persistedOwner == expectedOwnerToken
         }
 
     /**
