@@ -70,7 +70,7 @@ class OpenVpnListenerLockingContractTest {
             "setConnectedVPNProfile(String uuid)" to "listener.setConnectedVPN",
             "addByteCountListener(ByteCountListener bcl)" to "bcl.updateByteCount",
             "addStateListener(StateListener sl)" to "sl.updateState",
-            "Intent intent, SessionEventIdentity identity)" to "listener.updateState",
+            "public static void updateStateString(String state, String msg, int resid, ConnectionStatus level,\n                                         Intent intent, SessionEventIdentity identity)" to "listener.updateState",
             "newLogItem(LogItem logItem, boolean cachedLine, boolean enforceUnique)" to "listener.newLog",
             "updateByteCount(long in, long out)" to "listener.updateByteCount",
             "public static void notifyProfileVersionChanged(String uuid, int version, boolean changedInThisProcess)" to "listener.notifyProfileVersionChanged",
