@@ -144,8 +144,10 @@ android {
             // per-server download actions, persistent profile caching and
             // cancellable sequential batch progress.
             // v2.4.32 (166) — fixes Wi-Fi SSID-aware Auto Mode history lookup.
-            versionCode 166
-            versionName "2.4.32"
+            // v2.4.33 (167) — strict Auto Mode audit validation build; includes the
+            // verified settings seeder failure handling and current audit-branch fixes.
+            versionCode 167
+            versionName "2.4.33"
         }
     }
 
