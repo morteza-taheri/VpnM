@@ -33,6 +33,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -114,8 +115,21 @@ fun StatusScreen(
     // single source of truth rather than cached in the state: the tracker is what
     // every stack publishes into, and the last connection is what the list stored.
     val lastServer = viewModel.dataUtil.lastVPNConnection
-    val tracker = GlobalVpnTracker.vpnState.value
+    val tracker by GlobalVpnTracker.vpnState.collectAsState()
     val isUp = tracker.status == vn.unlimit.vpngate.state.VpnConnectionStatus.CONNECTED
+    val hasLiveSessionIdentity = tracker.status in setOf(
+        vn.unlimit.vpngate.state.VpnConnectionStatus.CONNECTED,
+        vn.unlimit.vpngate.state.VpnConnectionStatus.CONNECTING,
+        vn.unlimit.vpngate.state.VpnConnectionStatus.DISCONNECTING,
+    )
+    val savedServerMatchesLive = !hasLiveSessionIdentity || StatusServerIdentity.matches(
+        liveHost = tracker.serverHost,
+        liveIp = tracker.serverIp,
+        savedHost = lastServer?.hostName,
+        savedCalculatedHost = lastServer?.calculateHostName,
+        savedIp = lastServer?.ip,
+    )
+    val matchingServer = lastServer.takeIf { savedServerMatchesLive }
     val protocolLabel = when (tracker.status) {
         vn.unlimit.vpngate.state.VpnConnectionStatus.CONNECTED,
         vn.unlimit.vpngate.state.VpnConnectionStatus.CONNECTING,
@@ -146,10 +160,15 @@ fun StatusScreen(
                     isUp = isUp,
                     connecting = state.connecting,
                     statusText = state.statusText,
-                    country = lastServer?.countryLong ?: "",
-                    countryCode = lastServer?.countryShort ?: "",
-                    host = lastServer?.hostName ?: "",
-                    ip = tracker.serverIp ?: lastServer?.ip ?: "",
+                    country = matchingServer?.countryLong ?: "",
+                    countryCode = matchingServer?.countryShort ?: "",
+                    host = tracker.serverHost?.takeIf { hasLiveSessionIdentity }
+                        ?: matchingServer?.hostName.orEmpty(),
+                    ip = if (hasLiveSessionIdentity) {
+                        tracker.serverIp.orEmpty()
+                    } else {
+                        matchingServer?.ip.orEmpty()
+                    },
                     // Never infer an active OpenVPN tunnel from its management
                     // service: it remains "active" while reconnecting after
                     // No route to host. Only the reconciled live tracker owns
