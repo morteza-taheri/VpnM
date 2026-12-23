@@ -33,6 +33,19 @@ class DataUtilDefaultsV1054Test {
     // ── PART 2.4: fresh install ───────────────────────────────────────────
 
     @Test
+    fun `domain-based connection is enabled on a fresh install`() {
+        assertTrue(dataUtil().getUseDomainToConnect())
+    }
+
+    @Test
+    fun `an explicit domain connection preference is preserved`() {
+        val prefs = DefaultsFakeSharedPreferences()
+        prefs.edit().putBoolean(DataUtil.USE_DOMAIN_TO_CONNECT, false).apply()
+        assertFalse(dataUtil(prefs).getUseDomainToConnect())
+    }
+
+
+    @Test
     fun `unset protocol profile defaults to the requested five-protocol order`() {
         assertEquals(
             listOf(
