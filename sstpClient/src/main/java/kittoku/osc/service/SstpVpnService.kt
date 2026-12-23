@@ -563,17 +563,31 @@ class SstpVpnService : VpnService() {
     }
 
     /** Stops the service only if [generation] is still the live session. */
-    internal fun closeIfCurrent(generation: Int) = synchronized(ownerLock) {
-        if (sessionGeneration.get() != generation) {
+    internal fun closeIfCurrent(generation: Int) {
+        val current = synchronized(ownerLock) {
+            sessionGeneration.get() == generation &&
+                currentSessionEventIdentity?.generation == generation.toLong()
+        }
+        if (!current) {
             Log.d(
                 "SstpVpnService",
                 "closeIfCurrent: session $generation is stale, service kept alive",
             )
-            return@synchronized
+            return
         }
+
+        // Deliver listeners outside ownerLock: callbacks may enter Auto Mode
+        // lifecycle locks, whose callers can in turn request service teardown.
         setRootState(false, generation, publishTerminal = true)
-        clearSessionOwnerIfCurrent(ownerPolicy.currentOwner())
-        close()
+
+        synchronized(ownerLock) {
+            if (sessionGeneration.get() != generation) {
+                Log.d("SstpVpnService", "closeIfCurrent: session $generation was replaced during terminal delivery")
+                return
+            }
+            clearSessionOwnerIfCurrent(ownerPolicy.currentOwner())
+            close()
+        }
     }
 
     private suspend fun connectAfterPreviousTeardown(requestedOwner: String, autoModeAttemptKey: Long, autoModeProtocol: String) {
