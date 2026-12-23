@@ -153,12 +153,16 @@ class TunnelLossIdentityTest {
     fun `a late SoftEther disconnect does not tear down an OpenVPN session`() {
         arm(AutoModeProtocol.OPENVPN_TCP)
         // OpenVPN reports CONNECTED: it is now the stack carrying the session.
+        val openVpnIdentity = vn.unlimit.routing.SessionEventIdentity("openvpn", "openvpn-loss-test", 1L)
         TunnelStateWatcher.updateState(
-            "CONNECTED", "", 0, ConnectionStatus.LEVEL_CONNECTED, null,
+            "CONNECTED", "", 0, ConnectionStatus.LEVEL_CONNECTED, null, openVpnIdentity,
         )
 
         // A SoftEther teardown from the PREVIOUS attempt finishes late.
-        TunnelStateWatcher.onSoftEtherStateChanged(SoftEtherVpnService.STATE_DISCONNECTED, "")
+        TunnelStateWatcher.onSoftEtherSessionStateChanged(
+            SoftEtherVpnService.STATE_DISCONNECTED, "",
+            vn.unlimit.routing.SessionEventIdentity("softether", "old-softether-owner", 2L),
+        )
 
         assertEquals(
             "a foreign stack's terminal event must not report a loss",
@@ -170,12 +174,13 @@ class TunnelLossIdentityTest {
     @Test
     fun `the connected stack still reports its own loss`() {
         arm(AutoModeProtocol.OPENVPN_TCP)
+        val identity = vn.unlimit.routing.SessionEventIdentity("openvpn", "openvpn-own-loss", 3L)
         TunnelStateWatcher.updateState(
-            "CONNECTED", "", 0, ConnectionStatus.LEVEL_CONNECTED, null,
+            "CONNECTED", "", 0, ConnectionStatus.LEVEL_CONNECTED, null, identity,
         )
 
         TunnelStateWatcher.updateState(
-            "DISCONNECTED", "", 0, ConnectionStatus.LEVEL_NOTCONNECTED, null,
+            "DISCONNECTED", "", 0, ConnectionStatus.LEVEL_NOTCONNECTED, null, identity,
         )
 
         assertEquals("the owning stack's terminal event must report a loss", 1, losses)
@@ -184,11 +189,18 @@ class TunnelLossIdentityTest {
     @Test
     fun `a loss is reported at most once per session`() {
         arm(AutoModeProtocol.SOFTETHER_TCP)
-        TunnelStateWatcher.onSoftEtherStateChanged(SoftEtherVpnService.STATE_CONNECTED, "10.0.0.2")
+        val identity = vn.unlimit.routing.SessionEventIdentity("softether", "softether-loss-test", 4L)
+        TunnelStateWatcher.onSoftEtherSessionStateChanged(
+            SoftEtherVpnService.STATE_CONNECTED, "10.0.0.2", identity,
+        )
 
         // The service publishes both DISCONNECTED and (on error paths) ERROR.
-        TunnelStateWatcher.onSoftEtherStateChanged(SoftEtherVpnService.STATE_DISCONNECTED, "")
-        TunnelStateWatcher.onSoftEtherStateChanged(SoftEtherVpnService.STATE_ERROR, "")
+        TunnelStateWatcher.onSoftEtherSessionStateChanged(
+            SoftEtherVpnService.STATE_DISCONNECTED, "", identity,
+        )
+        TunnelStateWatcher.onSoftEtherSessionStateChanged(
+            SoftEtherVpnService.STATE_ERROR, "", identity,
+        )
 
         assertEquals("a duplicated terminal event must not double-report", 1, losses)
     }
