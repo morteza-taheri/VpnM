@@ -492,70 +492,70 @@ class SstpVpnService : VpnService() {
                 scope.launch(Dispatchers.IO) {
                     jobReconnect?.cancelAndJoin()
                     jobReconnect = null
-                val generation = sessionGeneration.get()
-                val stoppingController = controller
-                controller = null
-                val teardownJob = stoppingController?.disconnect()
-                if (teardownJob != null) sessionTeardownJob = teardownJob
-                val pendingTeardown = teardownJob ?: sessionTeardownJob?.takeIf { it.isActive }
+                    val generation = sessionGeneration.get()
+                    val stoppingController = controller
+                    controller = null
+                    val teardownJob = stoppingController?.disconnect()
+                    if (teardownJob != null) sessionTeardownJob = teardownJob
+                    val pendingTeardown = teardownJob ?: sessionTeardownJob?.takeIf { it.isActive }
 
-                setStringPrefValue("", OscPrefKey.HOME_CONNECTED_IP, prefs)
-                currentConnectedIp = ""
-                notifyTrafficListeners(SstpTrafficSnapshot.EMPTY)
+                    setStringPrefValue("", OscPrefKey.HOME_CONNECTED_IP, prefs)
+                    currentConnectedIp = ""
+                    notifyTrafficListeners(SstpTrafficSnapshot.EMPTY)
 
-                when {
-                    pendingTeardown != null -> {
-                        pendingTeardown.invokeOnCompletion { cause ->
-                            if (cause == null) {
-                                // A direct CONNECT may invalidate this generation
-                                // while waiting for the same teardown. Owner retirement
-                                // and its completion signal must still happen; only the
-                                // old generation's authority to stop the service is stale.
-                                sessionTeardownFailed = false
-                                if (sessionTeardownJob === pendingTeardown) sessionTeardownJob = null
-                                clearSessionOwnerIfCurrent(expectedOwner)
-                                if (sessionGeneration.get() == generation) {
-                                    closeIfCurrent(generation)
-                                }
-                                if (ownerPolicy.currentOwner() == null &&
-                                    getPersistedSessionOwnerToken(serviceContext) == null
-                                ) {
-                                    publishTeardownComplete(expectedOwner)
+                    when {
+                        pendingTeardown != null -> {
+                            pendingTeardown.invokeOnCompletion { cause ->
+                                if (cause == null) {
+                                    // A direct CONNECT may invalidate this generation
+                                    // while waiting for the same teardown. Owner retirement
+                                    // and its completion signal must still happen; only the
+                                    // old generation's authority to stop the service is stale.
+                                    sessionTeardownFailed = false
+                                    if (sessionTeardownJob === pendingTeardown) sessionTeardownJob = null
+                                    clearSessionOwnerIfCurrent(expectedOwner)
+                                    if (sessionGeneration.get() == generation) {
+                                        closeIfCurrent(generation)
+                                    }
+                                    if (ownerPolicy.currentOwner() == null &&
+                                        getPersistedSessionOwnerToken(serviceContext) == null
+                                    ) {
+                                        publishTeardownComplete(expectedOwner)
+                                    } else {
+                                        Log.e("SstpVpnService", "SSTP owner retirement not durable; completion withheld")
+                                    }
                                 } else {
-                                    Log.e("SstpVpnService", "SSTP owner retirement not durable; completion withheld")
+                                    // A failed/cancelled cleanup is not terminal proof.
+                                    // Retain ownership so Auto Mode cannot admit a new engine.
+                                    sessionTeardownFailed = true
+                                    Log.e("SstpVpnService", "SSTP teardown failed; owner retained", cause)
                                 }
-                            } else {
-                                // A failed/cancelled cleanup is not terminal proof.
-                                // Retain ownership so Auto Mode cannot admit a new engine.
-                                sessionTeardownFailed = true
-                                Log.e("SstpVpnService", "SSTP teardown failed; owner retained", cause)
                             }
                         }
-                    }
-                    stoppingController == null && !sessionTeardownFailed -> {
-                        // Process/service recreation or an already-completed teardown:
-                        // there is no controller or pending cleanup left in this process.
-                        clearSessionOwnerIfCurrent(expectedOwner)
-                        closeIfCurrent(generation)
-                        if (ownerPolicy.currentOwner() == null &&
-                            getPersistedSessionOwnerToken(serviceContext) == null
-                        ) {
-                            publishTeardownComplete(expectedOwner)
-                        } else {
-                            Log.e("SstpVpnService", "SSTP owner retirement not durable; completion withheld")
+                        stoppingController == null && !sessionTeardownFailed -> {
+                            // Process/service recreation or an already-completed teardown:
+                            // there is no controller or pending cleanup left in this process.
+                            clearSessionOwnerIfCurrent(expectedOwner)
+                            closeIfCurrent(generation)
+                            if (ownerPolicy.currentOwner() == null &&
+                                getPersistedSessionOwnerToken(serviceContext) == null
+                            ) {
+                                publishTeardownComplete(expectedOwner)
+                            } else {
+                                Log.e("SstpVpnService", "SSTP owner retirement not durable; completion withheld")
+                            }
+                        }
+                        stoppingController == null -> {
+                            // A prior cleanup failed. The persisted owner is deliberately
+                            // retained; there is no proof that the TUN/terminals were released.
+                            Log.e("SstpVpnService", "SSTP teardown remains UNCONFIRMED; retaining owner")
+                        }
+                        else -> {
+                            // kill() returned no job while another cleanup owns its mutex.
+                            // Keep the token until that cleanup's closeIfCurrent runs.
+                            Log.d("SstpVpnService", "SSTP teardown already in progress; retaining owner")
                         }
                     }
-                    stoppingController == null -> {
-                        // A prior cleanup failed. The persisted owner is deliberately
-                        // retained; there is no proof that the TUN/terminals were released.
-                        Log.e("SstpVpnService", "SSTP teardown remains UNCONFIRMED; retaining owner")
-                    }
-                    else -> {
-                        // kill() returned no job while another cleanup owns its mutex.
-                        // Keep the token until that cleanup's closeIfCurrent runs.
-                        Log.d("SstpVpnService", "SSTP teardown already in progress; retaining owner")
-                    }
-                }
                 }
                 Service.START_NOT_STICKY
             }
