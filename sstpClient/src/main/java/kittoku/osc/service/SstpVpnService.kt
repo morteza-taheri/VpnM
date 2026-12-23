@@ -28,6 +28,7 @@ import androidx.documentfile.provider.DocumentFile
 import androidx.preference.PreferenceManager
 import kittoku.osc.R
 import vn.unlimit.routing.IpCidr
+import vn.unlimit.routing.SessionEventIdentity
 import kittoku.osc.SharedBridge
 import kittoku.osc.control.Controller
 import kittoku.osc.control.LogWriter
@@ -78,6 +79,12 @@ internal const val NOTIFICATION_CERTIFICATE_ID = 4
 
 
 class SstpVpnService : VpnService() {
+    enum class SessionState { CONNECTING, CONNECTED, DISCONNECTED, ERROR }
+
+    interface SessionStateListener {
+        fun onSstpSessionStateChanged(state: SessionState, assignedIp: String, identity: SessionEventIdentity)
+    }
+
     interface TrafficListener {
         fun onSstpTrafficUpdated(snapshot: SstpTrafficSnapshot)
     }
@@ -99,6 +106,8 @@ class SstpVpnService : VpnService() {
     private var sessionTeardownFailed: Boolean = false
     private var mWasConnected = false
     private var currentConnectedIp = ""
+    @Volatile
+    private var currentSessionEventIdentity: SessionEventIdentity? = null
     private var totalInBytes = 0L
     private var totalOutBytes = 0L
     private var lastPublishedInBytes = 0L
@@ -149,6 +158,17 @@ class SstpVpnService : VpnService() {
         const val ACTION_AUTO_MODE_ENGINE_ADMITTED = "vn.unlimit.vpngate.action.AUTO_MODE_ENGINE_ADMITTED"
         const val EXTRA_AUTO_MODE_SERVICE_OWNER = "vn.unlimit.vpngate.extra.AUTO_MODE_SERVICE_OWNER"
         const val EXTRA_EXPECTED_SESSION_OWNER_TOKEN = "vpnm.sstp.EXTRA_EXPECTED_SESSION_OWNER_TOKEN"
+        private val sessionStateListeners = java.util.concurrent.CopyOnWriteArrayList<SessionStateListener>()
+
+        @JvmStatic
+        fun addSessionStateListener(listener: SessionStateListener) {
+            if (!sessionStateListeners.contains(listener)) sessionStateListeners.add(listener)
+        }
+
+        @JvmStatic
+        fun removeSessionStateListener(listener: SessionStateListener) {
+            sessionStateListeners.remove(listener)
+        }
         private const val SESSION_OWNER_KEY = "vpnm.sstp.current_session_owner"
 
         @Volatile
@@ -318,8 +338,38 @@ class SstpVpnService : VpnService() {
         tryNotify(builder.build(), NOTIFICATION_CRITICAL_ID)
     }
 
-    internal fun setRootState(state: Boolean) {
+    internal fun setRootState(
+        state: Boolean,
+        expectedGeneration: Int,
+        publishTerminal: Boolean = false,
+    ) {
+        if (sessionGeneration.get() != expectedGeneration) {
+            Log.d("SstpVpnService", "Ignoring stale ROOT_STATE=$state from generation=$expectedGeneration")
+            return
+        }
         setBooleanPrefValue(state, OscPrefKey.ROOT_STATE, prefs)
+        if (state) {
+            mWasConnected = true
+            publishSessionState(SessionState.CONNECTED, expectedGeneration, currentConnectedIp)
+        } else if (publishTerminal) {
+            publishSessionState(SessionState.DISCONNECTED, expectedGeneration, "")
+        }
+    }
+
+    private fun publishSessionState(
+        state: SessionState,
+        expectedGeneration: Int,
+        assignedIp: String,
+    ): Boolean {
+        val identity = synchronized(ownerLock) {
+            if (sessionGeneration.get() != expectedGeneration) return@synchronized null
+            currentSessionEventIdentity?.takeIf { it.generation == expectedGeneration.toLong() }
+        } ?: return false
+        sessionStateListeners.toList().forEach { listener ->
+            runCatching { listener.onSstpSessionStateChanged(state, assignedIp, identity) }
+                .onFailure { Log.w("SstpVpnService", "SSTP session-state listener failed", it) }
+        }
+        return true
     }
 
     /** True only when this SSTP service session had reached an established tunnel. */
@@ -575,6 +625,7 @@ class SstpVpnService : VpnService() {
             var generation = 0
             if (!admitSessionOwner(requestedOwner) {
                 generation = beginSessionGeneration()
+                currentSessionEventIdentity = SessionEventIdentity("sstp", requestedOwner, generation.toLong())
             }) {
                 Log.e("SstpVpnService", "SSTP connect refused: owner token could not be committed")
                 return@withLock
@@ -597,7 +648,8 @@ class SstpVpnService : VpnService() {
             }
 
             logWriter?.write("Establish VPN connection")
-            setRootState(false)
+            setRootState(false, generation)
+            publishSessionState(SessionState.CONNECTING, generation, "")
             // Refresh the notification after owner admission so its action
             // captures this session rather than the replaced session.
             beForegrounded()
@@ -630,25 +682,25 @@ class SstpVpnService : VpnService() {
 
         val prefURI = getURIPrefValue(OscPrefKey.LOG_DIR, prefs)
         if (prefURI == null) {
-            notifyError("LOG: ERR_NULL_PREFERENCE")
+            notifyError("LOG: ERR_NULL_PREFERENCE", generation)
             return
         }
 
         val dirURI = DocumentFile.fromTreeUri(this, prefURI)
         if (dirURI == null) {
-            notifyError("LOG: ERR_NULL_DIRECTORY")
+            notifyError("LOG: ERR_NULL_DIRECTORY", generation)
             return
         }
 
         val fileURI = dirURI.createFile("text/plain", filename)
         if (fileURI == null) {
-            notifyError("LOG: ERR_NULL_FILE")
+            notifyError("LOG: ERR_NULL_FILE", generation)
             return
         }
 
         val stream = contentResolver.openOutputStream(fileURI.uri, "wa")
         if (stream == null) {
-            notifyError("LOG: ERR_NULL_STREAM")
+            notifyError("LOG: ERR_NULL_STREAM", generation)
             return
         }
 
@@ -863,7 +915,11 @@ class SstpVpnService : VpnService() {
         }
     }
 
-    internal fun notifyError(message: String) {
+    internal fun notifyError(message: String, expectedGeneration: Int) {
+        if (!publishSessionState(SessionState.ERROR, expectedGeneration, "")) {
+            Log.d("SstpVpnService", "Ignoring stale SSTP error from generation=$expectedGeneration")
+            return
+        }
         // SharedPreferences is the UI-facing failure channel: ROOT_STATE may
         // already be false before an attempt starts, so writing false again
         // does not notify observers when a connection fails before TUN setup.
@@ -938,7 +994,7 @@ class SstpVpnService : VpnService() {
             scope.cancel()
         }
 
-        setRootState(false)
+        setRootState(false, sessionGeneration.get(), publishTerminal = true)
         prefs.unregisterOnSharedPreferenceChangeListener(listener)
     }
 
