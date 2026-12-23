@@ -85,6 +85,7 @@ data class GlobalVpnState(
     val serverIp: String? = null,
     val assignedIp: String? = null,
     val errorMessage: String? = null,
+    val sessionIdentity: SessionEventIdentity? = null,
 )
 
 // ─────────────────────────────────────────────────────────────────────
@@ -202,6 +203,7 @@ internal object VpnStackLedger {
                         serverIp = refreshed.serverIp,
                         assignedIp = refreshed.assignedIp,
                         errorMessage = null,
+                        sessionIdentity = refreshed.sessionIdentity,
                     ),
                 )
             }
@@ -235,6 +237,8 @@ internal object VpnStackLedger {
                         serverIp = event.serverIp ?: current.serverIp,
                         assignedIp = event.assignedIp ?: current.assignedIp,
                         errorMessage = event.errorMessage,
+                        sessionIdentity = event.sessionIdentity
+                            ?: current.sessionIdentity.takeIf { current.protocol == key },
                     ),
                 )
             }
@@ -247,6 +251,11 @@ internal object VpnStackLedger {
                 // identities are bookkeeping no-ops and cannot retire its replacement.
                 if (currentStack?.sessionIdentity != null &&
                     currentStack.sessionIdentity != event.sessionIdentity
+                ) {
+                    return VpnStackReconciliation(live, null)
+                }
+                if (current.protocol == key && current.sessionIdentity != null &&
+                    current.sessionIdentity != event.sessionIdentity
                 ) {
                     return VpnStackReconciliation(live, null)
                 }
@@ -266,6 +275,7 @@ internal object VpnStackLedger {
                             serverIp = survivor.serverIp,
                             assignedIp = survivor.assignedIp,
                             errorMessage = null,
+                            sessionIdentity = survivor.sessionIdentity,
                         ),
                     )
                 } else if (current.protocol == key) {
