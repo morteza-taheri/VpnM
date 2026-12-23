@@ -274,8 +274,8 @@ class GlobalVpnTrackerTest {
             !trimmed.startsWith("//") && guardPattern.containsMatchIn(trimmed)
         }
         assertEquals(
-            "only the SSTP listener may still gate on the published protocol",
-            1,
+            "all terminal stacks must reconcile through identity attribution, not a protocol-name gate",
+            0,
             guards,
         )
         assertTrue(
