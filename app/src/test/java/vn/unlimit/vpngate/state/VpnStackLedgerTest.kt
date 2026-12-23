@@ -374,6 +374,41 @@ class VpnStackLedgerTest {
     }
 
     @Test
+    fun `late old terminal cannot clear replacement while replacement is connecting`() {
+        val ownerA = SessionEventIdentity("openvpn", "openvpn-owner-A", 11L)
+        val ownerB = SessionEventIdentity("openvpn", "openvpn-owner-B", 12L)
+        val first = VpnStackLedger.reconcile(
+            emptyList(),
+            GlobalVpnState(),
+            event(VpnConnectionStatus.CONNECTED, "OpenVPN", host = "a.example", identity = ownerA),
+        )
+        val connectingB = VpnStackLedger.reconcile(
+            first.live,
+            first.publish!!,
+            event(VpnConnectionStatus.CONNECTING, "OpenVPN", host = "b.example", identity = ownerB),
+        )
+
+        assertTrue("admitted replacement retires A from the live ledger", connectingB.live.isEmpty())
+        assertEquals(ownerB, connectingB.publish?.sessionIdentity)
+
+        val lateA = VpnStackLedger.reconcile(
+            connectingB.live,
+            connectingB.publish!!,
+            event(VpnConnectionStatus.DISCONNECTED, "OpenVPN", identity = ownerA),
+        )
+
+        assertNull("late A must not clear B's CONNECTING state", lateA.publish)
+        assertEquals(ownerB, connectingB.publish?.sessionIdentity)
+
+        val failedB = VpnStackLedger.reconcile(
+            lateA.live,
+            connectingB.publish!!,
+            event(VpnConnectionStatus.ERROR, "OpenVPN", identity = ownerB),
+        )
+        assertEquals(VpnConnectionStatus.ERROR, failedB.publish?.status)
+    }
+
+    @Test
     fun `late terminal event from replaced OpenVPN session cannot clear its replacement`() {
         val ownerA = SessionEventIdentity("openvpn", "openvpn-owner-A", 11L)
         val ownerB = SessionEventIdentity("openvpn", "openvpn-owner-B", 12L)
