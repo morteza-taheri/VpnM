@@ -259,15 +259,11 @@ class GlobalVpnTrackerTest {
     fun `terminalBranchesNoLongerDropWrongProtocolEvents`() {
         val source = sourceOf("src/main/java/vn/unlimit/vpngate/state/GlobalVpnTracker.kt")
 
-        // Before A-3, five branches each guarded on the published protocol.
-        // Four were converted to explicit attribution; the SSTP preference
-        // listener keeps its guard, which is behaviour-identical — its
-        // condition already requires SSTP to own the published CONNECTED slot,
-        // which is exactly the case in which the ledger publishes the same
-        // teardown, and in every other case it agrees with the ledger's
-        // "publish nothing". Only `if (... == ...)` guards are counted, and
-        // comment lines are skipped (the A-3 block above quotes the removed
-        // pattern verbatim to document it).
+        // All protocol-specific terminal guards were removed in A-3.
+        // Terminal attribution is now handled by VpnStackLedger using the
+        // engine/session identity, so no callback may gate on the UI's current
+        // protocol string. Only executable `if (... == ...)` guards are
+        // counted; comment lines are skipped.
         val guardPattern = Regex("""if \(_vpnState\.value\.protocol\s*==\s*""")
         val guards = source.lines().count { line ->
             val trimmed = line.trimStart()
