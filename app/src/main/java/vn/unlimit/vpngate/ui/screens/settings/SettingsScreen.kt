@@ -935,16 +935,15 @@ fun SettingsScreen(
                     //
                     // v1.0.52 TASK A.1: the "try tunnel first for server-list
                     // update" switch was removed — the collector routes itself.
-                    SettingValueRow(
-                        title = stringResource(R.string.setting_softether_max_connections_label),
-                        value = stringResource(
-                            R.string.setting_softether_max_connections_value,
-                            softetherMaxConnections,
-                        ),
-                        icon = Icons.Outlined.Hub,
-                        onClick = { showSoftetherConnectionsPicker = true },
-                    )
-                    SettingDivider()
+                }
+            }
+
+            // ---------------- Server catalogue management
+            item {
+                SettingsSection(
+                    title = stringResource(R.string.setting_server_list_management_title),
+                    icon = Icons.Outlined.Dns,
+                ) {
                     // BLOCK v1.0.86: how many servers the retained list may hold.
                     SettingValueRow(
                         title = stringResource(R.string.setting_server_list_cap_label),
@@ -977,10 +976,29 @@ fun SettingsScreen(
                 }
             }
 
-            // ---------------- Cache section
+            // ---------------- Protocol-specific tuning
             item {
-                SettingsSection(title = stringResource(R.string.setting_cache_label),
-                    icon = Icons.Outlined.DeleteOutline,
+                SettingsSection(
+                    title = stringResource(R.string.setting_protocol_settings_title),
+                    icon = Icons.Outlined.Hub,
+                ) {
+                    SettingValueRow(
+                        title = stringResource(R.string.setting_softether_max_connections_label),
+                        value = stringResource(
+                            R.string.setting_softether_max_connections_value,
+                            softetherMaxConnections,
+                        ),
+                        icon = Icons.Outlined.Hub,
+                        onClick = { showSoftetherConnectionsPicker = true },
+                    )
+                    SettingDivider()
+                }
+            }
+
+            // ---------------- Server-list refresh and maintenance
+            item {
+                SettingsSection(title = stringResource(R.string.setting_server_maintenance_title),
+                    icon = Icons.Outlined.CloudDownload,
                 ) {
                     // v1.0.54 (§1.6.47) PART 2.3: "Cache save time" and
                     // "Cache will auto clear at" are gone. Exactly one manual
