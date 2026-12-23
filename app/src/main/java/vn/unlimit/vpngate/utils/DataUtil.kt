@@ -609,6 +609,26 @@ class DataUtil(context: Context?) {
     // persisted so it survives restarts.
     fun getDeveloperMode(): Boolean = getBooleanSetting(SETTING_DEVELOPER_MODE, DEFAULT_DEVELOPER_MODE)
 
+    /** Maximum age of entries shown in the in-app Auto Connect log window. */
+    fun getAutoModeLogRetentionMinutes(): Int = getIntSetting(
+        SETTING_AUTO_MODE_LOG_RETENTION_MINUTES,
+        DEFAULT_AUTO_MODE_LOG_RETENTION_MINUTES,
+    ).coerceIn(MIN_AUTO_MODE_LOG_RETENTION_MINUTES, MAX_AUTO_MODE_LOG_RETENTION_MINUTES)
+
+    fun setAutoModeLogRetentionMinutes(minutes: Int) = setIntSetting(
+        SETTING_AUTO_MODE_LOG_RETENTION_MINUTES,
+        minutes.coerceIn(MIN_AUTO_MODE_LOG_RETENTION_MINUTES, MAX_AUTO_MODE_LOG_RETENTION_MINUTES),
+    )
+
+    /** Auto-scroll is enabled by default to preserve the existing log-window behavior. */
+    fun getAutoModeLogAutoScroll(): Boolean = getBooleanSetting(
+        SETTING_AUTO_MODE_LOG_AUTO_SCROLL,
+        DEFAULT_AUTO_MODE_LOG_AUTO_SCROLL,
+    )
+
+    fun setAutoModeLogAutoScroll(enabled: Boolean) =
+        setBooleanSetting(SETTING_AUTO_MODE_LOG_AUTO_SCROLL, enabled)
+
     // How often the server list may refresh itself in the background.
     //
     // The value is stored in hours and is always clamped: anything outside
@@ -764,6 +784,8 @@ class DataUtil(context: Context?) {
     /** Preference key holding the last used VPN connection. See VpnLastConnectionStore. */
     private const val PREF_LAST_VPN_CONNECTION = VpnLastConnectionStore.PREF_KEY
         const val SETTING_DEVELOPER_MODE: String = "SETTING_DEVELOPER_MODE"
+        const val SETTING_AUTO_MODE_LOG_RETENTION_MINUTES: String = "SETTING_AUTO_MODE_LOG_RETENTION_MINUTES"
+        const val SETTING_AUTO_MODE_LOG_AUTO_SCROLL: String = "SETTING_AUTO_MODE_LOG_AUTO_SCROLL"
 
         const val SETTING_HIDE_OPERATOR_MESSAGE_COUNT: String =
             "SETTING_HIDE_OPERATOR_MESSAGE_COUNT"
@@ -931,6 +953,10 @@ class DataUtil(context: Context?) {
 
         /** Developer Mode (verbose logging) ships disabled on a fresh install. */
         const val DEFAULT_DEVELOPER_MODE: Boolean = false
+        const val DEFAULT_AUTO_MODE_LOG_RETENTION_MINUTES: Int = 60
+        const val MIN_AUTO_MODE_LOG_RETENTION_MINUTES: Int = 5
+        const val MAX_AUTO_MODE_LOG_RETENTION_MINUTES: Int = 1440
+        const val DEFAULT_AUTO_MODE_LOG_AUTO_SCROLL: Boolean = true
 
         const val SETTING_SERVER_LIST_UPDATE_INTERVAL_HOURS: String =
             "SETTING_SERVER_LIST_UPDATE_INTERVAL_HOURS"
