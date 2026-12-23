@@ -43,7 +43,7 @@ object OpenVpnConfigTransform {
 
     /** `remote <host> <port>` — a bare `remote-random` never matches. */
     private val REMOTE_LINE = Regex(
-        pattern = "(?m)^([ \\t]*remote[ \\t]+)(\\S+)([ \\t]+)(\\d+)([ \\t\\r]*)$",
+        pattern = "(?m)^([ \\t]*remote[ \\t]+)(\\S+)([ \\t]+)(\\d+)(.*)$",
         option = RegexOption.IGNORE_CASE,
     )
 
