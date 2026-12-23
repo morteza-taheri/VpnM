@@ -658,7 +658,7 @@ class AutoModeReconnectTest {
 
 
     // ==================================================================
-    // Per-server reconnect allowance shared by every enabled protocol.
+    // Reconnect allowance is independent per server/protocol pair.
     // ==================================================================
 
     private suspend fun awaitDialCount(host: String, protocol: AutoModeProtocol, times: Int) {
@@ -671,7 +671,7 @@ class AutoModeReconnectTest {
     }
 
     @Test
-    fun oneRetryAllowanceIsSharedAcrossProtocolsOnSameServer() = runBlocking {
+    fun exhaustedUdpRetryBudgetDoesNotBlockTcpInitialAttemptOnSameServer() = runBlocking {
         val servers = listOf(candidate("alpha"), candidate("beta"))
         val controller = controller(
             servers = servers,
@@ -683,26 +683,20 @@ class AutoModeReconnectTest {
         controller.awaitConnected()
         assertEquals(AutoModeProtocol.SOFTETHER_UDP, adapter.connects.last().second)
 
-        // The first loss consumes alpha's one retry, regardless of transport.
+        // The unexpected loss permits one extra UDP dial on alpha.
         invokeArmedTunnelLost(controller, TunnelLossPolicy.SERVER_CONFIRMED_FAILURE)
         awaitDialCount("alpha", AutoModeProtocol.SOFTETHER_UDP, 2)
         controller.awaitConnected()
 
-        // The next loss exhausts alpha as a whole: TCP must not get a fresh
-        // allowance merely because it is a different protocol on the same host.
+        // After UDP's allowance is exhausted, TCP must still receive its first
+        // attempt. A protocol never established before is not a redial.
         invokeArmedTunnelLost(controller, TunnelLossPolicy.SERVER_CONFIRMED_FAILURE)
-        awaitDialCount("beta", AutoModeProtocol.SOFTETHER_UDP, 1)
+        awaitDialCount("alpha", AutoModeProtocol.SOFTETHER_TCP, 1)
         controller.awaitConnected()
 
-        assertEquals(
-            listOf(
-                "alpha" to AutoModeProtocol.SOFTETHER_UDP,
-                "alpha" to AutoModeProtocol.SOFTETHER_UDP,
-                "beta" to AutoModeProtocol.SOFTETHER_UDP,
-            ),
-            adapter.connects.take(3),
-        )
-        assertEquals(0, adapter.connects.count { it.first == "alpha" && it.second == AutoModeProtocol.SOFTETHER_TCP })
+        assertEquals(2, adapter.connects.count { it.first == "alpha" && it.second == AutoModeProtocol.SOFTETHER_UDP })
+        assertEquals(1, adapter.connects.count { it.first == "alpha" && it.second == AutoModeProtocol.SOFTETHER_TCP })
+        assertEquals(0, adapter.connects.count { it.first == "beta" })
     }
 
     @Test
