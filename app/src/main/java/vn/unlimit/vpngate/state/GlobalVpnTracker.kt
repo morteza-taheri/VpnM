@@ -21,6 +21,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import vn.unlimit.softether.SoftEtherVpnService
 import vn.unlimit.softether.TunnelHealth
+import vn.unlimit.routing.SessionEventIdentity
 import vn.unlimit.vpngate.automode.TunnelStateWatcher
 
 /**
@@ -130,6 +131,7 @@ internal data class VpnStackReport(
     val serverHost: String? = null,
     val serverIp: String? = null,
     val assignedIp: String? = null,
+    val sessionIdentity: SessionEventIdentity? = null,
 )
 
 /** A stack's state transition as handed to [VpnStackLedger.reconcile]. */
@@ -140,6 +142,7 @@ internal data class VpnStackEvent(
     val serverIp: String? = null,
     val assignedIp: String? = null,
     val errorMessage: String? = null,
+    val sessionIdentity: SessionEventIdentity? = null,
 )
 
 /**
@@ -183,6 +186,7 @@ internal object VpnStackLedger {
                     serverHost = event.serverHost ?: previous?.serverHost,
                     serverIp = event.serverIp ?: previous?.serverIp,
                     assignedIp = event.assignedIp ?: previous?.assignedIp,
+                    sessionIdentity = event.sessionIdentity ?: previous?.sessionIdentity,
                 )
                 VpnStackReconciliation(
                     live = live.filterNot { it.protocol == key } + refreshed,
@@ -215,6 +219,15 @@ internal object VpnStackLedger {
 
             VpnConnectionStatus.DISCONNECTED,
             VpnConnectionStatus.ERROR -> {
+                val currentStack = live.lastOrNull { it.protocol == key }
+                // Once a stack has published an identity, a terminal event must
+                // prove that it belongs to that exact session. Missing or stale
+                // identities are bookkeeping no-ops and cannot retire its replacement.
+                if (currentStack?.sessionIdentity != null &&
+                    currentStack.sessionIdentity != event.sessionIdentity
+                ) {
+                    return VpnStackReconciliation(live, null)
+                }
                 val nextLive = live.filterNot { it.protocol == key }
                 val survivor = nextLive.lastOrNull()
                 if (survivor != null) {
@@ -813,7 +826,8 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
         serverHost: String? = _vpnState.value.serverHost,
         serverIp: String? = _vpnState.value.serverIp,
         assignedIp: String? = _vpnState.value.assignedIp,
-        errorMessage: String? = null
+        errorMessage: String? = null,
+        sessionIdentity: SessionEventIdentity? = null,
     ) {
         synchronized(stateLock) {
         val verdict = VpnStackLedger.reconcile(
@@ -826,6 +840,7 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
                 serverIp = serverIp,
                 assignedIp = assignedIp,
                 errorMessage = errorMessage,
+                sessionIdentity = sessionIdentity,
             ),
         )
         liveStacks.clear()
@@ -890,12 +905,21 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
     val isActiveOrBusy: Boolean get() = currentStatus.isActiveOrBusy
 
     override fun onSoftEtherStateChanged(state: String, assignedIp: String) {
+        onSoftEtherSessionStateChanged(state, assignedIp, null)
+    }
+
+    override fun onSoftEtherSessionStateChanged(
+        state: String,
+        assignedIp: String,
+        identity: SessionEventIdentity?,
+    ) {
         when (state) {
             SoftEtherVpnService.STATE_CONNECTED -> {
                 updateState(
                     VpnConnectionStatus.CONNECTED,
                     protocol = "SoftEther",
-                    assignedIp = assignedIp
+                    assignedIp = assignedIp,
+                    sessionIdentity = identity,
                 )
             }
             SoftEtherVpnService.STATE_CONNECTING,
@@ -914,6 +938,7 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
                 updateState(
                     VpnConnectionStatus.DISCONNECTED,
                     protocol = "SoftEther",
+                    sessionIdentity = identity,
                 )
             }
             SoftEtherVpnService.STATE_ERROR -> {
@@ -921,6 +946,7 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
                     VpnConnectionStatus.ERROR,
                     protocol = "SoftEther",
                     errorMessage = "SoftEther error",
+                    sessionIdentity = identity,
                 )
             }
         }
