@@ -119,6 +119,19 @@ object ExcludedAppsSeeder {
     }
 
     /**
+     * Read the existing rows without confusing a database failure with an
+     * empty table. Returning null tells the caller to abort this seed attempt;
+     * importantly, the one-shot marker must remain untouched so a later launch
+     * can retry after Room becomes available.
+     */
+    internal fun readExistingPackages(read: () -> List<ExcludedApp>): Set<String>? =
+        try {
+            read().mapTo(HashSet()) { it.packageName }
+        } catch (e: Exception) {
+            null
+        }
+
+    /**
      * The Android entry point. Safe to call on every launch; it returns
      * immediately once the flag is set.
      *
@@ -151,11 +164,8 @@ object ExcludedAppsSeeder {
             return Outcome(false, emptyList(), emptyList(), emptyList())
         }
 
-        val existing = try {
-            dao.getAllExcludedApps().mapTo(HashSet()) { it.packageName }
-        } catch (e: Exception) {
-            emptySet()
-        }
+        val existing = readExistingPackages { dao.getAllExcludedApps() }
+            ?: return Outcome(false, emptyList(), emptyList(), emptyList())
 
         return seedOnce(
             candidates = candidates,
