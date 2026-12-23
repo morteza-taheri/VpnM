@@ -34,12 +34,14 @@ class VpnStackLedgerTest {
         host: String? = null,
         ip: String? = null,
         assigned: String? = null,
+        identity: SessionEventIdentity? = null,
     ) = GlobalVpnState(
         status = VpnConnectionStatus.CONNECTED,
         protocol = protocol,
         serverHost = host,
         serverIp = ip,
         assignedIp = assigned,
+        sessionIdentity = identity,
     )
 
     private fun event(
@@ -369,6 +371,65 @@ class VpnStackLedgerTest {
         assertEquals(ownerB, stale.live.single().sessionIdentity)
         assertNull("late A terminal event must not publish", stale.publish)
         assertEquals("B remains the published connection", "b.example", replacement.publish?.serverHost)
+    }
+
+    @Test
+    fun `late terminal event from replaced OpenVPN session cannot clear its replacement`() {
+        val ownerA = SessionEventIdentity("openvpn", "openvpn-owner-A", 11L)
+        val ownerB = SessionEventIdentity("openvpn", "openvpn-owner-B", 12L)
+        val first = VpnStackLedger.reconcile(
+            emptyList(),
+            GlobalVpnState(),
+            event(VpnConnectionStatus.CONNECTED, "OpenVPN", host = "a.example", identity = ownerA),
+        )
+        val replacement = VpnStackLedger.reconcile(
+            first.live,
+            first.publish!!,
+            event(VpnConnectionStatus.CONNECTED, "OpenVPN", host = "b.example", identity = ownerB),
+        )
+
+        val stale = VpnStackLedger.reconcile(
+            replacement.live,
+            replacement.publish!!,
+            event(VpnConnectionStatus.DISCONNECTED, "OpenVPN", identity = ownerA),
+        )
+
+        assertEquals(1, stale.live.size)
+        assertEquals(ownerB, stale.live.single().sessionIdentity)
+        assertNull(stale.publish)
+        assertEquals("b.example", replacement.publish?.serverHost)
+    }
+
+    @Test
+    fun `identity-less OpenVPN terminal event cannot retire identity-owned session`() {
+        val owner = SessionEventIdentity("openvpn", "openvpn-owner-B", 12L)
+        val live = listOf(report("OpenVPN", host = "b.example", identity = owner))
+        val current = connected("OpenVPN", host = "b.example", identity = owner)
+
+        val verdict = VpnStackLedger.reconcile(
+            live,
+            current,
+            event(VpnConnectionStatus.DISCONNECTED, "OpenVPN"),
+        )
+
+        assertEquals(live, verdict.live)
+        assertNull(verdict.publish)
+    }
+
+    @Test
+    fun `matching OpenVPN terminal event retires exact session`() {
+        val owner = SessionEventIdentity("openvpn", "openvpn-owner-B", 12L)
+        val live = listOf(report("OpenVPN", host = "b.example", identity = owner))
+        val current = connected("OpenVPN", host = "b.example", identity = owner)
+
+        val verdict = VpnStackLedger.reconcile(
+            live,
+            current,
+            event(VpnConnectionStatus.DISCONNECTED, "OpenVPN", identity = owner),
+        )
+
+        assertTrue(verdict.live.isEmpty())
+        assertEquals(VpnConnectionStatus.DISCONNECTED, verdict.publish?.status)
     }
 
     @Test
