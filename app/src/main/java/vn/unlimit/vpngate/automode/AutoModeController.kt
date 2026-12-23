@@ -2021,6 +2021,10 @@ enum class AttemptOutcome {
                 while (System.nanoTime() < deadlineNanos) {
                     delay(NETWORK_RETRY_POLL_MS)
                     if (!currentCoroutineContext().isActive) return@launch
+                    if (userDisconnectRequested.get() || TunnelStateWatcher.consumeCurrentUserInitiatedDisconnect()) {
+                        adapter.log("[AUTO] User stopped Auto Mode during network-retry wait")
+                        return@launch
+                    }
                     if (sessionEpoch.get() != epoch) {
                         adapter.log("[AUTO] Session ended; dropping the network retry")
                         return@launch
@@ -2378,6 +2382,10 @@ enum class AttemptOutcome {
         // Let the native slot unwind before redialling. This belongs to the
         // owned recoveryJob and is cancelled by stop()/disconnectNow().
         kotlinx.coroutines.delay(maxOf(plan.delayMs, minimumRecoveryDelayMs))
+        if (userDisconnectRequested.get() || TunnelStateWatcher.consumeCurrentUserInitiatedDisconnect()) {
+            adapter.log("[AUTO] User stopped Auto Mode during reconnect backoff")
+            return
+        }
 
         // Re-validate everything that could have changed during the backoff.
         if (epoch != sessionEpoch.get()) {
@@ -2676,7 +2684,8 @@ enum class AttemptOutcome {
                 if (ownedTunnelUserDisconnectHandlerLease.get() != handlerLease) return@callback
                 val current = _state.value
                 if (current !is AutoModeState.Connecting && current !is AutoModeState.Connected &&
-                    !isRunning && !skipInFlight
+                    !isRunning && !skipInFlight && recoveryJob?.isActive != true &&
+                    networkRetryJob?.isActive != true
                 ) return@callback
                 userDisconnectRequested.set(true)
                 adapter.log("[AUTO] User requested disconnect from the VPN notification; stopping without reconnect")

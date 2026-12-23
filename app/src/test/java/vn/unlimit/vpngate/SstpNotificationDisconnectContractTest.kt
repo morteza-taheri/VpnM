@@ -79,6 +79,10 @@ class SstpNotificationDisconnectContractTest {
         assertTrue(consume.contains("UserInitiatedDisconnectRegistry.consume(ownerToken)"))
         assertTrue(consume.contains("onTunnelUserDisconnected?.invoke()"))
         assertTrue(consume.contains("isCurrentUserDisconnectOwner(currentOwnerToken, ownerToken)"))
+        assertTrue("the just-lost owner must remain attributable during backoff",
+            consume.contains("lastDisconnectedOwnerToken"))
+        assertTrue("the just-lost owner must be retained before clearing connected identity",
+            report.contains("lastDisconnectedOwnerToken = connectedSessionIdentity?.ownerToken"))
 
         val controller = sourceOf("app/src/main/java/vn/unlimit/vpngate/automode/AutoModeController.kt")
         assertTrue(controller.contains("installOwnedTunnelUserDisconnectHandler()"))
@@ -89,6 +93,12 @@ class SstpNotificationDisconnectContractTest {
         val userHandler = controller.substring(userHandlerStart, userHandlerEnd)
         assertTrue("the notification can arrive before the UI publishes Connecting", userHandler.contains("!isRunning"))
         assertTrue("external skip must remain cancellable before the next run publishes Connecting", userHandler.contains("!skipInFlight"))
+        assertTrue("notification stop must be accepted during recovery backoff", userHandler.contains("recoveryJob?.isActive != true"))
+        assertTrue("notification stop must be accepted during offline retry", userHandler.contains("networkRetryJob?.isActive != true"))
+        assertTrue("network retry must consume a stop marker before retry admission",
+            controller.contains("User stopped Auto Mode during network-retry wait"))
+        assertTrue("recovery backoff must consume a stop marker before redial",
+            controller.contains("User stopped Auto Mode during reconnect backoff"))
         assertTrue(controller.contains("userDisconnectRequested.set(true)"))
         assertTrue(controller.contains("!userDisconnectRequested.get()"))
         assertTrue(controller.contains("userDisconnectRequested.set(false)"))

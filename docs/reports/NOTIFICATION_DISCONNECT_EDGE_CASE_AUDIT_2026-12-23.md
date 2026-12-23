@@ -16,15 +16,21 @@
 - The notification handler is installed before external/manual-to-Auto-Mode teardown and accepts an active job/skip before the UI state changes to Connecting.
 - Android Auto Mode instrumentation passed on commit `e9590922` (run `51346310022`).
 
-## Remaining edge case: notification tap during reconnect backoff
+## Reconnect-backoff notification stop — follow-up fix
 
-The registry currently stores a marker but has no listener/observer. It is consumed only when the app-side watcher or GlobalVpnTracker later calls `consumeUserInitiatedDisconnect(ownerToken)`.
+The original edge case was confirmed at source level: after an unexpected loss, the watcher cleared the connected owner identity, and the notification marker could be created later during a recovery/network-retry delay without a second terminal event to consume it.
 
-After an unexpected loss has already been reported, `TunnelStateWatcher.reportLost()` clears `connectedSessionIdentity` and `connectedStack`. If the user taps the still-visible service notification later, while Auto Mode is waiting in a recovery/network-retry delay, there may be no second terminal event or OS network-loss callback to consume the newly marked owner token. The watcher no longer has the current owner identity at that point.
+Follow-up fix now on the branch:
 
-There is a second gate in `AutoModeController.installOwnedTunnelUserDisconnectHandler()`: it accepts Connecting/Connected, an active run, or an in-flight skip, but it does not currently count an active `recoveryJob` or `networkRetryJob` as a pending Auto Mode session. A tap during a disconnected recovery delay is therefore not proven to stop the scheduled reconnect.
+- `TunnelStateWatcher` retains only the just-disconnected session's owner token in `lastDisconnectedOwnerToken`.
+- The retained token is cleared when a new attempt begins, on detach, or after a matching user-stop marker is consumed. It cannot match a replacement session with a different owner token.
+- The Auto Mode notification handler now treats active `recoveryJob` and `networkRetryJob` as pending Auto Mode ownership.
+- The recovery-backoff and offline-network-retry loops consume the current owner's notification-stop marker before admitting another dial.
+- Contract tests assert owner retention, handler admission during both wait states, and marker consumption before redial.
 
-The same risk needs attention during the external/manual-to-Auto-Mode handoff if the watcher has not yet been attached by the first `armTunnelWatch()`.
+This closes the previously identified backoff gap at source level. The new implementation still requires exact-head CI and physical testing, including the tap-during-backoff scenario.
+
+The external/manual-to-Auto-Mode handoff remains a separate physical acceptance case: verify the watcher is already attached when the old service notification is tapped, and verify the owner marker is consumed before the replacement attempt starts. Do not infer that result from the source contract alone.
 
 ## Required validation before merge
 

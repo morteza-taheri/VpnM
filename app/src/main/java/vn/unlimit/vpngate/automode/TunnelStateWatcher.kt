@@ -95,6 +95,10 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
     /** Exact engine session that produced the currently connected signal. */
     @Volatile
     private var connectedSessionIdentity: SessionEventIdentity? = null
+    // Retain the just-lost owner's token through Auto Mode's reconnect backoff.
+    // A notification tap after the terminal callback must still be attributable
+    // to that exact session until a replacement attempt is armed.
+    private var lastDisconnectedOwnerToken: String? = null
     private var expectedSessionOwner: Pair<String, String>? = null
     private var expectedSessionIdentity: SessionEventIdentity? = null
     private var sessionOwnerBindingRequired: Boolean = false
@@ -149,12 +153,14 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
         val currentOwnerToken = connectedSessionIdentity?.ownerToken
             ?: expectedSessionIdentity?.ownerToken
             ?: expectedSessionOwner?.second
+            ?: lastDisconnectedOwnerToken
         if (!isCurrentUserDisconnectOwner(currentOwnerToken, ownerToken)) return false
         connectedStack = null
         connectedSessionIdentity = null
         expectedSessionIdentity = null
         expectedSessionOwner = null
         sessionOwnerBindingRequired = false
+        lastDisconnectedOwnerToken = null
         onTunnelUserDisconnected?.invoke()
         return true
     }
@@ -166,7 +172,8 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
      */
     @Synchronized
     fun consumeCurrentUserInitiatedDisconnect(): Boolean {
-        val ownerToken = connectedSessionIdentity?.ownerToken ?: expectedSessionIdentity?.ownerToken ?: expectedSessionOwner?.second
+        val ownerToken = connectedSessionIdentity?.ownerToken ?: expectedSessionIdentity?.ownerToken
+            ?: expectedSessionOwner?.second ?: lastDisconnectedOwnerToken
         return consumeUserInitiatedDisconnect(ownerToken)
     }
 
@@ -198,6 +205,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
         // A terminal event during CONNECTING is handled by the attempt-failure
         // callback; it is not an unexpected loss of an established tunnel.
         if (!isConnectedSession) return
+        lastDisconnectedOwnerToken = connectedSessionIdentity?.ownerToken
         connectedStack = null
         connectedSessionIdentity = null
         onTunnelLost?.invoke()
@@ -230,6 +238,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
             synchronized(this@TunnelStateWatcher) {
                 connectedStack = null
                 connectedSessionIdentity = null
+                lastDisconnectedOwnerToken = null
                 expectedSessionOwner = null
                 expectedSessionIdentity = null
                 sessionOwnerBindingRequired = false
@@ -267,6 +276,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
         // arriving from the previous one must not be attributed to it.
         connectedStack = null
         connectedSessionIdentity = null
+        lastDisconnectedOwnerToken = null
         expectedSessionOwner = null
         expectedSessionIdentity = null
         sessionOwnerBindingRequired = false
