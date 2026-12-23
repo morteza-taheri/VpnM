@@ -1459,7 +1459,7 @@ fun SettingsScreen(
                             title = stringResource(R.string.setting_log_retention_label),
                             value = autoModeLogRetentionLabels[
                                 autoModeLogRetentionOptions.indexOf(autoModeLogRetentionMinutes)
-                                    .coerceAtLeast(0)
+                                    .let { if (it >= 0) it else autoModeLogRetentionOptions.indexOf(60) }
                             ],
                             subtitle = stringResource(R.string.setting_log_retention_subtitle),
                             icon = Icons.Outlined.Timer,
@@ -1577,7 +1577,7 @@ fun SettingsScreen(
             title = stringResource(R.string.setting_log_retention_label),
             options = autoModeLogRetentionLabels,
             selectedIndex = autoModeLogRetentionOptions.indexOf(autoModeLogRetentionMinutes)
-                .coerceAtLeast(0),
+                .let { if (it >= 0) it else autoModeLogRetentionOptions.indexOf(60) },
             onSelect = { index ->
                 autoModeLogRetentionMinutes = autoModeLogRetentionOptions[index]
                 dataUtil.setAutoModeLogRetentionMinutes(autoModeLogRetentionMinutes)
