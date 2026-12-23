@@ -281,6 +281,8 @@ private class FakeEmergencySourceDao(
         return flowOf(rows.toList())
     }
 
+    override suspend fun listAll(): List<EmergencySourceConfigEntity> = rows.toList()
+
     override suspend fun listEnabled(): List<EmergencySourceConfigEntity> =
         rows.filter { it.enabled }
 
