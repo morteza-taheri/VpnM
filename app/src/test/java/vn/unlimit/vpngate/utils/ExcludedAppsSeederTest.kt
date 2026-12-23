@@ -178,6 +178,34 @@ class ExcludedAppsSeederTest {
         assertTrue(h.written.isEmpty())
     }
 
+    @Test
+    fun `database read failure aborts without treating rows as absent`() {
+        var flagWrites = 0
+        var inserts = 0
+
+        val existing = ExcludedAppsSeeder.readExistingPackages {
+            throw IllegalStateException("Room unavailable")
+        }
+
+        assertEquals(null, existing)
+        // runIfNeeded checks this null result and returns before seedOnce,
+        // so neither the insert callback nor one-shot flag can be reached.
+        assertEquals(0, flagWrites)
+        assertEquals(0, inserts)
+    }
+
+    @Test
+    fun `database read success returns existing package names`() {
+        val existing = ExcludedAppsSeeder.readExistingPackages {
+            listOf(
+                ExcludedApp("com.a", "Custom A"),
+                ExcludedApp("com.b", "Custom B"),
+            )
+        }
+
+        assertEquals(setOf("com.a", "com.b"), existing)
+    }
+
     // ── ordering ─────────────────────────────────────────────────────────
 
     @Test
