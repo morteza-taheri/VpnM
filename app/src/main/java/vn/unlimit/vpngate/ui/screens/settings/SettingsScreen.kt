@@ -245,6 +245,12 @@ fun SettingsScreen(
         )
     }
     var developerMode by remember { mutableStateOf(dataUtil.getDeveloperMode()) }
+    var autoModeLogRetentionMinutes by remember {
+        mutableStateOf(dataUtil.getAutoModeLogRetentionMinutes())
+    }
+    var autoModeLogAutoScroll by remember {
+        mutableStateOf(dataUtil.getAutoModeLogAutoScroll())
+    }
     var recordWifiSsid by remember {
         mutableStateOf(WifiSsidAccess.isEnabled(context) && WifiSsidAccess.hasPermission(context))
     }
@@ -304,6 +310,7 @@ fun SettingsScreen(
 
     // Dialog picker visibility
     var showThemePicker by remember { mutableStateOf(false) }
+    var showAutoModeLogRetentionPicker by remember { mutableStateOf(false) }
     var showLanguagePicker by remember { mutableStateOf(false) }
     var showStartupPicker by remember { mutableStateOf(false) }
     var showWifiProtocolPriorityDialog by remember { mutableStateOf(false) }
@@ -345,6 +352,11 @@ fun SettingsScreen(
         "English",
         "فارسی",
     )
+    val autoModeLogRetentionOptions = listOf(5, 15, 30, 60, 180, 360, 720, 1440)
+    val autoModeLogRetentionLabels = autoModeLogRetentionOptions.map { minutes ->
+        if (minutes < 60) stringResource(R.string.setting_log_retention_minutes, minutes)
+        else stringResource(R.string.setting_log_retention_hours, minutes / 60)
+    }
 
     fun clearListServerCache(showToast: Boolean) {
         scope.launch {
@@ -514,7 +526,7 @@ fun SettingsScreen(
         ) {
             // ---------------- Connection section
             item {
-                SettingsSection(title = stringResource(R.string.status),
+                SettingsSection(title = stringResource(R.string.setting_connection_notifications_title),
                     icon = Icons.Outlined.Speed,
                 ) {
                     SettingSwitchRow(
@@ -1402,7 +1414,15 @@ fun SettingsScreen(
                         icon = Icons.Outlined.Palette,
                         onClick = { showThemePicker = true },
                     )
-                    SettingDivider()
+                }
+            }
+
+            // ---------------- Developer and diagnostic logging
+            item {
+                SettingsSection(
+                    title = stringResource(R.string.setting_developer_options_title),
+                    icon = Icons.Outlined.Code,
+                ) {
                     SettingSwitchRow(
                         title = stringResource(R.string.setting_developer_mode_label),
                         subtitle = stringResource(R.string.setting_developer_mode_summary),
@@ -1415,8 +1435,31 @@ fun SettingsScreen(
                             AutoModeLogStore.setPaused(!it)
                         },
                     )
+                    if (developerMode) {
+                        SettingDivider()
+                        SettingValueRow(
+                            title = stringResource(R.string.setting_log_retention_label),
+                            value = autoModeLogRetentionLabels[
+                                autoModeLogRetentionOptions.indexOf(autoModeLogRetentionMinutes)
+                                    .coerceAtLeast(0)
+                            ],
+                            subtitle = stringResource(R.string.setting_log_retention_subtitle),
+                            icon = Icons.Outlined.Timer,
+                            onClick = { showAutoModeLogRetentionPicker = true },
+                        )
+                        SettingDivider()
+                        SettingSwitchRow(
+                            title = stringResource(R.string.setting_log_auto_scroll_label),
+                            subtitle = stringResource(R.string.setting_log_auto_scroll_summary),
+                            icon = Icons.Outlined.Reorder,
+                            checked = autoModeLogAutoScroll,
+                            onChecked = {
+                                autoModeLogAutoScroll = it
+                                dataUtil.setAutoModeLogAutoScroll(it)
+                            },
+                        )
+                    }
                 }
-
             }
         }
     }
