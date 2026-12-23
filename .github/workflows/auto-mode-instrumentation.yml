@@ -18,6 +18,8 @@ on:
       - 'vpnLib/src/main/java/de/blinkt/openvpn/core/OpenVPNService.java'
       - 'vpnLib/src/main/java/de/blinkt/openvpn/core/OpenVPNThread.java'
       - 'vpnLib/src/main/java/de/blinkt/openvpn/core/OpenVpnManagementThread.java'
+      - 'sstpClient/src/main/java/kittoku/osc/service/SstpVpnService.kt'
+      - 'sstpClient/src/main/java/kittoku/osc/control/Controller.kt'
       - 'routingCore/src/main/java/vn/unlimit/routing/**'
       - 'routingCore/src/test/**'
       - 'app/build.gradle'
