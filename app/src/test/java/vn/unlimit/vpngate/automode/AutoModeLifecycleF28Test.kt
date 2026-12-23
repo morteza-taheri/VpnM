@@ -483,8 +483,10 @@ class AutoModeLifecycleF28Test {
         val seen = mutableListOf<AutoModeProtocol>()
         val attemptId = TunnelStateWatcher.beginAttempt(AutoModeProtocol.SOFTETHER_UDP, onUp = { seen += it })
         try {
-            TunnelStateWatcher.onSoftEtherStateChanged(
-                vn.unlimit.softether.SoftEtherVpnService.STATE_CONNECTED, "10.211.1.28",
+            TunnelStateWatcher.onSoftEtherSessionStateChanged(
+                vn.unlimit.softether.SoftEtherVpnService.STATE_CONNECTED,
+                "10.211.1.28",
+                vn.unlimit.routing.SessionEventIdentity("softether", "f28-test-owner", 1L),
             )
             assertEquals(listOf(AutoModeProtocol.SOFTETHER_UDP), seen)
         } finally {
