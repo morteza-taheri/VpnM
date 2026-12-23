@@ -1558,7 +1558,7 @@ class AndroidConnectionAdapter(
         // 0/UNKNOWN — into a TCP field. 0 = no TCP listener published.
         val serverPort = conn.seTcpPort
         val serverName = conn.getName(!useTcp, true)
-        val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
+        val useDomain = dataUtil.getUseDomainToConnect()
         val serverHost = if (useDomain) {
             conn.calculateHostName.takeIf { it.isNotBlank() }
                 ?: throw IllegalArgumentException("SoftEther candidate has no usable hostname")
