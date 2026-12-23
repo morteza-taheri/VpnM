@@ -3834,8 +3834,8 @@ enum class AttemptOutcome {
             }
         }
 
-        // Protocol retry allowances are enforced in each server's protocol
-        // list below. Keep the server quality ranking unchanged.
+        // The server retry allowance is enforced before its protocol loop below.
+        // Keep the server quality ranking unchanged.
         val ranked = qualitySorted
 
         // Reachability is lazy: test only the server about to be dialled.

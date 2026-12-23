@@ -681,7 +681,7 @@ class AutoModeReconnectTest {
     }
 
     @Test
-    fun exhaustedProtocolsDoNotPreventMovingToNextServer() = runBlocking {
+    fun exhaustedServerMovesToNextServer() = runBlocking {
         val servers = listOf(candidate("alpha"), candidate("beta"))
         val controller = controller(
             servers = servers,

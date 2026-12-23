@@ -90,7 +90,7 @@ class ManualServerAdmission(
     data class Admitted<out T>(
         /** Whatever [admit]'s write block returned. */
         val value: T,
-        /** The persisted count of user-supplied records after the write. */
+        /** The persisted count for this admission's store after the write. */
         val manualCount: Int,
         /** True when at least one requested new record was refused. */
         val quotaBlocked: Boolean,

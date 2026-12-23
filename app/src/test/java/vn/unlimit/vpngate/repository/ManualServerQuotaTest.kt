@@ -235,6 +235,14 @@ class ManualServerQuotaTest {
 
     @Test
     fun `E the quota recalculates when the capacity changes`() = runBlocking {
+        // A production admission reads the setting live, even after it is created.
+        val liveAdmission = ManualServerAdmission(count = { 0 })
+        ServerListCap.resolver = { 100 }
+        assertEquals(10, liveAdmission.quota)
+        ServerListCap.resolver = { 1000 }
+        assertEquals(100, liveAdmission.quota)
+        ServerListCap.resolver = { 500 }
+
         // The same persisted state, two capacities: only the derived number moves.
         val dao = FakeDao((0 until 95).map { entity(it) })
         assertTrue(
