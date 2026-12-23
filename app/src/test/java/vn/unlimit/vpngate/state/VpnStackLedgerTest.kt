@@ -4,6 +4,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import vn.unlimit.routing.SessionEventIdentity
 
 /**
  * A-3 (v1.0.11 audit §3.3): the protocol-reconciliation decision.
@@ -48,6 +49,7 @@ class VpnStackLedgerTest {
         ip: String? = null,
         assigned: String? = null,
         errorMessage: String? = null,
+        identity: SessionEventIdentity? = null,
     ) = VpnStackEvent(
         status = status,
         protocol = protocol,
@@ -55,6 +57,7 @@ class VpnStackLedgerTest {
         serverIp = ip,
         assignedIp = assigned,
         errorMessage = errorMessage,
+        sessionIdentity = identity,
     )
 
     private fun report(
@@ -62,7 +65,8 @@ class VpnStackLedgerTest {
         host: String? = null,
         ip: String? = null,
         assigned: String? = null,
-    ) = VpnStackReport(protocol = protocol, serverHost = host, serverIp = ip, assignedIp = assigned)
+        identity: SessionEventIdentity? = null,
+    ) = VpnStackReport(protocol = protocol, serverHost = host, serverIp = ip, assignedIp = assigned, sessionIdentity = identity)
 
     /** Fold a sequence of events, starting from an empty ledger / idle state. */
     private fun fold(events: List<VpnStackEvent>): GlobalVpnState? {
@@ -338,4 +342,65 @@ class VpnStackLedgerTest {
         assertEquals("10.1.1.2", published.assignedIp)
         assertNull("a fresh connection clears any earlier error message", published.errorMessage)
     }
+    // ── exact session identity: same-protocol replacement ──────────────
+
+    @Test
+    fun `late terminal event from replaced SoftEther session cannot clear its replacement`() {
+        val ownerA = SessionEventIdentity("softether", "owner-A", 41L)
+        val ownerB = SessionEventIdentity("softether", "owner-B", 42L)
+        val first = VpnStackLedger.reconcile(
+            emptyList(),
+            GlobalVpnState(),
+            event(VpnConnectionStatus.CONNECTED, "SoftEther", host = "a.example", identity = ownerA),
+        )
+        val replacement = VpnStackLedger.reconcile(
+            first.live,
+            first.publish!!,
+            event(VpnConnectionStatus.CONNECTED, "SoftEther", host = "b.example", identity = ownerB),
+        )
+
+        val stale = VpnStackLedger.reconcile(
+            replacement.live,
+            replacement.publish!!,
+            event(VpnConnectionStatus.DISCONNECTED, "SoftEther", identity = ownerA),
+        )
+
+        assertEquals("replacement session remains in the ledger", 1, stale.live.size)
+        assertEquals(ownerB, stale.live.single().sessionIdentity)
+        assertNull("late A terminal event must not publish", stale.publish)
+        assertEquals("B remains the published connection", "b.example", replacement.publish?.serverHost)
+    }
+
+    @Test
+    fun `identity-less terminal event cannot retire an identity-owned SoftEther session`() {
+        val owner = SessionEventIdentity("softether", "owner-B", 42L)
+        val live = listOf(report("SoftEther", host = "b.example", identity = owner))
+        val current = connected("SoftEther", host = "b.example")
+
+        val verdict = VpnStackLedger.reconcile(
+            live,
+            current,
+            event(VpnConnectionStatus.DISCONNECTED, "SoftEther"),
+        )
+
+        assertEquals(live, verdict.live)
+        assertNull(verdict.publish)
+    }
+
+    @Test
+    fun `matching terminal event retires the exact SoftEther session`() {
+        val owner = SessionEventIdentity("softether", "owner-B", 42L)
+        val live = listOf(report("SoftEther", host = "b.example", identity = owner))
+        val current = connected("SoftEther", host = "b.example")
+
+        val verdict = VpnStackLedger.reconcile(
+            live,
+            current,
+            event(VpnConnectionStatus.DISCONNECTED, "SoftEther", identity = owner),
+        )
+
+        assertTrue(verdict.live.isEmpty())
+        assertEquals(VpnConnectionStatus.DISCONNECTED, verdict.publish?.status)
+    }
+
 }
