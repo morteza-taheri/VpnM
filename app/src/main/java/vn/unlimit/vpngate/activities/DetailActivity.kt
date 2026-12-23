@@ -1542,7 +1542,7 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
             }
 
             val serverName = mVpnGateConnection!!.getName(!useTcp, true)
-            val useDomainToConnect = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
+            val useDomainToConnect = dataUtil.getUseDomainToConnect()
             val serverHost = if (useDomainToConnect) {
                 mVpnGateConnection!!.calculateHostName
             } else {
