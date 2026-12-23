@@ -819,6 +819,12 @@ class AndroidConnectionAdapter(
                 softEtherServiceState = SoftEtherVpnService.currentState,
                 hasSoftEtherOwner = !softOwner.isNullOrBlank(),
             ) ?: return null
+            log(
+                "[AUTO] External Try-next owner resolved: stack=$stack, " +
+                    "tracker=${tracker.status}/${tracker.protocol}, " +
+                    "softether=${SoftEtherVpnService.currentState}, " +
+                    "softEtherOwnerPresent=${!softOwner.isNullOrBlank()}",
+            )
             return when (stack) {
                 ExternalVpnServiceStack.SOFTETHER ->
                     captureAutoModeDisconnectSnapshot(
@@ -876,6 +882,9 @@ class AndroidConnectionAdapter(
             val protocol = snapshot.protocol
             val observationToken = observation.second
             val externalSnapshot = observation.third
+            if (externalSnapshot) {
+                log("[AUTO] Try-next is awaiting teardown of external engine owner: ${protocol.id}")
+            }
             val expectedOwnerToken = snapshot.softEtherOwnerToken
             val expectedSstpOwnerToken = snapshot.sstpOwnerToken
             val expectedOpenVpnOwnerToken = snapshot.openVpnOwnerToken
