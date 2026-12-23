@@ -352,7 +352,7 @@ fun SettingsScreen(
         "English",
         "فارسی",
     )
-    val autoModeLogRetentionOptions = listOf(5, 15, 30, 60, 180, 360, 720, 1440)
+    val autoModeLogRetentionOptions = listOf(5, 15, 30, 60, 180, 360, 720, 1440, 2880, 4320, 10080)
     val autoModeLogRetentionLabels = autoModeLogRetentionOptions.map { minutes ->
         if (minutes < 60) stringResource(R.string.setting_log_retention_minutes, minutes)
         else stringResource(R.string.setting_log_retention_hours, minutes / 60)
