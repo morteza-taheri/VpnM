@@ -904,7 +904,7 @@ private fun publishAutoModeAdmission(attemptKey: Long, protocol: String, ownerTo
             Log.e(TAG, "Refusing SoftEther start because its owner token could not be committed")
             return
         }
-        val sessionIdentity = SessionEventIdentity("softether", ownerToken, session.toLong())
+        val sessionIdentity = SessionEventIdentity("softether", ownerToken, SessionEventIdentity.nextGeneration("softether"))
         activeSessionEventIdentity = sessionIdentity
         publishAutoModeAdmission(autoModeAttemptKey, autoModeProtocol, ownerToken)
         // Replace any prior session's notification action immediately after owner
@@ -1289,7 +1289,7 @@ private fun publishAutoModeAdmission(attemptKey: Long, protocol: String, ownerTo
             tearingDown = sessionPolicy.sessionGeneration
             tearingDownOwner = sessionOwnerPolicy.currentOwner()
             tearingDownIdentity = activeSessionEventIdentity?.takeIf {
-                it.generation == tearingDown.toLong() && it.ownerToken == tearingDownOwner
+                it.ownerToken == tearingDownOwner
             }
 
             // A rate-limited non-terminal update posted before this stop must not
