@@ -430,7 +430,7 @@ public class VpnStatus {
 
     public static void updateStateString(String state, String msg, int resid, ConnectionStatus level)
     {
-        updateStateString(state, msg, resid, level, null);
+        updateStateString(state, msg, resid, level, (Intent) null);
     }
 
     public static void updateStateString(String state, String msg, int resid, ConnectionStatus level, Intent intent) {
