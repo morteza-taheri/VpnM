@@ -300,12 +300,13 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
         return true
     }
 
-    private fun acceptsAttemptSession(identity: SessionEventIdentity?): Boolean {
-        if (identity == null) return false
-        if (!sessionOwnerBindingRequired) return true
-        val expected = expectedSessionOwner ?: return false
-        return identity.engineKey == expected.first && identity.ownerToken == expected.second
-    }
+    private fun acceptsAttemptSession(identity: SessionEventIdentity?): Boolean =
+        matchesExpectedSessionOwner(
+            identity = identity,
+            expectedEngineKey = expectedSessionOwner?.first,
+            expectedOwnerToken = expectedSessionOwner?.second,
+            bindingRequired = sessionOwnerBindingRequired,
+        )
 
     // ---- Teardown completion (Stage 2F-F.28 Fix G) ----
 
@@ -616,6 +617,21 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
             deliver(TeardownCompletion.foreignStackTerminal())
         }
     }
+}
+
+/** Pure owner-token gate used before accepting Auto Mode engine events. */
+internal fun matchesExpectedSessionOwner(
+    identity: SessionEventIdentity?,
+    expectedEngineKey: String?,
+    expectedOwnerToken: String?,
+    bindingRequired: Boolean,
+): Boolean {
+    if (identity == null) return false
+    if (!bindingRequired) return true
+    return !expectedEngineKey.isNullOrBlank() &&
+        !expectedOwnerToken.isNullOrBlank() &&
+        identity.engineKey == expectedEngineKey &&
+        identity.ownerToken == expectedOwnerToken
 }
 
 /** Stage 2F-F.28 Fix D: is [protocol] carried by the SoftEther stack? */
