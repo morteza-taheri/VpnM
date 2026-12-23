@@ -270,3 +270,39 @@ Remaining merge blockers:
 4. Add/complete ordering tests at the actual event-publisher/consumer boundaries, then run Android unit tests, instrumentation, and physical A-connected -> B-replacement -> late-A-disconnected scenarios.
 
 **Current assessment: partial production migration; NOT merge-ready.** No merge to `main` has been performed.
+
+## Cross-engine session identity migration update (2026-12-23)
+
+This section supersedes the earlier "Remaining merge blockers" snapshot above for the standard SoftEther, OpenVPN 2.x, and SSTP paths.
+
+### OpenVPN 2.x publisher and consumer path
+
+- `OpenVPNService` captures `SessionEventIdentity("openvpn", ownerToken, generation)` immediately after owner admission and passes that immutable value to both `OpenVPNThread` and `OpenVpnManagementThread`.
+- Management-state publication (CONNECTING, handshake/auth states, retry/pause states, and AUTH_FAILED) now uses identity-bearing `VpnStatus` overloads. The process thread's NOPROCESS terminal event carries the same captured identity.
+- `VpnStatus.IdentityStateListener` preserves identity on live delivery and last-state replay. `OpenVPNService` rejects notifications from a retired generation; `TunnelStateWatcher` and `GlobalVpnTracker` consume the identity-aware callback.
+- Process exit cleanup now calls `openvpnStopped(SessionEventIdentity)` and is fenced by both owner token and generation. A late process exit cannot retire a replacement even if a token were reused.
+- The reflection-loaded optional OpenVPN 3 backend is not present in the inspected source tree and has not been migrated or verified. Its identity-less status events fail closed in Auto Mode; this remains an explicit compatibility blocker until that backend is inspected or disabled for the relevant build.
+
+### SSTP publisher and consumer path
+
+- `SstpVpnService` now publishes CONNECTING, CONNECTED, DISCONNECTED, and ERROR through a session-state listener carrying `SessionEventIdentity("sstp", ownerToken, generation)`.
+- `beginSessionGeneration()` refreshes the immutable identity for both initial admission and same-owner reconnect generations. `Controller` passes its captured generation to CONNECTED, error, and teardown paths; stale generation writes are rejected.
+- Confirmed terminal delivery occurs outside the SSTP owner lock to avoid calling Auto Mode listeners while holding the service ownership lock. `ROOT_STATE` remains for UI/tile compatibility but is no longer the authoritative state source for Auto Mode or `GlobalVpnTracker`.
+
+### Auto Mode and global ledger hardening
+
+- A keyed Auto Mode attempt now requires an engine owner binding. The adapter binds the dispatched owner token before engine start and verifies it again against the service admission receipt.
+- `TunnelStateWatcher` captures the full `SessionEventIdentity` from that owner's CONNECTING event and accepts CONNECTED/attempt-failure events only for the exact generation. Keyed attempts no longer replay a previous process-wide SoftEther CONNECTED state.
+- `GlobalVpnState` now retains session identity. `VpnStackLedger` retires an older same-protocol live record when a different identity-bearing CONNECTING event proves a replacement was admitted; a late old terminal event cannot clear the replacement's CONNECTING state.
+- Added JVM tests for OpenVPN and SSTP same-protocol replacement, OpenVPN late-A terminal during B CONNECTING, exact generation comparison, and strict attempt-owner binding. Existing SoftEther replacement tests remain.
+
+### Validation and remaining blockers
+
+- Current source head at the time of this report: `c26aa1dfd1b4f254c17485fd950b97a01f3b9a32`.
+- Android CI run `51258098409` and Auto Mode instrumentation run `51258098432` were started for that source head. At report time, Android CI was pending and instrumentation was still installing the Android SDK/NDK; the test tasks had not started. No pass is claimed.
+- No physical-device test has been performed for A-connected -> B-replacement -> late-A-disconnected on OpenVPN or SSTP.
+- The SoftEther legacy listener callback remains as a compatibility fallback; it is deliberately non-authoritative for identity-sensitive loss handling. A repository-wide audit is still needed before removing it.
+- The optional OpenVPN 3 backend remains unverified as described above.
+- End-to-end publisher ordering and teardown races still require successful CI plus physical-device verification.
+
+**Current assessment: substantial cross-engine identity migration implemented; NOT merge-ready.** `main` has not been modified and no merge has been performed.
