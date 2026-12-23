@@ -81,6 +81,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilledTonalButton
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -1088,23 +1090,26 @@ private fun DeveloperLogPanel(state: AutoModeState, autoScrollEnabled: Boolean) 
     val latestState by rememberUpdatedState(state)
     var logText by remember { mutableStateOf(emptyLogText) }
     var logLines by remember { mutableStateOf<List<String>>(emptyList()) }
+    var searchQuery by remember { mutableStateOf("") }
+    var sourceFilter by remember { mutableStateOf("ALL") }
+    var viewPaused by remember { mutableStateOf(false) }
+    val latestPaused by rememberUpdatedState(viewPaused)
 
     LaunchedEffect(state) {
-        logText = withContext(Dispatchers.Default) {
-            formatLog(state, emptyLogText)
+        if (!latestPaused) {
+            logText = withContext(Dispatchers.Default) { formatLog(state, emptyLogText) }
         }
     }
 
     LaunchedEffect(Unit) {
-        // StateFlow already conflates updates. The store publishes a bounded
-        // snapshot only after its background batch flush, so no extra
-        // conflation operator or per-line UI work is needed here.
         AutoModeLogStore.lines.collect {
             delay(200)
-            val formatted = withContext(Dispatchers.Default) {
-                formatLog(latestState, emptyLogText)
+            if (!latestPaused) {
+                val formatted = withContext(Dispatchers.Default) {
+                    formatLog(latestState, emptyLogText)
+                }
+                logText = formatted
             }
-            logText = formatted
         }
     }
     LaunchedEffect(logText) {
@@ -1119,15 +1124,20 @@ private fun DeveloperLogPanel(state: AutoModeState, autoScrollEnabled: Boolean) 
         }
     }
 
+    val sourceOptions = listOf("ALL", "AUTO", "SOFTETHER", "OPENVPN", "SSTP", "SYSTEM")
+    val visibleLines = logLines.filter { line ->
+        (sourceFilter == "ALL" || line.contains(" $sourceFilter:")) &&
+            (searchQuery.isBlank() || line.contains(searchQuery, ignoreCase = true))
+    }
+    val listState = rememberLazyListState()
+
     Surface(
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface,
         tonalElevation = 2.dp,
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 24.dp),
+        modifier = Modifier.fillMaxWidth().padding(top = 24.dp),
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     stringResource(R.string.auto_mode_log_title),
@@ -1135,23 +1145,62 @@ private fun DeveloperLogPanel(state: AutoModeState, autoScrollEnabled: Boolean) 
                     fontWeight = FontWeight.Bold,
                     modifier = Modifier.weight(1f),
                 )
+                TextButton(onClick = { viewPaused = !viewPaused }) {
+                    Text(if (viewPaused) "Resume view" else "Pause view")
+                }
                 TextButton(onClick = {
-                    val text = AutoModeLogStore.asText()
+                    val text = visibleLines.joinToString("\n")
                     if (text.isNotEmpty()) {
                         val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                        clipboard.setPrimaryClip(ClipData.newPlainText("AutoModeLog", text))
+                        clipboard.setPrimaryClip(ClipData.newPlainText("VpnM diagnostic log", text))
                         Toast.makeText(context, context.getString(R.string.auto_mode_log_copied), Toast.LENGTH_SHORT).show()
                     }
-                }) {
-                    Text(stringResource(R.string.auto_mode_log_copy))
-                }
+                }) { Text("Copy filtered") }
                 TextButton(onClick = { AutoModeLogStore.clear() }) {
                     Text(stringResource(R.string.auto_mode_log_clear))
                 }
             }
-            val logListState = rememberLazyListState()
-            LaunchedEffect(logLines, autoScrollEnabled) {
-                if (!autoScrollEnabled) return@LaunchedEffect
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    "${visibleLines.size} / ${logLines.size} lines",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
+                )
+                TextButton(onClick = {
+                    val text = AutoModeLogStore.asText()
+                    if (text.isNotBlank()) {
+                        val send = Intent(Intent.ACTION_SEND).apply {
+                            type = "text/plain"
+                            putExtra(Intent.EXTRA_SUBJECT, "VpnM diagnostic log")
+                            putExtra(Intent.EXTRA_TEXT, text)
+                        }
+                        context.startActivity(Intent.createChooser(send, "Share diagnostic log"))
+                    }
+                }) { Text("Share all") }
+            }
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                modifier = Modifier.fillMaxWidth(),
+                singleLine = true,
+                label = { Text("Search log messages") },
+            )
+            Row(
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                sourceOptions.forEach { source ->
+                    FilterChip(
+                        selected = sourceFilter == source,
+                        onClick = { sourceFilter = source },
+                        label = { Text(source) },
+                    )
+                }
+            }
+            val logListState = listState
+            LaunchedEffect(visibleLines, autoScrollEnabled, viewPaused) {
+                if (!autoScrollEnabled || viewPaused) return@LaunchedEffect
                 val layout = logListState.layoutInfo
                 val totalItems = layout.totalItemsCount
                 val lastVisible = layout.visibleItemsInfo.lastOrNull()?.index ?: -1
@@ -1162,15 +1211,13 @@ private fun DeveloperLogPanel(state: AutoModeState, autoScrollEnabled: Boolean) 
             Surface(
                 shape = RoundedCornerShape(8.dp),
                 color = MaterialTheme.colorScheme.background,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(220.dp),
+                modifier = Modifier.fillMaxWidth().height(260.dp),
             ) {
                 LazyColumn(
                     state = logListState,
                     contentPadding = PaddingValues(8.dp),
                 ) {
-                    items(logLines) { line ->
+                    items(visibleLines) { line ->
                         SelectionContainer {
                             Text(line, style = MonospaceStyle, color = MaterialTheme.colorScheme.onSurface)
                         }
