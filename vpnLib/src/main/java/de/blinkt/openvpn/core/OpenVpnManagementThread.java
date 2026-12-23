@@ -544,9 +544,9 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         String currentstate = args[1];
 
         if (args[2].equals(",,"))
-            VpnStatus.updateStateString(currentstate, "", R.string.unknown_state, ConnectionStatus.UNKNOWN_LEVEL, mSessionIdentity);
+            VpnStatus.updateStateString(currentstate, "", mSessionIdentity);
         else
-            VpnStatus.updateStateString(currentstate, args[2], R.string.unknown_state, ConnectionStatus.UNKNOWN_LEVEL, mSessionIdentity);
+            VpnStatus.updateStateString(currentstate, args[2], mSessionIdentity);
     }
 
     private void processByteCount(String argument) {
