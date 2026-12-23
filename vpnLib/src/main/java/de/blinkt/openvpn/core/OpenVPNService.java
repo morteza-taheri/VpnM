@@ -430,7 +430,7 @@ public class OpenVPNService extends VpnService implements VpnStatus.IdentityStat
 
     public void openvpnStopped() {
         // A no-argument process callback cannot prove which OpenVPNThread ended.
-        // The standard thread uses openvpnStopped(capturedOwner); keep this legacy
+        // The standard thread uses openvpnStopped(capturedIdentity); keep this legacy
         // entry point fail-closed until every optional backend carries its owner.
         VpnStatus.logWarning("Ignoring unscoped OpenVPN process-stop callback");
     }
