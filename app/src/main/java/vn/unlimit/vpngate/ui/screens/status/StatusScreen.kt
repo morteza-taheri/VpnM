@@ -116,6 +116,13 @@ fun StatusScreen(
     val lastServer = viewModel.dataUtil.lastVPNConnection
     val tracker = GlobalVpnTracker.vpnState.value
     val isUp = tracker.status == vn.unlimit.vpngate.state.VpnConnectionStatus.CONNECTED
+    val protocolLabel = when (tracker.status) {
+        vn.unlimit.vpngate.state.VpnConnectionStatus.CONNECTED,
+        vn.unlimit.vpngate.state.VpnConnectionStatus.CONNECTING,
+        vn.unlimit.vpngate.state.VpnConnectionStatus.DISCONNECTING,
+        -> tracker.protocol.orEmpty()
+        else -> ""
+    }
 
     Scaffold(
         topBar = {
@@ -143,7 +150,11 @@ fun StatusScreen(
                     countryCode = lastServer?.countryShort ?: "",
                     host = lastServer?.hostName ?: "",
                     ip = tracker.serverIp ?: lastServer?.ip ?: "",
-                    protocol = tracker.protocol ?: viewModel.currentProtocolLabel(),
+                    // Never infer an active OpenVPN tunnel from its management
+                    // service: it remains "active" while reconnecting after
+                    // No route to host. Only the reconciled live tracker owns
+                    // the protocol label shown on this report card.
+                    protocol = protocolLabel,
                     assignedIp = tracker.assignedIp ?: "",
                     showCheckIp = state.showCheckIp,
                     onCheckIp = {
