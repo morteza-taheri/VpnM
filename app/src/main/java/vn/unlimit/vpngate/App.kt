@@ -427,13 +427,10 @@ class App : Application() {
          * `R.string.default_emergency_source_url`, but before this phase no
          * Kotlin code read it, so a fresh install had an empty
          * `emergency_source_config` table and `ServerListUpdates`'s
-         * `emergencyDataset()` (which reads the configured source list) never had a
-         * source to fetch.
+         * `emergencyDataset()` had no source to fetch.
          *
-         * Operator decision (2026-11-28): the seeded row is **enabled**, not
-         * disabled. The emergency list is the app's last-resort dataset on a
-         * censored link, and a fallback the user has to switch on after the
-         * refresh has already failed is not a fallback. The configured source is used automatically when the local server list is empty.
+         * The seeded URL is used automatically as a last-resort source, but only while
+         * every local server store is empty. There is no user-facing enabled switch.
          *
          * Contract:
          *  - **Once only.** Guarded by
@@ -443,9 +440,8 @@ class App : Application() {
          *  - **Non-destructive.** If the table already holds any row (regardless of the legacy enabled column), nothing is
          *    inserted and only the flag is set.
          *  - **Upgrade-safe.** A row seeded by an older build still points at
-         *    the retired `emergency-sources/servers.csv` URL; it is rewritten
-         *    in place to the current URL (and enabled) exactly once, so an
-         *    upgraded install ends up with the same state as a fresh one.
+         *    the retired URL; it is rewritten in place to the current URL exactly
+         *    once, so an upgraded install ends up with the current source.
          *  - **Idempotent.** Re-running with the flag set is a no-op, so a
          *    duplicate row can never be created.
          *  - **Non-fatal.** Never throws; a failure leaves the flag unset so
