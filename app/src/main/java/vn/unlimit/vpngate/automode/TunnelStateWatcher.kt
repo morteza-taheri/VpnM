@@ -5,6 +5,7 @@ import androidx.annotation.VisibleForTesting
 import androidx.preference.PreferenceManager
 import de.blinkt.openvpn.core.ConnectionStatus
 import de.blinkt.openvpn.core.VpnStatus
+import de.blinkt.openvpn.core.VpnStatus.IdentityStateListener
 import kittoku.osc.preference.OscPrefKey
 import vn.unlimit.softether.SoftEtherVpnService
 import vn.unlimit.softether.TeardownCompletion
@@ -60,7 +61,7 @@ internal fun matchesSessionEventIdentity(
  * Register/unregister with [attach]/[detach] from an app-scoped
  * context (not an Activity).
  */
-object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateListener,
+object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateListener,
     SoftEtherVpnService.TeardownListener, SoftEtherVpnService.NativeBusyListener {
 
     @Volatile
@@ -144,7 +145,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
      */
     private fun reportLost(stack: Stack, identity: SessionEventIdentity? = null) {
         if (connectedStack != stack) return
-        if (stack == Stack.SOFTETHER) {
+        if (stack == Stack.SOFTETHER || stack == Stack.OPENVPN) {
             // SoftEther terminal events are authoritative only when they carry
             // the exact identity captured by the session that emitted CONNECTED.
             // Missing identity is rejected rather than downgraded to protocol-only matching.
@@ -539,50 +540,41 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
         status: ConnectionStatus,
         intent: android.content.Intent?,
     ) {
-        // BLOCK v1.0.81 (review finding #3): one read of the volatile.
+        // Legacy publishers carry no proof of which OpenVPN service session emitted
+        // the callback. Fail closed through the identity-aware path.
+        updateState(state, logmessage, localizedResId, status, intent, null)
+    }
+
+    @Synchronized
+    override fun updateState(
+        state: String,
+        logmessage: String,
+        localizedResId: Int,
+        status: ConnectionStatus,
+        intent: android.content.Intent?,
+        identity: SessionEventIdentity?,
+    ) {
         val armed = watching
         if (armed != null && isOpenVpnProtocol(armed)) {
-            if (status == ConnectionStatus.LEVEL_CONNECTED) {
+            if (status == ConnectionStatus.LEVEL_CONNECTED && identity != null) {
                 connectedStack = Stack.OPENVPN
+                connectedSessionIdentity = identity
                 onTunnelUp?.invoke(armed)
             }
-            // AUTOCONNECT-AUDIT D-4: OpenVPN's own terminal failure for this attempt. A
-            // rejected profile or a failed handshake is a verdict, not a slow connect, so
-            // the armed wait ends here rather than on its timeout.
-            if (status == ConnectionStatus.LEVEL_AUTH_FAILED) {
+            // An unscoped/stale failure must not fail the currently armed attempt.
+            if (status == ConnectionStatus.LEVEL_AUTH_FAILED && identity != null) {
                 onAttemptFailed?.invoke()
             }
         }
-        if (status == ConnectionStatus.LEVEL_NOTCONNECTED || status == ConnectionStatus.LEVEL_AUTH_FAILED) {
-            // BLOCK v1.0.81 (review finding #4): the loss is reported only when
-            // OpenVPN is the connected stack; the teardown completion below is
-            // still delivered unconditionally, because a caller waiting on a
-            // teardown must always be answered.
-            reportLost(Stack.OPENVPN)
-            // Stage 2F-F.28A-REVIEW: for OpenVPN the terminal state is the only
-            // teardown-completion signal the stack offers — it exposes no
-            // equivalent of SoftEther's post-destroy callback. The distinction
-            // that matters for the F.28 lifecycle (logical state vs resources
-            // actually released) is therefore only enforced for SoftEther, and
-            // an OpenVPN teardown stays bounded by TEARDOWN_TIMEOUT_MS rather
-            // than confirmed.
-            //
-            // Stage 2F-F.28AA: delivered as FOREIGN_STACK_TERMINAL, which is
-            // explicitly outside the SoftEther attempt-id sequence and therefore
-            // not subject to its staleness check. It asserts nothing about
-            // native cleanup, so it can never be mistaken for a confirmed
-            // SoftEther teardown.
-            // Stage 2F-F.28AD-B: this deliberately still forwards, so the foreign path's
-            // behaviour is unchanged — but it can no longer end a *native* teardown wait.
-            // A foreign terminal report carries `attemptId = 0` and therefore cannot match
-            // any waiter, because a waiter is only ever armed for a positive id
-            // (`armTeardown` refuses anything else). The SoftEether completion that the
-            // disconnect request always provokes remains the thing that satisfies a
-            // SoftEether teardown waiter, which is the correct pairing.
+        if (status == ConnectionStatus.LEVEL_NOTCONNECTED ||
+            status == ConnectionStatus.LEVEL_AUTH_FAILED
+        ) {
+            reportLost(Stack.OPENVPN, identity)
+            // Preserve the existing foreign-stack teardown notification. This event
+            // is not an ownership proof and cannot satisfy a SoftEther teardown waiter.
             deliver(TeardownCompletion.foreignStackTerminal())
         }
-    }
-}
+    }}
 
 /** Stage 2F-F.28 Fix D: is [protocol] carried by the SoftEther stack? */
 internal fun isSoftEtherProtocol(protocol: AutoModeProtocol): Boolean =
