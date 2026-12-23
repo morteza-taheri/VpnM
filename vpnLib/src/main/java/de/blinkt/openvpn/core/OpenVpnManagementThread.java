@@ -100,6 +100,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                                    SessionEventIdentity sessionIdentity) {
         mProfile = profile;
         mOpenVPNService = openVpnService;
+        mSessionIdentity = java.util.Objects.requireNonNull(sessionIdentity, "sessionIdentity");
         mResumeHandler = new Handler(openVpnService.getMainLooper());
 
     }
