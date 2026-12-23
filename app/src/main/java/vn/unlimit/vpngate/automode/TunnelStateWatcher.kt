@@ -562,6 +562,10 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
     ) {
         val armed = watching
         if (armed != null && isSoftEtherProtocol(armed)) {
+            if (state == SoftEtherVpnService.STATE_CONNECTING ||
+                state == SoftEtherVpnService.STATE_TLS_HANDSHAKE ||
+                state == SoftEtherVpnService.STATE_PROTOCOL_HANDSHAKE
+            ) bindAttemptSessionIdentity(identity)
             if (state == SoftEtherVpnService.STATE_CONNECTED && acceptsAttemptSession(identity)) {
                 connectedStack = Stack.SOFTETHER
                 connectedSessionIdentity = identity
@@ -587,6 +591,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
         val armed = watching
         if (armed == AutoModeProtocol.MS_SSTP) {
             when (state) {
+                SstpVpnService.SessionState.CONNECTING -> bindAttemptSessionIdentity(identity)
                 SstpVpnService.SessionState.CONNECTED -> {
                     if (acceptsAttemptSession(identity)) {
                         connectedStack = Stack.SSTP
@@ -635,6 +640,10 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
     ) {
         val armed = watching
         if (armed != null && isOpenVpnProtocol(armed)) {
+            if (status == ConnectionStatus.LEVEL_START ||
+                status == ConnectionStatus.LEVEL_CONNECTING_NO_SERVER_REPLY_YET ||
+                status == ConnectionStatus.LEVEL_CONNECTING_SERVER_REPLIED
+            ) bindAttemptSessionIdentity(identity)
             if (status == ConnectionStatus.LEVEL_CONNECTED && acceptsAttemptSession(identity)) {
                 connectedStack = Stack.OPENVPN
                 connectedSessionIdentity = identity
