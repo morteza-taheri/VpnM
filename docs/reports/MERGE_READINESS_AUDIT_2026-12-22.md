@@ -306,3 +306,27 @@ This section supersedes the earlier "Remaining merge blockers" snapshot above fo
 - End-to-end publisher ordering and teardown races still require successful CI plus physical-device verification.
 
 **Current assessment: substantial cross-engine identity migration implemented; NOT merge-ready.** `main` has not been modified and no merge has been performed.
+## Final ownership hardening and validation snapshot (2026-12-23)
+
+This update supersedes the source-head and validation snapshot in the preceding section.
+
+- `SessionEventIdentity.nextGeneration(engineKey)` now allocates a process-wide monotonic generation per engine. Service-object recreation in the same app process cannot reset the event-order counter; a process restart resets both producers and in-memory consumers together.
+- SoftEther now uses that process-wide generation. Every `sendConnectionStateBroadcast` call must pass an explicit identity; there is no default that reads `activeSessionEventIdentity` at callback-delivery time. The cancellation path uses its captured identity, and `stopVpn` snapshots the tearing-down identity while holding the owner lock before asynchronous cleanup.
+- OpenVPN 2.x uses the process-wide identity generation separately from its local service-owner generation. Both `OpenVPNThread` and `OpenVpnManagementThread` receive the captured identity. `openvpnStopped(identity)` validates the identity generation before owner retirement.
+- SSTP uses the process-wide identity generation while retaining its local generation for controller/service fencing. `ROOT_STATE` writes are serialized with generation admission; session-state listeners receive CONNECTING/CONNECTED/DISCONNECTED/ERROR with the captured identity, and late listeners receive the last event for replay.
+- The Auto Mode adapter initializes `GlobalVpnTracker` and attaches `TunnelStateWatcher` before engine dispatch. It binds the dispatched owner token, verifies the admission receipt, captures the full generation from the engine's CONNECTING event, and disables process-wide last-state replay for keyed attempts.
+- `GlobalVpnState` retains the current or terminal identity as an ordering tombstone. The ledger rejects lower-generation replays even after a newer session has already disconnected, and a replacement CONNECTING event retires the prior same-protocol live record.
+
+Current source head: `334610e20c65cc6f2b3211b30e602c085b4a605d`.
+
+Validation at this snapshot:
+- Auto Mode Android instrumentation run `51259442137` was in progress at checkout/runner setup; the test task had not started.
+- Android CI run `51259442126` was pending.
+- Prior sequential-push runs were cancelled before test completion. No successful build, unit-test, or instrumentation result is claimed.
+- No physical-device race test has been performed.
+
+Current branch comparison: `audit/auto-mode-strict-audit` is 915 commits ahead of `main` and 0 behind (`main` SHA `30bd7c798ecf2a3606bc6ff29888da8761e09be5`). `main` remains untouched.
+
+Remaining blockers are the optional reflection-loaded OpenVPN 3 backend (not present in the inspected source tree and not identity-migrated), the SoftEther legacy listener compatibility callback (must be removed only after all external call sites are audited), successful CI on the final source head, and physical-device verification of same-protocol replacement plus late terminal callbacks.
+
+**Current assessment: cross-engine ownership propagation is implemented for SoftEther, OpenVPN 2.x, and SSTP; NOT merge-ready pending CI, optional OpenVPN 3 review, and physical validation.**
