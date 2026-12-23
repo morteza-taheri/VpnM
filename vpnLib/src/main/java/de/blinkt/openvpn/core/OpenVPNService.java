@@ -158,10 +158,10 @@ public class OpenVPNService extends VpnService implements VpnStatus.IdentityStat
         synchronized (mSessionOwnerLock) {
             if (expectedOwnerToken == null || mSessionOwnerPolicy == null ||
                     !mSessionOwnerPolicy.owns(expectedOwnerToken) ||
-                    !expectedOwnerToken.equals(mSessionOwnerToken) || mSessionGeneration <= 0L) {
+                    !expectedOwnerToken.equals(mSessionOwnerToken) || mSessionIdentityGeneration <= 0L) {
                 return null;
             }
-            return new SessionEventIdentity("openvpn", expectedOwnerToken, mSessionGeneration);
+            return new SessionEventIdentity("openvpn", expectedOwnerToken, mSessionIdentityGeneration);
         }
     }
 
@@ -172,7 +172,7 @@ public class OpenVPNService extends VpnService implements VpnStatus.IdentityStat
             return mSessionOwnerPolicy != null &&
                     mSessionOwnerPolicy.owns(identity.getOwnerToken()) &&
                     identity.getOwnerToken().equals(mSessionOwnerToken) &&
-                    identity.getGeneration() == mSessionGeneration;
+                    identity.getGeneration() == mSessionIdentityGeneration;
         }
     }
 
@@ -198,6 +198,7 @@ public class OpenVPNService extends VpnService implements VpnStatus.IdentityStat
             }
             mSessionOwnerToken = ownerToken;
             mSessionGeneration++;
+            mSessionIdentityGeneration = SessionEventIdentity.nextGeneration("openvpn");
             return true;
         }
     }
@@ -245,6 +246,7 @@ public class OpenVPNService extends VpnService implements VpnStatus.IdentityStat
     private OpenVpnSessionOwnerPolicy mSessionOwnerPolicy;
     private String mSessionOwnerToken;
     private long mSessionGeneration;
+    private long mSessionIdentityGeneration;
     private String lastChannel;
     private Thread mProcessThread = null;
     private VpnProfile mProfile;
@@ -463,7 +465,7 @@ public class OpenVPNService extends VpnService implements VpnStatus.IdentityStat
 
     private void endVpnService(String expectedOwnerToken, long expectedGeneration) {
         synchronized (mSessionOwnerLock) {
-            if ((expectedGeneration > 0L && mSessionGeneration != expectedGeneration) ||
+            if ((expectedGeneration > 0L && mSessionIdentityGeneration != expectedGeneration) ||
                     mSessionOwnerPolicy == null || !mSessionOwnerPolicy.owns(expectedOwnerToken)) {
                 VpnStatus.logWarning("Ignoring terminal OpenVPN cleanup from an obsolete session");
                 return;
