@@ -2368,7 +2368,7 @@ enum class AttemptOutcome {
                 "[AUTO] Unexpected disconnect: ${droppedServer?.hostname ?: droppedServer?.ip ?: "unknown"}; " +
                     (if (plan.paused) "pausing before recovery" else "reconnecting") +
                     " (attempt ${plan.consecutiveFailures}/$RECONNECT_MAX_ATTEMPTS, delay ${maxOf(plan.delayMs, minimumRecoveryDelayMs)}ms" +
-                    (if (serverRetryKey != null) ", server retry $attemptsOnDropped/$perServerLimit" +
+                    (if (droppedKey != null) ", server/protocol retry $attemptsOnDropped/$retryLimit" +
                         (droppedProtocol?.let { " after ${it.id}" } ?: "") else "") +
                     ")",
             )
@@ -2591,10 +2591,11 @@ enum class AttemptOutcome {
     private var pendingReconnectAvoidServerKey: String? = null
 
     /**
-     * How many reconnect dials have been consumed for each server, keyed by its
-     * stable identity. All enabled protocols on that server share this allowance.
+     * How many reconnect dials have been consumed for each server/protocol pair,
+     * keyed by stable server identity plus protocol id. Each enabled protocol
+     * on the same server has an independent allowance.
      *
-     * This is the per-server retry budget behind the "max attempts per server"
+     * This is the per-server/protocol retry budget behind the "max attempts per server"
      * setting. It is deliberately NOT [AutoModeRecoveryPolicy]'s counter:
      * that one is a session-wide backoff ladder, while this one answers the
      * operator's question — "how many times am I willing to sit through this
