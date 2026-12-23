@@ -34,7 +34,7 @@ object AutoModeLogStore {
         internal var cachedDisplayText: String? = null
     }
 
-    private const val MAX_LINES = 2000
+    private const val MAX_LINES = 10_000
     private const val PUBLISH_INTERVAL_MS = 150L
     private const val DEFAULT_RETENTION_MS = 60L * 60L * 1000L
 
