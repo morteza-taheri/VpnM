@@ -198,7 +198,7 @@ fun SettingsScreen(
     }
     // Which preset the current address pair corresponds to (CUSTOM when hand-typed).
     var dnsPresetId by remember { mutableStateOf(DnsPresets.idFor(dns1, dns2)) }
-    var useDomain by remember { mutableStateOf(dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, true)) }
+    var useDomain by remember { mutableStateOf(dataUtil.getUseDomainToConnect()) }
     var splitRoutingEnabled by remember {
         mutableStateOf(dataUtil.getBooleanSetting(DataUtil.SETTING_SPLIT_ROUTING_ENABLED, true))
     }
