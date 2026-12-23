@@ -3,6 +3,7 @@ package vn.unlimit.vpngate.repository
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertSame
 import org.junit.Assert.assertTrue
 import org.junit.Rule
 import org.junit.Test
@@ -69,6 +70,37 @@ class VpnServerRepositoryForeignVpnTest {
             ),
         )
         assertEquals(listOf(CollectorPath.PHYSICAL, CollectorPath.EMERGENCY), ladder)
+    }
+
+    @Test
+    fun `emergency fetch reuses only the selected route transport`() {
+        val physical = TokenFetcher()
+        val vpnBound = TokenFetcher()
+
+        assertSame(
+            physical,
+            VpnServerRepository.emergencyFetcherFor(CollectorPath.PHYSICAL, physical, vpnBound),
+        )
+        assertSame(
+            vpnBound,
+            VpnServerRepository.emergencyFetcherFor(CollectorPath.TUNNEL, physical, vpnBound),
+        )
+        assertSame(
+            vpnBound,
+            VpnServerRepository.emergencyFetcherFor(CollectorPath.FOREIGN_VPN, physical, vpnBound),
+        )
+        assertNull(
+            "a missing tunnel-bound fetcher must not fall back to physical",
+            VpnServerRepository.emergencyFetcherFor(CollectorPath.TUNNEL, physical, null),
+        )
+        assertNull(
+            "a missing foreign-VPN fetcher must not fall back to physical",
+            VpnServerRepository.emergencyFetcherFor(CollectorPath.FOREIGN_VPN, physical, null),
+        )
+        assertNull(
+            "EMERGENCY is a dataset source, not a transport selection",
+            VpnServerRepository.emergencyFetcherFor(CollectorPath.EMERGENCY, physical, vpnBound),
+        )
     }
 
     @Test

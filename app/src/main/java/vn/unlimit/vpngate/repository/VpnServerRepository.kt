@@ -438,6 +438,21 @@ class VpnServerRepository(
         }
 
         /** The first rung of [routeLadder]; kept as a named seam for tests. */
+        /**
+         * Reuse the exact transport selected for the primary network rung when
+         * fetching emergency bootstrap URLs. A VPN-bound path with no bound
+         * fetcher must fail closed; never substitute the physical/default client.
+         */
+        internal fun emergencyFetcherFor(
+            primary: CollectorPath,
+            physicalFetcher: HttpFetcher,
+            boundFetcher: HttpFetcher?,
+        ): HttpFetcher? = when (primary) {
+            CollectorPath.PHYSICAL -> physicalFetcher
+            CollectorPath.TUNNEL, CollectorPath.FOREIGN_VPN -> boundFetcher
+            CollectorPath.EMERGENCY -> null
+        }
+
         internal fun resolvePrimary(input: CollectorRoutingInput): CollectorPath =
             routeLadder(input).first()
 
@@ -676,11 +691,7 @@ class VpnServerRepository(
         // Emergency CSV is a data-source rung, not permission to change network
         // routes. Reuse the exact fetcher captured for this refresh's one
         // selected network rung; if that rung could not be bound, fail closed.
-        val emergencyFetcher: HttpFetcher? = when (primary) {
-            CollectorPath.PHYSICAL -> physicalFetcher
-            CollectorPath.TUNNEL, CollectorPath.FOREIGN_VPN -> boundFetcher
-            CollectorPath.EMERGENCY -> null
-        }
+        val emergencyFetcher = emergencyFetcherFor(primary, physicalFetcher, boundFetcher)
 
         // Source discovery is one routed operation. It never switches to a
         // different network rung internally; fetchOnChosenPath keeps the

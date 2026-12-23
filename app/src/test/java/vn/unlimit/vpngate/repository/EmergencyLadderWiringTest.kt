@@ -187,7 +187,8 @@ class EmergencyLadderWiringTest {
 
         assertTrue(
             "emergency fetch must receive the exact fetcher selected for this refresh",
-            repo.contains("val emergencyFetcher: HttpFetcher? = when (primary)") &&
+            repo.contains("emergencyFetcherFor(primary, physicalFetcher, boundFetcher)") &&
+                repo.contains("internal fun emergencyFetcherFor(") &&
                 repo.contains("CollectorPath.PHYSICAL -> physicalFetcher") &&
                 repo.contains("CollectorPath.TUNNEL, CollectorPath.FOREIGN_VPN -> boundFetcher") &&
                 repo.contains("emergencyFetcher?.let { selectedFetcher ->"),
