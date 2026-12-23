@@ -30,6 +30,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import de.blinkt.openvpn.R;
+import vn.unlimit.routing.SessionEventIdentity;
 
 public class OpenVPNThread implements Runnable {
     private static final String DUMP_PATH_STRING = "Dump path: ";
@@ -51,10 +52,12 @@ public class OpenVPNThread implements Runnable {
     private String mTmpDir;
     private OpenVPNService mService;
     private final String mSessionOwnerToken;
+    private final SessionEventIdentity mSessionIdentity;
     private String mDumpPath;
     private boolean mNoProcessExitStatus = false;
 
-    public OpenVPNThread(OpenVPNService service, String[] argv, String nativelibdir, String tmpdir) {
+    public OpenVPNThread(OpenVPNService service, String[] argv, String nativelibdir, String tmpdir,
+                         SessionEventIdentity sessionIdentity) {
         mArgv = argv;
         mNativeDir = nativelibdir;
         mTmpDir = tmpdir;
