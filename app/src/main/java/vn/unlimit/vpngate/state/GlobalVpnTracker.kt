@@ -210,17 +210,34 @@ internal object VpnStackLedger {
             // down, so the stack stays live and the caller's identity is
             // published verbatim — the pre-A-3 behaviour, unchanged.
             VpnConnectionStatus.CONNECTING,
-            VpnConnectionStatus.DISCONNECTING -> VpnStackReconciliation(
-                live = live,
-                publish = GlobalVpnState(
-                    status = event.status,
-                    protocol = key,
-                    serverHost = event.serverHost ?: current.serverHost,
-                    serverIp = event.serverIp ?: current.serverIp,
-                    assignedIp = event.assignedIp ?: current.assignedIp,
-                    errorMessage = event.errorMessage,
-                ),
-            )
+            VpnConnectionStatus.DISCONNECTING -> {
+                // An identity-bearing CONNECTING event means the engine has
+                // admitted a replacement session. Retire the prior identity
+                // for that same engine slot now; otherwise a failed B attempt
+                // leaves A falsely recorded as live after A was torn down.
+                val previous = live.lastOrNull { it.protocol == key }
+                val nextLive = if (
+                    event.status == VpnConnectionStatus.CONNECTING &&
+                    previous?.sessionIdentity != null &&
+                    event.sessionIdentity != null &&
+                    previous.sessionIdentity != event.sessionIdentity
+                ) {
+                    live.filterNot { it.protocol == key }
+                } else {
+                    live
+                }
+                VpnStackReconciliation(
+                    live = nextLive,
+                    publish = GlobalVpnState(
+                        status = event.status,
+                        protocol = key,
+                        serverHost = event.serverHost ?: current.serverHost,
+                        serverIp = event.serverIp ?: current.serverIp,
+                        assignedIp = event.assignedIp ?: current.assignedIp,
+                        errorMessage = event.errorMessage,
+                    ),
+                )
+            }
 
             VpnConnectionStatus.DISCONNECTED,
             VpnConnectionStatus.ERROR -> {
@@ -914,7 +931,8 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, IdentityStateListen
             SoftEtherVpnService.STATE_PROTOCOL_HANDSHAKE -> {
                 updateState(
                     VpnConnectionStatus.CONNECTING,
-                    protocol = "SoftEther"
+                    protocol = "SoftEther",
+                    sessionIdentity = identity,
                 )
             }
             SoftEtherVpnService.STATE_DISCONNECTED -> {
