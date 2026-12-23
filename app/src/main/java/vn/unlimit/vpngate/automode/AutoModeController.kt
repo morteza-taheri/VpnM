@@ -2323,7 +2323,7 @@ enum class AttemptOutcome {
                     (alreadyUsed + 1) to (alreadyUsed >= perServerLimit)
                 }
             }
-            val attemptsOnDropped = retryDecision.first            val attemptsOnDropped = retryDecision.first
+            val attemptsOnDropped = retryDecision.first
             val serverBudgetSpent = retryDecision.second
 
             adapter.log(
@@ -2340,7 +2340,7 @@ enum class AttemptOutcome {
                         "$perServerLimit reconnect attempt(s); this server has used its configured " +
                         "reconnect allowance; skipping this server",
                 )
-            }            }
+            }
 
             // A-5 (§3.5): the decision is final at this point — every check above
             // has passed — so the state is published exactly once, together with the
@@ -3811,7 +3811,7 @@ enum class AttemptOutcome {
         // clear the counters and start another cycle when all servers are exhausted:
         // that silently re-admits the same unstable endpoint forever (the
         // connect -> short-lived tunnel -> reconnect loop reported on device).
-        // Other servers/protocols remain eligible until their own allowance is
+        // Other servers remain eligible until their own allowance is
         // spent; only when none remain do we publish the explicit terminal state.
         if (runOriginForThisRun == ConnectionOrigin.AUTO_RECONNECT) {
             val allAllowancesExhausted = withCurrentRun(runEpoch) {
@@ -3825,7 +3825,7 @@ enum class AttemptOutcome {
             }
             if (allAllowancesExhausted) {
                 adapter.log(
-                    "[AUTO] Reconnect allowance exhausted for every server/protocol pair; " +
+                    "[AUTO] Reconnect allowance exhausted for every server; " +
                         "stopping instead of starting an unbounded fresh cycle",
                 )
                 setStateForRunOrCancel(runEpoch, AutoModeState.Error(ERROR_RECONNECT_LIMIT))
