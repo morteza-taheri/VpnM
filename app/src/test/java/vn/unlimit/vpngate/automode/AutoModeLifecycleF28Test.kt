@@ -467,8 +467,10 @@ class AutoModeLifecycleF28Test {
         val fired = java.util.concurrent.atomic.AtomicBoolean(false)
         val token = TunnelStateWatcher.armTeardown(21) { fired.set(true) }
         try {
-            TunnelStateWatcher.onSoftEtherStateChanged(
-                vn.unlimit.softether.SoftEtherVpnService.STATE_CONNECTED, "10.211.1.28",
+            TunnelStateWatcher.onSoftEtherSessionStateChanged(
+                vn.unlimit.softether.SoftEtherVpnService.STATE_CONNECTED,
+                "10.211.1.28",
+                vn.unlimit.routing.SessionEventIdentity("softether", "f28-test-owner", 1L),
             )
             assertFalse("CONNECTED must not satisfy a teardown waiter", fired.get())
         } finally {
