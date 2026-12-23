@@ -374,6 +374,30 @@ class VpnStackLedgerTest {
     }
 
     @Test
+    fun `older generation cannot overwrite newer SSTP CONNECTED state`() {
+        val ownerA = SessionEventIdentity("sstp", "sstp-owner-A", 51L)
+        val ownerB = SessionEventIdentity("sstp", "sstp-owner-B", 52L)
+        val live = listOf(report("SSTP", host = "b.example", identity = ownerB))
+        val current = connected("SSTP", host = "b.example", identity = ownerB)
+
+        val staleConnecting = VpnStackLedger.reconcile(
+            live,
+            current,
+            event(VpnConnectionStatus.CONNECTING, "SSTP", host = "a.example", identity = ownerA),
+        )
+        val staleConnected = VpnStackLedger.reconcile(
+            live,
+            current,
+            event(VpnConnectionStatus.CONNECTED, "SSTP", host = "a.example", identity = ownerA),
+        )
+
+        assertEquals(live, staleConnecting.live)
+        assertNull(staleConnecting.publish)
+        assertEquals(live, staleConnected.live)
+        assertNull(staleConnected.publish)
+    }
+
+    @Test
     fun `late old terminal cannot clear replacement while replacement is connecting`() {
         val ownerA = SessionEventIdentity("openvpn", "openvpn-owner-A", 11L)
         val ownerB = SessionEventIdentity("openvpn", "openvpn-owner-B", 12L)
