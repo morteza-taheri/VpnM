@@ -396,7 +396,7 @@ class DataUtil(context: Context?) {
         setBooleanSetting(SETTING_AUTO_RECONNECT_IN_AUTO_MODE, enabled)
     }
 
-    // v1.0.52 (§1.6.44): `getPrefersVpnForCollector()` / `setPrefersVpnForCollector()`
+    // v1.0.52 (§1.6.44): the retired collector-routing accessors
     // were REMOVED here. Collector routing is fully automatic, so there is no
     // user preference left to read or write. The key
     // `"vpn_always_prefer_vpn"` may still exist in an upgraded install's
