@@ -90,6 +90,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
     @Volatile
     private var connectedSessionIdentity: SessionEventIdentity? = null
     private var expectedSessionOwner: Pair<String, String>? = null
+    private var expectedSessionIdentity: SessionEventIdentity? = null
     private var sessionOwnerBindingRequired: Boolean = false
 
     /** The three VPN stacks this watcher bridges. */
@@ -191,6 +192,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
         onUp: (AutoModeProtocol) -> Unit,
         onBusy: (() -> Unit)? = null,
         onFailed: (() -> Unit)? = null,
+        replayExistingState: Boolean = true,
     ): Long {
         nextAttemptId += 1L
         val attemptId = nextAttemptId
@@ -204,6 +206,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
         connectedStack = null
         connectedSessionIdentity = null
         expectedSessionOwner = null
+        expectedSessionIdentity = null
         sessionOwnerBindingRequired = false
         // Stage 2F-F.28 Fix D: replay a state that is ALREADY terminal.
         //
@@ -216,7 +219,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
         //
         // Replay is safe to repeat — every consumer completes a
         // CompletableDeferred, which ignores a second completion.
-        if (shouldReplayConnectedOnArm(protocol, currentServiceState())) {
+        if (replayExistingState && shouldReplayConnectedOnArm(protocol, currentServiceState())) {
             onUp(protocol)
         }
         return attemptId
@@ -255,6 +258,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
         onNativeBusy = null
         onAttemptFailed = null
         expectedSessionOwner = null
+        expectedSessionIdentity = null
         sessionOwnerBindingRequired = false
         return true
     }
@@ -269,6 +273,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
         if (currentAttemptId != expectedAttemptId || expectedAttemptId == 0L) return false
         sessionOwnerBindingRequired = true
         expectedSessionOwner = null
+        expectedSessionIdentity = null
         return true
     }
 
