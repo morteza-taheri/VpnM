@@ -248,7 +248,7 @@
     <string name="dns_preset_custom">Custom</string>
     <string name="dns_invalid_ip">Invalid IP address</string>
     <string name="use_domain_label">Use domain to connect</string>
-    <string name="use_domain_hint">Use domain .opengw.net to connect to VPN Server instead of Server IP Address</string>
+    <string name="use_domain_hint">Use the server hostname instead of its IP for OpenVPN and SoftEther. SSTP keeps the hostname for TLS/SNI identity and may resolve the socket address separately.</string>
     <string name="empty_search_result">No sever found with keyword \"%1$s\"</string>
     <string name="empty_filter_result">No sever found current filter</string>
     <string name="no_server_available">No servers available. Please refresh the server list.</string>
