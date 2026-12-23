@@ -114,7 +114,21 @@ object OpenVpnConfigTransform {
         if (!useDomain) return base
         val host = ip?.takeIf { it.isNotBlank() } ?: return base
         val name = hostName?.takeIf { it.isNotBlank() } ?: return base
-        return base.replace(host, "$name.opengw.net")
+        return rewriteRemoteHost(base, host, "$name.opengw.net")
+    }
+
+    /**
+     * Replace only the server authority on the matching OpenVPN `remote` line.
+     * Never rewrite an IP that happens to occur in a route, DNS option, comment,
+     * or another unrelated directive.
+     */
+    private fun rewriteRemoteHost(config: String, ip: String, hostname: String): String {
+        val target = REMOTE_LINE.findAll(config)
+            .firstOrNull { it.groupValues[2] == ip }
+            ?: return config
+        val replacement = target.groupValues[1] + hostname +
+            target.groupValues[3] + target.groupValues[4] + target.groupValues[5]
+        return config.replaceRange(target.range, replacement)
     }
 
     /** True when the profile's own `proto` line says UDP. */
