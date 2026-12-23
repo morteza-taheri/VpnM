@@ -1771,19 +1771,25 @@ enum class AttemptOutcome {
                 if (_state.value !is AutoModeState.Connected) break
                 val trackerConnected = isGlobalVpnConnected()
                 val attemptOwnerCurrent = adapter.isCurrentAutoModeTunnelOwner(attemptKey, protocol)
-                if (!trackerConnected || !attemptOwnerCurrent) {
-                    // A process-wide CONNECTED bit can describe a surviving VPN
-                    // stack after this Auto Mode tunnel has been replaced. Require
-                    // both the global signal and the exact admitted service owner.
-                    val lossReason = if (trackerConnected) {
+                // GlobalVpnTracker is fed by the same service callback chain as
+                // the Auto Mode watcher. A missing/late CONNECTED callback can
+                // therefore leave the tracker DISCONNECTED while Android already
+                // owns a live VPN Network. On API levels where owner-UID proof is
+                // available, independently verify that exact attempt before
+                // treating the tracker bit as a loss verdict.
+                val osTunnelCurrent = trackerConnected ||
+                    adapter.isOwnTunnelEstablishedForAttempt(attemptKey, protocol)
+                if (!attemptOwnerCurrent || !osTunnelCurrent) {
+                    val ownerReplaced = !attemptOwnerCurrent
+                    val lossReason = if (ownerReplaced) {
                         HistoryFailureReason.LOST_OWNER_REPLACED
                     } else {
                         HistoryFailureReason.LOST_PASSIVE
                     }
-                    val lossMessage = if (trackerConnected) {
+                    val lossMessage = if (ownerReplaced) {
                         "[AUTO] Active Auto Mode service owner no longer matches this tunnel"
                     } else {
-                        "[AUTO] GlobalVpnTracker confirmed disconnected"
+                        "[AUTO] Global tracker disconnected and OS no longer confirms this attempt's VPN"
                     }
                     reportArmedTunnelLoss(
                         lossMessage,
@@ -1794,6 +1800,12 @@ enum class AttemptOutcome {
                         expectedHandlerLease = lossHandlerLease,
                     )
                     break
+                }
+                if (!trackerConnected) {
+                    adapter.log(
+                        "[AUTO] GlobalVpnTracker has not published CONNECTED, but Android and " +
+                            "the exact service owner confirm this tunnel is still live",
+                    )
                 }
                 // Active liveness: only consulted after the passive checks pass,
                 // so a genuine OS-level loss is still reported first.
