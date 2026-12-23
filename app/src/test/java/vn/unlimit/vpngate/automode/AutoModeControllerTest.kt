@@ -1272,6 +1272,33 @@ val sstp = AutoModeCandidate(
         assertTrue(adapter.logs.any { it.startsWith("[AUTO] Connected server skipped by user; trying next") })
     }
 
+    @Test
+    fun skipWhileConnectedDoesNotDialWhenPreviousEngineTeardownIsUnconfirmed() = runBlocking {
+        val c = controller(servers = listOf(server("s1"), server("s2")))
+        c.start()
+        assertTrue("precondition: first server must connect", c.awaitTerminal() is AutoModeState.Connected)
+
+        adapter.connects.clear()
+        adapter.lastTeardownResolved = false
+        val beforeSkip = c.state.value
+        c.skipToNextServer()
+        val terminal = c.awaitNextTerminalAfterChange(beforeSkip)
+
+        assertTrue(
+            "unconfirmed teardown must stop the handoff, got $terminal",
+            terminal is AutoModeState.Error,
+        )
+        assertEquals(
+            "the next server must not start while the previous VPN engine may still own the TUN",
+            emptyList<Pair<String?, AutoModeProtocol>>(),
+            adapter.connects.toList(),
+        )
+        assertTrue(
+            "the refusal must be recorded",
+            adapter.logs.any { it.contains("Try-next aborted") && it.contains("UNCONFIRMED") },
+        )
+    }
+
     /**
      * Waits (bounded) for the run to settle into a terminal state other than [before].
      *
