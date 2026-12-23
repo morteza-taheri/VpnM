@@ -574,7 +574,8 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
             // is not an ownership proof and cannot satisfy a SoftEther teardown waiter.
             deliver(TeardownCompletion.foreignStackTerminal())
         }
-    }}
+    }
+}
 
 /** Stage 2F-F.28 Fix D: is [protocol] carried by the SoftEther stack? */
 internal fun isSoftEtherProtocol(protocol: AutoModeProtocol): Boolean =
