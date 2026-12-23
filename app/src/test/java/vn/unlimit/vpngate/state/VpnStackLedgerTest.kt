@@ -433,6 +433,49 @@ class VpnStackLedgerTest {
     }
 
     @Test
+    fun `late terminal event from replaced SSTP session cannot clear its replacement`() {
+        val ownerA = SessionEventIdentity("sstp", "sstp-owner-A", 51L)
+        val ownerB = SessionEventIdentity("sstp", "sstp-owner-B", 52L)
+        val first = VpnStackLedger.reconcile(
+            emptyList(),
+            GlobalVpnState(),
+            event(VpnConnectionStatus.CONNECTED, "SSTP", host = "a.example", identity = ownerA),
+        )
+        val replacement = VpnStackLedger.reconcile(
+            first.live,
+            first.publish!!,
+            event(VpnConnectionStatus.CONNECTED, "SSTP", host = "b.example", identity = ownerB),
+        )
+
+        val stale = VpnStackLedger.reconcile(
+            replacement.live,
+            replacement.publish!!,
+            event(VpnConnectionStatus.DISCONNECTED, "SSTP", identity = ownerA),
+        )
+
+        assertEquals(1, stale.live.size)
+        assertEquals(ownerB, stale.live.single().sessionIdentity)
+        assertNull(stale.publish)
+        assertEquals("b.example", replacement.publish?.serverHost)
+    }
+
+    @Test
+    fun `matching SSTP terminal event retires exact session`() {
+        val owner = SessionEventIdentity("sstp", "sstp-owner-B", 52L)
+        val live = listOf(report("SSTP", host = "b.example", identity = owner))
+        val current = connected("SSTP", host = "b.example", identity = owner)
+
+        val verdict = VpnStackLedger.reconcile(
+            live,
+            current,
+            event(VpnConnectionStatus.DISCONNECTED, "SSTP", identity = owner),
+        )
+
+        assertTrue(verdict.live.isEmpty())
+        assertEquals(VpnConnectionStatus.DISCONNECTED, verdict.publish?.status)
+    }
+
+    @Test
     fun `identity-less connected event cannot replace an identity-owned SoftEther session`() {
         val owner = SessionEventIdentity("softether", "owner-A", 41L)
         val live = listOf(report("SoftEther", host = "a.example", identity = owner))
