@@ -155,7 +155,7 @@ fun AutoModeScreen(
     val scope = rememberCoroutineScope()
     val viewModel: AutoModeViewModel = viewModel()
     val state by viewModel.state.observeAsState(AutoModeState.Disconnected)
-    var logAutoScroll by remember { mutableStateOf(viewModel.dataUtil.getAutoModeLogAutoScroll()) }
+    val logAutoScroll = remember { viewModel.dataUtil.getAutoModeLogAutoScroll() }
     val logRetentionMinutes = remember { viewModel.dataUtil.getAutoModeLogRetentionMinutes() }
 
     LaunchedEffect(logRetentionMinutes) {
