@@ -258,7 +258,7 @@ object ServerListUpdates {
         val fetcher = EmergencySourceFetcher()
         val collected = mutableListOf<VpnServerRecord>()
 
-        // Existing multi-source policy: read every enabled source sequentially
+        // Existing multi-source policy: read every configured source sequentially
         // in its configured order and aggregate valid records before the shared
         // merge/validation pass. A source that produces no usable rows is
         // skipped. Do not race these user-configured URLs: that would make the
@@ -308,7 +308,7 @@ object ServerListUpdates {
     }
 
     /**
-     * The bootstrap dataset: enabled user-configured emergency sources,
+     * The bootstrap dataset: all user-configured emergency sources,
      * fetched and parsed into the same `List<VPNGateItem>` shape as the primary
      * collector. It may be requested only when VPN Gate, enabled legacy manual,
      * and imported manual stores are all empty.
