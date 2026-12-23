@@ -3127,7 +3127,7 @@ val sstp = AutoModeCandidate(
         val dataUtil = sourceOf("src/main/java/vn/unlimit/vpngate/utils/DataUtil.kt")
         assertTrue(
             "DataUtil must default SETTING_AUTO_MODE_TIMEOUT_SECONDS to 10",
-            dataUtil.contains("getIntSetting(SETTING_AUTO_MODE_TIMEOUT_SECONDS, 8)"),
+            dataUtil.contains("getIntSetting(SETTING_AUTO_MODE_TIMEOUT_SECONDS, 10)"),
         )
         assertTrue(
             "the timeout must stay clamped to the approved 5..30 range " +
