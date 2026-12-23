@@ -211,9 +211,14 @@ class AutoModeDisconnectScopeTest {
             body.contains("scope.launch(start = CoroutineStart.LAZY)"),
         )
         assertEquals(
-            "candidate resolution must verify both skip flag and exact Job ownership",
+            "candidate resolution must reject an explicit user stop",
             true,
-            body.contains("skipInFlight && job === continuationJob"),
+            body.contains("skipInFlight && !userDisconnectRequested.get()"),
+        )
+        assertEquals(
+            "candidate resolution must verify exact Job ownership",
+            true,
+            body.contains("job === continuationJob"),
         )
         assertEquals(
             "the no-candidate terminal state must be published under the same ownership lock",
