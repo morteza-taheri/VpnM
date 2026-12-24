@@ -246,9 +246,9 @@
     <string name="setting_auto_protocol_priority_default">هیچ‌کدام فعال نیست</string>
     <string name="setting_auto_protocol_priority_rank">اولویت #%1$d</string>
     <string name="setting_auto_timeout_label">مهلت تلاش برای هر پروتکل در حالت خودکار</string>
-    <string name="setting_auto_timeout_subtitle">این زمان بودجهٔ کل هر سرور است و بین پروتکل‌های فعال آن مشترک است.</string>
-    <string name="setting_auto_max_attempts_label">تعداد تلاش مجدد برای هر سرور</string>
-    <string name="setting_auto_max_attempts_subtitle">همهٔ پروتکل‌های فعال یک سرور از همین سهمیهٔ مشترک استفاده می‌کنند؛ پس از اتمام آن، سرور بعدی امتحان می‌شود.</string>
+    <string name="setting_auto_timeout_subtitle">هر پروتکل در هر سرور، مهلت کامل و مستقلی برای اتصال دارد.</string>
+    <string name="setting_auto_max_attempts_label">تعداد تلاش مجدد برای هر پروتکل</string>
+    <string name="setting_auto_max_attempts_subtitle">هر ترکیب سرور و پروتکل سهمیهٔ مستقل خود را دارد. پس از اتمام سهمیهٔ یک ترکیب، اتو مود پروتکل یا سرور واجد شرایط بعدی را امتحان می‌کند.</string>
     <string name="setting_auto_max_attempts_value">تا %1$d بار</string>
     <string name="setting_auto_reconnect_label">اتصال همیشکی اتوکانکت</string>
     <string name="setting_auto_reconnect_hint">در صورت قطع غیرمنتظره اتصال در حالت خودکار، به‌طور خودکار تلاش به reconnect می‌شود.</string>
