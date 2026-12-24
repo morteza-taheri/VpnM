@@ -471,9 +471,13 @@ class DataUtil(context: Context?) {
         setStringSetting(key, protocols.joinToString(",") { it.id })
     }
 
-    /** Use the published hostname for server selection and TLS identity by default. */
+    /**
+     * Keep direct-IP endpoint selection as the compatibility default.
+     * VPN Gate documents that its DDNS hostname may be unresolvable in some
+     * regions; users can explicitly opt into hostname mode in Settings.
+     */
     fun getUseDomainToConnect(): Boolean =
-        getBooleanSetting(USE_DOMAIN_TO_CONNECT, true)
+        getBooleanSetting(USE_DOMAIN_TO_CONNECT, false)
 
     // SoftEther client concurrent TCP connections (1..32, native MAX_SE_CONNECTIONS).
     //
