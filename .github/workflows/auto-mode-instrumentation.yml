@@ -1,5 +1,8 @@
 name: Auto Mode Android Instrumentation
 
+# A workflow-file change deliberately reruns this suite so its emulator setup,
+# test selection, and artifact collection are validated on the same branch head.
+
 on:
   push:
     branches:
