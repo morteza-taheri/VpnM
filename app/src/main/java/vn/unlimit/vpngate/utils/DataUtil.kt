@@ -472,12 +472,12 @@ class DataUtil(context: Context?) {
     }
 
     /**
-     * Keep direct-IP endpoint selection as the compatibility default.
-     * VPN Gate documents that its DDNS hostname may be unresolvable in some
-     * regions; users can explicitly opt into hostname mode in Settings.
+     * Domain-based endpoint selection is enabled by default per the approved
+     * Auto Mode settings. An explicitly stored user choice always takes
+     * precedence, so users who selected direct-IP mode keep that preference.
      */
     fun getUseDomainToConnect(): Boolean =
-        getBooleanSetting(USE_DOMAIN_TO_CONNECT, false)
+        getBooleanSetting(USE_DOMAIN_TO_CONNECT, true)
 
     // SoftEther client concurrent TCP connections (1..32, native MAX_SE_CONNECTIONS).
     //
