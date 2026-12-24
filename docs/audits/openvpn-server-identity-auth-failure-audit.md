@@ -80,3 +80,23 @@ This helper is separate from server certificate validation. Supplying credential
 - No new unit, instrumentation, or physical-device test was run for this finding.
 - No APK was built.
 - `main` was not modified.
+
+
+## 8. Follow-up implementation (commit `073ad730`, `aee6c594`, `7fddcee`)
+
+A limited fail-closed improvement was added to `ConfigParser.convertProfile()`:
+
+- Profiles declaring `client`, `pull`, or `tls-client` now set `mExpectTLSCert = true` unless the profile is later classified as static-key authentication (the existing serializer already suppresses TLS certificate directives for static-key profiles).
+- This causes the generated OpenVPN client configuration to include `remote-cert-tls server`.
+- It verifies server certificate key-usage / extended-key-usage for TLS server authentication. It does **not** pin a particular endpoint name and must not be described as full hostname identity verification.
+- Existing explicit `verify-x509-name`, `tls-remote`, and `peer-fingerprint` parsing remains unchanged.
+
+Regression tests were added for `client`, `tls-client`, and preserving an explicit `verify-x509-name` constraint.
+
+Reference: OpenVPN's official manual describes `remote-cert-tls server` as requiring server-appropriate key usage and extended key usage, and recommends it to prevent a client certificate from being accepted as a server certificate.
+
+Validation status at the time of this update:
+- Source and test files were fetched back from the branch after commit.
+- Android CI run `51543123532` was created for head `7fddceeeb6091cc90c83f301a254f2fffea680f9`, but was still pending; no passing test result is claimed.
+- No physical VPN Gate connection test has been performed.
+- Endpoint hostname/SAN validation remains an open item.
