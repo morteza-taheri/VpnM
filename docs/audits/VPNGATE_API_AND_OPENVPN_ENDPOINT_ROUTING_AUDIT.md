@@ -198,3 +198,24 @@ The follow-up inspection of `app/src/main/java/vn/unlimit/vpngate/utils/DataUtil
 - v2.4.32 has no `getUseDomainToConnect()` accessor in the inspected source; the call site reads the preference with fallback `false`.
 - The current branch defines `getUseDomainToConnect()` as `getBooleanSetting(USE_DOMAIN_TO_CONNECT, true)`, with the comment “Use the published hostname ... by default.”
 - Consequently, an explicitly persisted `false` should remain false, while an absent key resolves to true on the current branch. This distinction must be tested separately for clean install and upgrade/migration; do not assume every existing user is affected.
+
+
+## 10. User-confirmed v2.4.32 setting state and current UI/test wiring
+
+The user has now explicitly confirmed that in v2.4.32 the “Connect using domain” option was **disabled**. Treat this as the user's observed last-known-good configuration, not an inference from release defaults.
+
+Additional current-branch inspection confirms:
+
+- `SettingsScreen.kt` initializes the switch from `dataUtil.getUseDomainToConnect()` and persists user changes to `DataUtil.USE_DOMAIN_TO_CONNECT`.
+- `DataUtil.getUseDomainToConnect()` defaults to `true`.
+- `DataUtilDefaultsV1054Test` explicitly asserts that domain connection is enabled on a fresh install, and separately asserts that an explicit stored `false` is preserved.
+- `OpenVpnConfigTransformTest` covers direct-IP behavior when `useDomain=false`, and domain replacement when `useDomain=true`.
+
+Implications:
+
+1. The user-confirmed 2.4.32 behavior aligns with direct-IP mode.
+2. A clean install of the current branch starts with domain mode enabled by design. An upgrade with a stored `false` should remain in IP mode, provided the same preference store/key is retained and the connection path reads that same setting.
+3. The UI and unit tests prove the preference accessor and transform in isolation, but do not yet prove every Auto Connect/connection path consumes the same preference or that the final profile handed to the native OpenVPN core matches the UI state.
+4. The regression investigation must now trace all call sites of `getOpenVpnConfigDataString()`, the Auto Connect server-to-profile mapping, and the actual core handoff. The user has not yet confirmed whether the failing installation was upgraded while preserving app data or installed cleanly; do not classify it as either.
+
+Updated confidence: the default change is confirmed; whether it explains this user's specific failure depends on install/migration state and actual failing connection path.
