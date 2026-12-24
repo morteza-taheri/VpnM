@@ -680,29 +680,14 @@ enum class AttemptOutcome {
         const val HISTORY_READ_TIMEOUT_MS: Long = 1_500L
 
         /**
-         * v1.0.31 (AUTOCONNECT-FIX, D-1): the pure-JVM fallback for
-         * [attemptTimeoutMs], aligned with the shipped Settings default —
-         * `DataUtil.getAutoModeTimeoutSeconds()` returns **10 s**
-         * (`SETTING_AUTO_MODE_TIMEOUT_SECONDS`, clamped to 5..30).
+         * Pure-JVM fallback for [attemptTimeoutMs], kept equal to the approved
+         * fresh-install setting: 10 seconds, with a supported range of 5..30.
          *
-         * v1.0.52 (§1.6.44) TASK B.2: the default moved 12 s -> 8 s, so this
-         * constant, the shipped Settings default and the documented default are
-         * one number again. It is now also the clamp floor, which means a
-         * fresh install gives each protocol attempt exactly 8 s and Auto
-         * Connect walks protocols and servers faster.
-         *
-         * Before v1.0.31 this read `25_000L`, a third figure that agreed with
-         * neither the Settings default (8 s) nor the documented default (5 s).
-         * Three numbers described one setting, and no test pinned any of them,
-         * so the drift was invisible to CI.
-         *
-         * Production never reaches this value: `AutoModeEngine.ensure()` always
-         * injects the user's setting explicitly. It exists for direct
-         * construction (tests, library callers).
-         *
-         * The approved fresh-install default is 8 s, with
-         * the range 5..30. This constant, `DataUtil.getAutoModeTimeoutSeconds()`
-         * and the Settings picker must stay one number.
+         * Production injects a provider from [AutoModeEngine] that reads
+         * `DataUtil.getAutoModeTimeoutSeconds()` for each protocol attempt, so
+         * a setting change is applied without rebuilding the controller.
+         * This constant is used only by direct construction (tests and library
+         * callers) that do not supply the production provider.
          */
         const val DEFAULT_ATTEMPT_TIMEOUT_MS = 10_000L
 
@@ -4194,7 +4179,7 @@ enum class AttemptOutcome {
                 }
                 // The configured timeout is a PER-PROTOCOL attempt budget.
                 // Do not share one deadline across the server's protocols: with
-                // three usable protocols and T=8s, each protocol receives its
+                // three usable protocols and T=10s, each protocol receives its
                 // own 8s window (up to 24s total, excluding probe/teardown time).
                 val protocolTimeoutMs = attemptTimeoutMs()
 
