@@ -425,11 +425,20 @@ public class ConfigParser {
         // Pull, client, tls-client
         np.clearDefaults();
 
+        boolean tlsClientProfile = options.containsKey("client") ||
+                options.containsKey("pull") || options.containsKey("tls-client");
         if (options.containsKey("client") || options.containsKey("pull")) {
             np.mUsePull = true;
             options.remove("pull");
             options.remove("client");
         }
+        // A TLS client must verify that the peer certificate is intended
+        // for server authentication. CA-chain validation alone also accepts
+        // certificates issued by the same CA for other purposes.
+        // Keep endpoint-name pinning separate: VPN Gate may use a shared
+        // certificate identity that is not equal to each remote hostname.
+        if (tlsClientProfile)
+            np.mExpectTLSCert = true;
 
         Vector<String> secret = getOption("secret", 1, 2);
         if (secret != null) {
@@ -899,16 +908,17 @@ public class ConfigParser {
         checkIgnoreAndInvalidOptions(np);
         fixup(np);
 
-        // SEC-F5: TLS profiles from a feed commonly carry a CA but no server
-        // identity constraint. Preserve whatever directives WERE present (the
-        // parser above sets the flags), and make the absence explicit instead
-        // of silently producing a profile that trusts any cert for that CA.
-        // We deliberately warn rather than reject: VPN Gate's own generated
-        // configs lack these directives, so failing closed would disable every
-        // OpenVPN connection in the app.
-        boolean hasIdentityCheck = np.mExpectTLSCert || np.mCheckRemoteCN ||
+        // SEC-F5: server-role validation (remote-cert-tls server) is not
+        // endpoint identity validation. It prevents accepting a client-purpose
+        // certificate as a server, but another server certificate issued by
+        // the same CA may still be accepted. Keep the missing endpoint identity
+        // visible unless a name or peer fingerprint is explicitly constrained.
+        // Warn rather than reject for compatibility with existing VPN Gate
+        // profiles; the warning must not be interpreted as verified identity.
+        boolean hasEndpointIdentityCheck = np.mCheckRemoteCN ||
                 np.mCheckPeerFingerprint;
-        if (np.mAuthenticationType != VpnProfile.TYPE_STATICKEYS && !hasIdentityCheck) {
+        if (np.mAuthenticationType != VpnProfile.TYPE_STATICKEYS &&
+                !hasEndpointIdentityCheck) {
             np.mServerIdentityWarning = true;
         }
 
