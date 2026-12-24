@@ -347,7 +347,9 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
             identity: vn.unlimit.routing.SessionEventIdentity?,
         ) {
             handler.post {
-                if (status == ConnectionStatus.LEVEL_START) {
+                // LEVEL_START always establishes a new owner. When the screen is
+                // attached mid-session, accept the current identity once as well.
+                if (status == ConnectionStatus.LEVEL_START || activeOpenVpnIdentity == null) {
                     activeOpenVpnIdentity = identity
                 }
                 try {
