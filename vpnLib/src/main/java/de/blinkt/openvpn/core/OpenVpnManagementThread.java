@@ -559,7 +559,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         long in = Long.parseLong(argument.substring(0, comma));
         long out = Long.parseLong(argument.substring(comma + 1));
 
-        VpnStatus.updateByteCount(in, out);
+        VpnStatus.updateByteCount(in, out, mSessionIdentity);
 
     }
 
