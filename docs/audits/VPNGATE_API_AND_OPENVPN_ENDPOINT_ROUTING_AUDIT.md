@@ -252,3 +252,68 @@ The user has confirmed the option was OFF in v2.4.32, but has not confirmed whet
 ### Current finding
 
 The setting is wired through both manual and Auto Connect paths. The strongest remaining regression candidate is now the **missing-key upgrade default flip** (false -> true), not an Auto Connect-only bypass. No APK inspection, device test, build, or native-core runtime capture was performed in this step. `main` remains untouched.
+
+
+## 12. Profile-to-native-engine comparison and compatibility correction (2026-12-24)
+
+### Canonical VPN Gate profile path
+
+The current production API path is header-driven `VpnGateApiParser.parseApi()`, not the legacy `VPNGateConnection.fromCsv()` helper:
+
+1. `VpnServerRepository` calls `VpnGateApiParser.parseApi(fetched.body, ...)`.
+2. `VpnGateApiParser` uses a quote-aware CSV record splitter, decodes `OpenVPN_ConfigData_Base64`, and stores the full decoded profile as `protocols.openvpn.rawConfig`.
+3. `VpnConnectionMapper` maps that raw profile into `VPNGateConnection.openVpnConfigData`.
+4. `VPNGateConnection.getOpenVpnConfigDataString()` applies the requested transport transform and then the optional endpoint transform.
+5. Manual `DetailActivity.loadVpnProfile()` and Auto Connect `AndroidConnectionAdapter.prepareOpenVpnLaunch()` both parse that exact transformed text with `ConfigParser`, then serialize/launch it through the same OpenVPN profile/service stack.
+
+The older `VPNGateConnection.fromCsv()` helper still uses a plain comma split and is not the canonical repository API parser identified above. Do not attribute current API-row corruption to that legacy helper without proving a live caller.
+
+### Native OpenVPN engine comparison against v2.4.32
+
+For ARM64, the actual executable/native engine payloads are byte-identical between release tag `v2.4.32` and the current audit branch:
+
+- `vpnLib/src/main/assets/pie_openvpn.arm64-v8a`: Git blob SHA `eacb2f35802abf3e1e4709b5845b3aad90e54f2a` at both refs.
+- `vpnLib/src/main/jniLibs/arm64-v8a/libopenvpn.so`: Git blob SHA `fc6e8167cb07675286f8c14cb607c0f035f5f482` at both refs.
+- `vpnLib/src/main/java/de/blinkt/openvpn/VpnProfile.java` and `core/Connection.java` are also byte-identical at both refs.
+- The OpenVPN launcher still starts the native executable with `--config stdin`; the current Java changes in `OpenVPNThread` and `VPNLaunchHelper` add session ownership and stop-race handling, not a different native OpenVPN binary or a different config input channel.
+
+This rules out a changed ARM64 OpenVPN executable as the source of a regression introduced after v2.4.32. It does not rule out Java-side profile preparation/parser behavior, Android service lifecycle changes, or server/network differences.
+
+### Java-side parser behavior that did change
+
+`vpnLib/core/ConfigParser.java` differs from v2.4.32: current `convertProfile()` sets `mExpectTLSCert = true` for any profile declaring `client`, `pull`, or `tls-client`. The serializer then emits `remote-cert-tls server`. The inspected upstream OpenVPN for Android parser does not apply this unconditional default; it sets the server-role check when the profile explicitly declares `remote-cert-tls server`.
+
+This is a meaningful security-policy change in the Java profile parser, not a native-binary change. It checks the peer certificate's server key usage / extended key usage; it is not hostname identity validation. VPN Gate's profile templates have historically omitted this directive in some published examples, so the actual relay certificate EKU must be inspected before concluding this new check is harmless for every relay. Do not remove the check merely to make connections work; first capture the certificate verification log and compare with the previous release.
+
+The separate endpoint-identity warning remains correct: `remote-cert-tls server` does not prove that the peer is the intended VPN Gate relay.
+
+### Official VPN Gate guidance confirms the IP/domain compatibility issue
+
+The official VPN Gate FAQ says DDNS hostnames under `.opengw.net` may be unresolvable in some regions and explicitly recommends specifying the IP address in that situation:
+- https://www.vpngate.net/en/about_faq.aspx
+
+The official OpenVPN download guidance also says DDNS is generally recommended but IP-based profiles should be used where the domain cannot be resolved. This matches the user's observed working configuration in v2.4.32 (domain switch OFF) and makes the current branch's default flip a concrete compatibility regression candidate, not a speculative preference issue.
+
+### Compatibility correction applied on the audit branch
+
+The old release's effective fallback was `false`. To preserve both a fresh install's previous behavior and an upgrade whose key was never explicitly written, the current branch has been corrected to default to direct IP:
+
+- `DataUtil.getUseDomainToConnect()`: fallback `true` -> `false`.
+- `VPNGateConnection.useDomainToConnect()`: missing app-context fallback `true` -> `false`.
+- `DataUtilDefaultsV1054Test`: now pins fresh-install IP default, absent-key upgrade compatibility, explicit stored false, and explicit stored true.
+
+This preserves user opt-in: a stored `true` still selects the hostname. A stored `false` remains IP-based. An absent key now matches v2.4.32. The UI switch is initialized from the same accessor, so it should show OFF for the absent-key case too.
+
+Code commits:
+- `529f17fe74d092bf28a164d7ad5de90b29881ce7` — restore IP as the default.
+- `9ebb64ae05037e4a6bd484766c507efc54be31e0` — safe IP fallback when the app context is unavailable.
+- `290fe15ba0d7384d87ece6b485a703dfb3ab1c29` — regression tests for fresh/absent/explicit preference states.
+
+### Current diagnosis and remaining verification
+
+- **Most likely regression in endpoint selection:** domain mode was enabled by default after v2.4.32, despite the old release's IP default and the user's observed OFF state. This is now corrected on the audit branch.
+- **Native OpenVPN binary:** unchanged from v2.4.32 for ARM64; not the leading regression source.
+- **Java ConfigParser security delta:** still requires a relay certificate EKU comparison and must remain a separately tracked compatibility/security item.
+- **Profile bytes:** canonical API parsing and the profile-to-core handoff have been traced, but no exact failing server row/profile from the user's device was available in this audit. The exact profile bytes and its `remote`, `proto`, `auth`, `cipher`, certificate, and key blocks must be captured for a failing relay before declaring the server profile itself defective.
+- **No physical connection test has been performed.** The latest CI run for the preference correction is pending; no passing test result is claimed yet.
+- `main` remains untouched.
