@@ -26,6 +26,8 @@ public class ConfigParserServerRoleVerificationTest {
 
         assertTrue(profile.mExpectTLSCert);
         assertFalse(profile.mCheckRemoteCN);
+        // EKU/server-role checking alone does not identify the intended endpoint.
+        assertTrue(profile.mServerIdentityWarning);
     }
 
     @Test
@@ -50,5 +52,6 @@ public class ConfigParserServerRoleVerificationTest {
 
         assertTrue(profile.mExpectTLSCert);
         assertTrue(profile.mCheckRemoteCN);
+        assertFalse(profile.mServerIdentityWarning);
     }
 }
