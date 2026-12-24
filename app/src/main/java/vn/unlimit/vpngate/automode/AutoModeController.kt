@@ -671,7 +671,7 @@ enum class AttemptOutcome {
          * v1.0.61 (§1.6.59): the bound on the once-per-run history read.
          *
          * The read is advisory, so it must never be able to delay a run. 1500 ms is
-         * chosen to sit **under** the 2 s write bound and under the 8 s per-attempt
+         * chosen to sit **under** the 2 s write bound and under the 10 s per-attempt
          * budget: a read that cannot answer within a second and a half is a database
          * that is busy, and waiting longer would only delay the first dial without
          * improving the order. On expiry the run proceeds on the quality order, which
@@ -4180,7 +4180,7 @@ enum class AttemptOutcome {
                 // The configured timeout is a PER-PROTOCOL attempt budget.
                 // Do not share one deadline across the server's protocols: with
                 // three usable protocols and T=10s, each protocol receives its
-                // own 8s window (up to 24s total, excluding probe/teardown time).
+                // own 10s window (up to 30s total, excluding probe/teardown time).
                 val protocolTimeoutMs = attemptTimeoutMs()
 
                 // F.29: measured from here, so `durationMs` describes the attempt
