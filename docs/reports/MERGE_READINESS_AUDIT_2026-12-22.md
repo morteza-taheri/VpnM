@@ -469,3 +469,39 @@ The following integration paths were inspected at patch level. This is a targete
 - Android CI run `51660852982` on `88c76c5` remained **in progress** at the last poll. App unit tests and routing/SoftEther/SSTP unit tests had passed; app instrumentation compilation had passed; SoftEther instrumentation compilation had completed and the job had advanced to Pro Release assembly.
 - Signed ARM64 Release packaging, artifact upload, and final job conclusion were still pending. No Android CI success is claimed for this head yet.
 - PR #30 remains open/Draft/unmerged. The branch remains NOT READY FOR MERGE.
+
+
+## Exact-current-head CI and artifact inspection — `f72e5157eb130fba6d0670d974549e2f8b032007`
+
+### Android CI
+
+- Run [51664148377](https://github.com/morteza-taheri/VpnM/actions/runs/51664148377) completed successfully on this exact branch head.
+- Job `build-pro` (job `159702018525`) completed successfully. App unit tests, routing/SoftEther/SSTP unit tests, app and SoftEther instrumentation APK compilation, Debug packaging, Release assembly, ARM64-compatible signed Release packaging, and artifact uploads all completed successfully.
+- Release artifact ID: `17801845057`; archive SHA-256: `675f1edfec12fe729fa7d74654b82f20c2d67685b12969f0ed10a2ab98bf5d2b`.
+- Extracted APK: `VpnM-arm64-android8.apk`, 15,901,798 bytes; APK SHA-256: `b7c2095ce6f9847d3055283aacb811e5935fa207199a098934019ba6c3dc8b24`.
+- **Release-candidate version gate failed:** `app/build.gradle` at this exact head still declares `versionName "2.4.37"` and `versionCode 171`. The prior physical candidate was also code 171. This artifact therefore does not satisfy the required new-candidate version increment (minimum code 172) and must not be presented as the next installable acceptance candidate. No APK signing-certificate identity was independently extracted in this environment; CI confirms the release-signing build path and upload succeeded, but that is not a substitute for recording the certificate fingerprint.
+- The artifact is retained as exact-head CI output only, not approved for physical acceptance or distribution.
+
+### Auto Mode Android instrumentation
+
+- Run [51664148391](https://github.com/morteza-taheri/VpnM/actions/runs/51664148391) completed successfully on the exact same head.
+- Job `auto-mode-instrumentation` (job `159700346512`) completed successfully; Android 13 / API 33 emulator, Pro flavor.
+- Downloaded artifact `17800208766`; ZIP SHA-256: `bc227447dc0242579f100749d90a8b7a4ff42a4ad0d292a4d19de75c21e3ddf2`.
+- Inspected the actual JUnit XML and test log: **6 tests, 0 failures, 0 errors, 0 skipped**.
+  - `AndroidProbeRouteInspectorInstrumentedTest`: 4 tests (owner UID public API access, API 33 excluded-route fixture, live app-owned VPN route coverage, and no invented targets without an app-owned VPN).
+  - `AutoModeMainLooperDispatchTest`: 2 tests (teardown dispatch ordering and rejected main-looper post admission-gate release).
+- Coverage limitation remains: these six tests do not exercise the complete Auto Mode connect/reconnect/session lifecycle matrix, manual Stop paths, network handover/offline recovery, persisted setting restart behavior, protocol ordering/filtering, or live custom DNS on each engine.
+- Instrumentation artifact ZIP SHA-256 matches the GitHub artifact metadata. The report's test XML and test log both show all six tests passing.
+
+### Workflow permission finding reconfirmed
+
+- Re-read `.github/workflows/android-ci.yml` from this exact head. It still has workflow-wide `permissions: contents: write`.
+- Ordinary build/test/artifact-upload work does not need repository content write permission. Release publication is tag-gated but currently shares the same workflow/job permission context.
+- This remains an open least-privilege security gate. The intended remediation is to keep build/test read-only and isolate release publication in a narrowly scoped write-permission job, preserving the release workflow.
+
+### Current decision after exact-head CI
+
+- Exact-head Android CI and the targeted six-test instrumentation suite are now green.
+- The release artifact fails the required versionCode increment gate (still 171), so it is not a valid new physical test candidate.
+- Full Auto Mode lifecycle/device acceptance, file-by-file disposition of the 167-file PR, non-Auto product behavior approval/splitting, specialist module defect disposition, workflow permission hardening, and physical Redmi Note 10 acceptance remain open.
+- **PR #30 remains NOT READY FOR MERGE. Keep it Draft; do not merge or modify `main`.**
