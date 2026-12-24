@@ -149,8 +149,11 @@ android {
             // v2.4.34 (168) — prevent cross-engine Try Next handoff after an unconfirmed teardown.
             // v2.4.35 (169) — reconcile a still-live SoftEther owner during external
             // handoff and stop showing OpenVPN merely because its service is reconnecting.
-            versionCode 169
-            versionName "2.4.35"
+            // v2.4.36 (170) — Auto Mode merge-candidate validation build: independent
+            // per-protocol timeout/reconnect labels, verified retry defaults, and
+            // specialist separation of OpenVPN profile/certificate policy.
+            versionCode 170
+            versionName "2.4.36"
         }
     }
 
