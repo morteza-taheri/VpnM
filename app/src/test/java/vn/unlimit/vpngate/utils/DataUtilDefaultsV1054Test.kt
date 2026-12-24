@@ -33,15 +33,29 @@ class DataUtilDefaultsV1054Test {
     // ── PART 2.4: fresh install ───────────────────────────────────────────
 
     @Test
-    fun `domain-based connection is enabled on a fresh install`() {
-        assertTrue(dataUtil().getUseDomainToConnect())
+    fun `direct IP connection is the default on a fresh install`() {
+        assertFalse(dataUtil().getUseDomainToConnect())
+    }
+
+    @Test
+    fun `an absent domain preference retains the v2 4 32 IP behavior on upgrade`() {
+        val prefs = DefaultsFakeSharedPreferences()
+        assertFalse(prefs.contains(DataUtil.USE_DOMAIN_TO_CONNECT))
+        assertFalse(dataUtil(prefs).getUseDomainToConnect())
+    }
+
+    @Test
+    fun `an explicit IP connection preference is preserved`() {
+        val prefs = DefaultsFakeSharedPreferences()
+        prefs.edit().putBoolean(DataUtil.USE_DOMAIN_TO_CONNECT, false).apply()
+        assertFalse(dataUtil(prefs).getUseDomainToConnect())
     }
 
     @Test
     fun `an explicit domain connection preference is preserved`() {
         val prefs = DefaultsFakeSharedPreferences()
-        prefs.edit().putBoolean(DataUtil.USE_DOMAIN_TO_CONNECT, false).apply()
-        assertFalse(dataUtil(prefs).getUseDomainToConnect())
+        prefs.edit().putBoolean(DataUtil.USE_DOMAIN_TO_CONNECT, true).apply()
+        assertTrue(dataUtil(prefs).getUseDomainToConnect())
     }
 
 
