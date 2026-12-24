@@ -115,7 +115,8 @@ class DataUtilDefaultsV1054Test {
      * BLOCK v1.0.75 PART D1 — one test per shipped default. Auto-Reconnect is
      * ON for a fresh install; the server-list interval is 24 h (daily)
      * ([vn.unlimit.vpngate.ServerListUpdaterTest] pins that one); the per-attempt Auto Mode timeout defaults to 10 s and is clamped to 5..30
-     * ([DataUtilTimeoutRangeTest]); the
+     * ([DataUtilTimeoutRangeTest]); the per-server/protocol reconnect allowance defaults to
+     * two extra dials and preserves a stored user choice (tested below); the
      * emergency default source is pinned by [vn.unlimit.vpngate.db.EmergencyDefaultSeedTest].
      */
     @Test
@@ -150,6 +151,17 @@ class DataUtilDefaultsV1054Test {
     @Test
     fun `auto-reconnect defaults to ON for a fresh install`() {
         assertTrue(dataUtil().getAutoReconnectInAutoMode())
+    }
+
+    @Test
+    fun `per-server protocol reconnect allowance defaults to two and persists user choice`() {
+        val prefs = DefaultsFakeSharedPreferences()
+        val util = dataUtil(prefs)
+
+        assertEquals(2, util.getAutoMaxAttemptsPerServer())
+
+        util.setAutoMaxAttemptsPerServer(4)
+        assertEquals(4, dataUtil(prefs).getAutoMaxAttemptsPerServer())
     }
 
     @Test
