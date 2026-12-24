@@ -267,7 +267,7 @@ class VPNGateConnection : Parcelable {
         )
 
     private fun useDomainToConnect(): Boolean =
-        instance?.dataUtil?.getUseDomainToConnect() ?: true
+        instance?.dataUtil?.getUseDomainToConnect() ?: false
 
     fun setOpenVpnConfigDataString(openVpnConfigData: String) {
         this.openVpnConfigData = decodeBase64(openVpnConfigData)?.takeIf { it.isNotBlank() }
