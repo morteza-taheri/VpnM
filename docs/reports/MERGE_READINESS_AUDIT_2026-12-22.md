@@ -396,3 +396,48 @@ This section supersedes the earlier 2026-12-24 checkpoint above.
 ### Current decision
 
 **NOT READY FOR MERGE.** Do not merge PR #30 or modify `main`. Immediate blockers are exact-head CI/instrumentation, the remaining Auto Mode physical acceptance matrix, the unapproved non-Auto product changes, the specialist protocol findings, the workflow permission review, and the broad 167-file diff. This plan prepares the sequence and acceptance criteria; it does not represent completion of those gates.
+
+
+## Follow-up exact-head and integration review — 2026-12-24
+
+This section supersedes the preceding exact-head CI snapshot where applicable. It records the review state after commit `ea90c50520002bdcda8d205de18d2bc1d4d861cf`.
+
+### Exact-head CI evidence before the comment-only follow-up
+
+- PR #30 was refreshed: open, Draft, unmerged; base `30bd7c798ecf2a3606bc6ff29888da8761e09be5`; prior head `b7d3ee935729421c786e2a571972dfe3c943bec5`.
+- Android CI run [51657773037](https://github.com/morteza-taheri/VpnM/actions/runs/51657773037) completed with conclusion **success** on `b7d3ee9`.
+- The only job, `build-pro` (job `159679266198`), completed successfully. Successful steps included app unit tests, routing/SoftEther/SSTP unit tests, app and SoftEther instrumentation compilation, Debug APK assembly, signed ARM64 Android 8+ Release APK assembly, and artifact upload.
+- The run produced signed ARM64 release artifact `vpnm-pro-arm64-android8-release-apk` (artifact `17798660140`, archive digest `sha256:8afdca5bac31c9ef86cd26b9a6241a1d85465f55cf08e909436ce106f4027b28`). This is an artifact-archive digest, not the extracted APK SHA-256.
+- No Auto Mode instrumentation run or commit status was returned for `b7d3ee9`; the dedicated instrumentation workflow did not trigger for the documentation-only head. Therefore its last successful six-test run on the older `bd27d90` candidate is historical evidence only, not exact-head proof.
+- The follow-up commit `ea90c50520002bdcda8d205de18d2bc1d4d861cf` corrects a stale SettingsScreen comment that still described the server-list refresh default as 45 seconds while DataUtil's configured default is 120 seconds. It changes no runtime behavior. Android CI must be checked again on this new head; exact-head instrumentation remains outstanding.
+
+### Additional application integration review
+
+The following integration paths were inspected at patch level. This is a targeted review, not a claim that every line of all 167 files has been reviewed.
+
+- `DetailActivity`: manual OpenVPN, SoftEther, and SSTP paths now carry session-owner tokens for connect/disconnect; manual OpenVPN and SSTP disconnects are owner-scoped. The shared `VpnDnsConfig` resolver replaces duplicated DNS selection in manual OpenVPN profile construction.
+- `OpenVpnConfigTransform`: domain substitution is narrowed to the host field of a matching `remote` directive rather than replacing an IP string globally. The revised regex preserves trailing remote options. This is safer than broad string replacement; its existing focused unit tests still need to be included in the exact-head CI evidence.
+- `StatusScreen` / `StatusServerIdentity`: the status card avoids combining live tracker state with metadata from a different last-selected server; protocol labels are shown only for live tracker states. `StatusViewModel` uses identity-bearing OpenVPN callbacks and rejects byte-count samples that do not match its active identity.
+- `ConnectionListViewModel`: the initial Room-backed server-cache read and deleted-server initialization move to IO; the main-thread publication checks that a newer refresh has not already populated the list. This addresses a startup/UI blocking risk but needs device validation on a populated database.
+- `App` / `ExcludedAppsSeeder`: default excluded-app database maintenance is moved to the process IO scope; a failed Room read no longer masquerades as an empty table and does not consume the one-shot seed marker.
+- `ExcludeAppsManager`: Auto Mode can apply a preloaded exclusion snapshot without synchronous database access. The null-snapshot fallback is fail-closed. The legacy `saveSelectedApps` callback count path should be checked against the self-package filtering rule if that legacy method remains reachable; no user-visible defect is claimed without confirming its call sites.
+- `GlobalVpnTracker`: owner-identity and generation are carried into the global live-stack ledger; delayed loss dispatch is routed only to the matching engine and expected owner token. This remains coupled to the specialist OpenVPN/SSTP/SoftEther callback-boundary findings recorded above.
+
+### Confirmed non-Auto-Mode behavior changes remain unresolved
+
+- Server-list capacity default is 500 (previously 300); manual-add and CSV-import stores now each receive a separate 10% quota, leaving 80% for feed rows. This materially changes allocation semantics and requires explicit product approval.
+- Server-list refresh timeout default is 120 seconds (previously 45). The SettingsScreen explanatory comment was corrected in `ea90c505`; runtime setting remains a separate product decision.
+- Emergency-source Settings removes the per-source enabled switch and adds `Try emergency recovery now`. Fetching now reads `listAll()` instead of `listEnabled()`, so legacy disabled rows are also eligible for bootstrap fetching. This is a real behavior change, not merely UI cleanup. It remains unapproved and must be split/reverted or explicitly approved.
+- Server-list route acquisition now passes the selected network-bound fetcher into emergency-source fetching and fails closed if the selected VPN-bound fetcher is unavailable. This is a routing-safety improvement, but it needs tests for PHYSICAL, TUNNEL, and FOREIGN_VPN selection plus Wi-Fi/mobile/VPN transition behavior.
+- Server retention ranking and source-merging behavior have also changed; they remain outside the Auto Mode-only approval boundary.
+
+### Workflow permission review
+
+- `.github/workflows/android-ci.yml` currently declares workflow-wide `permissions: contents: write`.
+- The ordinary build/test/artifact-upload path does not need repository contents write access. The same workflow also has tag-gated GitHub Release publication, which does require contents write.
+- Because permissions are currently workflow-wide and the build and release work share one job, the least-privilege fix should separate release publication into a dedicated job with `contents: write`, while keeping the build job read-only. Do not simply remove write permission without preserving tag release functionality.
+- This remains an open security-hardening gate; no workflow permission change was made in this review.
+
+### Current disposition
+
+**NOT READY FOR MERGE.** The prior head's Android CI is green, but the branch has advanced with a comment-only commit and exact-head CI must be refreshed. Exact-head Auto Mode instrumentation is still not demonstrated. Scope/product approvals, specialist protocol fixes or exclusions, least-privilege workflow permissions, the physical acceptance matrix, and the full file-by-file review remain open. PR #30 must stay Draft; `main` remains untouched.
