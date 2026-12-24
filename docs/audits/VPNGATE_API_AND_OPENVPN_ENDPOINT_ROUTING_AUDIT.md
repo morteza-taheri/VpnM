@@ -158,3 +158,34 @@ Required next evidence:
 - The IP-to-hostname transformation is a plausible regression candidate because it changes the network destination and relies on exact remote/IP matching.
 - No causal conclusion is justified until the previous known-good release is compared and the same-relay A/B test is completed.
 - No change to `main` is authorized by this audit.
+
+
+## 9. v2.4.32 baseline comparison (2026-12-24)
+
+The user's candidate last-known-good release was identified from the official GitHub release metadata:
+
+- Release: `v2.4.32`, title `VpnM 2.4.32 (build 166)`, published 2026-12-10.
+- Tag commit: `6107c54b99bc561035046a0065d879ce2f1906e1`.
+- ARM64 APK asset: `VpnM-2.4.32-arm64-v8a.apk`, 15,840,950 bytes.
+- GitHub release asset SHA-256: `34aca80b3bacd340f3c1b8002c61b24a21877dfb8b3502ee8c65472976d1b09a`.
+- The APK binary could not be downloaded into the audit runtime because direct outbound DNS/network access was unavailable. Findings below are source-to-source, not APK binary inspection.
+
+### Confirmed source differences
+
+1. **Domain-mode default changed.** In v2.4.32, `VPNGateConnection.useDomainToConnect()` reads `getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)` and falls back to `false`. In `audit/auto-mode-strict-audit`, it calls `getUseDomainToConnect() ?: true`. Therefore, when the setting is absent/uninitialized (notably a fresh install or missing preference), the release baseline uses the IP path while the current branch defaults to the domain path. This is a concrete behavioral difference and a strong regression candidate, independent of the lower-level string rewrite.
+2. **Domain rewrite implementation changed.** v2.4.32's `OpenVpnConfigTransform.forDomain()` performs `base.replace(ip, hostname)`, replacing every textual occurrence of the IP in the entire profile. The current branch instead calls `rewriteRemoteHost()`, which changes only the first `remote` directive whose host exactly matches the IP. The current implementation is more scoped and avoids corrupting unrelated directives/comments, but can leave additional matching `remote` lines unchanged.
+3. **Both versions already contain domain-mode support.** The feature itself did not first appear after v2.4.32; what changed is the default/fallback behavior and the exact scope of the profile rewrite. The release baseline's `getName()` also selects `<hostName>.opengw.net` only when the stored setting is true, with false as the default.
+4. **Transport transformation is not the primary delta identified here.** Both compared versions use `forTransport()` before `forDomain()` in the OpenVPN profile handoff. The confirmed default flip is therefore the first item to isolate in A/B testing.
+
+### Updated regression hypothesis and next proof
+
+The strongest source-level hypothesis is now: **the current branch silently changes the default endpoint mode from IP to hostname when no persisted preference exists**. This is more specific than the initial assumption that only the replacement algorithm changed.
+
+Required checks before any fix is accepted:
+
+- Inspect `DataUtil.getUseDomainToConnect()`, its key/default, settings UI initialization, and migration logic. Determine whether existing installs preserve an explicit stored value and whether fresh installs receive true.
+- Add tests proving the effective default on fresh install, upgrade from v2.4.32 with no key, upgrade with explicit false, and upgrade with explicit true.
+- Compare the same server/profile with only this preference toggled. Verify the effective OpenVPN config passed to the core and actual DNS/socket peer.
+- Do not infer that the hostname is invalid or that this is the sole cause until device logs establish where the failure occurs.
+
+The v2.4.32 baseline materially narrows the investigation: restore the release's false default as a candidate, but do not change it until the preference migration and user's intended default are reconciled.
