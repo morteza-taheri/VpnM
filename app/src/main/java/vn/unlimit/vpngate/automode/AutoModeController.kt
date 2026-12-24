@@ -5315,7 +5315,7 @@ enum class AttemptOutcome {
      * The guard is `coerceAtLeast(1L)` — positivity only, deliberately **not** a
      * second floor. Production's provider is
      * `du.getAutoModeTimeoutSeconds().toLong() * 1000`, and that getter already
-     * clamps to 5..60 s at the source (`DataUtil.kt:361`), so a corrupt
+     * clamps to 5..30 s at the source (`DataUtil.getAutoModeTimeoutSeconds()`), so a corrupt
      * preference cannot reach this class. A hard floor here would therefore be
      * invisible in production while silently overriding every test double that
      * asks for a deliberately short budget (the two `…IsCappedToTheAttemptBudget`
