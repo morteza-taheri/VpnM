@@ -252,6 +252,17 @@ public class VpnStatus {
         void updateByteCount(long in, long out, long diffIn, long diffOut);
     }
 
+    /** Byte-count listener that receives the immutable identity of its producing session. */
+    public interface IdentityByteCountListener extends ByteCountListener {
+        void updateByteCount(long in, long out, long diffIn, long diffOut,
+                             SessionEventIdentity identity);
+
+        @Override
+        default void updateByteCount(long in, long out, long diffIn, long diffOut) {
+            updateByteCount(in, out, diffIn, diffOut, null);
+        }
+    }
+
     public static void logMessage(LogLevel level, String prefix, String message) {
         newLogItem(new LogItem(level, prefix + message));
     }
@@ -285,12 +296,19 @@ public class VpnStatus {
 
     public static void addByteCountListener(ByteCountListener bcl) {
         TrafficHistory.LastDiff diff;
+        SessionEventIdentity identity;
         synchronized (STATUS_LOCK) {
             diff = trafficHistory.getLastDiff(null);
+            identity = mLastSessionIdentity;
             if (!byteCountListener.contains(bcl)) byteCountListener.add(bcl);
         }
         // Initial callback is external code and must run outside STATUS_LOCK.
-        bcl.updateByteCount(diff.getIn(), diff.getOut(), diff.getDiffIn(), diff.getDiffOut());
+        if (bcl instanceof IdentityByteCountListener) {
+            ((IdentityByteCountListener) bcl).updateByteCount(
+                    diff.getIn(), diff.getOut(), diff.getDiffIn(), diff.getDiffOut(), identity);
+        } else {
+            bcl.updateByteCount(diff.getIn(), diff.getOut(), diff.getDiffIn(), diff.getDiffOut());
+        }
     }
 
     public static void removeByteCountListener(ByteCountListener bcl) {
@@ -615,14 +633,25 @@ public class VpnStatus {
     }
 
     public static void updateByteCount(long in, long out) {
+        updateByteCount(in, out, null);
+    }
+
+    /** Publish counters with the identity captured by the management session. */
+    public static void updateByteCount(long in, long out, SessionEventIdentity identity) {
         TrafficHistory.LastDiff diff;
         ByteCountListener[] listeners;
         synchronized (STATUS_LOCK) {
             diff = trafficHistory.add(in, out);
             listeners = byteCountListener.toArray(new ByteCountListener[0]);
         }
-        for (ByteCountListener listener : listeners)
-            listener.updateByteCount(in, out, diff.getDiffIn(), diff.getDiffOut());
+        for (ByteCountListener listener : listeners) {
+            if (listener instanceof IdentityByteCountListener) {
+                ((IdentityByteCountListener) listener).updateByteCount(
+                        in, out, diff.getDiffIn(), diff.getDiffOut(), identity);
+            } else {
+                listener.updateByteCount(in, out, diff.getDiffIn(), diff.getDiffOut());
+            }
+        }
     }
 
     public static void notifyProfileVersionChanged(String uuid, int version, boolean changedInThisProcess)
