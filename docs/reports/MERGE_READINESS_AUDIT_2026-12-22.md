@@ -330,3 +330,19 @@ Current branch comparison: `audit/auto-mode-strict-audit` is 915 commits ahead o
 Remaining blockers are the optional reflection-loaded OpenVPN 3 backend (not present in the inspected source tree and not identity-migrated), the SoftEther legacy listener compatibility callback (must be removed only after all external call sites are audited), successful CI on the final source head, and physical-device verification of same-protocol replacement plus late terminal callbacks.
 
 **Current assessment: cross-engine ownership propagation is implemented for SoftEther, OpenVPN 2.x, and SSTP; NOT merge-ready pending CI, optional OpenVPN 3 review, and physical validation.**
+
+## Current merge-preparation checkpoint (2026-12-24)
+
+This checkpoint supersedes the branch-count and CI-head snapshots above where they differ.
+
+- Audit branch head: `91cbaa6fa2f95b8a2f07835ee61e274470d84c5e` (`docs(audit): trace VPN Gate profile auth and EKU checks`).
+- `main` head: `30bd7c798ecf2a3606bc6ff29888da8761e09be5`.
+- GitHub compare: **1081 commits ahead, 0 behind; 170 changed files**. The branch is current with main, but the change set remains broad and is not a merge-sized Auto Mode-only patch.
+- No open pull request currently exists for this branch.
+- Android CI run `51593639717` on the current head completed successfully. The `build-pro` job passed app unit tests, routing/SoftEther/SSTP unit tests, instrumentation APK compilation, Pro Debug and ARM64 Debug APK assembly, and signed Pro Release APK assembly.
+- The current head commit changes documentation only. It did not trigger a fresh Auto Mode instrumentation workflow. The previously recorded instrumentation result is not sufficient to certify all subsequent Auto Mode production changes; a new instrumentation run on the final code head remains a merge gate.
+- The branch still requires physical-device acceptance for the documented owner-replacement/disconnect matrix, live custom DNS, OEM route-aware liveness, SSTP behavior, and the SoftEther native unresolved-operation trade-off. A green Android CI build does not close these gates.
+- The user has explicitly moved the VPN Gate `AUTH_FAILED` / endpoint / certificate-policy investigation to the specialist OpenVPN branch. Do not extend that diagnostic or make OpenVPN authentication-policy changes on this audit branch. The existing OpenVPN 2.x session-event identity plumbing remains in scope only to the extent that Auto Mode relies on correctly attributed terminal events; the optional reflection-loaded OpenVPN 3 backend remains an explicitly unverified compatibility item.
+- The existing OpenVPN diagnostic note and API/profile audit are documentation already present in this branch's diff. They must not be treated as evidence that the specialist OpenVPN investigation is complete, nor as a reason to expand this branch's code scope.
+
+**Disposition remains NOT READY FOR MERGE.** Keep `main` unchanged. Before opening a merge PR, finish the final-head Auto Mode instrumentation and source-level scope review, then record the physical-device acceptance results or explicitly retain them as release/merge blockers. No merge or cherry-pick to `main` has been performed.
