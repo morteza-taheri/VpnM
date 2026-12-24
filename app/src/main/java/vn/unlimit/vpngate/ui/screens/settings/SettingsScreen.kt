@@ -303,7 +303,7 @@ fun SettingsScreen(
     var serverUpdateInterval by remember {
         mutableStateOf(dataUtil.getServerListUpdateIntervalHours())
     }
-    // Operator-configurable server-list refresh deadline (10..180 s, default 45).
+    // Operator-configurable server-list refresh deadline (10..180 s, default 120).
     var serverUpdateTimeout by remember {
         mutableStateOf(dataUtil.getServerListUpdateTimeoutSeconds())
     }
