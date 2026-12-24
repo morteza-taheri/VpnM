@@ -441,3 +441,12 @@ The following integration paths were inspected at patch level. This is a targete
 ### Current disposition
 
 **NOT READY FOR MERGE.** The prior head's Android CI is green, but the branch has advanced with a comment-only commit and exact-head CI must be refreshed. Exact-head Auto Mode instrumentation is still not demonstrated. Scope/product approvals, specialist protocol fixes or exclusions, least-privilege workflow permissions, the physical acceptance matrix, and the full file-by-file review remain open. PR #30 must stay Draft; `main` remains untouched.
+
+
+### Instrumentation trigger coverage correction — 2026-12-24
+
+- The Auto Mode instrumentation workflow previously watched core Auto Mode, tracker, and protocol lifecycle paths but did not watch several application integration dependencies reviewed in this continuation.
+- Expanded `.github/workflows/auto-mode-instrumentation.yml` path filters to include manual connection ownership/DNS paths, OpenVPN profile/domain transformation, Status UI/ViewModel, settings and persisted DataUtil settings, excluded-app loading/seeding, and server-list acquisition collaborators.
+- Workflow change commit: `884c195a96e8830e1baeb98bf934d69b5e81310b`.
+- The workflow file itself is already included in its push path filter, so this commit is intended to trigger the Auto Mode instrumentation suite on the exact new head. The run must still be fetched and its XML inspected; no test pass is claimed until then.
+- The Android CI workflow runs on branch pushes. Its exact-head run must also be fetched after this workflow update.
