@@ -401,13 +401,17 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
 
     private val byteCountListener = object : VpnStatus.ByteCountListener {
         override fun updateByteCount(`in`: Long, out: Long, diffIn: Long, diffOut: Long) {
-            lastOpenVpnInBytes = `in`
-            lastOpenVpnOutBytes = out
-            lastOpenVpnDiffInBytes = diffIn
-            lastOpenVpnDiffOutBytes = diffOut
+            // Capture each callback's immutable sample before posting. Reading shared
+            // mutable fields inside the Handler could collapse several BYTECOUNT
+            // callbacks into one and lose intermediate speed deltas.
+            val sampleIn = `in`
+            val sampleOut = out
+            val sampleDiffIn = diffIn
+            val sampleDiffOut = diffOut
+            val sampledAtMs = System.currentTimeMillis()
             handler.post {
                 if (isFreeConnected && !isSoftEtherConnected && !isSSTPConnected) {
-                    updateOpenVpnTrafficUi()
+                    updateOpenVpnTrafficUi(sampleIn, sampleOut, sampleDiffIn, sampleDiffOut, sampledAtMs)
                 }
             }
         }
@@ -435,28 +439,35 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private fun updateOpenVpnTrafficUi() {
-        // Measured interval, not the nominal 2 s: a coalesced or late BYTECOUNT
-        // tick would otherwise be reported at the wrong rate, and the integer
-        // division of the old `diff / mBytecountInterval` threw away any sub-unit
-        // precision (a 500 B burst in 2 s read as 250 B/s -> 2 kbit/s, not 2.0).
-        val now = System.currentTimeMillis()
-        val interval = if (lastByteCountAtMs > 0L) now - lastByteCountAtMs else
+    private fun updateOpenVpnTrafficUi(
+        inBytes: Long = lastOpenVpnInBytes,
+        outBytes: Long = lastOpenVpnOutBytes,
+        diffInBytes: Long = lastOpenVpnDiffInBytes,
+        diffOutBytes: Long = lastOpenVpnDiffOutBytes,
+        sampledAtMs: Long = System.currentTimeMillis(),
+    ) {
+        lastOpenVpnInBytes = inBytes
+        lastOpenVpnOutBytes = outBytes
+        lastOpenVpnDiffInBytes = diffInBytes
+        lastOpenVpnDiffOutBytes = diffOutBytes
+        // Use the callback timestamp and delta. Handler delays must not distort
+        // the measured interval or merge two independent BYTECOUNT samples.
+        val interval = if (lastByteCountAtMs > 0L) sampledAtMs - lastByteCountAtMs else
             OpenVPNManagement.mBytecountInterval * 1000L
-        lastByteCountAtMs = now
-        val inRate = TrafficStats.bytesPerSecond(lastOpenVpnDiffInBytes, interval)
-        val outRate = TrafficStats.bytesPerSecond(lastOpenVpnDiffOutBytes, interval)
+        lastByteCountAtMs = sampledAtMs
+        val inRate = TrafficStats.bytesPerSecond(diffInBytes, interval)
+        val outRate = TrafficStats.bytesPerSecond(diffOutBytes, interval)
         // Record the newest session snapshot before reconciling lifetime totals.
         // Otherwise reconciliation sees a one-tick-old DailyTraffic value.
-        val (todayDown, todayUp) = todayLabels(lastOpenVpnInBytes, lastOpenVpnOutBytes)
+        val (todayDown, todayUp) = todayLabels(inBytes, outBytes)
         val totals = lifetimeTotals()
         update {
             it.copy(
                 todayDownload = todayDown,
                 todayUpload = todayUp,
-                downloadSession = OpenVPNService.humanReadableByteCount(lastOpenVpnInBytes, false, appContext.resources),
+                downloadSession = OpenVPNService.humanReadableByteCount(inBytes, false, appContext.resources),
                 downloadSpeed = OpenVPNService.humanReadableByteCount(inRate, true, appContext.resources),
-                uploadSession = OpenVPNService.humanReadableByteCount(lastOpenVpnOutBytes, false, appContext.resources),
+                uploadSession = OpenVPNService.humanReadableByteCount(outBytes, false, appContext.resources),
                 uploadSpeed = OpenVPNService.humanReadableByteCount(outRate, true, appContext.resources),
                 totalDownload = totals.getOrNull(0) ?: TrafficStats.zeroVolume(),
                 totalUpload = totals.getOrNull(1) ?: TrafficStats.zeroVolume(),
