@@ -10,6 +10,7 @@ on:
       - audit/auto-mode-strict-audit
     paths:
       - '.github/workflows/auto-mode-instrumentation.yml'
+      - 'docs/reports/MERGE_READINESS_AUDIT_2026-12-22.md'
       - 'app/src/main/java/vn/unlimit/vpngate/automode/**'
       - 'app/src/androidTest/java/vn/unlimit/vpngate/automode/**'
       - 'app/src/debug/java/vn/unlimit/vpngate/automode/**'
