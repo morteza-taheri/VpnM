@@ -189,3 +189,12 @@ Required checks before any fix is accepted:
 - Do not infer that the hostname is invalid or that this is the sole cause until device logs establish where the failure occurs.
 
 The v2.4.32 baseline materially narrows the investigation: restore the release's false default as a candidate, but do not change it until the preference migration and user's intended default are reconciled.
+
+
+### Preference accessor confirmation
+
+The follow-up inspection of `app/src/main/java/vn/unlimit/vpngate/utils/DataUtil.kt` confirms the default is not merely introduced by the caller:
+
+- v2.4.32 has no `getUseDomainToConnect()` accessor in the inspected source; the call site reads the preference with fallback `false`.
+- The current branch defines `getUseDomainToConnect()` as `getBooleanSetting(USE_DOMAIN_TO_CONNECT, true)`, with the comment “Use the published hostname ... by default.”
+- Consequently, an explicitly persisted `false` should remain false, while an absent key resolves to true on the current branch. This distinction must be tested separately for clean install and upgrade/migration; do not assume every existing user is affected.
