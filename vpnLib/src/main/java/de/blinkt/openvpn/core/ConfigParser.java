@@ -382,17 +382,20 @@ public class ConfigParser {
         // Pull, client, tls-client
         np.clearDefaults();
 
+        boolean tlsClientProfile = options.containsKey("client") ||
+                options.containsKey("pull") || options.containsKey("tls-client");
         if (options.containsKey("client") || options.containsKey("pull")) {
             np.mUsePull = true;
-            // A TLS client must verify that the peer certificate is intended
-            // for server authentication. CA-chain validation alone also accepts
-            // certificates issued by the same CA for other purposes.
-            // Keep endpoint-name pinning separate: VPN Gate may use a shared
-            // certificate identity that is not equal to each remote hostname.
-            np.mExpectTLSCert = true;
             options.remove("pull");
             options.remove("client");
         }
+        // A TLS client must verify that the peer certificate is intended
+        // for server authentication. CA-chain validation alone also accepts
+        // certificates issued by the same CA for other purposes.
+        // Keep endpoint-name pinning separate: VPN Gate may use a shared
+        // certificate identity that is not equal to each remote hostname.
+        if (tlsClientProfile)
+            np.mExpectTLSCert = true;
 
         Vector<String> secret = getOption("secret", 1, 2);
         if (secret != null) {
