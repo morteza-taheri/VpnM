@@ -219,3 +219,36 @@ Implications:
 4. The regression investigation must now trace all call sites of `getOpenVpnConfigDataString()`, the Auto Connect server-to-profile mapping, and the actual core handoff. The user has not yet confirmed whether the failing installation was upgraded while preserving app data or installed cleanly; do not classify it as either.
 
 Updated confidence: the default change is confirmed; whether it explains this user's specific failure depends on install/migration state and actual failing connection path.
+
+
+## 11. End-to-end preference and OpenVPN handoff trace (2026-12-24)
+
+The call-chain inspection now confirms that both the manual and Auto Connect OpenVPN paths consume the same transformed profile, and both ultimately depend on the same persisted preference:
+
+1. `SettingsScreen.kt` initializes the switch from `dataUtil.getUseDomainToConnect()`. When changed, it writes `DataUtil.USE_DOMAIN_TO_CONNECT` through `dataUtil.setBooleanSetting(...)`.
+2. `DataUtil.kt` opens the app-private preferences file named `vpn_setting_data_` + `BuildConfig.FLAVOR`. The inspected v2.4.32 source uses the same file name, key (`USE_DOMAIN_TO_CONNECT`), and `MODE_PRIVATE` store. `getBooleanSetting` reads the supplied fallback without writing it; therefore a fallback value is not automatically persisted.
+3. Manual connection: `DetailActivity.loadVpnProfile(useUDP)` calls `connection.getOpenVpnConfigDataString(useUDP)`, parses the returned text with `ConfigParser`, and prepares the profile for OpenVPN.
+4. Auto Connect: `AndroidConnectionAdapter.prepareOpenVpnLaunch(...)` calls the same `conn.getOpenVpnConfigDataString(useUdp)`, parses it with `ConfigParser`, then hands the resulting profile to `ProfileManager.setTemporaryProfile` and `VPNLaunchHelper.startOpenVpnWithOwner`.
+5. `VPNGateConnection.getOpenVpnConfigDataString()` applies `forTransport()` and then `forDomain()`. Its private `useDomainToConnect()` reads `App.instance?.dataUtil?.getUseDomainToConnect() ?: true`. Thus Auto Connect does not bypass the setting; the setting controls its profile transformation too.
+
+### Confirmed upgrade edge case
+
+The preference store/key is stable between the inspected v2.4.32 and current branch source, but the fallback changed:
+
+- v2.4.32: absent `USE_DOMAIN_TO_CONNECT` reads as `false`.
+- current branch: absent `USE_DOMAIN_TO_CONNECT` reads as `true`.
+- Explicitly stored `false` remains `false`; explicit `true` remains `true`, because the same key is read from the same named app-private store.
+- The old fallback did not itself write `false` into SharedPreferences. Therefore, a user could see the switch OFF on v2.4.32 while the key was absent. After upgrading without clearing app data, that same absent key now resolves to `true`. This is a real upgrade behavior change, not merely a clean-install difference.
+
+The user has confirmed the option was OFF in v2.4.32, but has not confirmed whether it had ever been explicitly toggled/saved. Consequently, the upgrade edge case is a plausible and technically supported explanation for the observed switch-state change, but it is not yet proven to be the user's exact persisted state.
+
+### Remaining proof / tests
+
+- Add a regression test that models an upgrade from v2.4.32 with an *absent* key and asserts the intended migrated/effective value. Current tests cover fresh-install default and explicit stored false, but those do not cover this upgrade case.
+- Add the same contract at the connection/profile boundary so both manual and Auto Connect paths are proven to hand the native core an IP-based profile when the effective preference is false.
+- On device, inspect the actual switch state after upgrade and capture the effective `remote` directive immediately before OpenVPN parsing for the same VPN Gate server.
+- Do not change the default or add a migration until the intended product behavior is decided. If the desired compatibility rule is “existing installs keep the v2.4.32 IP behavior unless the user opted into domain mode”, implement a one-time, version-aware migration rather than relying on a new missing-key fallback. Fresh-install default can then be chosen independently.
+
+### Current finding
+
+The setting is wired through both manual and Auto Connect paths. The strongest remaining regression candidate is now the **missing-key upgrade default flip** (false -> true), not an Auto Connect-only bypass. No APK inspection, device test, build, or native-core runtime capture was performed in this step. `main` remains untouched.
