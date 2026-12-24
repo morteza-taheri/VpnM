@@ -323,7 +323,9 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
 
     // ----------------------------------------------------------- OpenVPN
 
-    private val stateListener = object : VpnStatus.StateListener {
+    private var activeOpenVpnIdentity: vn.unlimit.routing.SessionEventIdentity? = null
+
+    private val stateListener = object : VpnStatus.IdentityStateListener {
         override fun setConnectedVPN(uuid: String) {}
 
         override fun updateState(
@@ -333,7 +335,21 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
             status: ConnectionStatus,
             intent: Intent?,
         ) {
+            updateState(state, logmessage, localizedResId, status, intent, null)
+        }
+
+        override fun updateState(
+            state: String,
+            logmessage: String,
+            localizedResId: Int,
+            status: ConnectionStatus,
+            intent: Intent?,
+            identity: vn.unlimit.routing.SessionEventIdentity?,
+        ) {
             handler.post {
+                if (status == ConnectionStatus.LEVEL_START) {
+                    activeOpenVpnIdentity = identity
+                }
                 try {
                     if (!isSSTPConnected && !isSoftEtherConnected) {
                         update { it.copy(statusText = VpnStatus.getLastCleanLogMessage(appContext)) }
@@ -399,18 +415,26 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
         }
     }
 
-    private val byteCountListener = object : VpnStatus.ByteCountListener {
-        override fun updateByteCount(`in`: Long, out: Long, diffIn: Long, diffOut: Long) {
-            // Capture each callback's immutable sample before posting. Reading shared
-            // mutable fields inside the Handler could collapse several BYTECOUNT
-            // callbacks into one and lose intermediate speed deltas.
+    private val byteCountListener = object : VpnStatus.IdentityByteCountListener {
+        override fun updateByteCount(
+            `in`: Long,
+            out: Long,
+            diffIn: Long,
+            diffOut: Long,
+            identity: vn.unlimit.routing.SessionEventIdentity?,
+        ) {
+            // Capture each callback's immutable sample and producer identity before
+            // posting; never infer the session from mutable service state at delivery.
             val sampleIn = `in`
             val sampleOut = out
             val sampleDiffIn = diffIn
             val sampleDiffOut = diffOut
             val sampledAtMs = System.currentTimeMillis()
             handler.post {
-                if (isFreeConnected && !isSoftEtherConnected && !isSSTPConnected) {
+                if (identity != null &&
+                    identity == activeOpenVpnIdentity &&
+                    isFreeConnected && !isSoftEtherConnected && !isSSTPConnected
+                ) {
                     updateOpenVpnTrafficUi(sampleIn, sampleOut, sampleDiffIn, sampleDiffOut, sampledAtMs)
                 }
             }
