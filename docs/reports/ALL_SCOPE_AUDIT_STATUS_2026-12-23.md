@@ -68,3 +68,25 @@
 ## 4. Merge protection
 
 Do not modify `main`. Do not merge this branch. Do not call the latest source validated, physically tested, or release-ready until exact-head CI, artifact verification, and target-device acceptance are complete.
+
+## Current continuation checkpoint (2026-12-24)
+
+This section supersedes the branch-count and CI snapshots above.
+
+- Reviewed branch head before this documentation refresh: `91cbaa6fa2f95b8a2f07835ee61e274470d84c5e`; main remains `30bd7c798ecf2a3606bc6ff29888da8761e09be5`.
+- Current compare at that head: **1081 commits ahead, 0 behind, 170 changed files**. The branch has not diverged behind main, but its diff is substantially broader than Auto Mode.
+- Android CI run `51593639717` completed successfully on `91cbaa6`. Its single `build-pro` job passed app unit tests, routing/SoftEther/SSTP unit tests, instrumentation APK compilation, Debug APK assembly (including ARM64-compatible), and signed Pro Release APK assembly.
+- The head commit was documentation-only. No fresh Auto Mode instrumentation run was triggered by that commit. The Auto Mode instrumentation result recorded in the earlier section predates subsequent production changes and cannot be used as exact-final-head acceptance evidence.
+- The VPN Gate `AUTH_FAILED`, endpoint, profile, and certificate-policy diagnosis has been moved by user direction to the specialist OpenVPN branch. No further diagnostic or authentication-policy code changes belong on this branch. OpenVPN 2.x session-event identity propagation remains relevant only as shared Auto Mode ownership infrastructure; the optional reflection-loaded OpenVPN 3 backend remains an explicit compatibility risk.
+- The merge-readiness report was refreshed at `docs/reports/MERGE_READINESS_AUDIT_2026-12-22.md`. Its current disposition is still **NOT READY FOR MERGE**.
+
+### Remaining merge gates
+
+1. Run Auto Mode instrumentation against the final production-code head after all subsequent source changes; inspect raw XML and exact tested SHA.
+2. Finish the full source-level review of the 170-file diff, explicitly separating Auto Mode/shared ownership requirements from unrelated module work.
+3. Complete physical Redmi Note 10 / Android 13 checks for notification disconnect and replacement-session races, live custom DNS, route-aware liveness, SSTP behavior, and the SoftEther native unresolved-operation policy.
+4. Verify settings migration and the required timeout/reconnect/priority behavior on upgrade and fresh install.
+5. Confirm all workflow triggers remain active on both the audit branch and `main` after eventual integration.
+6. Open a draft PR only after the scope and validation evidence are coherent; do not merge without a separate explicit user authorization.
+
+**Disposition: NOT READY FOR MERGE.** No change to `main`, no merge, and no release-readiness claim.
