@@ -4255,8 +4255,8 @@ enum class AttemptOutcome {
                 // not when the tunnel-loss callback fires. If the network is
                 // unavailable during backoff, no retry has happened yet.
                 if (runOriginForThisRun == ConnectionOrigin.AUTO_RECONNECT &&
-                    reconnectTarget != null && serverKey(server) == serverKey(reconnectTarget) &&
-                    protocol == reconnectProtocolForRun
+                    protocol == reconnectProtocolForRun &&
+                    (reconnectTarget == null || serverKey(server) == serverKey(reconnectTarget))
                 ) {
                     val retryKey = serverProtocolRetryKey(server, protocol)
                     val retryLimit = maxAttemptsPerServer().coerceAtLeast(1)
