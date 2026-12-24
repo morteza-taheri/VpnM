@@ -633,7 +633,14 @@ public class VpnStatus {
     }
 
     public static void updateByteCount(long in, long out) {
-        updateByteCount(in, out, null);
+        TrafficHistory.LastDiff diff;
+        ByteCountListener[] listeners;
+        synchronized (STATUS_LOCK) {
+            diff = trafficHistory.add(in, out);
+            listeners = byteCountListener.toArray(new ByteCountListener[0]);
+        }
+        for (ByteCountListener listener : listeners)
+            listener.updateByteCount(in, out, diff.getDiffIn(), diff.getDiffOut());
     }
 
     /** Publish counters with the identity captured by the management session. */
