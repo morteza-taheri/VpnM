@@ -346,3 +346,53 @@ This checkpoint supersedes the branch-count and CI-head snapshots above where th
 - The existing OpenVPN diagnostic note and API/profile audit are documentation already present in this branch's diff. They must not be treated as evidence that the specialist OpenVPN investigation is complete, nor as a reason to expand this branch's code scope.
 
 **Disposition remains NOT READY FOR MERGE.** Keep `main` unchanged. Before opening a merge PR, finish the final-head Auto Mode instrumentation and source-level scope review, then record the physical-device acceptance results or explicitly retain them as release/merge blockers. No merge or cherry-pick to `main` has been performed.
+
+
+## Merge preparation plan — 2026-12-24 (head before this note: `1cca7ce4218ecefb56710d74675dda303cc1102e`)
+
+This section supersedes the earlier 2026-12-24 checkpoint above.
+
+### Exact branch relationship and scope
+
+- PR: #30, still Draft/open/unmerged.
+- Base `main`: `30bd7c798ecf2a3606bc6ff29888da8761e09be5`.
+- Audit head before this note: `1cca7ce4218ecefb56710d74675dda303cc1102e`.
+- GitHub compare: 1101 commits ahead, 0 behind; 167 changed files.
+- Changed-file classification from the current PR filename list:
+  - 54 Auto Mode files (implementation and tests);
+  - 48 protocol-module files (SoftEther, OpenVPN/vpnLib, SSTP);
+  - 4 shared routingCore files;
+  - 25 repository/settings/server-list/DNS and adjacent application files;
+  - 3 workflow files;
+  - 9 documentation/report files;
+  - 24 remaining app/UI/model/connection integration files.
+- This classification is a triage map, not approval of any group. It demonstrates that this PR is not a narrow Auto Mode-only change.
+
+### Confirmed current-head checks
+
+- PR is open, Draft, and not merged; `main` remains at the base SHA above.
+- No GitHub Actions workflow run and no commit status check were returned for `1cca7ce` at the time of this review. The earlier successful runs on `bd27d90` are not current-head CI evidence.
+- User physical smoke test: initial Auto Connect was installed and reported as working without an observed problem. This does not cover reconnect after unexpected loss, network handover, manual Stop races, all protocol priorities, upgrade migration, or live custom DNS.
+- Timeout KDoc mismatch (5–60 versus actual 5–30 seconds) was corrected in `AutoModeController.kt` in commit `1cca7ce4218ecefb56710d74675dda303cc1102e`. This commit is documentation-only.
+
+### Scope decisions required before merge
+
+1. **Protocol modules — separate ownership:** do not accept the 48 SoftEther/OpenVPN/SSTP file changes as implicitly approved by Auto Mode acceptance. The already recorded specialist findings remain open: SoftEther C NUL-termination defect (High), SSTP exception-safe teardown defect (High), and OpenVPN stale global status publication (Medium–High). Fix and validate them on their specialist branches, or explicitly exclude/split those module changes from the Auto Mode merge. No specialist implementation fix is claimed here.
+2. **Shared routingCore — explicit dependency review:** retain only the identity/disconnect primitives required by the Auto Mode adapter, with API compatibility and cross-engine ordering tests. Review each shared file and its consumers before merging.
+3. **Server-list and settings changes — product approval required:** current PR changes server-list cap default to 500, allocates 10% each to manual and CSV stores, extends update timeout choices/default to 120 seconds, changes emergency-source configuration from toggleable enabled rows to fetching all configured rows, and adjusts retention ranking. These are not automatically required for Auto Mode. Keep them out of the Auto Mode merge unless each behavior is separately approved and tested.
+4. **Emergency-source behavior:** the current fetch path calls `listAll()` and reads all configured source rows. This is a user-visible behavior change from enabled-only selection and must be explicitly accepted or reverted/split. The selected-route fetcher injection is a separate correctness improvement and needs deterministic behavior tests plus physical Wi-Fi/mobile/VPN handover verification.
+5. **Workflow permissions:** `.github/workflows/android-ci.yml` declares workflow-wide `contents: write`, while the normal CI tasks primarily build and upload artifacts. Release publication is tag-gated later in the same workflow. Before merge, reduce token permissions to least privilege (read-only for ordinary CI; grant contents write only to the release-publishing job/step if technically supported by the workflow structure). Do not remove release capability without replacing it deliberately.
+6. **Remaining app/UI files:** review the 24 unclassified integration files and 25 repository/settings-adjacent files for unrelated behavior, migration compatibility, and regressions. Do not infer approval from green tests.
+
+### Ordered merge gates
+
+- **Gate A — scope and disposition:** produce a final file-by-file disposition: Auto Mode required; shared routing dependency; specialist protocol work; separately approved product behavior; unrelated/revert. Split the PR if possible so the Auto Mode merge does not silently absorb protocol/product changes.
+- **Gate B — source and test audit:** finish source review of Auto Mode session start/stop, fresh-start versus internal-recovery quarantine semantics, retry accounting, per-attempt timeout, network loss/recovery, route-aware liveness, data-path verdict, manual UI/notification disconnect, and stale callback rejection. Check that tests assert runtime behavior rather than only source strings.
+- **Gate C — exact-head CI:** run Android CI and Auto Mode instrumentation on the exact final candidate SHA; inspect all job results, test XML, APK outputs, and artifact SHA-256. Any code change after those runs invalidates exact-head evidence.
+- **Gate D — physical acceptance:** on Redmi Note 10 / Android 13, test fresh Auto Connect from the database server list; Stop while Connecting and Connected; unexpected disconnect and recovery; Wi-Fi/mobile handover and offline wait; manual-to-Auto and Auto-to-manual ownership; repeated connect/disconnect; protocol priority and enabled-protocol filtering; persisted timeout/retry values after app restart/upgrade; and live custom DNS on each supported engine. Record logs and outcome per case.
+- **Gate E — release candidate:** inspect versionCode before build and increment above 171 (minimum 172); record versionName, versionCode, branch, exact commit, ABI, signing identity/verification result, and APK SHA-256. Do not reuse the previous APK as evidence for a new source head.
+- **Gate F — final authorization:** refresh the base branch and compare again; ensure no new commits on main were missed; confirm all gates and specialist dispositions; convert Draft only after review is complete; request the user's explicit approval. Only then perform the merge using an available authorized GitHub action/UI. No merge is authorized by this preparation request alone.
+
+### Current decision
+
+**NOT READY FOR MERGE.** Do not merge PR #30 or modify `main`. Immediate blockers are exact-head CI/instrumentation, the remaining Auto Mode physical acceptance matrix, the unapproved non-Auto product changes, the specialist protocol findings, the workflow permission review, and the broad 167-file diff. This plan prepares the sequence and acceptance criteria; it does not represent completion of those gates.
