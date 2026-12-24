@@ -313,34 +313,19 @@ Code commits:
 
 - **Most likely regression in endpoint selection:** domain mode was enabled by default after v2.4.32, despite the old release's IP default and the user's observed OFF state. This is now corrected on the audit branch.
 - **Native OpenVPN binary:** unchanged from v2.4.32 for ARM64; not the leading regression source.
-- **Java ConfigParser security delta:** still requires a relay certificate EKU comparison and must remain a separately tracked compatibility/security item.
-- **Profile bytes:** canonical API parsing and the profile-to-core handoff have been traced, but no exact failing server row/profile from the user's device was available in this audit. The exact profile bytes and its `remote`, `proto`, `auth`, `cipher`, certificate, and key blocks must be captured for a failing relay before declaring the server profile itself defective.
-- **No physical connection test has been performed.** The latest CI run for the preference correction is pending; no passing test result is claimed yet.
+- **OpenVPN parser/certificate policy:** transferred to `audit/openvpn-module-wiring`; it is not being changed or certified by this Auto Mode branch.
+- **Failing-profile bytes and authentication handoff:** detailed capture and interpretation are tracked in `docs/audits/openvpn-server-identity-auth-failure-audit.md` on the specialist branch. No server-side cause is asserted from the client log alone.
+- **Physical VPN Gate reproduction:** remains outstanding on the specialist OpenVPN branch. This Auto Mode audit does not claim a successful or failed protocol reproduction.
 - `main` remains untouched.
 
 
-## 13. Concrete VPN Gate profile and authentication handoff cross-check (2026-12-24)
+## 13. OpenVPN profile and authentication investigation ownership (2026-12-24)
 
-The repository's own API fixture `tests/fixtures/vpngate_api_sample.csv` contains a decodable row for `public-vpn-219` / `219.100.37.206`. Its embedded profile directives include:
+The detailed profile serialization, server-role / endpoint identity, authentication handoff, and Croatia `AUTH_FAILED` findings were moved to `audit/openvpn-module-wiring`:
 
-- `client`, `dev tun`, `proto tcp`
-- `remote 219.100.37.206 443`
-- `cipher AES-128-CBC`, `data-ciphers AES-128-CBC`, `auth SHA1`
-- `resolv-retry infinite`, `nobind`, `persist-key`, `persist-tun`
-- `#auth-user-pass` (commented out)
-- no explicit `remote-cert-tls server`, `verify-x509-name`, or `tls-remote` directive in this fixture profile.
+- Specialist audit note: `docs/audits/openvpn-server-identity-auth-failure-audit.md`.
+- Transfer commit: `42ea9b36da1f1156758aa92055c200401808a3e5`.
+- Specialist parser policy commit: `ed7e053bfcee0fb39d085ed14f3a163be822b28f`.
+- Specialist regression-test commit: `ebcafb71438464eaf7d6cc12eff7f6194fb19621`.
 
-The current Java `ConfigParser` therefore adds server-role verification for this client profile via `mExpectTLSCert=true`; `VpnProfile.getConfigFile()` serializes that as `remote-cert-tls server`. This is a deliberate policy difference from v2.4.32 and upstream OpenVPN for Android's parser. The certificate served by the actual relay must carry server-auth KU/EKU for the new policy to pass. A log showing `VERIFY EKU ERROR` / certificate verification failure would identify this parser policy as the failure stage; do not diagnose that as DNS or wrong credentials.
-
-The authentication handoff itself was compared directly:
-- `OpenVpnAuthDefaults.kt` has the same blob SHA at v2.4.32 and current branch (`ca219cf9257aa26ff04b6f27a671da7340b6d41c`). It promotes the parsed certificate profile to `TYPE_USERPASS_CERTIFICATES` and supplies `vpn/vpn`.
-- `VpnProfile.getConfigFile()` emits `auth-user-pass` for `TYPE_USERPASS_CERTIFICATES`, followed by the embedded CA/cert/key.
-- `OpenVpnManagementThread.processPWCommand()` has the same credential selection and management `username`/`password` send logic in v2.4.32 and current branch. Its only relevant difference in the failure callback is session-identity tagging.
-- Therefore, no changed credential-send implementation was found between v2.4.32 and current branch. A server response of `AUTH_FAILED` after TLS/PUSH_REQUEST is an authentication rejection at the remote protocol stage; it is not explained by DNS failure. The client log must still confirm that the active profile received the `Auth` request and the management layer sent credentials before assigning the rejection to server-side policy or relay state.
-
-This yields three distinct diagnostic branches:
-1. `RESOLVE: Cannot resolve host` / getaddrinfo failure before a socket is opened → endpoint mode / DDNS / resolver; direct-IP default addresses this class.
-2. `VERIFY KU/EKU ERROR` / TLS certificate verification failure → current Java parser's added server-role policy or relay certificate; inspect the peer certificate.
-3. TLS succeeds, then `AUTH_FAILED` → server authentication stage; inspect the effective profile auth type and whether the management `Auth` request was answered. Changing the remote from IP to hostname or rebuilding the unchanged native binary will not fix a genuine credential rejection.
-
-No one of these failure classes should be hidden behind a generic “OpenVPN engine failed” label.
+This branch retains only the VPN Gate API/server-list and Auto Mode endpoint-selection findings. It no longer owns OpenVPN profile authentication or certificate-policy implementation. The OpenVPN session identity event contract remains in this branch only where required by Auto Mode's cross-engine attempt ownership.
