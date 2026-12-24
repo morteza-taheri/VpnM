@@ -450,3 +450,22 @@ The following integration paths were inspected at patch level. This is a targete
 - Workflow change commit: `884c195a96e8830e1baeb98bf934d69b5e81310b`.
 - The workflow file itself is already included in its push path filter, so this commit is intended to trigger the Auto Mode instrumentation suite on the exact new head. The run must still be fetched and its XML inspected; no test pass is claimed until then.
 - The Android CI workflow runs on branch pushes. Its exact-head run must also be fetched after this workflow update.
+
+
+### Exact-head Auto Mode instrumentation result — `88c76c5`
+
+- Workflow run [`51660852987`](https://github.com/morteza-taheri/VpnM/actions/runs/51660852987) completed successfully on exact head `88c76c59807e17af4776b0b6285f1e7751c12175`.
+- Job `auto-mode-instrumentation` succeeded. Emulator: Android 13 / API 33, Pro flavor.
+- Downloaded and inspected the JUnit XML from artifact `17799340567` (25 files; ZIP SHA-256 `c5d14eeacf129fc8c6fd4615884a11c2100c418f924c1ec038faaaf5e9c4eefe`).
+- Exact test result: **6 tests, 0 failures, 0 errors, 0 skipped**.
+  - `AndroidProbeRouteInspectorInstrumentedTest`: 4 tests — public owner-UID API access, API 33 excluded-route fixture, live app-owned VPN route coverage, and no invented targets without an app-owned VPN.
+  - `AutoModeMainLooperDispatchTest`: 2 tests — teardown dispatch ordering and rejected-main-looper-post admission-gate release.
+- Important coverage limitation: this run does **not** exercise the complete Auto Mode connect/reconnect/session lifecycle matrix. It proves the six named Android integration cases only. The older six-test run on `bd27d90` is also not broader proof of every merge gate.
+- The emulator log contains a benign console startup warning (`Failed to start Emulator console for 5554`); the emulator nevertheless ran all six tests and Gradle reported `BUILD SUCCESSFUL`.
+- Compiler warnings were also emitted, including a Kotlin Java-type mismatch at `SplitRoutingSettings.kt:49:23` (nullable `String?` inferred where `String` is expected), an always-left Elvis operator in `ExcludedAppsSeeder.kt:149`, and unnecessary non-null assertions in `SettingsScreen.kt`. These did not fail this run, but the SplitRoutingSettings warning should be checked against the Java API nullability contract before final merge.
+
+### Exact-head Android CI status at this checkpoint
+
+- Android CI run `51660852982` on `88c76c5` remained **in progress** at the last poll. App unit tests and routing/SoftEther/SSTP unit tests had passed; app instrumentation compilation had passed; SoftEther instrumentation compilation had completed and the job had advanced to Pro Release assembly.
+- Signed ARM64 Release packaging, artifact upload, and final job conclusion were still pending. No Android CI success is claimed for this head yet.
+- PR #30 remains open/Draft/unmerged. The branch remains NOT READY FOR MERGE.
