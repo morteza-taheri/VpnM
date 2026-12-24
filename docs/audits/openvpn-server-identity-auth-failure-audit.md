@@ -100,3 +100,18 @@ Validation status at the time of this update:
 - Android CI run `51543123532` was created for head `7fddceeeb6091cc90c83f301a254f2fffea680f9`, but was still pending; no passing test result is claimed.
 - No physical VPN Gate connection test has been performed.
 - Endpoint hostname/SAN validation remains an open item.
+
+
+## 9. Security follow-up: do not equate server EKU with endpoint identity
+
+A subsequent review found that the initial SEC-F5 warning predicate treated `mExpectTLSCert` as sufficient identity verification. That was too broad: `remote-cert-tls server` constrains certificate purpose, but does not bind the peer to the intended endpoint.
+
+The predicate is now narrowed:
+- `mExpectTLSCert` provides server-role validation only.
+- `mCheckRemoteCN` or `mCheckPeerFingerprint` provides the endpoint identity constraint.
+- A TLS profile with server-role validation but no name/fingerprint constraint retains `mServerIdentityWarning`.
+- Static-key profiles remain outside this TLS warning.
+
+Regression assertions were added to verify that role-only validation retains the warning and an explicit `verify-x509-name` constraint clears it.
+
+This is still a warning/visibility improvement, not a fail-closed endpoint-identity policy. The UI/log delivery of `mServerIdentityWarning` must be traced and tested before claiming users are protected from this configuration. VPN Gate certificate SAN/issuer policy remains unverified.
