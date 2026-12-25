@@ -4546,7 +4546,10 @@ enum class AttemptOutcome {
                     // as the slot is free, so a normal rotation pays nothing for the cap.
                     // Only an actually-held slot hits the budget, and the cap makes the
                     // "stuck" verdict arrive sooner rather than later.
-                    val slotWaitBudget = minOf(nativeSlotAwaitMs(), remainingProtocolBudgetMs())
+                    // Cleanup has its own bounded budget. The dial deadline may already
+                    // be exhausted; reusing its remaining time can collapse this wait to
+                    // zero and falsely rotate into a globally occupied native engine.
+                    val slotWaitBudget = nativeSlotAwaitMs()
                     val released = adapter.awaitNativeSlotRelease(slotWaitBudget)
                     ensureRunEpochCurrentOrCancel(runEpoch)
                     if (!released) {
@@ -4594,10 +4597,19 @@ enum class AttemptOutcome {
                         // a request to the previous operation, not a teardown of a tunnel.
                         adapter.disconnect()
                         ensureRunEpochCurrentOrCancel(runEpoch)
-                        // `break` leaves the protocol loop; the outer server loop advances.
-                        // If every server ends this way the run reaches the ordinary
-                        // "All compatible servers failed" → ERROR_NO_SERVER terminal.
-                        break
+                        // The native engine is still owned by an unresolved operation.
+                        // This is a local engine failure, not evidence against this server;
+                        // do not rotate and do not release the registry lease by force.
+                        adapter.log(
+                            "[AUTO] Stopping rotation: native engine remains unresolved; " +
+                                    "no endpoint verdict was recorded",
+                        )
+                        setStateForRunOrCancel(
+                            runEpoch,
+                            AutoModeState.Error(ERROR_NATIVE_UNRESOLVED),
+                        )
+                        clearRunJobIfOwned(thisRunJob)
+                        return
                     }
                     // v1.0.35 (AUTOCONNECT-FIX-5): skip the retry when the teardown that
                     // preceded this refusal was unresolved.
@@ -4740,43 +4752,15 @@ enum class AttemptOutcome {
                     )
                 }
 
-                // Stage 2F-F.28AL-Y-IMPL (§8.1/§8.8): TIMED_OUT is terminal for THIS
-                // attempt only — there is deliberately no same-server retry. The
-                // rotation below (next protocol, then next server) is its recovery.
+                // A dial timeout is only attributable to the endpoint after the native
+                // operation has exited and released its process-wide slot. Defer wedge
+                // and history accounting until cleanup is proven.
                 if (outcome == AttemptOutcome.TIMED_OUT) {
                     adapter.log(
                         "[AUTO] TIMED_OUT after ${protocolTimeoutMs}ms on " +
-                                "${server.hostname ?: server.ip}/${protocol.id}; " +
-                                "cleanup then next protocol (no same-server retry)",
+                                "${server.hostname ?: server.ip}; waiting for native cleanup " +
+                                "before assigning any endpoint verdict",
                     )
-                    // AUTOCONNECT-AUDIT D-5: this is the one outcome that implicates the
-                    // server — the attempt reached it and nothing came up inside the
-                    // budget. A refusal and a fast native failure say nothing about it.
-                    if (!wedgedThisServer) {
-                        withCurrentRun(runEpoch) {
-                            recordWedge(server, key)
-                            wedgedThisServer = true
-                        }
-                    }
-                    // F.29 §8.3: the wedge ledger and the durable history disagree on
-                    // purpose. The ledger is a session-scoped guard against re-dialling
-                    // the same trap, so it counts this. History must not: a silent or
-                    // filtered endpoint looks exactly like a dead one, so the durable
-                    // record says TIMEOUT, and `timeoutCount` is the only counter it
-                    // touches. NEUTRAL, never FAILURE — the event row must not claim a
-                    // verdict the evidence does not carry.
-                    recordHistory(
-                        server = server,
-                        protocol = protocol,
-                        eventType = HistoryEventType.PROTOCOL_ATTEMPT,
-                        outcome = HistoryOutcome.NEUTRAL,
-                        reason = HistoryFailureReason.TIMEOUT_UNATTRIBUTED,
-                        networkType = attemptNetwork,
-                        wifiSsid = attemptWifiSsid,
-                        token = attemptToken,
-                        startedAt = attemptStartedAt,
-                    )
-                    ensureRunEpochCurrentOrCancel(runEpoch)
                 }
 
                 if (outcome == AttemptOutcome.LOCAL_ERROR ||
@@ -4867,7 +4851,9 @@ enum class AttemptOutcome {
                 //
                 // NATIVE_ERROR short-circuits the wait entirely (no slot was ever
                 // acquired), so the cap only affects the outcomes that really hold the slot.
-                val postWaitBudget = minOf(nativeSlotAwaitMs(), remainingProtocolBudgetMs())
+                // Cleanup has a separate bounded deadline; the per-protocol dial budget
+                // has already been consumed and must not reduce this wait to zero.
+                val postWaitBudget = nativeSlotAwaitMs()
                 val slotReleased =
                     outcome == AttemptOutcome.NATIVE_ERROR ||
                             outcome == AttemptOutcome.LOCAL_ERROR ||
@@ -4917,7 +4903,39 @@ enum class AttemptOutcome {
                     // for the contract note in its KDoc, not called).
                     adapter.disconnect()
                     ensureRunEpochCurrentOrCancel(runEpoch)
-                    break
+                    adapter.log(
+                        "[AUTO] Stopping rotation: native cleanup is unconfirmed; " +
+                                "server ${server.hostname ?: server.ip} remains unclassified",
+                    )
+                    setStateForRunOrCancel(
+                        runEpoch,
+                        AutoModeState.Error(ERROR_NATIVE_UNRESOLVED),
+                    )
+                    clearRunJobIfOwned(thisRunJob)
+                    return
+                }
+
+                // A timed-out endpoint is counted only after its native operation has
+                // exited. An unresolved local engine must never poison server ranking.
+                if (outcome == AttemptOutcome.TIMED_OUT) {
+                    if (!wedgedThisServer) {
+                        withCurrentRun(runEpoch) {
+                            recordWedge(server, key)
+                            wedgedThisServer = true
+                        }
+                    }
+                    recordHistory(
+                        server = server,
+                        protocol = protocol,
+                        eventType = HistoryEventType.PROTOCOL_ATTEMPT,
+                        outcome = HistoryOutcome.NEUTRAL,
+                        reason = HistoryFailureReason.TIMEOUT_UNATTRIBUTED,
+                        networkType = attemptNetwork,
+                        wifiSsid = attemptWifiSsid,
+                        token = attemptToken,
+                        startedAt = attemptStartedAt,
+                    )
+                    ensureRunEpochCurrentOrCancel(runEpoch)
                 }
             }
 
