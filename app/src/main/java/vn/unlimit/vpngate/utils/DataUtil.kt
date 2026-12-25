@@ -315,7 +315,7 @@ class DataUtil(context: Context?) {
     /** Marks the battery optimisation prompt as shown; see [hasAskedBatteryOptimization]. */
     fun setAskedBatteryOptimization() = setBooleanSetting(SETTING_BATTERY_OPT_ASKED, true)
 
-    // §3 §4 §5 Auto Mode timeout per attempt (5–30 seconds, default 10)
+    // §3 §4 §5 Auto Mode timeout per attempt (5–30 seconds, default 8)
     //
     // The minimum is 5 seconds to support short diagnostic attempts.
     // v1.0.52 (§1.6.44) TASK B.2: the default is the approved 8 seconds.
