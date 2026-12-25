@@ -47,9 +47,17 @@ public final class SessionEventIdentity {
         return value;
     }
 
-    public String getEngineKey() { return engineKey; }
-    public String getOwnerToken() { return ownerToken; }
-    public long getGeneration() { return generation; }
+    public String getEngineKey() {
+        return engineKey;
+    }
+
+    public String getOwnerToken() {
+        return ownerToken;
+    }
+
+    public long getGeneration() {
+        return generation;
+    }
 
     @Override
     public boolean equals(Object other) {
