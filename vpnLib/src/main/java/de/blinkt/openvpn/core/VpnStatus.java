@@ -299,19 +299,25 @@ public class VpnStatus {
     }
 
     public static void addByteCountListener(ByteCountListener bcl) {
-        TrafficHistory.LastDiff diff;
-        SessionEventIdentity identity;
-        synchronized (STATUS_LOCK) {
-            diff = trafficHistory.getLastDiff(null);
-            identity = mLastSessionIdentity;
-            if (!byteCountListener.contains(bcl)) byteCountListener.add(bcl);
-        }
-        // Initial callback is external code and must run outside STATUS_LOCK.
-        if (bcl instanceof IdentityByteCountListener) {
-            ((IdentityByteCountListener) bcl).updateByteCount(
-                    diff.getIn(), diff.getOut(), diff.getDiffIn(), diff.getDiffOut(), identity);
-        } else {
-            bcl.updateByteCount(diff.getIn(), diff.getOut(), diff.getDiffIn(), diff.getDiffOut());
+        synchronized (SESSION_PUBLICATION_LOCK) {
+            TrafficHistory.LastDiff diff;
+            SessionEventIdentity identity;
+            synchronized (STATUS_LOCK) {
+                diff = trafficHistory.getLastDiff(null);
+                identity = mLastSessionIdentity;
+                if (!byteCountListener.contains(bcl)) byteCountListener.add(bcl);
+            }
+            // Initial callback is outside STATUS_LOCK but serialized with session
+            // replacement. An identity-aware listener never receives a retired
+            // session's last traffic snapshot.
+            if (bcl instanceof IdentityByteCountListener) {
+                if (identity != null && SESSION_STATUS_GATE.isCurrent(identity)) {
+                    ((IdentityByteCountListener) bcl).updateByteCount(
+                            diff.getIn(), diff.getOut(), diff.getDiffIn(), diff.getDiffOut(), identity);
+                }
+            } else if (!hasManagedSession) {
+                bcl.updateByteCount(diff.getIn(), diff.getOut(), diff.getDiffIn(), diff.getDiffOut());
+            }
         }
     }
 
