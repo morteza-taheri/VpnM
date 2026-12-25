@@ -2323,32 +2323,13 @@ val sstp = AutoModeCandidate(
     }
 
     /**
-     * T3 (rewritten in v1.0.37). NATIVE_BUSY whose slot never releases no longer ends the
-     * run: the expiry moves on to the next candidate.
-     *
-     * v1.0.37: rewritten under explicit operator authorization to match the contract that
-     * AutoConnect does not stop for NATIVE_BUSY (§6.8.4 lead, §1.6.29).
-     *
-     * The original test pinned the v1.0.34 terminal — a slot still held when the wait
-     * expired published `ERROR_NATIVE_UNRESOLVED` and the whole run stopped on the first
-     * server. The v1.0.36 device run measured what that terminal costs: 2 of 5 runs died
-     * on the first server, 7.7 s before the native stack reached its own verdict
-     * (`DEVICE_VERIFY_AUTOCONNECT_FIX_6_REPORT.md` §7.1). A wait that expires now means
-     * "move on": the refused protocol is left behind, the remaining list is walked, and the
-     * only terminal is the ordinary exhausted-list `ERROR_NO_SERVER`.
-     *
-     * The falsifiable claim: before v1.0.37 this run ended with
-     * `ERROR_NATIVE_UNRESOLVED` after exactly ONE dial and never logged
-     * `"All compatible servers failed"`.
-     *
-     * Naming note: the brief for this phase proposed
-     * `aSlotThatNeverReleasesMovesOnToTheNextProtocol`, but the controller's `break` leaves
-     * the PROTOCOL loop, so the rotation continues at the next SERVER — the refused
-     * server's second protocol is deliberately never dialled. The name states what the code
-     * does; the assertion below pins that the second protocol of the first server is absent.
+     * An unresolved process-wide native slot is a local engine failure, not a reason to
+     * continue rotating through endpoints that cannot be admitted. The controller must
+     * stop after one bounded cleanup wait, preserve the fail-closed lease, and avoid
+     * publishing server exhaustion.
      */
     @Test
-    fun aSlotThatNeverReleasesMovesOnToTheNextServer() = runBlocking {
+    fun aSlotThatNeverReleasesStopsRotationAsLocalEngineUnresolved() = runBlocking {
         adapter.scriptBusy("always-busy", false, false, false, false)
         adapter.scriptBusy("also-busy", false, false, false, false)
         adapter.nativeSlotReleases = false
@@ -2361,33 +2342,24 @@ val sstp = AutoModeCandidate(
         val s = c.awaitTerminal()
         assertTrue("expected Error, got $s", s is AutoModeState.Error)
         assertEquals(
-            "v1.0.37: a slot-wait expiry must no longer publish the removed terminal",
-            AutoModeController.ERROR_NO_SERVER,
+            "an unresolved native operation must stop Auto Mode distinctly from server exhaustion",
+            AutoModeController.ERROR_NATIVE_UNRESOLVED,
             (s as AutoModeState.Error).message,
         )
         assertTrue(
-            "the expiry must be logged as a move-on, not as a stop: ${adapter.logs}",
-            adapter.logs.any {
-                it.contains("Slot-wait expired") && it.contains("moving on (no terminal")
-            },
+            "the unresolved condition must be logged: ${adapter.logs}",
+            adapter.logs.any { it.contains("Stopping rotation: native engine remains unresolved") },
         )
-        assertTrue(
-            "the run must walk the remaining list instead of stopping: ${adapter.logs}",
+        assertFalse(
+            "the controller must not claim all servers failed: ${adapter.logs}",
             adapter.logs.any { it.contains("All compatible servers failed") },
         )
         assertEquals(
-            "each server gets exactly one dial: the refused protocol is left behind and the " +
-                "server's second protocol is never dialled",
-            listOf(
-                "always-busy" to AutoModeProtocol.SOFTETHER_TCP,
-                "also-busy" to AutoModeProtocol.SOFTETHER_TCP,
-            ),
+            "no later server or protocol may be dispatched while the slot is held",
+            listOf("always-busy" to AutoModeProtocol.SOFTETHER_TCP),
             adapter.connects.toList(),
         )
-        assertTrue(
-            "the observable slot wait must be the mechanism, once per refused server",
-            adapter.slotWaits >= 2,
-        )
+        assertEquals("exactly one bounded slot wait is performed", 1, adapter.slotWaits)
     }
 
     /**
@@ -4027,7 +3999,7 @@ val sstp = AutoModeCandidate(
      * that re-dial is what reaches Connected here.
      */
     @Test
-    fun nativeBusySlotWaitIsCappedToTheAttemptBudget() = runBlocking {
+    fun nativeBusySlotWaitUsesIndependentCleanupBudget() = runBlocking {
         adapter.scriptBusy("capped-wait", false, true)
         adapter.lastTeardownResolved = true
         val attemptBudget = 300L
@@ -4041,20 +4013,11 @@ val sstp = AutoModeCandidate(
             1,
             adapter.slotWaitTimeouts.size,
         )
-        // The controller passes the remaining attempt budget, not the original
-        // configured duration. A few milliseconds may elapse between start and
-        // the NATIVE_BUSY branch, so asserting exact equality with T is flaky.
-        // The meaningful cap contract is that the supplied timeout is positive
-        // and never exceeds min(NATIVE_SLOT_AWAIT_MS, T).
-        assertTrue(
-            "the wait must be capped to the remaining attempt budget: ${adapter.slotWaitTimeouts}",
-            adapter.slotWaitTimeouts.single() in
-                1L..minOf(AutoModeController.NATIVE_SLOT_AWAIT_MS, attemptBudget),
-        )
-        assertTrue(
-            "the recorded budget must be strictly below the uncapped constant, otherwise " +
-                "this test proves nothing: ${adapter.slotWaitTimeouts}",
-            adapter.slotWaitTimeouts.single() < AutoModeController.NATIVE_SLOT_AWAIT_MS,
+        // The dial budget and cleanup budget are independent. Even when T is only
+        // 300 ms, cleanup retains its configured bound rather than inheriting T's remainder.
+        assertEquals(
+            AutoModeController.NATIVE_SLOT_AWAIT_MS,
+            adapter.slotWaitTimeouts.single(),
         )
         assertTrue(
             "the retry must still fire on a resolved teardown: ${adapter.logs}",
@@ -4076,7 +4039,7 @@ val sstp = AutoModeCandidate(
      * 2×T the contract now states.
      */
     @Test
-    fun postAttemptSlotWaitIsCappedToTheAttemptBudget() = runBlocking {
+    fun postAttemptSlotWaitUsesIndependentCleanupBudget() = runBlocking {
         adapter.failing += "post-attempt"
         val attemptBudget = 300L
         val c = controller(servers = listOf(server("post-attempt")), timeout = attemptBudget)
@@ -4088,14 +4051,10 @@ val sstp = AutoModeCandidate(
             1,
             adapter.slotWaitTimeouts.size,
         )
-        assertTrue(
-            "the post-attempt wait must never exceed the remaining attempt budget: ${adapter.slotWaitTimeouts}",
-            adapter.slotWaitTimeouts.single() in 0L..minOf(AutoModeController.NATIVE_SLOT_AWAIT_MS, attemptBudget),
-        )
-        assertTrue(
-            "the recorded budget must be strictly below the uncapped constant: " +
-                "${adapter.slotWaitTimeouts}",
-            adapter.slotWaitTimeouts.single() < AutoModeController.NATIVE_SLOT_AWAIT_MS,
+        assertEquals(
+            "cleanup must retain its independent bound after the dial deadline expires",
+            AutoModeController.NATIVE_SLOT_AWAIT_MS,
+            adapter.slotWaitTimeouts.single(),
         )
         assertTrue(
             "the attempt must have timed out, not been refused: ${adapter.logs}",
