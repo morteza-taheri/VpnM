@@ -377,7 +377,8 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     // Its Runnable executes inside runWithSessionIdentity(), so legacy callbacks
     // resolve to the identity captured when that runner was created.
     public void openvpnStopped() {
-        endVpnService(VpnStatus.currentSessionIdentity());
+        SessionEventIdentity identity = VpnStatus.currentSessionIdentity();
+        mCommandHandler.post(() -> endVpnService(identity));
     }
 
     public void openvpnStopped(Runnable stoppedRunner, SessionEventIdentity identity) {
