@@ -2065,6 +2065,35 @@ public class OpenVPNService extends VpnService implements VpnStatus.IdentityStat
         }
     }
 
+    /**
+     * Stop only the OpenVPN session whose management channel failed to protect
+     * a transport socket. The command handler serializes this with replacement
+     * starts; both service ownership and status-bus identity are checked.
+     */
+    public void onProtectFdFailure(OpenVPNManagement failedManagement,
+                                   SessionEventIdentity identity) {
+        mCommandHandler.post(() -> {
+            if (!VpnStatus.isCurrentSession(identity)) {
+                VpnStatus.logDebug("Ignoring PROTECTFD failure from a retired OpenVPN session");
+                return;
+            }
+            synchronized (mSessionOwnerLock) {
+                if (mManagement != failedManagement || !ownsSessionEventIdentity(identity)) {
+                    VpnStatus.logDebug("Ignoring PROTECTFD failure from a replaced management channel");
+                    return;
+                }
+            }
+
+            VpnStatus.logError("Stopping OpenVPN: Android could not protect the transport socket");
+            VpnStatus.updateStateString("LOCAL_PROTECTFD_FAILED",
+                    "Android could not protect the OpenVPN transport socket",
+                    R.string.state_disconnected, ConnectionStatus.LEVEL_NOTCONNECTED, identity);
+            failedManagement.stopVPN(false);
+            forceStopOpenVpnProcess();
+            endVpnService(identity);
+        });
+    }
+
     public void requestInputFromUser(int resid, String needed, SessionEventIdentity identity) {
         VpnStatus.updateStateString("NEED", "need " + needed, resid, LEVEL_WAITING_FOR_USER_INPUT, identity);
         showNotification(getString(resid), getString(resid), NOTIFICATION_CHANNEL_NEWSTATUS_ID, 0, LEVEL_WAITING_FOR_USER_INPUT, null);
