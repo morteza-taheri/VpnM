@@ -442,6 +442,14 @@ public class VpnStatus {
         updateStateStringForSession(state, msg, resid, level, intent, currentSessionIdentity());
     }
 
+    /** Map a native state string and publish it under its captured session identity. */
+    public synchronized static void updateStateStringForSession(String state, String msg,
+                                                                 SessionEventIdentity identity) {
+        if (mLastLevel == ConnectionStatus.LEVEL_WAITING_FOR_USER_INPUT && state.equals("GET_CONFIG"))
+            return;
+        updateStateStringForSession(state, msg, getLocalizedState(state), getLevel(state), null, identity);
+    }
+
     /** The sole status publication boundary: stale events are rejected before snapshot mutation or listener dispatch. */
     public synchronized static void updateStateStringForSession(String state, String msg, int resid,
                                                                  ConnectionStatus level, Intent intent,
