@@ -57,6 +57,11 @@ public class OpenVPNThread implements Runnable {
     private volatile boolean mNoProcessExitStatus = false;
     private final SessionEventIdentity sessionIdentity;
 
+    /** Compatibility constructor for tests and legacy callers without a session context. */
+    public OpenVPNThread(OpenVPNService service, String[] argv, String nativelibdir, String tmpdir) {
+        this(service, argv, nativelibdir, tmpdir, null);
+    }
+
     public OpenVPNThread(OpenVPNService service, String[] argv, String nativelibdir, String tmpdir,
                          SessionEventIdentity sessionIdentity) {
         mArgv = argv;
