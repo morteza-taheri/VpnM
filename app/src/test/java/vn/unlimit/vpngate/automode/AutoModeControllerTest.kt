@@ -2363,6 +2363,56 @@ val sstp = AutoModeCandidate(
     }
 
     /**
+     * A dial timeout is not attributable to the endpoint until its native operation
+     * has exited. If cleanup cannot confirm slot release, Auto Mode must stop locally:
+     * it must not try another server, publish server exhaustion, or record a wedge.
+     */
+    @Test
+    fun timedOutAttemptWithUnresolvedCleanupStopsBeforeNextServer() = runBlocking {
+        adapter.scriptOutcomes(
+            "slow-native",
+            AutoModeProtocol.SOFTETHER_TCP,
+            AutoModeController.AttemptOutcome.TIMED_OUT,
+        )
+        adapter.nativeSlotReleases = false
+        val c = controller(
+            servers = listOf(server("slow-native"), server("must-not-be-tried")),
+            timeout = 500,
+            priorities = listOf(AutoModeProtocol.SOFTETHER_TCP),
+        )
+        c.start()
+        val terminal = c.awaitTerminal()
+
+        assertTrue("expected Error, got $terminal", terminal is AutoModeState.Error)
+        assertEquals(
+            AutoModeController.ERROR_NATIVE_UNRESOLVED,
+            (terminal as AutoModeState.Error).message,
+        )
+        assertEquals(
+            "the unresolved timeout must not dispatch another protocol or server",
+            listOf("slow-native" to AutoModeProtocol.SOFTETHER_TCP),
+            adapter.connects.toList(),
+        )
+        assertEquals("one bounded cleanup wait is required", 1, adapter.slotWaits)
+        assertTrue(
+            "the diagnostic must say rotation stopped: ${adapter.logs}",
+            adapter.logs.any { it.contains("stopping rotation") },
+        )
+        assertTrue(
+            "the diagnostic must say Auto Mode stopped: ${adapter.logs}",
+            adapter.logs.any { it.contains("stopping Auto Mode") },
+        )
+        assertFalse(
+            "an unresolved native operation must not be reported as a server wedge: ${adapter.logs}",
+            adapter.logs.any { it.contains("recording a wedge") },
+        )
+        assertFalse(
+            "an unresolved native operation must not be reported as server exhaustion: ${adapter.logs}",
+            adapter.logs.any { it.contains("All compatible servers failed") },
+        )
+    }
+
+    /**
      * T4. Cancellation during the retry delay terminates cleanly and leaves
      * no dangling job or leaked coroutine.
      *
