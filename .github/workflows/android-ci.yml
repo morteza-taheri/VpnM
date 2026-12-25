@@ -101,6 +101,20 @@ jobs:
       - name: Java version
         run: java --version
 
+      - name: Install JDK 17 for Gradle toolchains
+        # Android builds continue to run on the image's JDK 21. routingCore
+        # and SSTP use a Java 17 toolchain, so install JDK 17 alongside it
+        # without changing the active JAVA_HOME or bytecode target.
+        run: |
+          apt-get update
+          DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openjdk-17-jdk-headless
+          ls -d /usr/lib/jvm/*
+
+      - name: Java version
+        run: |
+          java --version
+          /usr/lib/jvm/java-17-openjdk-amd64/bin/java --version
+
       - name: Install Android SDK platform 37
         # The runner image ships an older SDK; the project pins
         # compileSdk/targetSdk 37 (root build.gradle), so without this step
