@@ -103,3 +103,27 @@ The type `vn.unlimit.routing.SessionEventIdentity` exists on `audit/auto-mode-st
 7. Add deterministic tests for A activation, B replacement, late A publication, accepted B publication, late A retirement, listener registration during replacement, and concurrent publication/registration ordering.
 
 No implementation code was changed in this follow-up. The finding remains open and blocks merge.
+
+
+## Implementation added — session admission at publication boundary (2026-12-25)
+
+The first implementation pass is now committed on `audit/openvpn-module-wiring`:
+
+- `ffb116a319084f5e68040364dbfe0d91b7211cd7` — add the shared `SessionEventIdentity` source to this branch. Its file content was subsequently aligned byte-for-byte with the same file on `audit/auto-mode-strict-audit` to avoid a merge conflict when the shared identity change is integrated.
+- `01ca58afe5f046808edc667e6f1e0bc0177aac00` — add `OpenVpnSessionStatusGate`, with immutable identity admission, snapshot replacement, and identity-conditional retirement.
+- `24c4f25f31e3130add6d872aeac43b0f10b06f93` — add deterministic A→B, late-A publication, late-A retirement, foreign/identity-less event, and snapshot replay tests.
+- `9a0212be6d1c3d4a6ac3a6ac9fb61f1788a1f17f` — route `VpnStatus` status publication through the active identity gate; reset the last-state snapshot on session activation; reject unowned/stale events before mutation or listener dispatch; add identity-scoped byte-count publication and an OpenVPN 3 thread-context compatibility scope.
+- `5a1be78a66690fde0dccf2e84f056c00de8862ad`, `2c85a85b9b77854569402c362b35160f04d82449`, `8e683c28b50fc90db2ff2da5bae6f02a3161ffb2` — bind management STATE, HOLD, proxy/Orbot, authentication, pause, protect-FD, SSO/input, and byte-count callbacks to the identity captured by the management thread.
+- `936e9bb9f2725aa0c21c9effbeac3816015cae51`, `1bc8e79b0cb3da109d7ac047722f284e7341bbfc` — bind OpenVPN 2 process-exit status and completion callbacks to the process identity while preserving the existing test/legacy constructor.
+- `1d31736ea3405b167a9a73d7f6f2829c0d7a60ad`, `bb3c283331869b47c6b32113210568eb30df3d1a`, `d47efd0a7131417fb0fa23885169c42f07e33092`, `1fc279684cedcb444b7d048d4210f578a07081b6` — activate identity after the no-replace decision, scope service-owned prompts/failures, reject stale completion/PROTECTFD callbacks, and serialize identity activation/retirement with device-state receiver registration.
+- `605c47491cce2ba58ca13e06e0a72a7534bb6c09` — avoid duplicate byte-count listener registration across replacement sessions.
+- `5f8e57b7cd6e0759f0eaeb2365f62a1ae453ed41` — make the shared identity source exactly match the integration branch's definition.
+
+### Current validation
+
+- New exact-head Android CI run: `51756218973`, pending.
+- No merge or physical-device validation has been performed.
+- The OpenVPN 3 compatibility path uses an inheritable thread-local identity scope around the reflectively loaded runner. Its actual callback-thread behavior still needs CI/source confirmation and physical testing.
+- The tests exercise the reusable admission gate and its snapshot behavior; they do not yet instantiate Android `VpnStatus` or execute real service replacement/notification callbacks.
+
+The publication finding is therefore **implemented at source level but not yet validated**. Keep PR #32 Draft until exact-head CI is green, the complete changed-file review and branch synchronization are finished, and physical replacement/reconnect testing passes.
