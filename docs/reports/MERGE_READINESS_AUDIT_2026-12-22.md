@@ -505,3 +505,41 @@ The following integration paths were inspected at patch level. This is a targete
 - The release artifact fails the required versionCode increment gate (still 171), so it is not a valid new physical test candidate.
 - Full Auto Mode lifecycle/device acceptance, file-by-file disposition of the 167-file PR, non-Auto product behavior approval/splitting, specialist module defect disposition, workflow permission hardening, and physical Redmi Note 10 acceptance remain open.
 - **PR #30 remains NOT READY FOR MERGE. Keep it Draft; do not merge or modify `main`.**
+
+
+## Re-poll and artifact inspection on current head — `968654d6ec2260af1073fc751c382dca3f398845`
+
+### Exact-head workflows completed
+
+- Android CI [run 51667249697](https://github.com/morteza-taheri/VpnM/actions/runs/51667249697): **success**.
+- Auto Mode instrumentation [run 51667249642](https://github.com/morteza-taheri/VpnM/actions/runs/51667249642): **success**.
+- Both runs are attached to the exact current head `968654d6ec2260af1073fc751c382dca3f398845`.
+
+### Unit-test report artifact inspected
+
+- Artifact ID `17801252577`, archive SHA-256 `dd4c31fddfe951ea7ffbe0b07e83c382a71e553f73ba16ea3004ad9415f574a8`.
+- Parsed all 164 JUnit XML files: **1,926 tests, 0 failures, 0 errors, 1 skipped**.
+- The single skip is `HtmlParserOracleTest.softetherUdpOnlyNeverBorrowsOpenvpnTcp`, skipped by an assumption because the current remote snapshot had no SE-UDP-only + OVPN-TCP row. It is not a test failure, but the branch combination remains unexercised by that fixture.
+- Auto Mode unit-test suites represented in the artifact include controller (168), reconnect (22), lifecycle F28 (34), tunnel liveness probe (20), liveness watchdog (9), quarantine (4), recovery policy (6), network guard (16), teardown dispatch gate (5), attempt ownership ledger (13), session event identity matching (8), and related suites. All reported zero failures/errors.
+
+### Instrumentation artifact re-inspected
+
+- Artifact ID `17801746077`, ZIP SHA-256 `623799cef32460b18dc838a4fca8988d3dee4da1ef1134f71a4b1d770cc3eb90`.
+- JUnit XML: **6 tests, 0 failures, 0 errors, 0 skipped**, Android 13/API 33, Pro flavor.
+- Same two suites and six test cases previously described. This is targeted integration coverage, not complete physical/lifecycle acceptance.
+
+### Exact-head release artifact re-inspected
+
+- Artifact ID `17802003631`, archive SHA-256 `94c5e0cef5740c4f52d7e4677cef783b6fd9473e2e0ca0ef9a6b60777c552514`.
+- Extracted `VpnM-arm64-android8.apk`: 15,901,798 bytes; SHA-256 `3536b700c628955d0dfdee079cd0475ca35575bdceaf377928b23b079ea55ea6`.
+- The exact-head build's Gradle version declaration remains `versionName 2.4.37`, `versionCode 171`; the instrumentation build metadata also reports `2.4.37-dev / 171`.
+- Therefore the new-candidate version gate remains **failed**. This APK is not approved for installation as the next acceptance candidate. No signing-certificate fingerprint was extracted/recorded.
+
+### Current decision
+
+- Exact current-head CI: green.
+- Unit tests: 1,926 total, 0 failures, 0 errors, 1 assumption-based skip.
+- Instrumentation: 6/6 pass.
+- Release version gate: failed (code 171; required >=172).
+- Physical Redmi Note 10 acceptance and all previously listed scope/security/specialist blockers remain open.
+- PR #30 remains Draft and unmerged. **Not ready for merge.**
