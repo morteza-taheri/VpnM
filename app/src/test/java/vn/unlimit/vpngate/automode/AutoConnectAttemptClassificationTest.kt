@@ -91,4 +91,69 @@ class AutoConnectAttemptClassificationTest {
         assertTrue(source.contains("lastMissingConfig = true"))
         assertTrue(source.contains("reporting MISSING_CONFIG instead of waiting"))
     }
+    @Test
+    fun localOpenVpnFailureIsNotAttributedToTheEndpoint() {
+        assertEquals(
+            AutoConnectAttemptClass.LOCAL_FAILURE,
+            classifyAttempt(AutoModeController.AttemptOutcome.LOCAL_ERROR),
+        )
+        assertEquals(
+            AutoModeController.AttemptOutcome.LOCAL_ERROR,
+            resolveArmedAttemptOutcome(
+                tunnelUp = false,
+                terminalFailure = false,
+                nativeBusyRefusal = false,
+                localFailure = true,
+            ),
+        )
+    }
+
+    @Test
+    fun unattributedSstpFailureIsNeutralRatherThanEndpointRejected() {
+        assertEquals(
+            AutoConnectAttemptClass.UNATTRIBUTED_FAILURE,
+            classifyAttempt(AutoModeController.AttemptOutcome.UNATTRIBUTED_ERROR),
+        )
+        assertEquals(
+            AutoModeController.AttemptOutcome.UNATTRIBUTED_ERROR,
+            resolveArmedAttemptOutcome(
+                tunnelUp = false,
+                terminalFailure = false,
+                nativeBusyRefusal = false,
+                unattributedFailure = true,
+            ),
+        )
+    }
+
+    @Test
+    fun localAndUnattributedFailuresTakePrecedenceOverEndpointVerdicts() {
+        assertEquals(
+            AutoModeController.AttemptOutcome.LOCAL_ERROR,
+            resolveArmedAttemptOutcome(
+                tunnelUp = true,
+                terminalFailure = true,
+                nativeBusyRefusal = true,
+                localFailure = true,
+                unattributedFailure = true,
+            ),
+        )
+        assertEquals(
+            AutoModeController.AttemptOutcome.UNATTRIBUTED_ERROR,
+            resolveArmedAttemptOutcome(
+                tunnelUp = true,
+                terminalFailure = true,
+                nativeBusyRefusal = true,
+                unattributedFailure = true,
+            ),
+        )
+    }
+
+    @Test
+    fun identityAwareWatcherSeparatesLocalAndUnattributedFailures() {
+        val watcher = File("src/main/java/vn/unlimit/vpngate/automode/TunnelStateWatcher.kt")
+            .readText().replace("\r\n", "\n")
+        assertTrue(watcher.contains("state == \"LOCAL_PROTECTFD_FAILED\" && acceptsAttemptSession(identity)"))
+        assertTrue(watcher.contains("if (acceptsAttemptSession(identity)) onUnattributedFailure?.invoke()"))
+    }
+
 }
