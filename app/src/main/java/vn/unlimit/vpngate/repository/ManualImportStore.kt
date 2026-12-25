@@ -217,7 +217,22 @@ class ManualImportStore(private val file: File) {
                 ) return@mapNotNull null
                 val hostName = hostElement.asString.trim()
                 if (hostName.isEmpty()) return@mapNotNull null
-                gson.fromJson(element, VPNGateItem::class.java)?.copy(hostName = hostName)
+
+                // Older/manual JSON rows may omit fields added after the file
+                // format was introduced. Gson allocates Kotlin data classes
+                // without running constructor defaults; calling copy() on such
+                // an instance can then pass null into a non-null property
+                // (notably sstpPortSource) and throw, causing the outer read
+                // guard to discard the entire file. Normalize constructor-
+                // required defaults in the JSON object and avoid copy().
+                val normalized = element.asJsonObject.deepCopy().apply {
+                    addProperty("hostName", hostName)
+                    val source = get("sstpPortSource")
+                    if (source == null || source.isJsonNull || !source.isJsonPrimitive) {
+                        addProperty("sstpPortSource", "UNKNOWN")
+                    }
+                }
+                gson.fromJson(normalized, VPNGateItem::class.java)
             }
         } catch (e: Exception) {
             emptyList()
