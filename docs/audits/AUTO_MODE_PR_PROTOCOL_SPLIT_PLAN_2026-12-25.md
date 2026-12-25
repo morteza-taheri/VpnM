@@ -108,3 +108,10 @@ These paths live in app/routing layers and are integration bridges, not automati
 - Several app files are shared integration and must be reviewed by behavior, not directory name.
 - No files have been reverted or moved in this planning step.
 - PR #30 remains Draft and unmerged. This document is a safe split plan, not authorization to change main or merge.
+
+
+## Workflow permissions finding
+
+Reviewed `.github/workflows/android-ci.yml` at the reviewed PR head. It declares workflow-wide `permissions: contents: write`, while the workflow currently has one `build-pro` job containing both ordinary build/test/artifact steps and tag-gated GitHub Release publishing. This is broader than necessary for PR and branch CI.
+
+Do not simply change the top-level permission to read-only: the same job's tag-gated `softprops/action-gh-release` step needs repository contents write. Safe remediation requires splitting release publishing into a separate tag-only job with `permissions: contents: write`; the build/test job should use `contents: read` (or the narrowest required permissions). Transfer only explicit release artifacts/metadata between jobs, keep secrets scoped to the release job, and verify PR runs cannot access release credentials or publish. This workflow refactor is not included in the protocol-file split yet and remains an open security gate.
