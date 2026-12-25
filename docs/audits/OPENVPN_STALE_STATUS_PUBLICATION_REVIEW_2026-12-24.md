@@ -59,3 +59,47 @@ This is an OpenVPN module lifecycle/status-bus finding, not an Auto Mode
 controller change. Keep the fix and tests on `audit/openvpn-module-wiring`.
 Record its fixing commit and CI evidence before accepting the affected OpenVPN
 changes into the integration plan.
+
+
+## Follow-up publisher inventory — 2026-12-25
+
+Reviewed the current specialist branch head `40f8aa02063b324525d310ffaf9558460cfb9ae3`.
+
+### Confirmed branch state
+
+- `VpnStatus.java` has the same blob SHA as `main`: `3ce9fb108793eba8240569bc3324ee97abb60127`.
+- The global state snapshot is still held in `mLaststate`, `mLaststatemsg`, `mLastStateresid`, `mLastLevel`, and `mLastIntent`.
+- `addStateListener()` adds the listener and synchronously replays those global fields without an identity check.
+- `updateStateString(...)` overwrites the global fields and dispatches to the complete listener vector without an identity admission check.
+
+### Publisher inventory from current source
+
+OpenVPN 2 status writes that must carry the identity captured by their owning session:
+
+- `OpenVpnManagementThread.processState()`: native management `STATE` messages.
+- `OpenVpnManagementThread.handleHold()`: CONNECTRETRY and pause state.
+- `OpenVpnManagementThread.processProxyCMD()`: WAIT_ORBOT state.
+- `OpenVpnManagementThread.proccessPWFailed()`: AUTH_FAILED state.
+- `OpenVpnManagementThread` pause/resume paths: `VpnStatus.updateStatePause()`.
+- `OpenVPNThread.run()` finally block: NOPROCESS publication after the child process exits.
+- `OpenVPNService`: VPN_GENERATE_CONFIG, LOCAL_PROTECTFD_FAILED, NEED, USER_INPUT and permission-related status updates.
+
+The service registers itself as a `StateListener` in `onStartCommand()` before the asynchronous `startOpenVPN()` command is executed. That ordering allows an existing global snapshot to be replayed before the new process/session has been established.
+
+The optional OpenVPN 3 implementation is loaded reflectively as `de.blinkt.openvpn.core.OpenVPNThreadv3`; its implementation is not present as a source file in this branch. It must be explicitly preserved or adapted during the status-bus change. Do not silently break it by rejecting identity-less events without first defining its identity propagation path.
+
+### Shared identity availability
+
+The type `vn.unlimit.routing.SessionEventIdentity` exists on `audit/auto-mode-strict-audit` but not on `main` or this specialist branch. The current `vpnLib` module already depends on `:routingCore`, but that dependency does not make an unmerged source type available. The specialist fix must not rely on PR #30 being merged first. Either add the same shared type in a conflict-safe integration step or introduce an OpenVPN-local immutable identity type.
+
+### Required implementation shape
+
+1. Create a fresh immutable identity for each accepted OpenVPN start request before registering/replaying the service state listener.
+2. Activate that identity at the `VpnStatus` publication boundary and reset/replace the prior snapshot as part of the same synchronized operation.
+3. Require every OpenVPN 2 publisher above to supply its captured identity. A stale identity must be rejected before changing any snapshot field or copying the listener list.
+4. Store the identity with the snapshot. Listener registration must replay only the currently active snapshot; stale A must never be replayed after B activation.
+5. Make retirement conditional: ending A must not clear B's active identity or snapshot.
+6. Define and test the optional OpenVPN 3 path. If its implementation cannot provide a captured identity, isolate it behind a documented compatibility adapter rather than allowing arbitrary identity-less events to overwrite an active OpenVPN 2 session.
+7. Add deterministic tests for A activation, B replacement, late A publication, accepted B publication, late A retirement, listener registration during replacement, and concurrent publication/registration ordering.
+
+No implementation code was changed in this follow-up. The finding remains open and blocks merge.
