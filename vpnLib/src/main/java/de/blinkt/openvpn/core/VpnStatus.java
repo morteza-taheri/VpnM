@@ -31,7 +31,7 @@ public class VpnStatus {
     private static final Object STATUS_LOCK = new Object();
     // Serializes session replacement with event admission and listener dispatch.
     private static final Object SESSION_PUBLICATION_LOCK = new Object();
-    private static SessionEventIdentity mActiveSessionIdentity = null;
+    private static final OpenVpnSessionStatusGate SESSION_STATUS_GATE = new OpenVpnSessionStatusGate();
     private static final LinkedList<LogItem> logbuffer;
 
     private static final Vector<LogListener> logListener;
@@ -460,9 +460,9 @@ public class VpnStatus {
     public static boolean beginSession(SessionEventIdentity identity) {
         if (identity == null || !"openvpn".equals(identity.getEngineKey())) return false;
         synchronized (SESSION_PUBLICATION_LOCK) {
+            if (!SESSION_STATUS_GATE.activate(identity)) return false;
             StateListener[] listeners;
             synchronized (STATUS_LOCK) {
-                mActiveSessionIdentity = identity;
                 mLastSessionIdentity = identity;
                 mLaststate = "NOPROCESS";
                 mLaststatemsg = "";
@@ -481,8 +481,7 @@ public class VpnStatus {
         synchronized (SESSION_PUBLICATION_LOCK) {
             StateListener[] listeners;
             synchronized (STATUS_LOCK) {
-                if (identity == null || !identity.equals(mActiveSessionIdentity)) return false;
-                mActiveSessionIdentity = null;
+                if (!SESSION_STATUS_GATE.retire(identity)) return false;
                 mLastSessionIdentity = null;
                 mLaststate = "NOPROCESS";
                 mLaststatemsg = "";
@@ -498,12 +497,12 @@ public class VpnStatus {
     }
 
     public static SessionEventIdentity currentSessionIdentity() {
-        synchronized (SESSION_PUBLICATION_LOCK) { return mActiveSessionIdentity; }
+        synchronized (SESSION_PUBLICATION_LOCK) { return SESSION_STATUS_GATE.currentIdentity(); }
     }
 
     public static boolean isCurrentSession(SessionEventIdentity identity) {
         synchronized (SESSION_PUBLICATION_LOCK) {
-            return identity != null && identity.equals(mActiveSessionIdentity);
+            return SESSION_STATUS_GATE.isCurrent(identity);
         }
     }
 
@@ -526,8 +525,9 @@ public class VpnStatus {
             StateListener[] listeners;
             boolean ignored;
             synchronized (STATUS_LOCK) {
-                if (mActiveSessionIdentity != null && !mActiveSessionIdentity.equals(identity)) return;
-                if (mActiveSessionIdentity == null && identity != null) return;
+                SessionEventIdentity activeIdentity = SESSION_STATUS_GATE.currentIdentity();
+                if (activeIdentity != null && !activeIdentity.equals(identity)) return;
+                if (activeIdentity == null && identity != null) return;
                 if (mLastLevel == ConnectionStatus.LEVEL_WAITING_FOR_USER_INPUT && state.equals("GET_CONFIG")) return;
                 ignored = mLastLevel == ConnectionStatus.LEVEL_CONNECTED &&
                         (state.equals("WAIT") || state.equals("AUTH"));
@@ -693,7 +693,7 @@ public class VpnStatus {
 
     public static void updateByteCount(long in, long out) {
         synchronized (SESSION_PUBLICATION_LOCK) {
-            if (mActiveSessionIdentity != null) return;
+            if (SESSION_STATUS_GATE.currentIdentity() != null) return;
             publishByteCountLocked(in, out, null);
         }
     }
@@ -701,7 +701,7 @@ public class VpnStatus {
     /** Publish counters only for the exact active management session. */
     public static void updateByteCount(long in, long out, SessionEventIdentity identity) {
         synchronized (SESSION_PUBLICATION_LOCK) {
-            if (identity == null || !identity.equals(mActiveSessionIdentity)) return;
+            if (!SESSION_STATUS_GATE.isCurrent(identity)) return;
             publishByteCountLocked(in, out, identity);
         }
     }
