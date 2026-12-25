@@ -31,6 +31,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 import de.blinkt.openvpn.R;
+import vn.unlimit.routing.SessionEventIdentity;
 
 public class OpenVPNThread implements Runnable {
     private static final String DUMP_PATH_STRING = "Dump path: ";
@@ -54,13 +55,20 @@ public class OpenVPNThread implements Runnable {
     private OpenVPNService mService;
     private String mDumpPath;
     private volatile boolean mNoProcessExitStatus = false;
+    private final SessionEventIdentity sessionIdentity;
 
-    public OpenVPNThread(OpenVPNService service, String[] argv, String nativelibdir, String tmpdir) {
+    public OpenVPNThread(OpenVPNService service, String[] argv, String nativelibdir, String tmpdir,
+                         SessionEventIdentity sessionIdentity) {
         mArgv = argv;
         mNativeDir = nativelibdir;
         mTmpDir = tmpdir;
         mService = service;
+        this.sessionIdentity = sessionIdentity;
         mStreamFuture = new FutureTask<>(() -> mOutputStream);
+    }
+
+    SessionEventIdentity getSessionIdentity() {
+        return sessionIdentity;
     }
 
     public void stopProcess() {
@@ -115,7 +123,8 @@ public class OpenVPNThread implements Runnable {
             }
 
             if (!mNoProcessExitStatus)
-                VpnStatus.updateStateString("NOPROCESS", "No process running.", R.string.state_noprocess, ConnectionStatus.LEVEL_NOTCONNECTED);
+                VpnStatus.updateStateStringForSession("NOPROCESS", "No process running.",
+                        R.string.state_noprocess, ConnectionStatus.LEVEL_NOTCONNECTED, null, sessionIdentity);
 
             if (mDumpPath != null) {
                 try {
@@ -133,7 +142,7 @@ public class OpenVPNThread implements Runnable {
             }
 
             if (!mNoProcessExitStatus)
-                mService.openvpnStopped(this);
+                mService.openvpnStopped(this, sessionIdentity);
             Log.i(TAG, "Exiting");
         }
     }
