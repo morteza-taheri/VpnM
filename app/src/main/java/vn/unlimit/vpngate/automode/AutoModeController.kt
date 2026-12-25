@@ -71,7 +71,7 @@ class AutoModeController(
      * provider at ATTEMPT time makes a Settings change apply to the next
      * attempt.
      *
-     * Default is 10 s, aligned with the fresh-install Settings value. A caller that
+     * Default is 8 s, aligned with the fresh-install Settings value. A caller that
      * does not model the setting therefore keeps the same shipped default.
      */
     private val attemptTimeoutMsProvider: () -> Long = { DEFAULT_ATTEMPT_TIMEOUT_MS },
