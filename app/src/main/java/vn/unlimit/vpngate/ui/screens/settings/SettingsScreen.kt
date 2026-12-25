@@ -1602,12 +1602,12 @@ fun SettingsScreen(
     }
 
     if (showAutoTimeoutPicker) {
-        // The selected baseline is 10 seconds; supported range remains 5..30.
+        // The approved fresh-install baseline is 8 seconds; supported range remains 5..30.
         val values = (5..30).toList()
         SingleChoiceDialog(
             title = stringResource(R.string.setting_auto_timeout_label),
             options = values.map { "$it seconds" },
-            selectedIndex = values.indexOf(autoTimeout).let { if (it < 0) values.indexOf(10) else it },
+            selectedIndex = values.indexOf(autoTimeout).let { if (it < 0) values.indexOf(8) else it },
             onSelect = { index ->
                 autoTimeout = values[index]
                 dataUtil.setAutoModeTimeoutSeconds(values[index])
