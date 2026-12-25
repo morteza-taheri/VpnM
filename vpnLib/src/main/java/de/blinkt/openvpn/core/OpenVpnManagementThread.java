@@ -254,14 +254,17 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             // You can even get more evil by parsing toString() and extract the int from that :)
 
             boolean result = mOpenVPNService.protect(fdint);
-            if (!result)
+            if (!result) {
                 VpnStatus.logWarning("Could not protect VPN socket");
+                mOpenVPNService.onProtectFdFailure(this, mSessionIdentity);
+            }
 
             fdClose(fd);
 
             return;
         } catch ( NoSuchMethodException | IllegalArgumentException | InvocationTargetException | IllegalAccessException | NullPointerException e) {
             VpnStatus.logException("Failed to retrieve fd from socket (" + fd + ")", e);
+            mOpenVPNService.onProtectFdFailure(this, mSessionIdentity);
         }
 
         Log.d("Openvpn", "Failed to retrieve fd from socket: " + fd);
