@@ -81,3 +81,26 @@ Without these lines it is not possible to determine whether attempt 2 is stuck i
 - Auto Mode budget/rotation correction belongs in `audit/auto-mode-strict-audit` and PR #30.
 - Native connect interruption/timeout/JNI changes belong in `audit/softether-performance-rework`.
 - Do not merge either branch, modify `main`, or build a replacement APK before tests and physical verification.
+
+
+## Implementation update — 2026-12-25
+
+The Auto Mode correction is now implemented on `audit/auto-mode-strict-audit`:
+
+- `AutoModeController.kt` no longer derives native cleanup time from `remainingProtocolBudgetMs()`. Both NATIVE_BUSY and post-attempt cleanup use the separately bounded `nativeSlotAwaitMs()` provider.
+- If the native slot remains held after that cleanup deadline, Auto Mode publishes `ERROR_NATIVE_UNRESOLVED` and stops candidate rotation. It does not continue spending a fresh connection timeout on servers whose starts cannot be admitted.
+- For a timed-out dial, the per-session wedge and neutral timeout-history write are deferred until native slot release is confirmed. An unresolved local engine is therefore not recorded against the selected server.
+- No registry lease/handle is force-released. Existing fail-closed ownership remains intact.
+- Deterministic tests were updated in `AutoModeNativeBusyTest.kt` and `AutoModeControllerTest.kt` to cover unresolved-slot stop, independent cleanup budgets, and no server wedge on unresolved cleanup.
+
+Implementation commits:
+- Controller behavior: `c10d14a33edd20e1f0dfd05186a69861bb519382`
+- Native-busy tests: `e86d45676614e5b5d7db7a236a800cae02d58fcb`, `6a1002ecaf4ee8256a3833df370464ae71d0870f`
+- Controller tests: `e9206feed65ac870d91f1dd5233740b92a23085b`
+- Final source-comment clarification: `18c0c8257d6d87a76869670516af5411a6155b9e`
+
+Exact-head CI for `18c0c8257d6d87a76869670516af5411a6155b9e`:
+- Android CI run `51807455195`: pending at the time of this update.
+- Auto Mode Android Instrumentation run `51807455196`: pending at the time of this update.
+
+This is a source-level correction, not yet a validated release. The native SoftEther attempt-2 hang remains a separate module issue on `audit/softether-performance-rework`; it is not repaired by changing Auto Mode's wait policy. Do not build/install a replacement APK or merge PR #30 until exact-head CI and instrumentation pass, the complete diff is reviewed, and physical retesting confirms the behavior.
