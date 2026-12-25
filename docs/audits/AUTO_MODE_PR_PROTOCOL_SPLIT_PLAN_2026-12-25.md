@@ -115,3 +115,41 @@ These paths live in app/routing layers and are integration bridges, not automati
 Reviewed `.github/workflows/android-ci.yml` at the reviewed PR head. It declares workflow-wide `permissions: contents: write`, while the workflow currently has one `build-pro` job containing both ordinary build/test/artifact steps and tag-gated GitHub Release publishing. This is broader than necessary for PR and branch CI.
 
 Do not simply change the top-level permission to read-only: the same job's tag-gated `softprops/action-gh-release` step needs repository contents write. Safe remediation requires splitting release publishing into a separate tag-only job with `permissions: contents: write`; the build/test job should use `contents: read` (or the narrowest required permissions). Transfer only explicit release artifacts/metadata between jobs, keep secrets scoped to the release job, and verify PR runs cannot access release credentials or publish. This workflow refactor is not included in the protocol-file split yet and remains an open security gate.
+
+
+## Integration authorization and expanded app-scope audit — 2026-12-25
+
+The repository owner has now explicitly authorized entering and merging the three specialist branches/PRs (#30 Auto Mode, #31 SSTP, #32 OpenVPN). This supersedes the earlier "no merge authorized" wording above. Authorization removes the need to ask again; it does **not** waive technical gates, scope separation, exact-head CI, or physical validation. Keep `main` unchanged until the resulting clean integration candidates pass review.
+
+### Current PR heads and exact CI
+
+- PR #30 `audit/auto-mode-strict-audit`: head `8c5b06c66922cbcb7c0e72c798a2306bcfce85b5`, 168 changed files, 1,119 commits ahead of `main`, 0 behind. The prior workflow-permission refactor head `710f4a943b237d1c3e261a39309d428f7d9a5ce8` completed successfully; the follow-up head has run `51756598898` in progress.
+- PR #31 `audit/sstp-module-wiring`: head `248f078a009a37a23bc701eb499c95088246d120`, 127 changed files, 629 commits ahead and 2 behind `main`; exact-head CI `51754673304` in progress.
+- PR #32 `audit/openvpn-module-wiring`: head `be4ede4438fe6cc9ba859e05cb0a40e40729358e`, 37 changed files, 239 commits ahead and 3 behind `main`; exact-head CI `51756509251` pending.
+
+The large ahead counts are branch history, not changed-file counts. They reinforce the need to use reviewed/squashed specialist candidates rather than blindly merging all branch history.
+
+### Additional PR #30 app-scope findings
+
+The 168-file diff is not limited to Auto Mode and protocol code. Its 102 app files include several independent feature groups that need explicit disposition before a merge-ready Auto Mode candidate is created:
+
+- Emergency-source ladder/configuration: `EmergencySourceConfigDao.kt`, `EmergencyLadderWiringTest.kt`, `EmergencyDefaultSeedTest.kt`.
+- Manual server import/admission, quota and retention: `ManualImportStore.kt`, `ManualServerAdmission.kt`, `ManualServerStore.kt`, `ServerListCap.kt`, `ServerListUpdates.kt`, related repository tests.
+- General server history/catalogue and manual detail UI: `ServerHistoryTypes.kt`, `DetailActivity.kt`, history and connection-list view-model changes.
+- OpenVPN profile transformation: `OpenVpnConfigTransform.kt` and its tests; this is protocol/profile work, not Auto Mode orchestration.
+- Auto Mode-owned settings and invariants that must be retained: reconnect/timeout range/default tests, custom-DNS defaults and `VpnDnsConfig.kt`, Auto Mode policy/engine/controller, owner ledger/tracker, health probe/watchdog, and their tests.
+- Shared integration/UI paths (e.g. `AndroidConnectionAdapter.kt`, `GlobalVpnTracker.kt`, `StatusViewModel.kt`) need API-level review and must not be blindly removed.
+
+Current PR #31 has 108 SSTP source/test files but also app-side Auto Mode integration and unrelated manual/import paths. Current PR #32 has OpenVPN module files plus app-side Auto Mode adapter/controller/watcher and history paths. Those cross-scope files must be assigned deliberately to the Auto Mode/shared integration candidate or a separate feature PR; do not duplicate or merge them in multiple specialist PRs.
+
+### Workflow permission remediation status
+
+Commit `710f4a943b237d1c3e261a39309d428f7d9a5ce8` moved GitHub Release publishing into a separate `publish-release` job with `contents: write`, leaving workflow/build/test at `contents: read`. Follow-up commit `8c5b06c66922cbcb7c0e72c798a2306bcfce85b5` gates publishing on a non-empty signed-release version and gates AAB/release-notes steps on signing availability. The previous exact-head run succeeded through the ordinary build and skipped the tag-only publisher as expected; the follow-up run is still in progress. PR #31 also changes the same workflow file, so the final integrated workflow must preserve both the release-permission isolation and the SSTP/JDK toolchain requirements.
+
+### Merge disposition
+
+- No direct merge of PR #30, #31 or #32 at their current heads.
+- Keep all three Draft while exact-head CI and specialist tests complete.
+- Build isolated candidates from reviewed file sets, preserving the stable module APIs and avoiding duplicate shared identity files.
+- Resolve app feature groups into Auto Mode, specialist protocol, or separate feature PR ownership before any squash merge.
+- Keep physical SSTP and OpenVPN validation as separate acceptance gates; CI success alone does not satisfy them.
