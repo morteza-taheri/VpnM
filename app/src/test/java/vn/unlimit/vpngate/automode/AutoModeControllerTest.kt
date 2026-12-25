@@ -2475,7 +2475,7 @@ val sstp = AutoModeCandidate(
 
     /**
      * T7. TIMED_OUT is terminal for the attempt and rotates the cursor — it does
-     * NOT enter the same-server retry loop (§8.1).
+     * NOT enter the same-protocol retry loop (§8.1).
      *
      * A two-protocol server times out on every protocol. Each protocol is dialled
      * exactly once (no NATIVE_BUSY-style retry), the protocol cursor advances, and
@@ -2483,7 +2483,7 @@ val sstp = AutoModeCandidate(
      * rotation outcome, now explicitly specified as TIMED_OUT's recovery (§8.1/§8.8).
      */
     @Test
-    fun timedOutRotatesCursorWithoutSameServerRetry() = runBlocking {
+    fun timedOutRotatesProtocolCursorWithoutSameProtocolRetry() = runBlocking {
         val s = server("timeout-server")
         adapter.scriptOutcomes(
             "timeout-server", AutoModeProtocol.SOFTETHER_TCP,
