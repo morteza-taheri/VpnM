@@ -210,6 +210,9 @@ class ManualImportStoreTest {
         val rows = store.items()
 
         assertEquals(listOf("valid.example"), rows.map { it.hostName })
+        // Legacy rows predate the SSTP port-source column and must receive
+        // the model's UNKNOWN default instead of invalidating the whole file.
+        assertEquals("UNKNOWN", rows.single().sstpPortSource)
         assertEquals(original, file.readText(Charsets.UTF_8))
     }
 
