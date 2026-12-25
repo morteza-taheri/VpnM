@@ -151,8 +151,8 @@ android {
             // handoff and stop showing OpenVPN merely because its service is reconnecting.
             // v2.4.37 (171) — enable domain-based server endpoints by default
             // while preserving an explicitly stored direct-IP preference.
-            versionCode 171
-            versionName "2.4.37"
+            versionCode 172
+            versionName "2.4.38"
         }
     }
 
