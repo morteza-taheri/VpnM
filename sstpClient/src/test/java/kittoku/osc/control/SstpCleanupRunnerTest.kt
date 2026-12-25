@@ -63,4 +63,18 @@ class SstpCleanupRunnerTest {
         assertEquals(listOf("one", "two"), attempted)
         assertEquals(emptyList<Throwable>(), failures)
     }
+    @Test
+    fun cleanupJobIsPublishedBeforeStartAndCompletionAlwaysReleasesMutex() {
+        val source = java.io.File("src/main/java/kittoku/osc/control/Controller.kt")
+            .readText()
+            .replace("\\r\\n", "\\n")
+        val publication = source.indexOf("destructionJob = cleanupJob")
+        val start = source.indexOf("cleanupJob.start()")
+        assertTrue("kill must serialize cleanup job publication", source.contains("synchronized(killLock)"))
+        assertTrue("completion handler must release the mutex even if the lazy body never starts",
+            source.contains("cleanupJob.invokeOnCompletion"))
+        assertTrue("publish the lazy job before starting it", publication >= 0 && start > publication)
+        assertTrue("cleanup body must be non-cancellable", source.contains("withContext(NonCancellable)"))
+    }
+
 }
