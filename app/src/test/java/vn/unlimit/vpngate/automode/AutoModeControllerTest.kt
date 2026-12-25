@@ -2507,7 +2507,7 @@ val sstp = AutoModeCandidate(
             (terminal as AutoModeState.Error).message,
         )
         assertEquals(
-            "each protocol is dialled exactly once — TIMED_OUT never retries the same server",
+            "each protocol is dialled exactly once — TIMED_OUT never retries the same protocol",
             listOf(
                 "timeout-server" to AutoModeProtocol.SOFTETHER_TCP,
                 "timeout-server" to AutoModeProtocol.SOFTETHER_UDP,
@@ -2515,8 +2515,8 @@ val sstp = AutoModeCandidate(
             adapter.connects.toList(),
         )
         assertTrue(
-            "the TIMED_OUT rotation log line must be emitted",
-            adapter.logs.any { it.contains("TIMED_OUT after") && it.contains("no same-server retry") },
+            "the TIMED_OUT no-same-protocol-retry diagnostic must be emitted",
+            adapter.logs.any { it.contains("TIMED_OUT after") && it.contains("no same-protocol retry") },
         )
         // AUTOCONNECT-AUDIT D-3/D-4: after a timeout the controller now waits for the
         // process-wide slot before the next dial (D-3), so a slot wait after TIMED_OUT is
@@ -2533,7 +2533,7 @@ val sstp = AutoModeCandidate(
      * A timeout on TCP leaves no residue that suppresses the refusal handling on the
      * following protocol: UDP is refused once, the slot is observed released, and the
      * single retry connects. Three dials and exactly one slot wait pin both halves —
-     * the timed-out protocol is dialled once (no same-server retry), and the refusal on
+     * the timed-out protocol is dialled once (no same-protocol retry), and the refusal on
      * the next protocol still goes through the wait-then-retry path rather than being
      * counted against a budget that the earlier timeout had already spent.
      */
