@@ -261,3 +261,53 @@ The failure-attribution statement in the earlier cross-branch section is stale: 
 ### Current disposition
 
 All three PRs remain Draft and unmerged. No direct or sequential merge is safe. Continue with the exact-head CI result, finish the source-level file ownership/split map, port SSTP cleanup prerequisites into the identity-aware service API, and complete physical validation before any merge to `main`.
+
+
+## Exact-head recheck — 2026-12-25 19:39 +03:30
+
+Reviewed current PR #30 head `e0ede690cfcc666e95aa8d39cd4f7a3ead45f855` against base `main` at `30bd7c798ecf2a3606bc6ff29888da8761e09be5`.
+
+### Exact-head automation evidence
+
+- Android CI run `51809792352` (workflow run 4513): **success**. Unit tests, Routing/OpenVPN/SoftEther/SSTP unit-test task, app instrumentation compilation, SoftEther instrumentation compilation, and debug APK assembly completed successfully. Release publishing/build steps were skipped as expected for this push.
+- Auto Mode Android Instrumentation run `51809792351` (workflow run 353): **success**. Emulator setup and `Run Auto Mode Android instrumentation tests` completed successfully.
+- These results apply to the exact head above. They do not prove physical-device behavior or clear the PR scope blockers.
+
+### Current diff inventory
+
+The live PR API reports **178 changed files**, **1,198 commits ahead**, and **0 behind** the base. The 1,198 count is branch-history metadata, not a count of code changes. The merge base is still the original `main` SHA listed above.
+
+Changed-file categories from the current PR file list:
+
+| Category | Files |
+|---|---:|
+| Auto Mode app paths and Auto Mode tests | 52 |
+| Other app paths (manual UI, repository/catalogue, settings, shared app code, etc.) | 51 |
+| SoftEtherClient | 28 |
+| SSTP client | 9 |
+| OpenVPN vpnLib | 12 |
+| routingCore shared infrastructure | 4 |
+| Documentation | 18 |
+| CI workflows | 3 |
+| Other | 1 |
+| **Total** | **178** |
+
+The earlier engine-owned inventory of 47 files is now stale: the live list contains 49 protocol-module paths (28 SoftEther, 9 SSTP, 12 OpenVPN), plus four routingCore paths. The current PR still violates the strict Auto Mode scope boundary. Do not solve this by blindly reverting app-facing adapters or deleting module dependencies; produce a clean candidate with explicit API ownership and feature-path disposition.
+
+### Confirmed SoftEther C defect remains in this PR
+
+In this PR's `SoftEtherClient/src/main/cpp/softether-core/src/socket/tcp_socket.c`, both IPv4 and IPv6 copy paths contain the source literal:
+
+```c
+ip_buffer[buffer_size - 1] = '\\\\0';
+```
+
+This is a multi-character constant (backslash plus zero), not the intended C NUL character constant. The specialist branch `audit/softether-performance-rework` has the corrected `'\\0'` at the corresponding paths. This is additional direct evidence that protocol implementation must not be accepted from PR #30 as part of Auto Mode. Do not patch this engine defect in the Auto Mode branch; keep it in the SoftEther specialist branch and its own validation.
+
+### Disposition
+
+- Keep PR #30 Draft and unmerged.
+- Keep `main` unchanged.
+- Preserve the exact-head CI success as evidence for the current Auto Mode changes only.
+- Next required engineering step is a reviewed clean integration candidate: Auto Mode orchestration plus explicitly approved shared app/API bridges, with protocol implementation, unrelated manual/catalogue/emergency-source feature groups, and their tests assigned to specialist/separate PRs.
+- No APK was built and no physical-device acceptance is claimed.
