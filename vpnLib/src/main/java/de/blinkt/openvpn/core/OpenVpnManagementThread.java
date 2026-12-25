@@ -685,13 +685,9 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         String currentstate = args[1];
 
         if (args[2].equals(",,"))
-            VpnStatus.updateStateStringForSession(currentstate, "", 
-                    VpnStatus.getLocalizedStateForSession(currentstate), VpnStatus.getLevelForSession(currentstate),
-                    null, sessionIdentity);
+            VpnStatus.updateStateStringForSession(currentstate, "", sessionIdentity);
         else
-            VpnStatus.updateStateStringForSession(currentstate, args[2],
-                    VpnStatus.getLocalizedStateForSession(currentstate), VpnStatus.getLevelForSession(currentstate),
-                    null, sessionIdentity);
+            VpnStatus.updateStateStringForSession(currentstate, args[2], sessionIdentity);
     }
 
     private void processByteCount(String argument) {
