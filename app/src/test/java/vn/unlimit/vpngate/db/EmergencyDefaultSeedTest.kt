@@ -281,6 +281,11 @@ private class FakeEmergencySourceDao(
         return flowOf(rows.toList())
     }
 
+    override suspend fun listAll(): List<EmergencySourceConfigEntity> {
+        if (failOnRead) throw IllegalStateException("database closed (test double)")
+        return rows.toList()
+    }
+
     override suspend fun listEnabled(): List<EmergencySourceConfigEntity> =
         rows.filter { it.enabled }
 
