@@ -3054,7 +3054,7 @@ val sstp = AutoModeCandidate(
      * T-NEW-1 (D-1): the documented default, the Settings default and the
      * pure-JVM fallback all agree on one figure.
      *
-     * The approved contract is 10 s on a fresh install, with a 5..30 s
+     * The approved contract is 8 s on a fresh install, with a 5..30 s
      * supported range. This pins the controller fallback and DataUtil's
      * stored-preference fallback to the same value, so they cannot drift
      * independently again.
