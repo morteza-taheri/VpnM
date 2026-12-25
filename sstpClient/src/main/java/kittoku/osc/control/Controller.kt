@@ -437,32 +437,48 @@ internal class Controller(
             try {
                 withContext(NonCancellable) {
                     Log.d("SSTPController", "kill(): Launching cleanup job")
-                    observer?.close()
+                    val cleanupFailures = mutableListOf<Throwable>()
 
-                    // Stop orchestration so it cannot create new clients.
-                    jobMain?.cancelAndJoin()
-                    Log.d("SSTPController", "kill(): jobMain stopped")
-
-                    // A failed final packet must never prevent local cleanup.
-                    try {
-                        cleanup?.invoke()
-                        Log.d("SSTPController", "kill(): cleanup invoked")
-                    } catch (throwable: Throwable) {
-                        Log.w("SSTPController", "kill(): final control packet failed", throwable)
+                    // Every cleanup boundary is attempted independently. A failure
+                    // is retained and reported after all resource-release attempts.
+                    suspend fun attemptCleanup(name: String, action: suspend () -> Unit) {
+                        try {
+                            action()
+                        } catch (failure: Throwable) {
+                            Log.w("SSTPController", "kill(): cleanup step failed: $name", failure)
+                            cleanupFailures += failure
+                        }
                     }
 
-                    // Stop inbound dispatch first so no new frames can reach clients.
-                    incomingManager?.cancelAndJoin()
+                    attemptCleanup("observer.close") { observer?.close() }
 
-                    // Request cancellation for every client before releasing shared I/O.
-                    // Do not join a client yet: its synchronous TLS/TUN operation may
-                    // need descriptor closure below before the coroutine can complete.
-                    // OutgoingManager closes TLS/TUN to unblock any synchronous I/O
-                    // still in progress; only then is it safe to join all client workers.
-                    cancelClients()
-                    outgoingManager?.cancelAndJoin()
-                    joinClients()
-                    closeTerminals()
+                    // Stop orchestration so it cannot create new clients.
+                    attemptCleanup("jobMain.cancelAndJoin") { jobMain?.cancelAndJoin() }
+                    Log.d("SSTPController", "kill(): jobMain stop attempted")
+
+                    // A failed final control packet must not prevent local cleanup,
+                    // but it remains a teardown failure and therefore cannot be
+                    // reported as a fully released session.
+                    attemptCleanup("caller cleanup callback") { cleanup?.invoke() }
+
+                    // Stop inbound dispatch before touching protocol workers.
+                    attemptCleanup("incomingManager.cancelAndJoin") { incomingManager?.cancelAndJoin() }
+
+                    // Request cancellation, release shared I/O, join workers and
+                    // close terminals even when any preceding step failed.
+                    attemptCleanup("cancelClients") { cancelClients() }
+                    attemptCleanup("outgoingManager.cancelAndJoin") { outgoingManager?.cancelAndJoin() }
+                    attemptCleanup("joinClients") { joinClients() }
+                    attemptCleanup("closeTerminals") { closeTerminals() }
+
+                    if (cleanupFailures.isNotEmpty()) {
+                        val primary = IllegalStateException(
+                            "SSTP teardown incomplete: ${cleanupFailures.size} cleanup step(s) failed",
+                            cleanupFailures.first()
+                        )
+                        cleanupFailures.drop(1).forEach { primary.addSuppressed(it) }
+                        throw primary
+                    }
 
                     if (isReconnectionRequested && isReconnectionAvailable) {
                         Log.d("SSTPController", "kill(): Triggering reconnection")
@@ -486,40 +502,90 @@ internal class Controller(
     }
 
     private fun cancelClients() {
-        lcpClient?.cancel()
-        papClient?.cancel()
-        chapClient?.cancel()
-        eapClient?.cancel()
-        ipcpClient?.cancel()
-        ipv6cpClient?.cancel()
-        sstpClient?.cancel()
-        pppClient?.cancel()
+        val failures = mutableListOf<Throwable>()
+        val cancellations = listOf<() -> Unit>(
+            { lcpClient?.cancel() },
+            { papClient?.cancel() },
+            { chapClient?.cancel() },
+            { eapClient?.cancel() },
+            { ipcpClient?.cancel() },
+            { ipv6cpClient?.cancel() },
+            { sstpClient?.cancel() },
+            { pppClient?.cancel() },
+        )
+        cancellations.forEachIndexed { index, cancel ->
+            try {
+                cancel()
+            } catch (failure: Throwable) {
+                Log.w("SSTPController", "Failed to cancel protocol client #$index", failure)
+                failures += failure
+            }
+        }
+        if (failures.isNotEmpty()) {
+            val primary = IllegalStateException("Failed to cancel ${failures.size} SSTP client(s)", failures.first())
+            failures.drop(1).forEach { primary.addSuppressed(it) }
+            throw primary
+        }
     }
 
     /** Every client worker must be complete before the session can be replaced. */
     private suspend fun joinClients() {
-        lcpClient?.joinAndCleanup()
-        papClient?.joinAndCleanup()
-        chapClient?.joinAndCleanup()
-        eapClient?.joinAndCleanup()
-        ipcpClient?.joinAndCleanup()
-        ipv6cpClient?.joinAndCleanup()
-        sstpClient?.joinAndCleanup()
-        pppClient?.joinAndCleanup()
+        val failures = mutableListOf<Throwable>()
+        val joins = listOf<suspend () -> Unit>(
+            { lcpClient?.joinAndCleanup() },
+            { papClient?.joinAndCleanup() },
+            { chapClient?.joinAndCleanup() },
+            { eapClient?.joinAndCleanup() },
+            { ipcpClient?.joinAndCleanup() },
+            { ipv6cpClient?.joinAndCleanup() },
+            { sstpClient?.joinAndCleanup() },
+            { pppClient?.joinAndCleanup() },
+        )
+        joins.forEachIndexed { index, join ->
+            try {
+                join()
+            } catch (failure: Throwable) {
+                Log.w("SSTPController", "Failed to join protocol client #$index", failure)
+                failures += failure
+            }
+        }
+        if (failures.isNotEmpty()) {
+            val primary = IllegalStateException("Failed to join ${failures.size} SSTP client(s)", failures.first())
+            failures.drop(1).forEach { primary.addSuppressed(it) }
+            throw primary
+        }
     }
 
     private suspend fun closeTerminals() {
+        val failures = mutableListOf<Throwable>()
         try {
             // Attempt both releases independently; one descriptor failure must not
             // prevent the other terminal from being closed.
-            runCatching { bridge.sslTerminal?.closeAndJoin() }
-                .onFailure { Log.w("SSTPController", "Failed to close TLS terminal", it) }
-            runCatching { bridge.ipTerminal?.close() }
-                .onFailure { Log.w("SSTPController", "Failed to close TUN terminal", it) }
+            try {
+                bridge.sslTerminal?.closeAndJoin()
+            } catch (failure: Throwable) {
+                Log.w("SSTPController", "Failed to close TLS terminal", failure)
+                failures += failure
+            }
+            try {
+                bridge.ipTerminal?.close()
+            } catch (failure: Throwable) {
+                Log.w("SSTPController", "Failed to close TUN terminal", failure)
+                failures += failure
+            }
         } finally {
-            // All protocol workers have joined before this point. Clear session
-            // authentication material even when a terminal close reports failure.
-            bridge.clearSessionSecrets()
+            // Clear authentication material regardless of descriptor-close outcome.
+            try {
+                bridge.clearSessionSecrets()
+            } catch (failure: Throwable) {
+                Log.w("SSTPController", "Failed to clear SSTP session secrets", failure)
+                failures += failure
+            }
+        }
+        if (failures.isNotEmpty()) {
+            val primary = IllegalStateException("Failed to release ${failures.size} SSTP terminal/session resource(s)", failures.first())
+            failures.drop(1).forEach { primary.addSuppressed(it) }
+            throw primary
         }
     }
 
