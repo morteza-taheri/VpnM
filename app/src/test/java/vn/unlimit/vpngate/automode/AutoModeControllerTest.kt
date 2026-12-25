@@ -3156,6 +3156,9 @@ val sstp = AutoModeCandidate(
             "DataUtil must default SETTING_AUTO_MODE_TIMEOUT_SECONDS to 8",
             dataUtil.contains("getIntSetting(SETTING_AUTO_MODE_TIMEOUT_SECONDS, 8)"),
         )
+        val settings = sourceOf("src/main/java/vn/unlimit/vpngate/ui/screens/settings/SettingsScreen.kt")
+        assertTrue("the timeout picker fallback must be 8 seconds", settings.contains("values.indexOf(8)"))
+        assertFalse("the obsolete 10-second picker fallback must be gone", settings.contains("values.indexOf(10)"))
         assertTrue(
             "the timeout must stay clamped to the approved 5..30 range " +
                 "(v1.0.70 REQ-TIMEOUT-001)",
