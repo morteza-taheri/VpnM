@@ -13,65 +13,75 @@ public class OpenVpnSessionStatusGateTest {
     }
 
     @Test
-    public void staleAEventsAndRetirementCannotAffectReplacementB() {
-        OpenVpnSessionStatusGate<Boolean> gate = new OpenVpnSessionStatusGate<>();
+    public void lateSessionAEventsCannotChangeSnapshotAfterBActivation() {
+        OpenVpnSessionStatusGate<String> gate = new OpenVpnSessionStatusGate<>();
         SessionEventIdentity a = identity("owner-a", 1);
         SessionEventIdentity b = identity("owner-b", 2);
 
-        Assert.assertTrue(gate.activate(a, Boolean.TRUE));
-        Assert.assertTrue(gate.activate(b, Boolean.TRUE));
-        Assert.assertFalse(gate.isCurrent(a));
-        Assert.assertFalse(gate.publish(a, Boolean.FALSE));
+        Assert.assertTrue(gate.activate(a, "A:CONNECTING"));
+        Assert.assertTrue(gate.publish(a, "A:CONNECTED"));
+        Assert.assertTrue(gate.activate(b, "B:CONNECTING"));
+
+        Assert.assertFalse(gate.publish(a, "A:LATE_DISCONNECTED"));
+        Assert.assertEquals(b, gate.getSnapshot().getIdentity());
+        Assert.assertEquals("B:CONNECTING", gate.getSnapshot().getValue());
+
+        // A listener registered after the late event reads the same B snapshot.
+        OpenVpnSessionStatusGate.Snapshot<String> replay = gate.getSnapshot();
+        Assert.assertEquals(b, replay.getIdentity());
+        Assert.assertEquals("B:CONNECTING", replay.getValue());
+    }
+
+    @Test
+    public void currentSessionBEventsArePublished() {
+        OpenVpnSessionStatusGate<String> gate = new OpenVpnSessionStatusGate<>();
+        SessionEventIdentity b = identity("owner-b", 2);
+
+        Assert.assertTrue(gate.activate(b, "B:CONNECTING"));
+        Assert.assertTrue(gate.publish(b, "B:CONNECTED"));
+        Assert.assertEquals("B:CONNECTED", gate.getSnapshot().getValue());
+    }
+
+    @Test
+    public void retiringAAfterReplacementCannotRetireB() {
+        OpenVpnSessionStatusGate<String> gate = new OpenVpnSessionStatusGate<>();
+        SessionEventIdentity a = identity("owner-a", 1);
+        SessionEventIdentity b = identity("owner-b", 2);
+
+        Assert.assertTrue(gate.activate(a, "A"));
+        Assert.assertTrue(gate.activate(b, "B"));
         Assert.assertFalse(gate.retire(a));
         Assert.assertTrue(gate.isCurrent(b));
-        Assert.assertEquals(b, gate.currentIdentity());
+        Assert.assertEquals("B", gate.getSnapshot().getValue());
     }
 
-    @Test
-    public void rejectsNullAndForeignEngineIdentities() {
-        OpenVpnSessionStatusGate<Boolean> gate = new OpenVpnSessionStatusGate<>();
-        Assert.assertFalse(gate.activate(null, Boolean.TRUE));
-        Assert.assertFalse(gate.activate(new SessionEventIdentity("sstp", "owner-s", 1), Boolean.TRUE));
-        Assert.assertNull(gate.currentIdentity());
-        Assert.assertFalse(gate.isCurrent(null));
-    }
 
     @Test
-    public void matchingRetirementClearsOnlyCurrentSession() {
-        OpenVpnSessionStatusGate<Boolean> gate = new OpenVpnSessionStatusGate<>();
-        SessionEventIdentity a = identity("owner-a", 1);
-        Assert.assertTrue(gate.activate(a, Boolean.TRUE));
-        Assert.assertTrue(gate.retire(a));
-        Assert.assertNull(gate.currentIdentity());
-        Assert.assertFalse(gate.retire(a));
-    }
-
-    @Test
-    public void concurrentLateAEventCannotReplaceB() throws Exception {
+    public void concurrentLatePublicationCannotOverwriteReplacementSnapshot() throws Exception {
         for (int iteration = 0; iteration < 100; iteration++) {
-            OpenVpnSessionStatusGate<Boolean> gate = new OpenVpnSessionStatusGate<>();
+            OpenVpnSessionStatusGate<String> gate = new OpenVpnSessionStatusGate<>();
             SessionEventIdentity a = identity("owner-a", 1);
             SessionEventIdentity b = identity("owner-b", 2);
-            Assert.assertTrue(gate.activate(a, Boolean.TRUE));
+            Assert.assertTrue(gate.activate(a, "A"));
             CountDownLatch start = new CountDownLatch(1);
-            Thread stale = new Thread(() -> {
+
+            Thread latePublisher = new Thread(() -> {
                 await(start);
-                gate.isCurrent(a);
-                gate.publish(a, Boolean.FALSE);
-                gate.retire(a);
+                gate.publish(a, "A:LATE");
             });
             Thread replacement = new Thread(() -> {
                 await(start);
-                gate.activate(b, Boolean.TRUE);
-                gate.publish(b, Boolean.TRUE);
+                gate.activate(b, "B:CONNECTING");
             });
-            stale.start();
+
+            latePublisher.start();
             replacement.start();
             start.countDown();
-            stale.join();
+            latePublisher.join();
             replacement.join();
-            Assert.assertEquals(b, gate.currentIdentity());
-            Assert.assertEquals(Boolean.TRUE, gate.getSnapshot().getValue());
+
+            Assert.assertEquals(b, gate.getSnapshot().getIdentity());
+            Assert.assertEquals("B:CONNECTING", gate.getSnapshot().getValue());
         }
     }
 
@@ -80,7 +90,19 @@ public class OpenVpnSessionStatusGateTest {
             latch.await();
         } catch (InterruptedException interrupted) {
             Thread.currentThread().interrupt();
-            throw new AssertionError("Interrupted while coordinating session race test", interrupted);
+            throw new AssertionError("Interrupted while coordinating status race test", interrupted);
         }
+    }
+
+    @Test
+    public void identitylessAndForeignEngineEventsAreRejected() {
+        OpenVpnSessionStatusGate<String> gate = new OpenVpnSessionStatusGate<>();
+        SessionEventIdentity b = identity("owner-b", 2);
+        SessionEventIdentity otherEngine = new SessionEventIdentity("sstp", "owner-s", 1);
+
+        Assert.assertTrue(gate.activate(b, "B"));
+        Assert.assertFalse(gate.publish(null, "unowned"));
+        Assert.assertFalse(gate.activate(otherEngine, "SSTP"));
+        Assert.assertEquals("B", gate.getSnapshot().getValue());
     }
 }
