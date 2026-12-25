@@ -3147,14 +3147,14 @@ val sstp = AutoModeCandidate(
     @Test
     fun defaultAttemptTimeoutMatchesTheSettingsDefault() {
         assertEquals(
-            "the controller fallback must equal the agreed Settings default (10 s)",
-            10_000L,
+            "the controller fallback must equal the approved Settings default (8 s)",
+            8_000L,
             AutoModeController.DEFAULT_ATTEMPT_TIMEOUT_MS,
         )
         val dataUtil = sourceOf("src/main/java/vn/unlimit/vpngate/utils/DataUtil.kt")
         assertTrue(
-            "DataUtil must default SETTING_AUTO_MODE_TIMEOUT_SECONDS to 10",
-            dataUtil.contains("getIntSetting(SETTING_AUTO_MODE_TIMEOUT_SECONDS, 10)"),
+            "DataUtil must default SETTING_AUTO_MODE_TIMEOUT_SECONDS to 8",
+            dataUtil.contains("getIntSetting(SETTING_AUTO_MODE_TIMEOUT_SECONDS, 8)"),
         )
         assertTrue(
             "the timeout must stay clamped to the approved 5..30 range " +
