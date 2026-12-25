@@ -284,7 +284,7 @@ class ServerListSearchStateTest {
     }
 
     @Test
-    fun `query change drives the open state of the search field`() {
+    fun `clearing the query keeps the search field open until explicitly closed`() {
         val state = ServerListSearchState()
         assertTrue(!state.isSearching)
 
@@ -292,8 +292,17 @@ class ServerListSearchStateTest {
         assertTrue(state.isSearching)
         assertEquals("Ja", state.keyword)
 
+        // Deleting the last character clears the filter but must not collapse
+        // the input field; users can immediately enter a different query.
         state.onQueryChanged("")
+        assertTrue(state.isSearching)
+        assertEquals("", state.keyword)
+        assertEquals("", state.effectiveKeyword())
+
+        // Only an explicit close action collapses the field.
+        state.closeSearch()
         assertTrue(!state.isSearching)
+        assertEquals("", state.keyword)
 
         state.onQueryChanged("Japan")
         state.openSearch()
