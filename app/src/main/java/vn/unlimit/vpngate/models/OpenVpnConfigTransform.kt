@@ -113,8 +113,21 @@ object OpenVpnConfigTransform {
         val base = config ?: return null
         if (!useDomain) return base
         val host = ip?.takeIf { it.isNotBlank() } ?: return base
-        val name = hostName?.takeIf { it.isNotBlank() } ?: return base
-        return base.replace(host, "$name.opengw.net")
+        val name = hostName?.trim()?.takeIf { it.isNotEmpty() } ?: return base
+        val domain = if (name.contains('.') || name.contains(':')) name else "$name.opengw.net"
+        val matches = REMOTE_LINE.findAll(base).toList()
+        if (matches.isNotEmpty()) {
+            val target = matches.firstOrNull { it.groupValues[2] == host.trim() } ?: matches.first()
+            val prefix = target.groupValues[1]
+            val sep = target.groupValues[3]
+            val port = target.groupValues[4]
+            val trailing = target.groupValues[5]
+            return base.replaceRange(
+                target.range,
+                "$prefix$domain$sep$port$trailing",
+            )
+        }
+        return base.replace(host, domain)
     }
 
     /** True when the profile's own `proto` line says UDP. */

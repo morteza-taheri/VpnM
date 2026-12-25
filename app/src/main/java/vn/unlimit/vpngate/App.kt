@@ -265,6 +265,10 @@ class App : Application() {
         // [seedEmergencyDefaultIfNeeded]; this block only supplies the inputs.
         appScope.launch {
             ensureEmergencyDefaultSeeded()
+            // On first launch (or whenever the local server list is completely empty),
+            // automatically pull the emergency server list immediately so users are not
+            // left with an empty list regardless of startup screen.
+            vn.unlimit.vpngate.repository.ServerListUpdates.bootstrapEmergencyIfEmpty()
         }
 
         // v1.0.54 (§1.6.50) PART 5: seed the default Excluded Apps list, once

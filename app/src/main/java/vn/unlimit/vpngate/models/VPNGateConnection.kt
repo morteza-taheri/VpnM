@@ -218,8 +218,9 @@ class VPNGateConnection : Parcelable {
 
     val calculateHostName: String
         get() {
-            val name = hostName ?: ""
-            return "$name.opengw.net"
+            val name = hostName?.trim().orEmpty()
+            if (name.isEmpty()) return ""
+            return if (name.contains('.') || name.contains(':')) name else "$name.opengw.net"
         }
 
     val scoreAsString: String
@@ -459,7 +460,10 @@ class VPNGateConnection : Parcelable {
     fun getName(useUdp: Boolean, useSoftEther: Boolean = false): String {
         var address = ip
         if (instance!!.dataUtil!!.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)) {
-            address = "$hostName.opengw.net"
+            val domain = calculateHostName
+            if (domain.isNotEmpty()) {
+                address = domain
+            }
         }
         // v1.0.54 (§1.6.47) PART 2.1: the "Include UDP server" branch is gone.
         // The switch defaulted to true, so its `true` path IS the behaviour now:

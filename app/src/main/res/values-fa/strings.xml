@@ -303,9 +303,6 @@
     <string name="reachability_unreachable">مسدود</string>
     <string name="server_active_connected">متصل</string>
     <string name="server_active_connecting">در حال اتصال…</string>
-    <string name="sort_reachability">نتیجه تست سریع (سالم‌ها اول)</string>
-    <string name="filter_only_reachable">فقط سرورهای سالم در تست سریع</string>
-    <string name="empty_reachable_filter_result">در آخرین تست سریع هیچ سرور سالمی پیدا نشد. تست را از نوار بالای لیست اجرا کنید.</string>
 
     <string name="title_servers">سرورها</string>
     <string name="title_free_server">سرور رایگان</string>
@@ -481,4 +478,72 @@
     <string name="openvpn_profile_batch_current">سرور جاری: %1$s</string>
 
     <string name="openvpn_profile_batch_cancelled">به‌روزرسانی لغو شد؛ کانفیگ‌هایی که با موفقیت دریافت شده بودند حفظ شدند.</string>
+
+    <!-- دسته‌بندی‌های بازطراحی‌شده تنظیمات -->
+    <string name="settings_section_connection">اتصال و پروتکل‌ها</string>
+    <string name="settings_section_updates_sources">به‌روزرسانی و منابع سرور</string>
+    <string name="settings_section_emergency_import">لیست اضطراری و ایمپورت</string>
+    <string name="settings_section_maintenance">حافظه و نگهداری</string>
+    <string name="settings_section_notifications">اعلان‌ها</string>
+    <string name="settings_section_appearance">ظاهر و عمومی</string>
+    <string name="settings_section_privacy_advanced">حریم خصوصی و پیشرفته</string>
+    <string name="setting_app_update_hint">بررسی انتشار نسخه جدید اپلیکیشن و مشاهده صفحه دریافت</string>
+    <string name="setting_app_update_checking">در حال بررسی…</string>
+    <string name="setting_developer_mode_enhanced_hint">نمایش کنسول پیشرفته لاگ دستگاه با فیلتر، جستجو، اتواسکرول و ابزارهای تخصصی در صفحه اتصال خودکار</string>
+
+    <!-- دکمه دریافت دستی لیست سرورهای اضطراری -->
+    <string name="emergency_fetch_now">دریافت لیست سرورهای اضطراری</string>
+    <string name="emergency_fetch_source">دریافت از این منبع</string>
+    <string name="emergency_fetching">در حال دریافت لیست اضطراری…</string>
+    <string name="emergency_fetch_success">%1$d سرور دریافت شد (مجموع ذخیره‌شده: %2$d سرور).</string>
+    <string name="emergency_fetch_empty">هیچ سرور معتبری از منبع اضطراری دریافت نشد.</string>
+    <string name="emergency_fetch_failed">دریافت لیست اضطراری ناموفق بود: %1$s</string>
+    <string name="emergency_source_auto_empty_note">در اولین اجرا، اگر لیست سرورهای محلی خالی باشد، لیست اضطراری به‌صورت خودکار دریافت می‌شود. هر زمان بخواهید می‌توانید با دکمه بالا دستی دریافت کنید.</string>
+
+    <!-- کنسول مدرن لاگ دستگاه (حالت توسعه‌دهنده) -->
+    <string name="log_search_placeholder">جستجو و فیلتر لاگ…</string>
+    <string name="log_controls_toggle">فیلترها و تنظیمات لاگ</string>
+    <string name="log_pause">توقف موقت ثبت</string>
+    <string name="log_resume">ادامه ثبت لاگ</string>
+    <string name="log_expand">بزرگ‌کردن کنسول</string>
+    <string name="log_collapse">کوچک‌کردن کنسول</string>
+    <string name="log_share">اشتراک‌گذاری لاگ</string>
+    <string name="log_auto_scroll">اتواسکرول</string>
+    <string name="log_timestamps">زمان ثبت</string>
+    <string name="log_source_tag">نام منبع</string>
+    <string name="log_word_wrap">شکست خط</string>
+    <string name="log_compact">فشرده</string>
+    <string name="log_follow_protocol">پروتکل فعال</string>
+    <string name="log_jump_bottom">آخرین خط</string>
+    <string name="log_no_matches">هیچ خط لاگی با فیلتر فعلی مطابقت ندارد.</string>
+    <string name="log_reset_filters">حذف فیلترها</string>
+    <string name="log_line_count">%1$d از %2$d خط</string>
+    <string name="log_status_live">زنده</string>
+    <string name="log_status_paused">متوقف</string>
+    <!-- Modernized Server List Search, Sort, Filter & Action Sheet -->
+    <string name="search_clear">پاک کردن جستجو</string>
+    <string name="search_results_count">%1$d نتیجه</string>
+    <string name="filter_clear_all">پاک کردن همه</string>
+    <string name="filter_reset_action">بازنشانی فیلترها</string>
+    <string name="filter_select_all">همه</string>
+    <string name="filter_thresholds_title">آستانه‌های کیفیت و سرعت</string>
+    <string name="filter_value_hint">بدون محدودیت</string>
+    <string name="filter_unit_ms">ms</string>
+    <string name="filter_unit_mbps">Mbps</string>
+    <string name="filter_active_count">%1$d فعال</string>
+    <string name="filter_favourites_short">منتخب‌ها</string>
+    <string name="empty_favourites_filter_result">سرور نشانه گذاری‌شده‌ای مطابق فیلتر فعلی پیدا نشد. با زدن آیکون ستاره روی هر سرور آن را به منتخب‌ها اضافه کنید.</string>
+    <string name="sort_subtitle">نحوهٔ مرتب‌سازی سرورها در لیست را انتخاب کنید</string>
+    <string name="sort_default_short">پیش‌فرض</string>
+    <string name="sort_direction_disabled">برای انتخاب جهت، ابتدا یک معیار مرتب‌سازی انتخاب کنید</string>
+    <string name="server_actions_quick_section">اقدامات سریع</string>
+    <string name="server_actions_export_section">خروجی و عیب‌یابی</string>
+    <string name="server_action_open_details">مشاهدهٔ جزئیات</string>
+    <string name="server_action_open_details_hint">نمایش مشخصات کامل، پروتکل‌ها و اتصال</string>
+    <string name="server_action_export_file_hint">ذخیرهٔ این سرور در قالب فایل CSV</string>
+    <string name="server_action_export_clipboard_hint">کپی دادهٔ خام CSV در کلیپ‌بورد</string>
+    <string name="server_action_debug_hint">بررسی منبع جمع‌آوری و دادهٔ خام</string>
+    <string name="server_action_delete_hint">حذف دائمی و عدم نمایش در بروزرسانی‌های بعدی</string>
+    <string name="server_favourite_add">افزودن به منتخب‌ها</string>
+    <string name="server_favourite_remove">حذف از منتخب‌ها</string>
 </resources>

@@ -1,20 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Modern brand palette (light):
-         primary indigo #4F46E5, secondary teal #14B8A6,
-         soft neutral surfaces, expressive status colors. -->
+    <!-- Modern brand palette (light): cool-white canvas with refined indigo & teal accents -->
     <color name="colorPrimary">#4F46E5</color>
     <color name="colorPrimaryTransparent">#964F46E5</color>
     <color name="colorPrimaryDark">#3730A3</color>
-    <color name="colorAccent">#14B8A6</color>
+    <color name="colorAccent">#0EA5E9</color>
     <color name="colorRed">#DC2626</color>
-    <color name="colorAccentTransparent">#9614B8A6</color>
+    <color name="colorAccentTransparent">#960EA5E9</color>
     <color name="lineColor">#E2E8F0</color>
     <color name="colorOverlay">#33475569</color>
-    <color name="colorWhite">#ffffff</color>
-    <color name="colorTextPrimary">#0F172A</color>
+    <color name="colorWhite">#FFFFFF</color>
+    <color name="colorTextPrimary">#0B1220</color>
     <color name="colorTextSubPrimary">#334155</color>
-    <color name="colorTextSecondary">#64748B</color>
+    <color name="colorTextSecondary">#475569</color>
     <color name="colorWhiteTransparent">#B3FFFFFF</color>
     <color name="colorSelected">#334F46E5</color>
     <color name="colorTransparent">#00000000</color>
@@ -26,15 +24,15 @@
     <color name="colorHistoryButton">#0EA5E9</color>
     <color name="colorHistoryButtonFocus">#38BDF8</color>
     <color name="colorPrimaryAdaptive">#4F46E5</color>
-    <color name="background">#F8FAFC</color>
+    <color name="background">#F4F6FB</color>
     <color name="colorSkeleton">#E2E8F0</color>
-    <color name="colorAutoDisconnected">#EF4444</color>
-    <color name="colorAutoConnecting">#F59E0B</color>
-    <color name="colorAutoConnected">#10B981</color>
+    <color name="colorAutoDisconnected">#64748B</color>
+    <color name="colorAutoConnecting">#D97706</color>
+    <color name="colorAutoConnected">#059669</color>
     <color name="adBorderColor">#FFD6D6D6</color>
-    <!-- New modern surfaces -->
+    <!-- Layered surfaces -->
     <color name="colorSurface">#FFFFFF</color>
-    <color name="colorSurfaceVariant">#EEF2FF</color>
+    <color name="colorSurfaceVariant">#EBF0F7</color>
     <color name="colorSurfaceElevated">#FFFFFF</color>
     <color name="colorPrimaryContainer">#E0E7FF</color>
     <color name="colorOnPrimaryContainer">#1E1B4B</color>

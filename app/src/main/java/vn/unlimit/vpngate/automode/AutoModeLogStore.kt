@@ -7,25 +7,30 @@ import java.util.Date
 import java.util.Locale
 
 /**
- * Shared Auto Mode log window store (user request 2026-08-30):
- * a bounded, timestamped, source-tagged ring buffer of log lines fed by
- * [AutoModeModuleLogTap] (the real per-module outputs) and the Auto Mode
- * controller lines. The UI collects [lines], filters by the currently
- * connected protocol's modules, and offers copy/clear actions.
- *
- * Every line records which protocol stack produced it so the panel can
- * show exactly the output of the module that is connecting (e.g. only
- * SoftEther lines while Auto Mode drives SoftEther).
+ * Shared Auto Mode log window store:
+ * a bounded, timestamped, source-tagged, level-classified ring buffer of log lines
+ * fed by [AutoModeModuleLogTap] (the real per-module outputs) and the Auto Mode
+ * controller lines.
  */
 object AutoModeLogStore {
 
     /** Which stack a line originates from — drives the per-protocol filter. */
     enum class Source { AUTO, SOFTETHER, OPENVPN, SSTP, SYSTEM }
 
+    /** Severity classification inferred from log content for fast triage & filtering. */
+    enum class Level(val tag: String) {
+        ERROR("ERR"),
+        WARN("WRN"),
+        SUCCESS("OK "),
+        INFO("INF"),
+        DEBUG("DBG"),
+    }
+
     data class Line(
         val timestamp: Long,
         val source: Source,
         val text: String,
+        val level: Level = inferLevel(text),
     )
 
     private const val MAX_LINES = 2000
@@ -35,17 +40,58 @@ object AutoModeLogStore {
     private val _lines = MutableStateFlow<List<Line>>(emptyList())
     val lines: StateFlow<List<Line>> = _lines
 
+    private val _isPaused = MutableStateFlow(false)
+    val isPaused: StateFlow<Boolean> = _isPaused
+
     @Volatile
     private var paused = false
 
+    fun inferLevel(text: String): Level {
+        val lower = text.lowercase(Locale.ROOT)
+        return when {
+            lower.contains("error") ||
+                lower.contains("fail") ||
+                lower.contains("exception") ||
+                lower.contains("fatal") ||
+                lower.contains("denied") ||
+                lower.contains("refused") ||
+                lower.contains("timeout") ||
+                lower.contains("unreachable") ||
+                lower.contains("crash") ||
+                lower.contains("abort") ||
+                lower.startsWith("e/") -> Level.ERROR
+            lower.contains("warn") ||
+                lower.contains("retry") ||
+                lower.contains("reconnect") ||
+                lower.contains("fallback") ||
+                lower.contains("cancel") ||
+                lower.contains("skip") ||
+                lower.startsWith("w/") -> Level.WARN
+            lower.contains("connected") && !lower.contains("disconnected") ||
+                lower.contains("success") ||
+                lower.contains("established") ||
+                lower.contains("authenticated") ||
+                lower.contains("tunnel up") ||
+                lower.contains("ready") -> Level.SUCCESS
+            lower.contains("debug") ||
+                lower.contains("trace") ||
+                lower.startsWith("d/") ||
+                lower.startsWith("v/") -> Level.DEBUG
+            else -> Level.INFO
+        }
+    }
+
     fun add(source: Source, text: String) {
         if (paused || text.isBlank()) return
-        // Producers run on the main thread, the logcat daemon thread, the
-        // OpenVPN logging thread and Dispatchers.Default. Serialise the whole
-        // read-modify-write so no line is lost and ordering follows the lock.
         synchronized(this) {
             if (paused) return
-            val line = Line(System.currentTimeMillis(), source, text.replace('\n', ' ').trim())
+            val cleaned = text.replace('\n', ' ').trim()
+            val line = Line(
+                timestamp = System.currentTimeMillis(),
+                source = source,
+                text = cleaned,
+                level = inferLevel(cleaned),
+            )
             val current = _lines.value
             _lines.value = if (current.size >= MAX_LINES) {
                 current.takeLast(MAX_LINES - 1) + line
@@ -58,16 +104,53 @@ object AutoModeLogStore {
     /** All lines joined for clipboard copy (all sources, not filtered). */
     fun asText(): String = _lines.value.joinToString("\n") { format(it) }
 
-    fun format(line: Line): String {
-        val stamp = synchronized(timeFormat) { timeFormat.format(Date(line.timestamp)) }
-        return "$stamp ${line.source.name}: ${line.text}"
+    /** Selected/filtered lines formatted with user-chosen metadata columns. */
+    fun asText(
+        lines: List<Line>,
+        showTimestamp: Boolean = true,
+        showSource: Boolean = true,
+        showLevel: Boolean = false,
+    ): String = lines.joinToString("\n") {
+        format(
+            line = it,
+            showTimestamp = showTimestamp,
+            showSource = showSource,
+            showLevel = showLevel,
+        )
     }
 
+    fun format(line: Line): String = format(
+        line = line,
+        showTimestamp = true,
+        showSource = true,
+        showLevel = false,
+    )
+
+    fun format(
+        line: Line,
+        showTimestamp: Boolean,
+        showSource: Boolean,
+        showLevel: Boolean,
+    ): String {
+        val parts = StringBuilder()
+        if (showTimestamp) {
+            val stamp = synchronized(timeFormat) { timeFormat.format(Date(line.timestamp)) }
+            parts.append(stamp).append(' ')
+        }
+        if (showLevel) {
+            parts.append('[').append(line.level.tag.trim()).append("] ")
+        }
+        if (showSource) {
+            parts.append(line.source.name).append(": ")
+        }
+        parts.append(line.text)
+        return parts.toString()
+    }
+
+    fun formatTimestampOnly(line: Line): String =
+        synchronized(timeFormat) { timeFormat.format(Date(line.timestamp)) }
+
     fun clear() {
-        // BLOCK v1.0.81 (review finding #7): take the same lock as [add].
-        // Without it a clear() racing an add() could publish the cleared list
-        // and then have add() write a line built from the pre-clear list,
-        // resurrecting the whole buffer the user just emptied.
         synchronized(this) {
             _lines.value = emptyList()
         }
@@ -80,17 +163,43 @@ object AutoModeLogStore {
      */
     fun filterFor(protocol: AutoModeProtocol?): List<Line> {
         if (protocol == null) return _lines.value
-        val moduleSource = when (protocol) {
-            AutoModeProtocol.SOFTETHER_TCP, AutoModeProtocol.SOFTETHER_UDP -> Source.SOFTETHER
-            AutoModeProtocol.OPENVPN_TCP, AutoModeProtocol.OPENVPN_UDP -> Source.OPENVPN
-            AutoModeProtocol.MS_SSTP -> Source.SSTP
-            AutoModeProtocol.L2TP_IPSEC -> Source.SYSTEM
-        }
+        val moduleSource = sourceFor(protocol)
         return _lines.value.filter { it.source == Source.AUTO || it.source == moduleSource }
     }
 
-    /** L2TP connects via the OS Settings UI — nothing to tap, silence the panel. */
+    fun sourceFor(protocol: AutoModeProtocol): Source = when (protocol) {
+        AutoModeProtocol.SOFTETHER_TCP, AutoModeProtocol.SOFTETHER_UDP -> Source.SOFTETHER
+        AutoModeProtocol.OPENVPN_TCP, AutoModeProtocol.OPENVPN_UDP -> Source.OPENVPN
+        AutoModeProtocol.MS_SSTP -> Source.SSTP
+        AutoModeProtocol.L2TP_IPSEC -> Source.SYSTEM
+    }
+
+    /**
+     * Flexible multi-criteria filter used by the specialized Developer Log console.
+     */
+    fun filter(
+        lines: List<Line>,
+        sources: Set<Source>? = null,
+        levels: Set<Level>? = null,
+        query: String = "",
+    ): List<Line> {
+        val q = query.trim().lowercase(Locale.ROOT)
+        return lines.filter { line ->
+            val sourceOk = sources == null || line.source in sources
+            val levelOk = levels == null || line.level in levels
+            val queryOk = q.isEmpty() ||
+                line.text.lowercase(Locale.ROOT).contains(q) ||
+                line.source.name.lowercase(Locale.ROOT).contains(q) ||
+                line.level.name.lowercase(Locale.ROOT).contains(q)
+            sourceOk && levelOk && queryOk
+        }
+    }
+
+    /** Pause/resume live log capture. */
     fun setPaused(value: Boolean) {
-        paused = value
+        synchronized(this) {
+            paused = value
+            _isPaused.value = value
+        }
     }
 }

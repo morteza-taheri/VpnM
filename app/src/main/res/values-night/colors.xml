@@ -1,16 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Modern brand palette (dark): deep indigo surfaces with the same
-         indigo primary, desaturated accents tuned for dark backgrounds. -->
+    <!-- Modern brand palette (dark): deep obsidian-slate layered surfaces -->
     <color name="colorPrimary">#818CF8</color>
     <color name="colorPrimaryTransparent">#96818CF8</color>
     <color name="colorPrimaryDark">#1E1B4B</color>
-    <color name="colorAccent">#2DD4BF</color>
+    <color name="colorAccent">#38BDF8</color>
     <color name="colorRed">#F87171</color>
-    <color name="colorAccentTransparent">#962DD4BF</color>
-    <color name="lineColor">#334155</color>
+    <color name="colorAccentTransparent">#9638BDF8</color>
+    <color name="lineColor">#1F2B40</color>
     <color name="colorOverlay">#47000000</color>
-    <color name="colorWhite">#ffffff</color>
+    <color name="colorWhite">#FFFFFF</color>
     <color name="colorTextPrimary">#F1F5F9</color>
     <color name="colorTextSubPrimary">#E2E8F0</color>
     <color name="colorTextSecondary">#94A3B8</color>
@@ -25,26 +24,26 @@
     <color name="colorHistoryButton">#0EA5E9</color>
     <color name="colorHistoryButtonFocus">#7DD3FC</color>
     <color name="colorPrimaryAdaptive">#818CF8</color>
-    <color name="background">#0F172A</color>
-    <color name="colorSkeleton">#1E293B</color>
-    <color name="colorAutoDisconnected">#F87171</color>
+    <color name="background">#080E1A</color>
+    <color name="colorSkeleton">#172236</color>
+    <color name="colorAutoDisconnected">#64748B</color>
     <color name="colorAutoConnecting">#FBBF24</color>
     <color name="colorAutoConnected">#34D399</color>
     <color name="adBorderColor">#FF3F3F46</color>
-    <!-- New modern surfaces -->
-    <color name="colorSurface">#1E293B</color>
-    <color name="colorSurfaceVariant">#312E81</color>
-    <color name="colorSurfaceElevated">#253044</color>
-    <color name="colorPrimaryContainer">#312E81</color>
+    <!-- Layered surfaces -->
+    <color name="colorSurface">#11192B</color>
+    <color name="colorSurfaceVariant">#1B263B</color>
+    <color name="colorSurfaceElevated">#162033</color>
+    <color name="colorPrimaryContainer">#272859</color>
     <color name="colorOnPrimaryContainer">#E0E7FF</color>
-    <color name="colorSecondaryContainer">#134E4A</color>
+    <color name="colorSecondaryContainer">#103B3A</color>
     <color name="colorOnSecondaryContainer">#CCFBF1</color>
-    <color name="colorErrorContainer">#7F1D1D</color>
+    <color name="colorErrorContainer">#4C1D24</color>
     <color name="colorOnErrorContainer">#FECACA</color>
-    <color name="colorOutline">#475569</color>
+    <color name="colorOutline">#334155</color>
     <color name="colorShadow">#66000000</color>
     <!-- Material3 on-colors & secondary -->
-    <color name="colorOnPrimary">#0F172A</color>
+    <color name="colorOnPrimary">#0B1120</color>
     <color name="colorSecondary">#2DD4BF</color>
     <color name="colorOnSecondary">#042F2E</color>
 </resources>

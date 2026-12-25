@@ -1,17 +1,14 @@
 package vn.unlimit.vpngate.ui.components
 
-import androidx.compose.animation.core.LinearEasing
-import androidx.compose.animation.core.RepeatMode
-import androidx.compose.animation.core.animateFloat
-import androidx.compose.animation.core.infiniteRepeatable
-import androidx.compose.animation.core.rememberInfiniteTransition
-import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
@@ -19,19 +16,21 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Bolt
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.CloudDownload
-import androidx.compose.material.icons.filled.Star
-import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.NetworkCheck
-import androidx.compose.material.icons.filled.PowerSettingsNew
+import androidx.compose.material.icons.filled.PushPin
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Speed
+import androidx.compose.material.icons.filled.Star
 import androidx.compose.material.icons.filled.Storage
+import androidx.compose.material.icons.outlined.StarBorder
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -47,13 +46,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -61,23 +60,19 @@ import vn.unlimit.vpngate.R
 import vn.unlimit.vpngate.models.VPNGateConnection
 import vn.unlimit.vpngate.network.ReachabilityResult
 import vn.unlimit.vpngate.repository.OpenVpnProfileStatus
+import vn.unlimit.vpngate.ui.theme.ExtendedTheme
+import vn.unlimit.vpngate.ui.theme.MonospaceStyle
+import vn.unlimit.vpngate.ui.theme.rememberWindowMetrics
 import vn.unlimit.vpngate.utils.DataUtil
 
 /** Highlight of the server the app is currently connecting to / connected to. */
 enum class ServerCardHighlight { CONNECTING, CONNECTED }
 
 /**
- * Redesigned server card: leading flag, country + hostname, metric chips
- * (speed / ping / sessions / score) and protocol badges. Mirrors the info
- * shown by the old item_vpn.xml list row.
- *
- * @param reachability result of the quick reachability test (null = untested)
- * @param highlight set when the app is connecting to / connected to this server
- * @param pinned set for the row frozen at the top of the list (the server the
- *   app is connected to, connecting to, or currently testing). The card shows
- *   a badge so the user can find it immediately; it does not change the
- *   Auto Connect ordering, which is display-independent.
+ * Modern server card with crisp hairline borders, state-aware accent ring,
+ * bordered flag emblem, aligned tabular metrics, and protocol-tinted badges.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun ServerCard(
     connection: VPNGateConnection,
@@ -88,212 +83,270 @@ fun ServerCard(
     reachability: ReachabilityResult? = null,
     highlight: ServerCardHighlight? = null,
     pinned: Boolean = false,
-    /** BLOCK v1.0.81: starred by the user; a starred row is never pruned. */
     favourite: Boolean = false,
     onToggleFavourite: (() -> Unit)? = null,
     onDownloadOpenVpn: (() -> Unit)? = null,
     profileDownloadStatus: OpenVpnProfileStatus = OpenVpnProfileStatus.IDLE,
 ) {
     val baseUrl = dataUtil?.baseUrl ?: "https://www.vpngate.net"
+    val extended = ExtendedTheme
+    val activeAccent = when (highlight) {
+        ServerCardHighlight.CONNECTED -> extended.autoConnected
+        ServerCardHighlight.CONNECTING -> extended.autoConnecting
+        null -> null
+    }
     val reachabilityColor = if (reachability?.isReachable == true) {
-        vn.unlimit.vpngate.ui.theme.ExtendedTheme.autoConnected
+        extended.autoConnected
     } else {
         MaterialTheme.colorScheme.error
     }
+
+    val cardColor = when {
+        highlight == ServerCardHighlight.CONNECTED -> extended.autoConnected.copy(alpha = 0.08f)
+        highlight == ServerCardHighlight.CONNECTING -> extended.autoConnecting.copy(alpha = 0.08f)
+        else -> MaterialTheme.colorScheme.surfaceContainer
+    }
+    val cardBorder = when {
+        activeAccent != null -> BorderStroke(1.5.dp, activeAccent.copy(alpha = 0.72f))
+        pinned -> BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+        else -> BorderStroke(0.75.dp, extended.cardBorder)
+    }
+
+    val metrics = rememberWindowMetrics()
+    val flagSize = if (metrics.isCompactWidth) 34.dp else 40.dp
+    val hPad = if (metrics.isCompactWidth) 11.dp else 14.dp
+    val vPad = if (metrics.isCompactWidth) 10.dp else 13.dp
+
     Surface(
         modifier = modifier
             .fillMaxWidth()
+            .clip(MaterialTheme.shapes.large)
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick,
             ),
         shape = MaterialTheme.shapes.large,
-        color = if (highlight != null) {
-            MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
-        } else {
-            MaterialTheme.colorScheme.surface
-        },
-        border = if (highlight != null) {
-            BorderStroke(2.dp, MaterialTheme.colorScheme.primary)
-        } else {
-            null
-        },
-        tonalElevation = 2.dp,
-        shadowElevation = if (highlight != null) 4.dp else 0.dp,
+        color = cardColor,
+        border = cardBorder,
+        shadowElevation = if (highlight != null) 2.dp else 0.dp,
     ) {
-        Column(modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)) {
+        Column(modifier = Modifier.padding(horizontal = hPad, vertical = vPad)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 FlagImage(
                     url = "$baseUrl/images/flags/${connection.countryShort?.uppercase() ?: ""}.png",
                     countryCode = connection.countryShort,
-                    modifier = Modifier.size(36.dp),
+                    modifier = Modifier.size(flagSize),
+                    corner = if (metrics.isCompactWidth) 8.dp else 10.dp,
                 )
                 Column(
                     modifier = Modifier
                         .weight(1f)
-                        .padding(start = 12.dp),
+                        .padding(start = 12.dp, end = 6.dp),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
-                    Text(
-                        connection.countryLong ?: "",
-                        style = MaterialTheme.typography.titleMedium,
-                        maxLines = 1,
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            connection.countryLong ?: "",
+                            style = MaterialTheme.typography.titleMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        if (pinned) {
+                            Surface(
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.85f),
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(2.dp),
+                                    modifier = Modifier.padding(horizontal = 5.dp, vertical = 1.5.dp),
+                                ) {
+                                    Icon(
+                                        Icons.Filled.PushPin,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(10.dp),
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.server_pinned_badge),
+                                        style = MaterialTheme.typography.labelSmall.copy(fontSize = 10.sp),
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        maxLines = 1,
+                                    )
+                                }
+                            }
+                        }
+                    }
                     Text(
                         connection.calculateHostName,
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                 }
-                Column(horizontalAlignment = Alignment.End) {
-                    // v1.0.54 (§1.6.48) PART 3: the frozen row marker. It is
-                    // deliberately separate from [ActiveServerBadge] so a
-                    // pinned-but-not-yet-dialled candidate still reads as
-                    // pinned, and a connecting row reads as both.
-                    if (pinned) {
-                        Text(
-                            text = stringResource(R.string.server_pinned_badge),
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onPrimaryContainer,
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(MaterialTheme.colorScheme.primaryContainer)
-                                .padding(horizontal = 6.dp, vertical = 2.dp),
-                        )
-                        Spacer(modifier = Modifier.height(4.dp))
+
+                // Trailing quick actions (download .ovpn + favourite star)
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(0.dp),
+                ) {
+                    if (onDownloadOpenVpn != null) {
+                        IconButton(
+                            onClick = onDownloadOpenVpn,
+                            enabled = profileDownloadStatus != OpenVpnProfileStatus.DOWNLOADING,
+                            modifier = Modifier.size(34.dp),
+                        ) {
+                            when (profileDownloadStatus) {
+                                OpenVpnProfileStatus.DOWNLOADING -> CircularProgressIndicator(
+                                    modifier = Modifier.size(16.dp),
+                                    strokeWidth = 2.dp,
+                                )
+                                OpenVpnProfileStatus.DOWNLOADED -> Icon(
+                                    imageVector = Icons.Filled.CheckCircle,
+                                    contentDescription = stringResource(R.string.openvpn_profile_downloaded),
+                                    tint = extended.autoConnected,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                                OpenVpnProfileStatus.FAILED -> Icon(
+                                    imageVector = Icons.Filled.Refresh,
+                                    contentDescription = stringResource(R.string.openvpn_profile_download_failed),
+                                    tint = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                                else -> Icon(
+                                    imageVector = Icons.Filled.CloudDownload,
+                                    contentDescription = stringResource(R.string.openvpn_profile_download),
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(19.dp),
+                                )
+                            }
+                        }
                     }
-                    highlight?.let {
-                        ActiveServerBadge(it)
-                        Spacer(modifier = Modifier.height(4.dp))
-                    }
-                    Text(
-                        connection.ip ?: "",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        stringResource(R.string.score_short) + ": " + connection.scoreAsString,
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    if (reachability != null) {
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(3.dp),
+                    if (onToggleFavourite != null) {
+                        IconToggleButton(
+                            checked = favourite,
+                            onCheckedChange = { onToggleFavourite() },
+                            modifier = Modifier.size(36.dp),
                         ) {
                             Icon(
-                                imageVector = if (reachability.isReachable) {
-                                    Icons.Filled.CheckCircle
+                                imageVector = if (favourite) {
+                                    Icons.Filled.Star
                                 } else {
-                                    Icons.Filled.ErrorOutline
+                                    Icons.Outlined.StarBorder
                                 },
-                                contentDescription = null,
-                                modifier = Modifier.size(12.dp),
-                                tint = reachabilityColor,
-                            )
-                            Text(
-                                text = if (reachability.isReachable) {
-                                    stringResource(R.string.reachability_reachable, reachability.rttMs)
+                                contentDescription = stringResource(
+                                    if (favourite) {
+                                        R.string.server_favourite_remove
+                                    } else {
+                                        R.string.server_favourite_add
+                                    },
+                                ),
+                                tint = if (favourite) {
+                                    extended.starGold
                                 } else {
-                                    stringResource(R.string.reachability_unreachable)
+                                    MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f)
                                 },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = reachabilityColor,
+                                modifier = Modifier.size(21.dp),
                             )
                         }
                     }
                 }
-                // Download the missing OpenVPN profile without opening the detail screen.
-                // The small action is only supplied for servers with a valid download descriptor.
-                if (onDownloadOpenVpn != null) {
-                    IconButton(
-                        onClick = onDownloadOpenVpn,
-                        enabled = profileDownloadStatus != OpenVpnProfileStatus.DOWNLOADING,
-                        modifier = Modifier.size(36.dp),
-                    ) {
-                        when (profileDownloadStatus) {
-                            OpenVpnProfileStatus.DOWNLOADING -> CircularProgressIndicator(
-                                modifier = Modifier.size(18.dp),
-                                strokeWidth = 2.dp,
-                            )
-                            OpenVpnProfileStatus.DOWNLOADED -> Icon(
-                                imageVector = Icons.Filled.CheckCircle,
-                                contentDescription = stringResource(R.string.openvpn_profile_downloaded),
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            OpenVpnProfileStatus.FAILED -> Icon(
-                                imageVector = Icons.Filled.Refresh,
-                                contentDescription = stringResource(R.string.openvpn_profile_download_failed),
-                                tint = MaterialTheme.colorScheme.error,
-                                modifier = Modifier.size(20.dp),
-                            )
-                            else -> Icon(
-                                imageVector = Icons.Filled.CloudDownload,
-                                contentDescription = stringResource(R.string.openvpn_profile_download),
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(20.dp),
-                            )
-                        }
-                    }
+            }
+
+            // Secondary identity row: monospace IP, quality score, active/reachability badges
+            Spacer(modifier = Modifier.height(7.dp))
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    connection.ip ?: "",
+                    style = MonospaceStyle.copy(fontSize = if (metrics.isCompactWidth) 10.5.sp else 11.5.sp),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Text(
+                    "·",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.outline,
+                )
+                Text(
+                    stringResource(R.string.score_short) + " " + connection.scoreAsString,
+                    style = MaterialTheme.typography.labelSmall.copy(fontFeatureSettings = "tnum"),
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                )
+                highlight?.let {
+                    ActiveServerBadge(it)
                 }
-                // BLOCK v1.0.81: the favourite star. Tapping it flips the flag;
-                // the row itself stays clickable (the button consumes the tap).
-                if (onToggleFavourite != null) {
-                    IconToggleButton(
-                        checked = favourite,
-                        onCheckedChange = { onToggleFavourite() },
-                        modifier = Modifier.size(40.dp),
+                if (reachability != null) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(3.dp),
                     ) {
                         Icon(
-                            imageVector = if (favourite) {
-                                Icons.Filled.Star
+                            imageVector = if (reachability.isReachable) {
+                                Icons.Filled.CheckCircle
                             } else {
-                                Icons.Outlined.StarBorder
+                                Icons.Filled.ErrorOutline
                             },
-                            contentDescription = stringResource(
-                                if (favourite) {
-                                    R.string.server_favourite_remove
-                                } else {
-                                    R.string.server_favourite_add
-                                },
-                            ),
-                            tint = if (favourite) {
-                                MaterialTheme.colorScheme.primary
+                            contentDescription = null,
+                            modifier = Modifier.size(12.dp),
+                            tint = reachabilityColor,
+                        )
+                        Text(
+                            text = if (reachability.isReachable) {
+                                stringResource(R.string.reachability_reachable, reachability.rttMs)
                             } else {
-                                MaterialTheme.colorScheme.onSurfaceVariant
+                                stringResource(R.string.reachability_unreachable)
                             },
+                            style = MaterialTheme.typography.labelSmall,
+                            color = reachabilityColor,
+                            maxLines = 1,
                         )
                     }
                 }
             }
-            Row(
+
+            // Metrics strip (wraps gracefully on narrow screens or Persian/RTL)
+            FlowRow(
                 modifier = Modifier.padding(top = 10.dp),
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
                 MetricChip(
                     icon = Icons.Filled.Speed,
                     text = connection.calculateSpeed + " " + stringResource(R.string.speed_unit),
+                    iconTint = extended.autoConnected,
                 )
                 MetricChip(
                     icon = Icons.Filled.NetworkCheck,
                     text = connection.pingAsString + " " + stringResource(R.string.ping_unit),
+                    iconTint = MaterialTheme.colorScheme.tertiary,
                 )
                 MetricChip(
                     icon = Icons.Filled.Storage,
                     text = connection.numVpnSessionAsString,
+                    iconTint = MaterialTheme.colorScheme.primary,
                 )
                 MetricChip(
                     icon = Icons.Filled.Bolt,
                     text = connection.getUpTimeShort(),
+                    iconTint = extended.autoConnecting,
                 )
             }
+
+            // Protocol badges row
             val badges = buildList {
-                // v1.0.54 (§1.6.47) PART 2.1: UDP is always shown. The removed
-                // "Include UDP server" switch defaulted to true, so these two
-                // conditions are the old default made permanent.
                 if (connection.tcpPort > 0) add(ProtocolBadges.TCP)
                 if (connection.udpPort > 0) add(ProtocolBadges.UDP)
                 if (connection.seTcpPort > 0 || connection.seUdpPort > 0 || connection.seUdpSupported) {
@@ -303,9 +356,10 @@ fun ServerCard(
                 if (connection.isL2TPSupport()) add(ProtocolBadges.L2TP)
             }
             if (badges.isNotEmpty()) {
-                Row(
+                FlowRow(
                     modifier = Modifier.padding(top = 8.dp),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     badges.forEach { ProtocolBadge(it) }
                 }
@@ -314,23 +368,39 @@ fun ServerCard(
     }
 }
 
-/** "Connected" / "Connecting…" badge of the server the app is bound to. */
+/** "Connected" / "Connecting…" status badge with live colored indicator dot. */
 @Composable
 private fun ActiveServerBadge(highlight: ServerCardHighlight) {
+    val accent = when (highlight) {
+        ServerCardHighlight.CONNECTED -> ExtendedTheme.autoConnected
+        ServerCardHighlight.CONNECTING -> ExtendedTheme.autoConnecting
+    }
     Surface(
         shape = RoundedCornerShape(50),
-        color = MaterialTheme.colorScheme.primary,
+        color = accent.copy(alpha = 0.16f),
+        border = BorderStroke(0.5.dp, accent.copy(alpha = 0.45f)),
     ) {
-        Text(
-            text = when (highlight) {
-                ServerCardHighlight.CONNECTED -> stringResource(R.string.server_active_connected)
-                ServerCardHighlight.CONNECTING -> stringResource(R.string.server_active_connecting)
-            },
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onPrimary,
-            maxLines = 1,
-        )
+        Row(
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.5.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(6.dp)
+                    .clip(CircleShape)
+                    .background(accent),
+            )
+            Text(
+                text = when (highlight) {
+                    ServerCardHighlight.CONNECTED -> stringResource(R.string.server_active_connected)
+                    ServerCardHighlight.CONNECTING -> stringResource(R.string.server_active_connecting)
+                },
+                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = accent,
+                maxLines = 1,
+            )
+        }
     }
 }
 
@@ -347,13 +417,13 @@ fun countryCodeToEmoji(countryCode: String?): String {
     return String(Character.toChars(firstCodePoint)) + String(Character.toChars(secondCodePoint))
 }
 
-/** Flag loaded with Coil, with instantaneous native emoji fallback. */
+/** Flag loaded with Coil, with subtle border and instantaneous native emoji fallback. */
 @Composable
 fun FlagImage(
     url: String? = null,
     countryCode: String? = null,
     modifier: Modifier = Modifier,
-    corner: Dp = 8.dp,
+    corner: Dp = 10.dp,
 ) {
     val derivedCode = countryCode ?: url?.substringAfterLast('/')?.substringBefore('.')?.takeIf { it.length == 2 }
     val emoji = remember(derivedCode) { countryCodeToEmoji(derivedCode) }
@@ -362,7 +432,8 @@ fun FlagImage(
     Box(
         modifier = modifier
             .clip(RoundedCornerShape(corner))
-            .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f)),
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh)
+            .border(0.75.dp, ExtendedTheme.cardBorder, RoundedCornerShape(corner)),
         contentAlignment = Alignment.Center,
     ) {
         if (!url.isNullOrBlank() && !imageFailed) {
@@ -390,21 +461,21 @@ fun HeroGradient(
     modifier: Modifier = Modifier,
     content: @Composable () -> Unit,
 ) {
-    androidx.compose.foundation.layout.Box(
+    Box(
         modifier = modifier
             .fillMaxWidth()
             .background(
                 Brush.verticalGradient(
                     listOf(
-                        MaterialTheme.colorScheme.primary,
-                        MaterialTheme.colorScheme.primary.copy(alpha = 0.0f),
+                        MaterialTheme.colorScheme.primary.copy(alpha = 0.2f),
+                        Color.Transparent,
                     ),
                 ),
             ),
     ) { content() }
 }
 
-/** Small toggle used by the debug sheet for dump/raw views. */
+/** Crisp selectable chip button used by the collector debug sheet. */
 @Composable
 fun FilterBadgeButton(
     label: String,
@@ -414,17 +485,22 @@ fun FilterBadgeButton(
 ) {
     Surface(
         onClick = onClick,
-        shape = RoundedCornerShape(50),
+        shape = RoundedCornerShape(10.dp),
         color = if (selected) {
             MaterialTheme.colorScheme.primary
         } else {
-            MaterialTheme.colorScheme.surfaceVariant
+            MaterialTheme.colorScheme.surfaceContainerHigh
+        },
+        border = if (selected) {
+            null
+        } else {
+            BorderStroke(0.5.dp, ExtendedTheme.cardBorder)
         },
         modifier = modifier,
     ) {
         Text(
             label,
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
             style = MaterialTheme.typography.labelLarge,
             color = if (selected) {
                 MaterialTheme.colorScheme.onPrimary

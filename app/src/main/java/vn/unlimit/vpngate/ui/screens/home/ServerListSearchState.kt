@@ -3,11 +3,11 @@ package vn.unlimit.vpngate.ui.screens.home
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
-import vn.unlimit.vpngate.models.VPNGateConnection
-import vn.unlimit.vpngate.models.VPNGateConnectionList
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
+import vn.unlimit.vpngate.models.VPNGateConnection
+import vn.unlimit.vpngate.models.VPNGateConnectionList
 
 /**
  * Owns the searchable state of the server list: the active keyword and the
@@ -38,12 +38,17 @@ class ServerListSearchState {
     private var refreshJob: Job? = null
 
     /**
-     * Records a new search-field value. An empty keyword closes the field,
-     * matching the previous UI behaviour.
+     * Records a new search-field value while keeping the search bar open so
+     * deleting the last character does not slam the input shut.
      */
     fun onQueryChanged(query: String) {
         keyword = query
-        isSearching = query.isNotEmpty()
+        if (!isSearching) isSearching = true
+    }
+
+    /** Clears the current query text while keeping the search field open. */
+    fun clearQuery() {
+        keyword = ""
     }
 
     /** Opens the search field without altering the keyword. */

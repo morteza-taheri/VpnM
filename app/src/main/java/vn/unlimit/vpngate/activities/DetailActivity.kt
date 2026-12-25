@@ -962,8 +962,15 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
         val excludedApps = App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList()
         val excludedPackageNames = excludedApps.map { it.packageName }.toSet()
 
+        val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
+        val sstpHost = mVpnGateConnection!!.calculateHostName
         prefs.edit {
-            putString(OscPrefKey.HOME_HOSTNAME.toString(), mVpnGateConnection!!.calculateHostName)
+            putString(OscPrefKey.HOME_HOSTNAME.toString(), sstpHost)
+            // Always update HOME_HOSTNAME_IP so a stale IP from a previous Auto Mode run cannot override domain mode.
+            putString(
+                OscPrefKey.HOME_HOSTNAME_IP.toString(),
+                if (useDomain && sstpHost.isNotEmpty()) "" else mVpnGateConnection!!.ip.orEmpty(),
+            )
             putString(
                 OscPrefKey.HOME_COUNTRY.toString(),
                 mVpnGateConnection!!.countryShort!!.uppercase(),
@@ -1507,10 +1514,11 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
 
             val serverName = mVpnGateConnection!!.getName(!useTcp, true)
             val useDomainToConnect = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
-            val serverHost = if (useDomainToConnect) {
+            val serverHost = if (useDomainToConnect && mVpnGateConnection!!.calculateHostName.isNotEmpty()) {
                 mVpnGateConnection!!.calculateHostName
             } else {
-                mVpnGateConnection!!.ip!!
+                mVpnGateConnection!!.ip?.takeIf { it.isNotBlank() }
+                    ?: mVpnGateConnection!!.calculateHostName
             }
             val isUdpOnly = mVpnGateConnection!!.isUdpOnly
             if (isUdpOnly) {

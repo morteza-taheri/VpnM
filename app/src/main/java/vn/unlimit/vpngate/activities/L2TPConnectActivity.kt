@@ -32,8 +32,8 @@ class L2TPConnectActivity : AppCompatActivity() {
             VpnGateTheme {
                 L2tpConnectScreen(
                     hostName = mVPNGateConnection?.hostName,
-                    endPoint = if (useDomain) {
-                        mVPNGateConnection?.hostName + ".opengw.net"
+                    endPoint = if (useDomain && !mVPNGateConnection?.calculateHostName.isNullOrEmpty()) {
+                        mVPNGateConnection?.calculateHostName
                     } else {
                         mVPNGateConnection?.ip
                     },

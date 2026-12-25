@@ -216,6 +216,67 @@ object ServerListUpdates {
      * The fetch uses the existing default network routing; it does not create
      * a physical-network bypass around an active VPN.
      */
+    internal data class EmergencyManualFetchResult(
+        val fetchedCount: Int,
+        val totalStored: Int,
+        val sourcesQueried: Int,
+        val error: String? = null,
+    )
+
+    private suspend fun fetchEmergencyFromUrls(urls: List<String>): Pair<List<VpnServerRecord>, String?> {
+        val fetcher = EmergencySourceFetcher()
+        val collected = mutableListOf<VpnServerRecord>()
+        var lastError: String? = null
+
+        // Read every source sequentially in its configured order and aggregate valid records
+        // before the shared merge/validation pass.
+        for (url in urls) {
+            when (val fetched = fetcher.fetch(url)) {
+                is EmergencySourceFetcher.FetchResult.Success -> {
+                    when (
+                        val parsed = EmergencyCsvParser.parse(fetched.body, SourceIdentity.EMERGENCY_TAG)
+                    ) {
+                        is EmergencyCsvParser.Result.Valid,
+                        is EmergencyCsvParser.Result.Partial,
+                        -> collected.addAll(EmergencyCsvParser.recordsOrEmpty(parsed))
+
+                        is EmergencyCsvParser.Result.Malformed -> {
+                            lastError = parsed.reason
+                            CollectorLog.d("Emergency source $url rejected: ${parsed.reason}")
+                        }
+                    }
+                }
+
+                is EmergencySourceFetcher.FetchResult.HttpError -> {
+                    lastError = "HTTP ${fetched.status}"
+                    CollectorLog.d("Emergency source $url answered HTTP ${fetched.status}")
+                }
+
+                is EmergencySourceFetcher.FetchResult.NetworkError -> {
+                    lastError = fetched.reason
+                    CollectorLog.d("Emergency source $url unreachable: ${fetched.reason}")
+                }
+
+                is EmergencySourceFetcher.FetchResult.TooLarge -> {
+                    lastError = "Response too large"
+                    CollectorLog.d(
+                        "Emergency source $url body of ${fetched.length} chars exceeds " +
+                            "${EmergencySourceFetcher.MAX_BODY_CHARS}",
+                    )
+                }
+            }
+        }
+
+        if (collected.isEmpty()) return emptyList<VpnServerRecord>() to lastError
+
+        val merged = VpnServerMerger.mergeRecords(collected)
+        val valid = VpnServerMerger.validateServers(merged)
+        if (valid.isEmpty()) return emptyList<VpnServerRecord>() to (lastError ?: "No valid servers")
+
+        ServerQualityCalculator.scoreAll(valid)
+        return valid to null
+    }
+
     internal suspend fun emergencyRecords(): List<VpnServerRecord>? {
         val app = try {
             vn.unlimit.vpngate.App.instance
@@ -255,56 +316,111 @@ object ServerListUpdates {
         }
         if (sources.isEmpty()) return null
 
-        val fetcher = EmergencySourceFetcher()
-        val collected = mutableListOf<VpnServerRecord>()
+        val (valid, _) = fetchEmergencyFromUrls(sources.map { it.url })
+        return valid.ifEmpty { null }
+    }
 
-        // Existing multi-source policy: read every enabled source sequentially
-        // in its configured order and aggregate valid records before the shared
-        // merge/validation pass. A source that produces no usable rows is
-        // skipped. Do not race these user-configured URLs: that would make the
-        // resulting list depend on which host happened to answer first.
-        for (config in sources) {
-            when (val fetched = fetcher.fetch(config.url)) {
-                is EmergencySourceFetcher.FetchResult.Success -> {
-                    when (
-                        val parsed = EmergencyCsvParser.parse(fetched.body, SourceIdentity.EMERGENCY_TAG)
-                    ) {
-                        is EmergencyCsvParser.Result.Valid,
-                        is EmergencyCsvParser.Result.Partial,
-                        -> collected.addAll(EmergencyCsvParser.recordsOrEmpty(parsed))
+    /**
+     * Explicit user-initiated emergency server fetch (button press in Settings).
+     * Fetches the requested [sourceUrl] (or all configured emergency sources when null)
+     * regardless of whether the local list is already populated, and merges results into Room.
+     */
+    internal suspend fun fetchEmergencyNow(sourceUrl: String? = null): EmergencyManualFetchResult =
+        withContext(Dispatchers.IO) {
+            val app = try {
+                vn.unlimit.vpngate.App.instance
+            } catch (_: Exception) {
+                null
+            } ?: return@withContext EmergencyManualFetchResult(0, 0, 0, error = "App unavailable")
 
-                        is EmergencyCsvParser.Result.Malformed -> CollectorLog.d(
-                            "Emergency source ${config.url} rejected: ${parsed.reason}",
-                        )
-                    }
-                }
-
-                is EmergencySourceFetcher.FetchResult.HttpError -> CollectorLog.d(
-                    "Emergency source ${config.url} answered HTTP ${fetched.status}",
-                )
-
-                is EmergencySourceFetcher.FetchResult.NetworkError -> CollectorLog.d(
-                    "Emergency source ${config.url} unreachable: ${fetched.reason}",
-                )
-
-                is EmergencySourceFetcher.FetchResult.TooLarge -> CollectorLog.d(
-                    "Emergency source ${config.url} body of ${fetched.length} chars exceeds " +
-                        "${EmergencySourceFetcher.MAX_BODY_CHARS}",
-                )
+            app.ensureEmergencyDefaultSeeded()
+            val urls = if (!sourceUrl.isNullOrBlank()) {
+                listOf(sourceUrl.trim())
+            } else {
+                app.emergencySourceConfigDao.listAll().map { it.url }
             }
+            if (urls.isEmpty()) {
+                val stored = runCatching { app.vpnGateItemDao.count() }.getOrDefault(0)
+                return@withContext EmergencyManualFetchResult(0, stored, 0, error = "No sources")
+            }
+
+            val (valid, error) = fetchEmergencyFromUrls(urls)
+            if (valid.isEmpty()) {
+                val stored = runCatching { app.vpnGateItemDao.count() }.getOrDefault(0)
+                return@withContext EmergencyManualFetchResult(0, stored, urls.size, error = error)
+            }
+
+            val connectionList = VpnConnectionMapper.toConnectionList(valid)
+            val incoming = connectionList.toVPNGateItems()
+            if (incoming.isEmpty()) {
+                val stored = runCatching { app.vpnGateItemDao.count() }.getOrDefault(0)
+                return@withContext EmergencyManualFetchResult(0, stored, urls.size, error = "No valid rows")
+            }
+
+            val excludeRussia = runCatching {
+                app.dataUtil?.getBooleanSetting(vn.unlimit.vpngate.utils.DataUtil.SETTING_EXCLUDE_RUSSIA, true)
+                    ?: true
+            }.getOrDefault(true)
+            val allowed = ServerCountryPolicy.excludeRussia(incoming, excludeRussia)
+            val manualRows = runCatching {
+                val legacy = ManualServerStore(app.manualServerDao).toItems(
+                    app.manualServerDao.listEnabled().map { ManualServer.fromEntity(it) },
+                )
+                ServerCountryPolicy.excludeRussia(legacy + app.manualImportStore?.items().orEmpty(), excludeRussia)
+            }.getOrDefault(emptyList())
+
+            mergeAll(
+                dao = app.vpnGateItemDao,
+                incoming = allowed,
+                manualRows = manualRows,
+                now = System.currentTimeMillis(),
+            )
+            if (excludeRussia) {
+                app.vpnGateItemDao.deleteRussianServers()
+            }
+            val totalStored = runCatching { app.vpnGateItemDao.count() }.getOrDefault(allowed.size)
+            if (totalStored > 0) {
+                app.dataUtil?.setConnectionCacheUpdatedAt(System.currentTimeMillis())
+            }
+            EmergencyManualFetchResult(
+                fetchedCount = allowed.size,
+                totalStored = totalStored,
+                sourcesQueried = urls.size,
+                error = null,
+            )
         }
 
-        if (collected.isEmpty()) return null
+    /**
+     * First-launch automatic bootstrap: if all local server stores are empty,
+     * immediately fetch the configured emergency server list and persist it.
+     */
+    internal suspend fun bootstrapEmergencyIfEmpty(): Int = withContext(Dispatchers.IO) {
+        val app = try {
+            vn.unlimit.vpngate.App.instance
+        } catch (_: Exception) {
+            null
+        } ?: return@withContext 0
 
-        // The same merge the live collector runs, so an emergency record and
-        // a canonical one that describe the same server collapse into one
-        // rather than two rows.
-        val merged = VpnServerMerger.mergeRecords(collected)
-        val valid = VpnServerMerger.validateServers(merged)
-        if (valid.isEmpty()) return null
-
-        ServerQualityCalculator.scoreAll(valid)
-        return valid
+        try {
+            app.ensureEmergencyDefaultSeeded()
+            val storedCount = app.vpnGateItemDao.count()
+            val manualCount = app.manualServerDao.listEnabled().size
+            val importedCount = app.manualImportStore?.items()?.size ?: 0
+            if (!EmergencyBootstrapPolicy.shouldFetch(storedCount, manualCount, importedCount)) {
+                return@withContext 0
+            }
+            val result = fetchEmergencyNow(sourceUrl = null)
+            CollectorLog.d(
+                "First-launch emergency bootstrap: fetched=${result.fetchedCount}, " +
+                    "stored=${result.totalStored}, error=${result.error}",
+            )
+            result.totalStored
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            CollectorLog.d("First-launch emergency bootstrap failed: ${e.message}")
+            0
+        }
     }
 
     /**

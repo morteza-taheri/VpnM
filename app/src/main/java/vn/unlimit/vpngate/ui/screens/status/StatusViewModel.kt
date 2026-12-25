@@ -897,10 +897,11 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
 
         val serverName = mVpnGateConnection!!.getName(!useTcp, true)
         val useDomainToConnect = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
-        val serverHost = if (useDomainToConnect) {
+        val serverHost = if (useDomainToConnect && mVpnGateConnection!!.calculateHostName.isNotEmpty()) {
             mVpnGateConnection!!.calculateHostName
         } else {
-            mVpnGateConnection!!.ip!!
+            mVpnGateConnection!!.ip?.takeIf { it.isNotBlank() }
+                ?: mVpnGateConnection!!.calculateHostName.ifEmpty { return }
         }
         val isUdpOnly = mVpnGateConnection!!.isUdpOnly
         // serverPort is the server's TCP listener port for EVERY transport
@@ -997,8 +998,14 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
         if (mVpnGateConnection == null) return
         val excludedApps = instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList()
         val excludedPackageNames = excludedApps.map { it.packageName }.toSet()
+        val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
+        val sstpHost = mVpnGateConnection!!.calculateHostName
         prefs.edit {
-            putString(OscPrefKey.HOME_HOSTNAME.toString(), mVpnGateConnection!!.calculateHostName)
+            putString(OscPrefKey.HOME_HOSTNAME.toString(), sstpHost)
+            putString(
+                OscPrefKey.HOME_HOSTNAME_IP.toString(),
+                if (useDomain && sstpHost.isNotEmpty()) "" else mVpnGateConnection!!.ip.orEmpty(),
+            )
             putString(
                 OscPrefKey.HOME_COUNTRY.toString(),
                 mVpnGateConnection!!.countryShort?.uppercase() ?: "",
@@ -1088,11 +1095,7 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
                 Log.w(TAG, "loadVpnProfile: no server selected")
                 return false
             }
-            val data = if (useUdp) {
-                connection.openVpnConfigDataUdp
-            } else {
-                connection.openVpnConfigData
-            }
+            val data = connection.getOpenVpnConfigDataString(useUdp)
             if (data.isNullOrEmpty()) {
                 // A stored server may carry an OpenVPN port but no profile.
                 // Report an unloadable profile instead of throwing.

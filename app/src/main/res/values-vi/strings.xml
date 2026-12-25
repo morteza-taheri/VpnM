@@ -239,9 +239,6 @@
     <string name="reachability_unreachable">Bị chặn</string>
     <string name="server_active_connected">Đã kết nối</string>
     <string name="server_active_connecting">Đang kết nối…</string>
-    <string name="sort_reachability">Kết quả kiểm tra nhanh (máy chủ tốt trước)</string>
-    <string name="filter_only_reachable">Chỉ máy chủ kết nối được trong lần kiểm tra nhanh</string>
-    <string name="empty_reachable_filter_result">Lần kiểm tra nhanh gần nhất không có máy chủ nào kết nối được. Hãy chạy kiểm tra từ thanh công cụ của danh sách.</string>
 
     <string name="title_servers">Máy chủ</string>
     <string name="title_free_server">Server miễn phí</string>

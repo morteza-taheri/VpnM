@@ -68,6 +68,13 @@ import vn.unlimit.vpngate.R
 import vn.unlimit.vpngate.models.ExcludedApp
 import vn.unlimit.vpngate.models.InstalledApp
 import vn.unlimit.vpngate.utils.ExcludeAppsManager
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.width
+import androidx.compose.material3.ListItemDefaults
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.ui.graphics.Color
+import vn.unlimit.vpngate.ui.theme.ExtendedTheme
 
 /**
  * Rasterize an arbitrary [Drawable] into an [ImageBitmap].
@@ -215,7 +222,11 @@ fun ExcludedAppsSheet(
         loading = false
     }
 
-    ModalBottomSheet(onDismissRequest = onDismiss) {
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+    ) {
         // Root cause of the "Save is hidden by the keyboard" bug:
         //
         // A ModalBottomSheet lives in its OWN window, so the activity's
@@ -268,7 +279,8 @@ fun ExcludedAppsSheet(
                 onValueChange = { query = it },
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 8.dp),
+                    .padding(top = 10.dp),
+                shape = RoundedCornerShape(14.dp),
                 placeholder = { Text(stringResource(R.string.search_apps_hint)) },
                 leadingIcon = { Icon(Icons.Filled.Search, contentDescription = null) },
                 trailingIcon = {
@@ -278,6 +290,12 @@ fun ExcludedAppsSheet(
                         }
                     }
                 },
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    unfocusedContainerColor = MaterialTheme.colorScheme.surfaceContainer,
+                    focusedBorderColor = MaterialTheme.colorScheme.primary,
+                    unfocusedBorderColor = ExtendedTheme.cardBorder,
+                ),
                 singleLine = true,
             )
             if (loading) {
@@ -359,19 +377,25 @@ fun ExcludedAppsSheet(
                     }
                 }
                 // Fixed action row: always visible, never scrolled away.
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.4f))
+                HorizontalDivider(
+                    thickness = 0.75.dp,
+                    color = ExtendedTheme.cardBorder.copy(alpha = 0.7f),
+                )
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(top = 12.dp),
                     horizontalArrangement = Arrangement.End,
+                    verticalAlignment = Alignment.CenterVertically,
                 ) {
                     TextButton(onClick = onDismiss) {
                         Text(stringResource(R.string.cancel))
                     }
+                    Spacer(modifier = Modifier.width(8.dp))
                     val hasChanges = selected != originalSelection
                     Button(
                         enabled = hasChanges,
+                        shape = RoundedCornerShape(12.dp),
                         onClick = {
                             val chosen = allApps.filter { it.packageName in selected }
                             scope.launch(Dispatchers.IO) {
@@ -439,11 +463,12 @@ private fun AppRow(
 ) {
     ListItem(
         leadingContent = { AppIcon(appItem.packageName) },
-        headlineContent = { Text(appItem.appName) },
+        headlineContent = { Text(appItem.appName, style = MaterialTheme.typography.bodyMedium) },
         supportingContent = {
             Text(
                 appItem.packageName,
                 style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         },
         trailingContent = {
@@ -452,5 +477,6 @@ private fun AppRow(
                 onCheckedChange = onCheckedChange,
             )
         },
+        colors = ListItemDefaults.colors(containerColor = Color.Transparent),
     )
 }

@@ -214,6 +214,41 @@ class ConnectionListViewModel(application: Application) : BaseViewModel(applicat
         }
     }
 
+    private val _emergencyFetchBusy = MutableStateFlow(false)
+    val emergencyFetchBusy: StateFlow<Boolean> = _emergencyFetchBusy
+
+    /** On-demand manual fetch triggered from Settings. */
+    internal suspend fun fetchEmergencyServersNow(
+        sourceUrl: String? = null,
+    ): ServerListUpdates.EmergencyManualFetchResult {
+        if (_emergencyFetchBusy.value) {
+            return ServerListUpdates.EmergencyManualFetchResult(0, 0, 0, error = "Busy")
+        }
+        _emergencyFetchBusy.value = true
+        return try {
+            val result = ServerListUpdates.fetchEmergencyNow(sourceUrl)
+            if (result.totalStored > 0) {
+                refreshFromDatabase()
+                val updatedAt = dataUtil.connectionCacheUpdatedAt
+                if (updatedAt > 0L) lastUpdatedTime.postValue(updatedAt)
+            }
+            result
+        } finally {
+            _emergencyFetchBusy.value = false
+        }
+    }
+
+    /** First-launch helper: fetch emergency servers if all local stores are empty. */
+    suspend fun bootstrapEmergencyIfEmpty(): Int {
+        val count = ServerListUpdates.bootstrapEmergencyIfEmpty()
+        if (count > 0) {
+            refreshFromDatabase()
+            val updatedAt = dataUtil.connectionCacheUpdatedAt
+            if (updatedAt > 0L) lastUpdatedTime.postValue(updatedAt)
+        }
+        return count
+    }
+
     // ---------------------------------------------------------------------
     // Z1-IMPL-D: manually entered servers (Roadmap §12.5.2 item D).
     //

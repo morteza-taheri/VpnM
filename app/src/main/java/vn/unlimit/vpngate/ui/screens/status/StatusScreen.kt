@@ -3,9 +3,13 @@ package vn.unlimit.vpngate.ui.screens.status
 import android.content.Intent
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -14,13 +18,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.ArrowDownward
 import androidx.compose.material.icons.filled.ArrowUpward
-import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Public
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -41,34 +48,31 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
 import androidx.lifecycle.viewmodel.compose.viewModel
 import vn.unlimit.vpngate.R
 import vn.unlimit.vpngate.state.GlobalVpnTracker
 import vn.unlimit.vpngate.ui.components.FlagImage
+import vn.unlimit.vpngate.ui.theme.ExtendedTheme
+import vn.unlimit.vpngate.ui.theme.MonospaceStyle
+import vn.unlimit.vpngate.ui.theme.rememberWindowMetrics
 import vn.unlimit.vpngate.utils.AppConfig
 import vn.unlimit.vpngate.utils.ExcludeAppsManager
 
 /**
- * BLOCK v1.0.82 — the Status screen is a REPORT now.
- *
- * The power toggle it used to carry was dead weight: Auto Mode owns connecting
- * (its hero button is the only place a user starts or stops a tunnel), so the
- * Status button either duplicated it or did nothing. Both it and its handler were
- * removed; what replaces it answers the questions this screen should answer:
- *
- *  * **which server am I on** — country, host, IP, protocol, assigned IP;
- *  * **how fast is it right now** — live download/upload rates;
- *  * **how much has this session moved**;
- *  * **how much have I moved today** (persisted per calendar day, [DailyTraffic]);
- *  * **how much in total**, with the existing "clear statistics" action.
+ * Modern Status report screen: connection identity card with live indicator,
+ * twin speedometer throughput cards, structured volume cards, and destructive
+ * clear-statistics action.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -110,29 +114,42 @@ fun StatusScreen(
     val excludeAppsManager = remember { ExcludeAppsManager(context.applicationContext) }
     LaunchedEffect(Unit) { viewModel.start(excludeAppsManager) }
 
-    // The server this session is on, and the tunnel's live identity. Read from the
-    // single source of truth rather than cached in the state: the tracker is what
-    // every stack publishes into, and the last connection is what the list stored.
     val lastServer = viewModel.dataUtil.lastVPNConnection
     val tracker = GlobalVpnTracker.vpnState.value
     val isUp = tracker.status == vn.unlimit.vpngate.state.VpnConnectionStatus.CONNECTED
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = { Text(stringResource(R.string.status)) },
-                colors = TopAppBarDefaults.topAppBarColors(
-                    containerColor = MaterialTheme.colorScheme.background,
-                ),
-            )
+            Column {
+                TopAppBar(
+                    title = {
+                        Text(
+                            stringResource(R.string.status),
+                            style = MaterialTheme.typography.titleLarge,
+                        )
+                    },
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                    ),
+                )
+                HorizontalDivider(
+                    thickness = 0.75.dp,
+                    color = ExtendedTheme.cardBorder.copy(alpha = 0.65f),
+                )
+            }
         },
     ) { padding ->
+        val metrics = rememberWindowMetrics()
         LazyColumn(
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
+            contentPadding = PaddingValues(
+                horizontal = metrics.screenPaddingHorizontal,
+                vertical = if (metrics.isCompactHeight) 10.dp else 14.dp,
+            ),
+            verticalArrangement = Arrangement.spacedBy(metrics.sectionSpacing),
         ) {
             item {
                 ConnectionCard(
@@ -203,8 +220,21 @@ fun StatusScreen(
             item {
                 OutlinedButton(
                     onClick = { viewModel.clearStatistics() },
-                    modifier = Modifier.fillMaxWidth(),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp),
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.outlinedButtonColors(
+                        contentColor = MaterialTheme.colorScheme.error,
+                    ),
+                    border = BorderStroke(0.75.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.4f)),
                 ) {
+                    Icon(
+                        Icons.Rounded.DeleteOutline,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp),
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(stringResource(R.string.clear_statistics))
                 }
             }
@@ -212,6 +242,7 @@ fun StatusScreen(
     }
 }
 
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun ConnectionCard(
     isUp: Boolean,
@@ -226,32 +257,54 @@ private fun ConnectionCard(
     showCheckIp: Boolean,
     onCheckIp: () -> Unit,
 ) {
+    val metrics = rememberWindowMetrics()
     val accent = when {
-        isUp -> vn.unlimit.vpngate.ui.theme.ExtendedTheme.autoConnected
-        connecting -> MaterialTheme.colorScheme.tertiary
+        isUp -> ExtendedTheme.autoConnected
+        connecting -> ExtendedTheme.autoConnecting
         else -> MaterialTheme.colorScheme.outline
     }
     Surface(
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(
+            width = if (isUp || connecting) 1.25.dp else 0.75.dp,
+            color = if (isUp || connecting) accent.copy(alpha = 0.55f) else ExtendedTheme.cardBorder,
+        ),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
+        Column(
+            modifier = Modifier
+                .background(
+                    Brush.verticalGradient(
+                        colors = listOf(
+                            accent.copy(alpha = if (isUp || connecting) 0.14f else 0.04f),
+                            Color.Transparent,
+                        ),
+                    ),
+                )
+                .padding(metrics.cardPadding),
+        ) {
+            FlowRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                itemVerticalAlignment = Alignment.CenterVertically,
+            ) {
                 Surface(
                     shape = RoundedCornerShape(50),
                     color = accent.copy(alpha = 0.16f),
+                    border = BorderStroke(0.5.dp, accent.copy(alpha = 0.4f)),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
-                        Surface(
-                            shape = RoundedCornerShape(50),
-                            color = accent,
-                            modifier = Modifier.size(8.dp),
-                        ) {}
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(accent),
+                        )
                         Spacer(modifier = Modifier.size(6.dp))
                         Text(
                             text = stringResource(
@@ -263,55 +316,92 @@ private fun ConnectionCard(
                             ),
                             style = MaterialTheme.typography.labelLarge,
                             color = accent,
+                            maxLines = 1,
                         )
                     }
                 }
-                Spacer(modifier = Modifier.weight(1f))
                 if (protocol.isNotEmpty()) {
-                    Text(
-                        text = protocol,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(8.dp))
-                            .background(MaterialTheme.colorScheme.surfaceVariant)
-                            .padding(horizontal = 8.dp, vertical = 4.dp),
-                    )
+                    Surface(
+                        shape = RoundedCornerShape(8.dp),
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.8f),
+                    ) {
+                        Text(
+                            text = protocol,
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = MaterialTheme.colorScheme.onPrimaryContainer,
+                            maxLines = 1,
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp),
+                        )
+                    }
                 }
             }
 
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 if (countryCode.isNotEmpty()) {
                     FlagImage(
-                        url = (viewModel_baseUrl()) + "/images/flags/" +
+                        url = viewModel_baseUrl() + "/images/flags/" +
                             countryCode.uppercase() + ".png",
                         countryCode = countryCode,
-                        modifier = Modifier.size(34.dp),
+                        modifier = Modifier.size(42.dp),
+                        corner = 10.dp,
                     )
-                    Spacer(modifier = Modifier.size(10.dp))
+                    Spacer(modifier = Modifier.size(12.dp))
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = country.ifEmpty { host.ifEmpty { "—" } },
-                        style = MaterialTheme.typography.titleMedium,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
                         maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                     )
                     if (host.isNotEmpty() || ip.isNotEmpty()) {
                         Text(
                             text = listOf(host, ip).filter { it.isNotEmpty() }.joinToString("  ·  "),
-                            style = MaterialTheme.typography.bodySmall,
+                            style = MonospaceStyle.copy(fontSize = 11.5.sp),
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
                     }
                 }
             }
 
             if (assignedIp.isNotEmpty()) {
-                Spacer(modifier = Modifier.height(10.dp))
-                InfoLine(label = stringResource(R.string.status_assigned_ip), value = assignedIp)
+                Spacer(modifier = Modifier.height(12.dp))
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(0.5.dp, ExtendedTheme.cardBorder),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.status_assigned_ip),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        Spacer(modifier = Modifier.width(8.dp))
+                        Spacer(modifier = Modifier.weight(1f))
+                        Text(
+                            text = assignedIp,
+                            style = MonospaceStyle.copy(
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                            ),
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                    }
+                }
             }
 
             if (statusText.isNotEmpty()) {
@@ -324,7 +414,11 @@ private fun ConnectionCard(
             }
 
             if (showCheckIp) {
-                TextButton(onClick = onCheckIp, modifier = Modifier.padding(top = 4.dp)) {
+                TextButton(
+                    onClick = onCheckIp,
+                    modifier = Modifier.padding(top = 6.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                ) {
                     Icon(
                         Icons.Filled.Public,
                         contentDescription = null,
@@ -340,36 +434,92 @@ private fun ConnectionCard(
 
 @Composable
 private fun SectionCard(title: String, content: @Composable () -> Unit) {
+    val metrics = rememberWindowMetrics()
     Surface(
         shape = MaterialTheme.shapes.large,
-        color = MaterialTheme.colorScheme.surface,
-        tonalElevation = 2.dp,
+        color = MaterialTheme.colorScheme.surfaceContainer,
+        border = BorderStroke(0.75.dp, ExtendedTheme.cardBorder),
         modifier = Modifier.fillMaxWidth(),
     ) {
-        Column(modifier = Modifier.padding(16.dp)) {
-            Text(title, style = MaterialTheme.typography.titleSmall)
-            Spacer(modifier = Modifier.height(10.dp))
+        Column(modifier = Modifier.padding(metrics.cardPadding)) {
+            Text(
+                title,
+                style = MaterialTheme.typography.titleSmall,
+                color = MaterialTheme.colorScheme.primary,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Spacer(modifier = Modifier.height(if (metrics.isCompactWidth) 10.dp else 12.dp))
             content()
         }
     }
 }
 
-/** Two big numbers, for the live rate card. */
 @Composable
 private fun BigMetricRow(down: String, up: String, downLabel: String, upLabel: String) {
-    Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        BigMetric(
-            value = down,
-            label = downLabel,
-            icon = { Icon(Icons.Filled.ArrowDownward, null, Modifier.size(14.dp)) },
-            modifier = Modifier.weight(1f),
-        )
-        BigMetric(
-            value = up,
-            label = upLabel,
-            icon = { Icon(Icons.Filled.ArrowUpward, null, Modifier.size(14.dp)) },
-            modifier = Modifier.weight(1f),
-        )
+    val metrics = rememberWindowMetrics()
+    if (metrics.isVeryCompactWidth || metrics.isLargeFontScale) {
+        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            BigMetric(
+                value = down,
+                label = downLabel,
+                tint = MaterialTheme.colorScheme.primary,
+                icon = {
+                    Icon(
+                        Icons.Filled.ArrowDownward,
+                        null,
+                        Modifier.size(15.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+            BigMetric(
+                value = up,
+                label = upLabel,
+                tint = MaterialTheme.colorScheme.secondary,
+                icon = {
+                    Icon(
+                        Icons.Filled.ArrowUpward,
+                        null,
+                        Modifier.size(15.dp),
+                        tint = MaterialTheme.colorScheme.secondary,
+                    )
+                },
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    } else {
+        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(if (metrics.isCompactWidth) 8.dp else 10.dp)) {
+            BigMetric(
+                value = down,
+                label = downLabel,
+                tint = MaterialTheme.colorScheme.primary,
+                icon = {
+                    Icon(
+                        Icons.Filled.ArrowDownward,
+                        null,
+                        Modifier.size(15.dp),
+                        tint = MaterialTheme.colorScheme.primary,
+                    )
+                },
+                modifier = Modifier.weight(1f),
+            )
+            BigMetric(
+                value = up,
+                label = upLabel,
+                tint = MaterialTheme.colorScheme.secondary,
+                icon = {
+                    Icon(
+                        Icons.Filled.ArrowUpward,
+                        null,
+                        Modifier.size(15.dp),
+                        tint = MaterialTheme.colorScheme.secondary,
+                    )
+                },
+                modifier = Modifier.weight(1f),
+            )
+        }
     }
 }
 
@@ -377,56 +527,76 @@ private fun BigMetricRow(down: String, up: String, downLabel: String, upLabel: S
 private fun BigMetric(
     value: String,
     label: String,
+    tint: Color,
     icon: @Composable () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val metrics = rememberWindowMetrics()
     Surface(
         shape = RoundedCornerShape(14.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        border = BorderStroke(0.5.dp, tint.copy(alpha = 0.25f)),
         modifier = modifier,
     ) {
-        Column(modifier = Modifier.padding(12.dp)) {
+        Column(modifier = Modifier.padding(if (metrics.isCompactWidth) 11.dp else 14.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                icon()
-                Spacer(modifier = Modifier.size(4.dp))
+                Box(
+                    modifier = Modifier
+                        .size(26.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .background(tint.copy(alpha = 0.14f)),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    icon()
+                }
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     label,
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
             }
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(if (metrics.isCompactWidth) 8.dp else 10.dp))
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+                style = (if (metrics.isCompactWidth) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge).copy(
+                    fontWeight = FontWeight.Bold,
+                    fontFeatureSettings = "tnum",
+                ),
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
             )
         }
     }
 }
 
-/** Two rows of label + value, for the volume cards. */
 @Composable
 private fun MetricRow(down: String, up: String, downLabel: String, upLabel: String) {
     Column {
-        InfoLine(label = downLabel, value = down, icon = {
+        InfoLine(label = downLabel, value = down, tint = MaterialTheme.colorScheme.primary) {
             Icon(
                 Icons.Filled.ArrowDownward,
                 null,
                 Modifier.size(14.dp),
                 tint = MaterialTheme.colorScheme.primary,
             )
-        })
-        HorizontalDivider(modifier = Modifier.padding(vertical = 8.dp))
-        InfoLine(label = upLabel, value = up, icon = {
+        }
+        HorizontalDivider(
+            modifier = Modifier.padding(vertical = 10.dp),
+            thickness = 0.65.dp,
+            color = ExtendedTheme.cardBorder.copy(alpha = 0.7f),
+        )
+        InfoLine(label = upLabel, value = up, tint = MaterialTheme.colorScheme.secondary) {
             Icon(
                 Icons.Filled.ArrowUpward,
                 null,
                 Modifier.size(14.dp),
-                tint = MaterialTheme.colorScheme.tertiary,
+                tint = MaterialTheme.colorScheme.secondary,
             )
-        })
+        }
     }
 }
 
@@ -434,6 +604,7 @@ private fun MetricRow(down: String, up: String, downLabel: String, upLabel: Stri
 private fun InfoLine(
     label: String,
     value: String,
+    tint: Color = MaterialTheme.colorScheme.primary,
     icon: (@Composable () -> Unit)? = null,
 ) {
     Row(
@@ -441,24 +612,39 @@ private fun InfoLine(
         verticalAlignment = Alignment.CenterVertically,
     ) {
         if (icon != null) {
-            icon()
-            Spacer(modifier = Modifier.size(6.dp))
+            Box(
+                modifier = Modifier
+                    .size(26.dp)
+                    .clip(RoundedCornerShape(8.dp))
+                    .background(tint.copy(alpha = 0.14f)),
+                contentAlignment = Alignment.Center,
+            ) {
+                icon()
+            }
+            Spacer(modifier = Modifier.width(10.dp))
         }
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.weight(1f),
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
         )
-        Spacer(modifier = Modifier.weight(1f))
+        Spacer(modifier = Modifier.width(10.dp))
         Text(
             text = value,
-            style = MaterialTheme.typography.bodyMedium,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.bodyMedium.copy(
+                fontWeight = FontWeight.SemiBold,
+                fontFeatureSettings = "tnum",
+            ),
+            color = MaterialTheme.colorScheme.onSurface,
             textAlign = TextAlign.End,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
 
-/** The list's base URL, for the flag image (same source the server cards use). */
 private fun viewModel_baseUrl(): String =
     vn.unlimit.vpngate.App.instance?.dataUtil?.baseUrl ?: "https://www.vpngate.net"

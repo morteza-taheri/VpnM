@@ -25,6 +25,9 @@ interface EmergencySourceConfigDao {
     @Query("SELECT * FROM emergency_source_config ORDER BY createdAt, id")
     fun observeAll(): Flow<List<EmergencySourceConfigEntity>>
 
+    @Query("SELECT * FROM emergency_source_config ORDER BY createdAt, id")
+    suspend fun listAll(): List<EmergencySourceConfigEntity>
+
     @Query("SELECT * FROM emergency_source_config WHERE enabled = 1 ORDER BY createdAt, id")
     suspend fun listEnabled(): List<EmergencySourceConfigEntity>
 

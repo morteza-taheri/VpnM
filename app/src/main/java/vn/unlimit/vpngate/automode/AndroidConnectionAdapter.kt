@@ -164,8 +164,15 @@ class AndroidConnectionAdapter(
         // certificate verification on the hostname. Runs off the main thread
         // and never throws; null means "not resolved", which restores the
         // previous behaviour.
+        val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
         val sstpAddress = if (protocol == AutoModeProtocol.MS_SSTP) {
-            runCatching { SstpHostResolver.resolve(conn.calculateHostName) }.getOrNull()
+            if (useDomain && conn.calculateHostName.isNotEmpty()) {
+                // Domain mode: leave HOME_HOSTNAME_IP blank so SSLTerminal dials the hostname directly.
+                null
+            } else {
+                conn.ip?.takeIf { it.isNotBlank() }
+                    ?: runCatching { SstpHostResolver.resolve(conn.calculateHostName) }.getOrNull()
+            }
         } else {
             null
         }
@@ -806,7 +813,11 @@ class AndroidConnectionAdapter(
         val serverPort = conn.seTcpPort
         val serverName = conn.getName(!useTcp, true)
         val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
-        val serverHost = if (useDomain) conn.calculateHostName else conn.ip ?: return
+        val serverHost = if (useDomain && conn.calculateHostName.isNotEmpty()) {
+            conn.calculateHostName
+        } else {
+            conn.ip?.takeIf { it.isNotBlank() } ?: conn.calculateHostName.ifEmpty { return }
+        }
 
         // Stage 2F-F.28AL-AUTOCONNECT-BUG-FIX (BUG 3): plumb the user's
         // per-attempt timeout into the native connect so the parallel race is

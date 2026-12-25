@@ -1,12 +1,17 @@
 package vn.unlimit.vpngate.ui.theme
 
+import android.app.Activity
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.SideEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalView
+import androidx.core.view.WindowCompat
 
 private val LightColors = lightColorScheme(
     primary = PrimaryLight,
@@ -24,10 +29,16 @@ private val LightColors = lightColorScheme(
     onSurface = OnSurfaceLight,
     surfaceVariant = SurfaceVariantLight,
     onSurfaceVariant = OnSurfaceVariantLight,
+    surfaceContainerLowest = SurfaceContainerLowestLight,
+    surfaceContainerLow = SurfaceContainerLowLight,
+    surfaceContainer = SurfaceContainerLight,
+    surfaceContainerHigh = SurfaceContainerHighLight,
+    surfaceContainerHighest = SurfaceContainerHighestLight,
     error = ErrorLight,
     errorContainer = ErrorContainerLight,
     onErrorContainer = OnErrorContainerLight,
     outline = OutlineLight,
+    outlineVariant = OutlineVariantLight,
 )
 
 private val DarkColors = darkColorScheme(
@@ -46,20 +57,29 @@ private val DarkColors = darkColorScheme(
     onSurface = OnSurfaceDark,
     surfaceVariant = SurfaceVariantDark,
     onSurfaceVariant = OnSurfaceVariantDark,
+    surfaceContainerLowest = SurfaceContainerLowestDark,
+    surfaceContainerLow = SurfaceContainerLowDark,
+    surfaceContainer = SurfaceContainerDark,
+    surfaceContainerHigh = SurfaceContainerHighDark,
+    surfaceContainerHighest = SurfaceContainerHighestDark,
     error = ErrorDark,
     errorContainer = ErrorContainerDark,
     onErrorContainer = OnErrorContainerDark,
     outline = OutlineDark,
+    outlineVariant = OutlineVariantDark,
 )
 
-/** Extra semantic tokens shared by screens but not part of the M3 scheme. */
+/** Extra semantic tokens shared by screens beyond the core M3 color scheme. */
 data class ExtendedColors(
     val autoDisconnected: Color,
     val autoConnecting: Color,
     val autoConnected: Color,
+    val autoError: Color,
     val link: Color,
     val goodStatus: Color,
     val primaryDark: Color,
+    val starGold: Color,
+    val cardBorder: Color,
 )
 
 val LocalExtendedColors = staticCompositionLocalOf {
@@ -67,9 +87,12 @@ val LocalExtendedColors = staticCompositionLocalOf {
         autoDisconnected = AutoDisconnectedLight,
         autoConnecting = AutoConnectingLight,
         autoConnected = AutoConnectedLight,
+        autoError = AutoErrorLight,
         link = LinkLight,
         goodStatus = GoodStatusLight,
         primaryDark = PrimaryDarkLight,
+        starGold = StarGoldLight,
+        cardBorder = OutlineVariantLight,
     )
 }
 
@@ -97,23 +120,41 @@ fun VpnGateTheme(
             autoDisconnected = AutoDisconnectedDark,
             autoConnecting = AutoConnectingDark,
             autoConnected = AutoConnectedDark,
+            autoError = AutoErrorDark,
             link = LinkDark,
             goodStatus = GoodStatusDark,
             primaryDark = PrimaryDarkDark,
+            starGold = StarGoldDark,
+            cardBorder = OutlineVariantDark,
         )
     } else {
         ExtendedColors(
             autoDisconnected = AutoDisconnectedLight,
             autoConnecting = AutoConnectingLight,
             autoConnected = AutoConnectedLight,
+            autoError = AutoErrorLight,
             link = LinkLight,
             goodStatus = GoodStatusLight,
             primaryDark = PrimaryDarkLight,
+            starGold = StarGoldLight,
+            cardBorder = OutlineVariantLight,
         )
     }
-    androidx.compose.runtime.CompositionLocalProvider(LocalExtendedColors provides extended) {
+
+    val view = LocalView.current
+    if (!view.isInEditMode) {
+        SideEffect {
+            val window = (view.context as? Activity)?.window ?: return@SideEffect
+            val insetsController = WindowCompat.getInsetsController(window, view)
+            insetsController.isAppearanceLightStatusBars = !darkTheme
+            insetsController.isAppearanceLightNavigationBars = !darkTheme
+        }
+    }
+
+    CompositionLocalProvider(LocalExtendedColors provides extended) {
         MaterialTheme(
             colorScheme = if (darkTheme) DarkColors else LightColors,
+            typography = AppTypography,
             shapes = AppShapes,
             content = content,
         )

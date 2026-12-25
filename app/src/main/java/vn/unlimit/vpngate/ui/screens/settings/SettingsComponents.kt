@@ -1,5 +1,6 @@
 package vn.unlimit.vpngate.ui.screens.settings
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -49,6 +50,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import vn.unlimit.vpngate.R
+import vn.unlimit.vpngate.ui.theme.ExtendedTheme
+import vn.unlimit.vpngate.ui.theme.rememberWindowMetrics
 
 /**
  * Shared Material 3 language for the Settings screen.
@@ -72,15 +75,21 @@ fun SettingsSection(
     icon: ImageVector? = null,
     content: @Composable ColumnScope.() -> Unit,
 ) {
+    val metrics = rememberWindowMetrics()
     Column(modifier = modifier.fillMaxWidth()) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(start = 4.dp, top = 16.dp, bottom = 8.dp, end = 4.dp),
+            modifier = Modifier.padding(
+                start = 4.dp,
+                top = if (metrics.isCompactHeight) 12.dp else 16.dp,
+                bottom = 8.dp,
+                end = 4.dp,
+            ),
         ) {
             if (icon != null) {
                 Box(
                     modifier = Modifier
-                        .size(30.dp)
+                        .size(if (metrics.isCompactWidth) 28.dp else 30.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(MaterialTheme.colorScheme.primaryContainer),
                     contentAlignment = Alignment.Center,
@@ -89,21 +98,23 @@ fun SettingsSection(
                         imageVector = icon,
                         contentDescription = null,
                         tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                        modifier = Modifier.size(18.dp),
+                        modifier = Modifier.size(if (metrics.isCompactWidth) 16.dp else 18.dp),
                     )
                 }
-                Spacer(modifier = Modifier.width(10.dp))
+                Spacer(modifier = Modifier.width(if (metrics.isCompactWidth) 8.dp else 10.dp))
             }
             Text(
                 text = title,
                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                 color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
             )
         }
         Surface(
             shape = MaterialTheme.shapes.large,
-            color = MaterialTheme.colorScheme.surface,
-            tonalElevation = 2.dp,
+            color = MaterialTheme.colorScheme.surfaceContainer,
+            border = BorderStroke(0.75.dp, ExtendedTheme.cardBorder),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.fillMaxWidth()) {
@@ -116,18 +127,20 @@ fun SettingsSection(
 /** Shared leading icon tile used by setting rows. */
 @Composable
 private fun RowIcon(icon: ImageVector) {
+    val metrics = rememberWindowMetrics()
+    val chipSize = if (metrics.isCompactWidth) 36.dp else IconChipSize
     Box(
         modifier = Modifier
-            .size(IconChipSize)
+            .size(chipSize)
             .clip(IconChipShape)
-            .background(MaterialTheme.colorScheme.secondaryContainer),
+            .background(MaterialTheme.colorScheme.surfaceContainerHigh),
         contentAlignment = Alignment.Center,
     ) {
         Icon(
             imageVector = icon,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSecondaryContainer,
-            modifier = Modifier.size(21.dp),
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(if (metrics.isCompactWidth) 19.dp else 21.dp),
         )
     }
 }
@@ -142,14 +155,15 @@ fun SettingSwitchRow(
     onChecked: (Boolean) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val metrics = rememberWindowMetrics()
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 72.dp)
+            .heightIn(min = if (metrics.isCompactHeight) 64.dp else 72.dp)
             .toggleable(value = checked, role = Role.Switch, onValueChange = onChecked)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = metrics.cardPadding, vertical = if (metrics.isCompactWidth) 10.dp else 12.dp),
     ) {
-        val compact = maxWidth < 360.dp
+        val compact = maxWidth < 340.dp || metrics.isLargeFontScale
         if (compact) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -197,14 +211,15 @@ fun SettingValueRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val metrics = rememberWindowMetrics()
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 72.dp)
+            .heightIn(min = if (metrics.isCompactHeight) 64.dp else 72.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = metrics.cardPadding, vertical = if (metrics.isCompactWidth) 10.dp else 12.dp),
     ) {
-        val compact = maxWidth < 400.dp
+        val compact = maxWidth < 360.dp || metrics.isLargeFontScale
         if (compact) {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -275,14 +290,15 @@ fun SettingActionRow(
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val metrics = rememberWindowMetrics()
     BoxWithConstraints(
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 72.dp)
+            .heightIn(min = if (metrics.isCompactHeight) 64.dp else 72.dp)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 12.dp),
+            .padding(horizontal = metrics.cardPadding, vertical = if (metrics.isCompactWidth) 10.dp else 12.dp),
     ) {
-        val compact = maxWidth < 400.dp
+        val compact = maxWidth < 340.dp || metrics.isLargeFontScale
         if (compact) {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -343,10 +359,16 @@ fun SettingActionRow(
 /** Subtle inset divider aligned with the text column. */
 @Composable
 fun SettingDivider(hasIcon: Boolean = true) {
+    val metrics = rememberWindowMetrics()
+    val startInset = if (hasIcon) {
+        if (metrics.isCompactWidth) metrics.cardPadding + 48.dp else 68.dp
+    } else {
+        metrics.cardPadding
+    }
     HorizontalDivider(
-        modifier = Modifier.padding(start = 16.dp, end = 16.dp),
-        thickness = 0.7.dp,
-        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
+        modifier = Modifier.padding(start = startInset, end = metrics.cardPadding),
+        thickness = 0.65.dp,
+        color = ExtendedTheme.cardBorder.copy(alpha = 0.7f),
     )
 }
 
@@ -408,6 +430,7 @@ fun SingleChoiceDialog(
                             } else {
                                 MaterialTheme.colorScheme.onSurface
                             },
+                            modifier = Modifier.weight(1f),
                         )
                         if (isSelected) {
                             Spacer(modifier = Modifier.width(8.dp))
