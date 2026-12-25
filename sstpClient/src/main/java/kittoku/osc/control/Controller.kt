@@ -437,39 +437,21 @@ internal class Controller(
             try {
                 withContext(NonCancellable) {
                     Log.d("SSTPController", "kill(): Launching cleanup job")
-                    val cleanupFailures = mutableListOf<Throwable>()
-
-                    // Every cleanup boundary is attempted independently. A failure
-                    // is retained and reported after all resource-release attempts.
-                    suspend fun attemptCleanup(name: String, action: suspend () -> Unit) {
-                        try {
-                            action()
-                        } catch (failure: Throwable) {
-                            Log.w("SSTPController", "kill(): cleanup step failed: $name", failure)
-                            cleanupFailures += failure
-                        }
+                    val cleanupFailures = attemptAllSstpCleanupSteps(
+                        steps = listOf(
+                            "observer.close" to suspend { observer?.close() },
+                            "jobMain.cancelAndJoin" to suspend { jobMain?.cancelAndJoin() },
+                            "caller cleanup callback" to suspend { cleanup?.invoke() },
+                            "incomingManager.cancelAndJoin" to suspend { incomingManager?.cancelAndJoin() },
+                            "cancelClients" to suspend { cancelClients() },
+                            "outgoingManager.cancelAndJoin" to suspend { outgoingManager?.cancelAndJoin() },
+                            "joinClients" to suspend { joinClients() },
+                            "closeTerminals" to suspend { closeTerminals() },
+                        ),
+                    ) { name, failure ->
+                        Log.w("SSTPController", "kill(): cleanup step failed: $name", failure)
                     }
-
-                    attemptCleanup("observer.close") { observer?.close() }
-
-                    // Stop orchestration so it cannot create new clients.
-                    attemptCleanup("jobMain.cancelAndJoin") { jobMain?.cancelAndJoin() }
-                    Log.d("SSTPController", "kill(): jobMain stop attempted")
-
-                    // A failed final control packet must not prevent local cleanup,
-                    // but it remains a teardown failure and therefore cannot be
-                    // reported as a fully released session.
-                    attemptCleanup("caller cleanup callback") { cleanup?.invoke() }
-
-                    // Stop inbound dispatch before touching protocol workers.
-                    attemptCleanup("incomingManager.cancelAndJoin") { incomingManager?.cancelAndJoin() }
-
-                    // Request cancellation, release shared I/O, join workers and
-                    // close terminals even when any preceding step failed.
-                    attemptCleanup("cancelClients") { cancelClients() }
-                    attemptCleanup("outgoingManager.cancelAndJoin") { outgoingManager?.cancelAndJoin() }
-                    attemptCleanup("joinClients") { joinClients() }
-                    attemptCleanup("closeTerminals") { closeTerminals() }
+                    Log.d("SSTPController", "kill(): all cleanup steps attempted")
 
                     if (cleanupFailures.isNotEmpty()) {
                         val primary = IllegalStateException(
