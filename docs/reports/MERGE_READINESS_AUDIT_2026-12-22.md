@@ -563,3 +563,35 @@ The following integration paths were inspected at patch level. This is a targete
 - No device logcat, packet trace, screen recording, exact network transition sequence, or per-protocol result matrix was supplied with this report. Therefore the result is valuable real-device acceptance feedback, but not independently instrumented evidence and does not prove every protocol, every persisted-setting migration, manual↔Auto ownership edge case, or live custom-DNS behavior.
 - The earlier physical note describing only an initial smoke test is superseded for the scenarios listed above. Keep the remaining unreported cases open rather than marking the entire physical matrix complete.
 - PR #30 remains Draft and unmerged. The source candidate's CI and instrumentation evidence is tied to `e934952a1513fba449f3ce4c7bb128ee286b4493`; the later documentation-only head `86008396594251eb6695baecff0d83dc996708ba` has not been represented as a new code build. Do not merge until scope, specialist-module disposition, workflow permissions, remaining device cases, and explicit user approval are resolved.
+
+
+## Additional source review — server catalogue, quotas, emergency-source behavior
+
+Reviewed the PR patches and corresponding tests for `ServerListCap.kt`, `ManualImportStore.kt`, `ManualServerStore.kt`, `ServerListUpdates.kt`, `VpnServerRepository.kt`, `EmergencySourceConfigDao.kt`, `SettingsScreen.kt`, `DataUtil.kt`, and the related quota/default/timeout tests.
+
+### Findings that appear internally consistent
+
+- The new cap arithmetic is coherent for supported values: network-feed reservation is `ceil(80% × cap)`; manual form and CSV each receive `floor(10% × cap)` with a minimum UI quota of one. Tests pin the 500 → 400 + 50 + 50 allocation and boundary rounding.
+- CSV import now counts unique previously unseen host keys within the incoming batch before admission. This avoids charging duplicate rows multiple times; the write path and counting path now use the same host-key deduplication rule.
+- Manual-server duplicate lookup no longer converts a DAO exception into `null` (which was indistinguishable from “not found”). The exception propagates and prevents an unsafe insert; the quota test asserts fail-closed behavior.
+- Auto Mode protocol defaults are pinned by tests for the five agreed protocols in the same order on fresh Wi-Fi and Cellular profiles. Explicit saved profiles and explicitly empty profiles are preserved.
+- Auto Mode timeout tests pin 10 seconds by default, 5..30 seconds bounds, and clamping of legacy out-of-range values.
+
+### Product-behavior changes still requiring owner disposition
+
+- The 500-server default and 80/10/10 allocation change user-visible storage policy. Unit tests prove implementation consistency, not that this policy was approved for this PR.
+- Retention ranking now sorts by health score before protocol breadth, connection history, and recency. This can change which servers survive the configured cap and needs explicit product approval or separation.
+- Server-list refresh timeout default changes from 45 to 120 seconds. This changes user-visible waiting behavior and needs separate approval or separation.
+- Emergency source configuration now reads `listAll()` rather than `listEnabled()`; the per-source enabled switch is removed from Settings. Existing database rows whose `enabled` value was false can consequently be fetched after upgrade. This is a backward-compatibility/product-policy change, not merely UI cleanup. Either preserve the old enabled state semantics or explicitly approve a migration/behavior change that intentionally activates all configured sources.
+- The “Try emergency recovery now” button invokes the ordinary refresh entry point; the emergency source rung remains bootstrap-only when all local stores are empty. Its label may imply a forced emergency fetch when that is not what the implementation does. Rename/reword it to accurately describe a normal refresh with emergency bootstrap fallback, or implement and test a distinct explicit emergency action if that is the intended contract.
+
+### Additional test gaps
+
+- Add upgrade-path tests proving what happens to pre-existing emergency-source rows with `enabled=0` and `enabled=1`; the current new behavior must not be inferred from fresh-install tests alone.
+- Add UI/ViewModel tests proving the revised emergency-source controls and button label accurately reflect bootstrap-only behavior.
+- Add retention tests where health score conflicts with protocol breadth and successful-connection history, to pin the intended tie-break order and prevent accidental product-policy drift.
+- Add server-cap migration tests for an existing installation with a custom cap below/above the new default; confirm no stored user preference is overwritten by the fresh-install default.
+
+### Current scope disposition
+
+These are not all confirmed implementation defects. The quota and timeout mechanics are internally tested, but the associated product decisions remain unapproved in the audit record. The emergency-source enabled-state compatibility issue is a concrete upgrade-risk requiring a decision before merge. Keep PR #30 Draft.
