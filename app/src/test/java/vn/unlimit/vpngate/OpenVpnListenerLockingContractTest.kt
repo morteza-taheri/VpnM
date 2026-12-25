@@ -83,6 +83,38 @@ class OpenVpnListenerLockingContractTest {
     }
 
     @Test
+    fun `VpnStatus applies session identity at the production publication boundary`() {
+        val source = sourceOf("vpnLib/src/main/java/de/blinkt/openvpn/core/VpnStatus.java")
+
+        val begin = bodyOf(source, "public static boolean beginSession(SessionEventIdentity identity)")
+        assertTrue(begin.contains("SESSION_STATUS_GATE.activate(identity, Boolean.TRUE)"))
+        assertTrue(begin.contains("mLastSessionIdentity = identity"))
+
+        val end = bodyOf(source, "public static boolean endSession(SessionEventIdentity identity)")
+        assertTrue(end.contains("SESSION_STATUS_GATE.retire(identity)"))
+        assertTrue(end.contains("if (!SESSION_STATUS_GATE.retire(identity)) return false;"))
+
+        val state = bodyOf(
+            source,
+            "public static void updateStateString(String state, String msg, int resid, ConnectionStatus level,\n" +
+                "                                         Intent intent, SessionEventIdentity identity)",
+        )
+        assertTrue(state.contains("SESSION_STATUS_GATE.currentIdentity()"))
+        assertTrue(state.contains("!activeIdentity.equals(identity)"))
+        assertTrue(state.contains("SESSION_STATUS_GATE.publish(identity, Boolean.TRUE)"))
+
+        val counters = bodyOf(
+            source,
+            "public static void updateByteCount(long in, long out, SessionEventIdentity identity)",
+        )
+        assertTrue(counters.contains("SESSION_STATUS_GATE.isCurrent(identity)"))
+
+        val service = sourceOf("vpnLib/src/main/java/de/blinkt/openvpn/core/OpenVPNService.java")
+        assertTrue(service.contains("if (!VpnStatus.beginSession(sessionIdentity))"))
+        assertTrue(service.contains("VpnStatus.endSession(identityToRetire)"))
+    }
+
+    @Test
     fun `TotalTraffic sends broadcasts outside its counter lock`() {
         val source = sourceOf("vpnLib/src/main/java/de/blinkt/openvpn/utils/TotalTraffic.java")
         assertFalse(Regex("""(?:public\s+)?static\s+synchronized""").containsMatchIn(source))
