@@ -1279,7 +1279,7 @@ class AndroidConnectionAdapter(
                 try {
                     select<ArmedTunnelWaitResult> {
                         attempt.onAwait { it }
-                        networkLost.onAwait { ArmedTunnelWaitResult(false, false, false) }
+                        networkLost.onAwait { ArmedTunnelWaitResult(false, false, false, false, false) }
                     }
                 } finally {
                     if (!attempt.isCompleted) attempt.cancelAndJoin()
