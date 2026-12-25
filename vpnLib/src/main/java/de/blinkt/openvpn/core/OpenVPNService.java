@@ -421,12 +421,10 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     }
 
     private void endVpnService(SessionEventIdentity expectedIdentity) {
-        if (expectedIdentity == null || !VpnStatus.endSession(expectedIdentity)) {
+        if (expectedIdentity == null || mSessionEventIdentity == null ||
+                !mSessionEventIdentity.equals(expectedIdentity) ||
+                !VpnStatus.endSession(expectedIdentity)) {
             VpnStatus.logDebug("Ignoring OpenVPN teardown for a retired or unidentified session");
-            return;
-        }
-        if (mSessionEventIdentity != null && !mSessionEventIdentity.equals(expectedIdentity)) {
-            VpnStatus.logDebug("Ignoring OpenVPN teardown after session replacement");
             return;
         }
         mSessionEventIdentity = null;
@@ -742,8 +740,8 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         // session-specific status snapshot is initialized later, after the start
         // request has passed the no-replace check and has a stable identity.
         VpnStatus.logInfo(R.string.building_configration);
-        showNotification(VpnStatus.getLastCleanLogMessage(this),
-                VpnStatus.getLastCleanLogMessage(this), NOTIFICATION_CHANNEL_NEWSTATUS_ID, 0, ConnectionStatus.LEVEL_START, null);
+        showNotification(getString(R.string.building_configration),
+                getString(R.string.building_configration), NOTIFICATION_CHANNEL_NEWSTATUS_ID, 0, ConnectionStatus.LEVEL_START, null);
 
         /* start the OpenVPN process itself in a background thread */
         mCommandHandler.post(() -> startOpenVPN(intent, startId));
