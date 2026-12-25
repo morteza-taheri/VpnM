@@ -1,7 +1,9 @@
 name: Android CI
 
 permissions:
-  contents: write
+  # Build and test jobs need repository read access only. Release publishing
+  # receives write permission in its isolated job below.
+  contents: read
 
 on:
   push:
@@ -26,6 +28,11 @@ env:
 
 jobs:
   build-pro:
+    permissions:
+      contents: read
+    outputs:
+      version: ${{ steps.assets.outputs.version }}
+      code: ${{ steps.assets.outputs.code }}
     runs-on: ubuntu-latest
     container:
       image: ghcr.io/hoang-rio/docker-linux-android-sdk:ndk-jdk21
@@ -426,25 +433,15 @@ jobs:
             printf '%s\n' "- SHA256SUMS.txt — checksums for the five APKs"
           } > release-notes.md
 
-      - name: Publish GitHub Release
+      - name: Upload release payload
         if: ${{ startsWith(github.ref, 'refs/tags/v') && env.KEYSTORE_PASSPHRASE != '' }}
-        uses: softprops/action-gh-release@v2
+        uses: actions/upload-artifact@v7
         with:
-          tag_name: ${{ github.ref_name }}
-          target_commitish: main
-          name: "VpnM ${{ steps.assets.outputs.version }} (build ${{ steps.assets.outputs.code }})"
-          body_path: release-notes.md
-          # Explicit, not `release-assets/*`: a glob silently published a 46 MB
-          # debug APK on the v2.4.24 release because another step wrote its
-          # artifact into the same folder.
-          files: |
-            release-assets/VpnM-${{ steps.assets.outputs.version }}-arm64-v8a.apk
-            release-assets/VpnM-${{ steps.assets.outputs.version }}-armeabi-v7a.apk
-            release-assets/VpnM-${{ steps.assets.outputs.version }}-x86.apk
-            release-assets/VpnM-${{ steps.assets.outputs.version }}-x86_64.apk
-            release-assets/VpnM-${{ steps.assets.outputs.version }}-universal.apk
-            release-assets/SHA256SUMS.txt
-          fail_on_unmatched_files: true
+          name: release-payload
+          path: |
+            release-assets/*
+            release-notes.md
+          if-no-files-found: error
 
       - name: Upload Pro AAB
         if: startsWith(github.ref, 'refs/tags/')
@@ -452,3 +449,36 @@ jobs:
         with:
           name: aab-pro
           path: app/build/outputs/bundle/proRelease/app-pro-release.aab
+
+
+  publish-release:
+    # Only the isolated publisher receives contents: write. The Android build,
+    # tests and artifact creation above remain read-only.
+    if: ${{ startsWith(github.ref, 'refs/tags/v') && github.repository == 'morteza-taheri/VpnM' }}
+    needs: build-pro
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download release payload
+        uses: actions/download-artifact@v7
+        with:
+          name: release-payload
+          path: release-payload
+
+      - name: Publish GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ github.ref_name }}
+          target_commitish: main
+          name: "VpnM ${{ needs.build-pro.outputs.version }} (build ${{ needs.build-pro.outputs.code }})"
+          body_path: release-payload/release-notes.md
+          # Explicit file list: never publish debug artifacts from the build job.
+          files: |
+            release-payload/VpnM-${{ needs.build-pro.outputs.version }}-arm64-v8a.apk
+            release-payload/VpnM-${{ needs.build-pro.outputs.version }}-armeabi-v7a.apk
+            release-payload/VpnM-${{ needs.build-pro.outputs.version }}-x86.apk
+            release-payload/VpnM-${{ needs.build-pro.outputs.version }}-x86_64.apk
+            release-payload/VpnM-${{ needs.build-pro.outputs.version }}-universal.apk
+            release-payload/SHA256SUMS.txt
+          fail_on_unmatched_files: true
