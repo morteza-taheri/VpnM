@@ -2022,7 +2022,6 @@ public class OpenVPNService extends VpnService implements VpnStatus.IdentityStat
     }
 
     @Override
-    @Override
     public void updateByteCount(long in, long out, long diffIn, long diffOut,
                                 SessionEventIdentity identity) {
         if (identity == null || !ownsSessionEventIdentity(identity)) {
