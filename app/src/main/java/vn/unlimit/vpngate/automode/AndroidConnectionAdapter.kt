@@ -2046,6 +2046,12 @@ internal enum class AutoConnectAttemptClass {
      */
     ENDPOINT_REJECTED,
 
+    /** Local OpenVPN transport-protection failure; not evidence against the endpoint. */
+    LOCAL_FAILURE,
+
+    /** SSTP terminated without enough evidence to attribute failure to the endpoint. */
+    UNATTRIBUTED_FAILURE,
+
     /**
      * The protocol had no data to dial (an OpenVPN server with no `.ovpn` bytes).
      * A defect in the data, never in the endpoint.
@@ -2061,6 +2067,8 @@ internal fun classifyAttempt(
     AutoModeController.AttemptOutcome.NATIVE_BUSY -> AutoConnectAttemptClass.REFUSED_START
     AutoModeController.AttemptOutcome.TIMED_OUT -> AutoConnectAttemptClass.TIMEOUT_NO_VERDICT
     AutoModeController.AttemptOutcome.NATIVE_ERROR -> AutoConnectAttemptClass.ENDPOINT_REJECTED
+    AutoModeController.AttemptOutcome.LOCAL_ERROR -> AutoConnectAttemptClass.LOCAL_FAILURE
+    AutoModeController.AttemptOutcome.UNATTRIBUTED_ERROR -> AutoConnectAttemptClass.UNATTRIBUTED_FAILURE
     AutoModeController.AttemptOutcome.MISSING_CONFIG -> AutoConnectAttemptClass.MISSING_CONFIG
 }
 
@@ -2076,7 +2084,11 @@ internal fun resolveArmedAttemptOutcome(
     tunnelUp: Boolean,
     terminalFailure: Boolean,
     nativeBusyRefusal: Boolean,
+    localFailure: Boolean = false,
+    unattributedFailure: Boolean = false,
 ): AutoModeController.AttemptOutcome = when {
+    localFailure -> AutoModeController.AttemptOutcome.LOCAL_ERROR
+    unattributedFailure -> AutoModeController.AttemptOutcome.UNATTRIBUTED_ERROR
     terminalFailure -> AutoModeController.AttemptOutcome.NATIVE_ERROR
     nativeBusyRefusal -> AutoModeController.AttemptOutcome.NATIVE_BUSY
     tunnelUp -> AutoModeController.AttemptOutcome.TUNNEL_UP
