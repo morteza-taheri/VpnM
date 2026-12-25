@@ -553,3 +553,13 @@ The following integration paths were inspected at patch level. This is a targete
 - This device identification supersedes the earlier incorrect Redmi Note 10 reference in previous audit notes. All remaining physical validation must target Redmi Note 11 model `2201117TG`.
 - APK metadata previously extracted from the CI artifact: `2.4.38 / code 172`; extracted APK SHA-256 recorded in the build artifact inspection: `8e3c98cc735e23a8c8b8426bcf51d138954321e3a5d9f46830e81b95a61b16bb`. The user's successful install feedback refers to this candidate.
 - **Merge status unchanged:** this smoke test does not close the remaining lifecycle, scope, specialist-module, CI-permission, signing-fingerprint, or review gates. PR #30 remains Draft and unmerged; do not modify `main`.
+
+
+## Expanded physical acceptance feedback — user report, 2026-12-25
+
+- After the initial install/smoke test, the user explicitly reported completing the follow-up physical checks and observing **no problems**.
+- The follow-up checks correspond to the requested scenarios: Stop while Connecting, Disconnect after an established connection, interruption/network change (Wi-Fi/mobile or internet interruption), Auto Mode recovery/retry after unexpected loss, and repeated Connect/Disconnect cycles.
+- Record these as **user-reported successful physical checks** on the same APK candidate `2.4.38 / versionCode 172`, source commit `e934952a1513fba449f3ce4c7bb128ee286b4493`, device **Xiaomi Redmi Note 11 / 2201117TG / 6 GB / Snapdragon 680 / Android 13 (API 33)**.
+- No device logcat, packet trace, screen recording, exact network transition sequence, or per-protocol result matrix was supplied with this report. Therefore the result is valuable real-device acceptance feedback, but not independently instrumented evidence and does not prove every protocol, every persisted-setting migration, manual↔Auto ownership edge case, or live custom-DNS behavior.
+- The earlier physical note describing only an initial smoke test is superseded for the scenarios listed above. Keep the remaining unreported cases open rather than marking the entire physical matrix complete.
+- PR #30 remains Draft and unmerged. The source candidate's CI and instrumentation evidence is tied to `e934952a1513fba449f3ce4c7bb128ee286b4493`; the later documentation-only head `86008396594251eb6695baecff0d83dc996708ba` has not been represented as a new code build. Do not merge until scope, specialist-module disposition, workflow permissions, remaining device cases, and explicit user approval are resolved.
