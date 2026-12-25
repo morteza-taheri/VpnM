@@ -247,28 +247,25 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
 
     //! Hack O Rama 2000!
     private void protectFileDescriptor(FileDescriptor fd) {
+        boolean protectedSocket = false;
         try {
             Method getInt = FileDescriptor.class.getDeclaredMethod("getInt$");
             int fdint = (Integer) getInt.invoke(fd);
-
-            // You can even get more evil by parsing toString() and extract the int from that :)
-
-            boolean result = mOpenVPNService.protect(fdint);
-            if (!result) {
+            protectedSocket = mOpenVPNService.protect(fdint);
+            if (!protectedSocket)
                 VpnStatus.logWarning("Could not protect VPN socket");
-                mOpenVPNService.onProtectFdFailure(this, mSessionIdentity);
-            }
-
-            fdClose(fd);
-
-            return;
-        } catch ( NoSuchMethodException | IllegalArgumentException | InvocationTargetException | IllegalAccessException | NullPointerException e) {
+        } catch (NoSuchMethodException | IllegalArgumentException |
+                 InvocationTargetException | IllegalAccessException | NullPointerException e) {
             VpnStatus.logException("Failed to retrieve fd from socket (" + fd + ")", e);
-            mOpenVPNService.onProtectFdFailure(this, mSessionIdentity);
+        } finally {
+            // The received descriptor belongs to this management request even
+            // when reflection or VpnService.protect() fails.
+            fdClose(fd);
         }
 
-        Log.d("Openvpn", "Failed to retrieve fd from socket: " + fd);
-
+        if (!protectedSocket) {
+            mOpenVPNService.onProtectFdFailure(this, mSessionIdentity);
+        }
     }
 
     private void fdClose(FileDescriptor fd) {
