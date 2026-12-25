@@ -324,12 +324,12 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             boolean protectedSocket = mOpenVPNService.protect(fdint);
             if (!protectedSocket) {
                 VpnStatus.logError("Android VpnService.protect() rejected an OpenVPN socket");
-                mOpenVPNService.onProtectFdFailure(this);
+                mOpenVPNService.onProtectFdFailure(this, sessionIdentity);
             }
             return protectedSocket;
         } catch (NoSuchMethodException | InvocationTargetException | IllegalAccessException | RuntimeException e) {
             VpnStatus.logException("Failed to protect OpenVPN socket descriptor (" + fd + ")", e);
-            mOpenVPNService.onProtectFdFailure(this);
+            mOpenVPNService.onProtectFdFailure(this, sessionIdentity);
             return false;
         } finally {
             // The received descriptor is ours even if reflection or protect() fails.
@@ -468,7 +468,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                 protectFileDescriptor(fdtoprotect);
             } else {
                 VpnStatus.logError("OpenVPN sent PROTECTFD without an ancillary descriptor");
-                mOpenVPNService.onProtectFdFailure(this);
+                mOpenVPNService.onProtectFdFailure(this, sessionIdentity);
             }
         } else {
             Log.i(TAG, "Got unrecognized line from management (content omitted)");
@@ -983,7 +983,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         else
             // If signalusr1 is called update the state string
             // if there is another for stopping
-            VpnStatus.updateStatePause(lastPauseReason);
+            VpnStatus.updateStatePause(lastPauseReason, sessionIdentity);
     }
 
     public void reconnect() {
