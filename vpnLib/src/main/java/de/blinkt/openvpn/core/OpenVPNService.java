@@ -465,18 +465,29 @@ public class OpenVPNService extends VpnService implements VpnStatus.IdentityStat
     }
 
     private void endVpnService(String expectedOwnerToken, long expectedGeneration) {
+        final SessionEventIdentity identityToRetire;
         synchronized (mSessionOwnerLock) {
             if ((expectedGeneration > 0L && mSessionIdentityGeneration != expectedGeneration) ||
                     mSessionOwnerPolicy == null || !mSessionOwnerPolicy.owns(expectedOwnerToken)) {
                 VpnStatus.logWarning("Ignoring terminal OpenVPN cleanup from an obsolete session");
                 return;
             }
-            // Retire the matching global status publisher before clearing the
-            // owner. A late A teardown must never retire replacement session B.
-            SessionEventIdentity activeIdentity = getSessionEventIdentity(expectedOwnerToken);
-            if (activeIdentity != null &&
-                    (expectedGeneration <= 0L || activeIdentity.getGeneration() == expectedGeneration)) {
-                VpnStatus.endSession(activeIdentity);
+            identityToRetire = getSessionEventIdentity(expectedOwnerToken);
+        }
+
+        // Do not call VpnStatus while holding mSessionOwnerLock: status callbacks
+        // can re-enter the service. The identity-conditional retirement makes
+        // this safe if a replacement session activates between the two locks.
+        if (identityToRetire != null &&
+                (expectedGeneration <= 0L || identityToRetire.getGeneration() == expectedGeneration)) {
+            VpnStatus.endSession(identityToRetire);
+        }
+
+        synchronized (mSessionOwnerLock) {
+            if ((expectedGeneration > 0L && mSessionIdentityGeneration != expectedGeneration) ||
+                    mSessionOwnerPolicy == null || !mSessionOwnerPolicy.owns(expectedOwnerToken)) {
+                VpnStatus.logWarning("Ignoring terminal OpenVPN cleanup after session replacement");
+                return;
             }
             // Profile state and owner retirement are one guarded transition. A
             // stale cleanup cannot mark a replacement profile disconnected.
