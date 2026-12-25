@@ -111,6 +111,11 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     };
     private transient Connection mCurrentProxyConnection;
 
+    /** Compatibility constructor; active service sessions must use the identity-bearing overload. */
+    public OpenVpnManagementThread(VpnProfile profile, OpenVPNService openVpnService) {
+        this(profile, openVpnService, null);
+    }
+
     public OpenVpnManagementThread(VpnProfile profile, OpenVPNService openVpnService,
                                    SessionEventIdentity sessionIdentity) {
         mProfile = profile;
