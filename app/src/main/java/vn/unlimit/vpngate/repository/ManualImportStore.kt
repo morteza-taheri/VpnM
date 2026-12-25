@@ -2,6 +2,7 @@ package vn.unlimit.vpngate.repository
 
 import com.google.gson.Gson
 import com.google.gson.JsonParser
+import vn.unlimit.vpngate.data.model.VpnPortSource
 import vn.unlimit.vpngate.models.VPNGateItem
 import java.io.File
 
@@ -229,7 +230,7 @@ class ManualImportStore(private val file: File) {
                     addProperty("hostName", hostName)
                     val source = get("sstpPortSource")
                     if (source == null || source.isJsonNull || !source.isJsonPrimitive) {
-                        addProperty("sstpPortSource", "UNKNOWN")
+                        addProperty("sstpPortSource", VpnPortSource.UNKNOWN)
                     }
                 }
                 gson.fromJson(normalized, VPNGateItem::class.java)
