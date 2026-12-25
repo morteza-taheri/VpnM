@@ -85,7 +85,7 @@ import vn.unlimit.routing.IpCidr;
 import vn.unlimit.routing.RoutePlanner;
 import vn.unlimit.routing.SessionEventIdentity;
 
-public class OpenVPNService extends VpnService implements VpnStatus.IdentityStateListener, Callback, ByteCountListener, IOpenVPNServiceInternal {
+public class OpenVPNService extends VpnService implements VpnStatus.IdentityStateListener, VpnStatus.IdentityByteCountListener, Callback, IOpenVPNServiceInternal {
     public static final String START_SERVICE = "de.blinkt.openvpn.START_SERVICE";
     public static final String START_SERVICE_STICKY = "de.blinkt.openvpn.START_SERVICE_STICKY";
     public static final String ALWAYS_SHOW_NOTIFICATION = "de.blinkt.openvpn.NOTIFICATION_ALWAYS_VISIBLE";
@@ -2016,6 +2016,16 @@ public class OpenVPNService extends VpnService implements VpnStatus.IdentityStat
     }
 
     @Override
+    @Override
+    public void updateByteCount(long in, long out, long diffIn, long diffOut,
+                                SessionEventIdentity identity) {
+        if (identity == null || !ownsSessionEventIdentity(identity)) {
+            VpnStatus.logDebug("Ignoring stale OpenVPN byte-count event for retired session");
+            return;
+        }
+        updateByteCount(in, out, diffIn, diffOut);
+    }
+
     public void updateByteCount(long in, long out, long diffIn, long diffOut) {
         TotalTraffic.calcTraffic(this, in, out, diffIn, diffOut);
         if (mDisplayBytecount && mDisplaySpeed) {
