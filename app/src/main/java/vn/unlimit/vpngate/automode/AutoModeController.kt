@@ -4500,55 +4500,17 @@ enum class AttemptOutcome {
                     // a server wedge; only a timed-out attempt that actually entered the
                     // connection path may contribute to the wedge ledger.
                     //
-                    // The release of the process-wide slot is directly observable, so wait
-                    // for the real event instead of paying a fixed number of blind retries
-                    // and then abandoning the run.
+                    // Slot release is observable. Wait for that real event with a
+                    // bounded cleanup deadline that is independent of the per-protocol
+                    // dial timeout. If release is confirmed, the guarded retry below may
+                    // proceed; if not, stop as a local unresolved-engine condition.
                     //
-                    // The old code spent two fixed 2 s retries and then returned from
-                    // runAutoMode() with ERROR_NATIVE_UNRESOLVED. On the 2026-10-17 device
-                    // run that killed the whole Auto Mode cycle while the native operation
-                    // was in fact finishing normally 27 ms later (native exit 18,915 ms at
-                    // 16:18:43.191, give-up at 16:18:43.218) and the slot was released
-                    // 313 ms after the run had already been abandoned. Rotation (next
-                    // protocol, then next server) is the documented recovery and must not
-                    // be pre-empted by a wait that can be observed directly.
-                    //
-                    // Safety: no new native attempt is started during the wait, so the
-                    // fail-closed admission policy is not circumvented — we simply wait for
-                    // it. The refusal is detected BEFORE
-                    // NativeLifetimeRegistry.tryAcquire() allocates an attempt ID, so this
-                    // path still consumes no new ID.
-                    // v1.0.33 (AUTOCONNECT-FIX-3): timing and the diagnostic line are
-                    // additions only; the wait condition and every branch below are
-                    // unchanged. The device run of v1.0.32 terminated the whole run from
-                    // THIS site three times and never reached the post-attempt site that
-                    // carried the diagnostic, so the one log line the v1.0.32 phase needed
-                    // was never emitted (DEVICE_VERIFY_AUTOCONNECT_FIX_2_REPORT.md §7).
+                    // The refusal is detected before NativeLifetimeRegistry.tryAcquire()
+                    // allocates a new attempt ID, so this wait consumes no new native ID.
                     val slotWaitStartedAt = System.currentTimeMillis()
-                    // v1.0.36 (AUTOCONNECT-FIX-6, Fix-2): cap the slot wait to the
-                    // per-attempt budget T.
-                    //
-                    // The uncapped 30 s figure pushed one (server, protocol) pair to
-                    // 5 s attempt + 30 s wait + 5 s retry = 7×T with T=5 s, so a single
-                    // refused endpoint could consume a seventh of a minute before the
-                    // rotation even started. Capping to min(nativeSlotAwaitMs, T) bounds the
-                    // wait to the same budget the attempt itself already had: at most
-                    // 1×T wait, hence at most 3×T for the whole pair (attempt + wait +
-                    // retry) instead of 7×T.
-                    //
-                    // The retry mechanism is deliberately KEPT (Option A). The v1.0.35
-                    // `lastTeardownWasResolved` gate below still skips it when the previous
-                    // teardown was unresolved, which is the common device case, so most
-                    // pairs stay at 2×T — and a pair whose own tunnel came up never reaches
-                    // this line at all (Fix-1 above), i.e. 1×T.
-                    //
-                    // The healthy path is unchanged: awaitNativeSlotRelease returns as soon
-                    // as the slot is free, so a normal rotation pays nothing for the cap.
-                    // Only an actually-held slot hits the budget, and the cap makes the
-                    // "stuck" verdict arrive sooner rather than later.
-                    // Cleanup has its own bounded budget. The dial deadline may already
-                    // be exhausted; reusing its remaining time can collapse this wait to
-                    // zero and falsely rotate into a globally occupied native engine.
+                    // Do not cap cleanup by remainingProtocolBudgetMs(): after a dial
+                    // timeout that value is zero, which would let rotation race the held
+                    // process-wide slot.
                     val slotWaitBudget = nativeSlotAwaitMs()
                     val released = adapter.awaitNativeSlotRelease(slotWaitBudget)
                     ensureRunEpochCurrentOrCancel(runEpoch)
