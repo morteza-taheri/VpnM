@@ -4521,13 +4521,13 @@ enum class AttemptOutcome {
                     // and do not assign a verdict to this or any later server.
 val waitedMs = System.currentTimeMillis() - slotWaitStartedAt
                         adapter.log(
-                            "[AUTO] Slot-wait expired on ${protocol.id}; moving on " +
-                                    "(no terminal, per §6.8.4)",
+                            "[AUTO] Slot-wait expired on ${protocol.id}; stopping rotation " +
+                                    "because native ownership is unresolved",
                         )
                         adapter.log(
                             "[AUTO] Native slot not released within " +
                                     "${slotWaitBudget}ms " +
-                                    "(${NativeLifetimeRegistry.process.describe()}); moving on",
+                                    "(${NativeLifetimeRegistry.process.describe()}); stopping Auto Mode",
                         )
                         // v1.0.33 diagnostics: same body as the post-attempt site, so the
                         // two sites are comparable line for line. `outcome` is not in scope
@@ -4806,13 +4806,13 @@ val slotWaitStartedAt = System.currentTimeMillis()
                     // incorrectly mark healthy endpoints as failed.
 val waitedMs = System.currentTimeMillis() - slotWaitStartedAt
                     adapter.log(
-                        "[AUTO] Slot-wait expired on ${protocol.id}; moving on " +
-                                "(no terminal, per §6.8.4)",
+                        "[AUTO] Slot-wait expired on ${protocol.id}; stopping rotation " +
+                                "because native cleanup is unconfirmed",
                     )
                     adapter.log(
                         "[AUTO] Native slot not released within ${postWaitBudget}ms " +
                                 "after ${outcome.name} on ${protocol.id} " +
-                                "(${NativeLifetimeRegistry.process.describe()}); moving on",
+                                "(${NativeLifetimeRegistry.process.describe()}); stopping Auto Mode",
                     )
                     // v1.0.32 diagnostics: everything needed to place the race is on
                     // one line, so a single device log is enough to decide whether the
