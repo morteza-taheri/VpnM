@@ -72,6 +72,9 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.Vector;
+import java.util.UUID;
+
+import vn.unlimit.routing.SessionEventIdentity;
 import java.util.concurrent.ExecutionException;
 
 import de.blinkt.openvpn.LaunchVPN;
@@ -171,6 +174,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     private boolean mWasConnected = false;
     private long mConnecttime;
     private volatile OpenVPNManagement mManagement;
+    private volatile SessionEventIdentity mSessionEventIdentity;
     // Once Android revokes VPN consent, queued or later start requests must not
     // resurrect a tunnel in this service instance.
     private volatile boolean mVpnPermissionRevoked = false;
@@ -347,46 +351,53 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
      * Bind the failure to the exact management instance so a late callback from
      * a retired session cannot stop its replacement.
      */
-    public void onProtectFdFailure(OpenVPNManagement failedManagement) {
+    public void onProtectFdFailure(OpenVPNManagement failedManagement,
+                                   SessionEventIdentity identity) {
         mCommandHandler.post(() -> {
             synchronized (mDeviceStateReceiverLock) {
-                if (mManagement != failedManagement) {
+                if (mManagement != failedManagement || !VpnStatus.isCurrentSession(identity)) {
                     VpnStatus.logDebug("Ignoring PROTECTFD failure from a retired OpenVPN session");
                     return;
                 }
             }
 
             VpnStatus.logError("Stopping OpenVPN: Android could not protect the transport socket");
-            VpnStatus.updateStateString(
+            VpnStatus.updateStateStringForSession(
                     "LOCAL_PROTECTFD_FAILED",
                     "Android could not protect the OpenVPN transport socket",
                     R.string.state_disconnected,
-                    ConnectionStatus.LEVEL_NOTCONNECTED);
+                    ConnectionStatus.LEVEL_NOTCONNECTED, null, identity);
             failedManagement.stopVPN(false);
             forceStopOpenVpnProcess();
-            endVpnService();
+            endVpnService(identity);
         });
     }
 
-    // Compatibility callback for management implementations that do not expose
-    // their runner identity (currently the optional OpenVPN 3 path).
+    // Compatibility callback for the optional reflectively loaded OpenVPN 3 runner.
+    // Its Runnable executes inside runWithSessionIdentity(), so legacy callbacks
+    // resolve to the identity captured when that runner was created.
     public void openvpnStopped() {
-        endVpnService();
+        endVpnService(VpnStatus.currentSessionIdentity());
     }
 
-    // OpenVPN 2 completion must be associated with the exact runner that ended.
-    // Queue it on the same handler as start requests so an old runner cannot tear
-    // down a replacement session while startOpenVPN() is still executing.
-    public void openvpnStopped(Runnable stoppedRunner) {
+    public void openvpnStopped(Runnable stoppedRunner, SessionEventIdentity identity) {
         mCommandHandler.post(() -> {
             synchronized (mProcessLock) {
-                if (mOpenVPNThread != stoppedRunner) {
+                if (mOpenVPNThread != stoppedRunner || !VpnStatus.isCurrentSession(identity)) {
                     VpnStatus.logDebug("Ignoring completion from a stale OpenVPN process thread");
                     return;
                 }
             }
-            endVpnService();
+            endVpnService(identity);
         });
+    }
+
+    /** Compatibility overload for existing non-OpenVPN-2 runner integrations. */
+    public void openvpnStopped(Runnable stoppedRunner) {
+        SessionEventIdentity identity = stoppedRunner instanceof OpenVPNThread
+                ? ((OpenVPNThread) stoppedRunner).getSessionIdentity()
+                : VpnStatus.currentSessionIdentity();
+        openvpnStopped(stoppedRunner, identity);
     }
 
     private boolean isAlwaysActiveEnabled()
@@ -404,6 +415,21 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
 
 
     private void endVpnService() {
+        SessionEventIdentity identity = VpnStatus.currentSessionIdentity();
+        if (identity == null) identity = mSessionEventIdentity;
+        endVpnService(identity);
+    }
+
+    private void endVpnService(SessionEventIdentity expectedIdentity) {
+        if (expectedIdentity == null || !VpnStatus.endSession(expectedIdentity)) {
+            VpnStatus.logDebug("Ignoring OpenVPN teardown for a retired or unidentified session");
+            return;
+        }
+        if (mSessionEventIdentity != null && !mSessionEventIdentity.equals(expectedIdentity)) {
+            VpnStatus.logDebug("Ignoring OpenVPN teardown after session replacement");
+            return;
+        }
+        mSessionEventIdentity = null;
         if (!isVpnAlwaysOnEnabled() && !isAlwaysActiveEnabled()) {
             /* if we should be an always on VPN, keep the timer running */
             keepVPNAlive.unscheduleKeepVPNAliveJobService(this);
@@ -685,11 +711,6 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         if (intent != null && intent.getBooleanExtra(ALWAYS_SHOW_NOTIFICATION, false))
             mNotificationAlwaysVisible = true;
 
-        VpnStatus.addStateListener(this);
-        if (mDisplaySpeed) {
-            VpnStatus.addByteCountListener(this);
-        }
-
         if (intent != null && DISCONNECT_VPN.equals(intent.getAction())) {
             try {
                 stopVPN(false);
@@ -717,15 +738,10 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         }
 
 
-        // Always show notification here to avoid problem with startForeground timeout.
-        // This service is started via startForegroundService() (VPNLaunchHelper) and
-        // returns START_STICKY, so the system can kill/restart it and re-deliver
-        // onStartCommand() with a null intent. A notification posted through notify()
-        // survives process death, so an !foregroundNotificationVisible() guard here would
-        // wrongly skip startForeground() on that restart and throw
-        // ForegroundServiceDidNotStartInTimeException. Promote unconditionally.
+        // Always promote before returning from startForegroundService(). The
+        // session-specific status snapshot is initialized later, after the start
+        // request has passed the no-replace check and has a stable identity.
         VpnStatus.logInfo(R.string.building_configration);
-        VpnStatus.updateStateString("VPN_GENERATE_CONFIG", "", R.string.building_configration, ConnectionStatus.LEVEL_START);
         showNotification(VpnStatus.getLastCleanLogMessage(this),
                 VpnStatus.getLastCleanLogMessage(this), NOTIFICATION_CHANNEL_NEWSTATUS_ID, 0, ConnectionStatus.LEVEL_START, null);
 
@@ -791,7 +807,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         return vpnProfile;
     }
 
-    private boolean checkVPNPermission(VpnProfile startprofile) {
+    private boolean checkVPNPermission(VpnProfile startprofile, SessionEventIdentity identity) {
         if (prepare(this) == null)
             return true;
 
@@ -813,7 +829,8 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         showNotification(getString(R.string.permission_requested),
                 "", NOTIFICATION_CHANNEL_USERREQ_ID, 0, LEVEL_WAITING_FOR_USER_INPUT, launchVPNIntent);
 
-        VpnStatus.updateStateString("USER_INPUT", "waiting for user input", R.string.permission_requested, LEVEL_WAITING_FOR_USER_INPUT, launchVPNIntent);
+        VpnStatus.updateStateStringForSession("USER_INPUT", "waiting for user input",
+                R.string.permission_requested, LEVEL_WAITING_FOR_USER_INPUT, launchVPNIntent, identity);
         return false;
     }
 
@@ -832,9 +849,6 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             return;
         }
 
-        if (!checkVPNPermission(vp))
-            return;
-
         boolean noReplaceRequested =  (intent != null) && intent.getBooleanExtra(EXTRA_DO_NOT_REPLACE_RUNNING_VPN, false);
 
 
@@ -848,6 +862,22 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             VpnStatus.logInfo(R.string.ignore_vpn_start_request, mProfile.getName());
             return;
         }
+
+        SessionEventIdentity identity = new SessionEventIdentity(
+                "openvpn", UUID.randomUUID().toString(), SessionEventIdentity.nextGeneration("openvpn"));
+        if (!VpnStatus.beginSession(identity)) {
+            VpnStatus.logError("Could not activate OpenVPN status identity; refusing start");
+            stopSelf(startId);
+            return;
+        }
+        mSessionEventIdentity = identity;
+        VpnStatus.updateStateStringForSession("VPN_GENERATE_CONFIG", "",
+                R.string.building_configration, ConnectionStatus.LEVEL_START, null, identity);
+        VpnStatus.addStateListener(this);
+        if (mDisplaySpeed) VpnStatus.addByteCountListener(this);
+
+        if (!checkVPNPermission(vp, identity))
+            return;
 
         mProfile = vp;
         ProfileManager.setConnectedVpnProfile(this, vp);
@@ -877,7 +907,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         // Revocation may arrive while this command is replacing the old session.
         // Do not create a new management socket or process after consent is lost.
         if (mVpnPermissionRevoked) {
-            endVpnService();
+            endVpnService(identity);
             return;
         }
 
@@ -887,14 +917,17 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         // Open the Management Interface
         if (!useOpenVPN3) {
             // start a Thread that handles incoming messages of the management socket
-            OpenVpnManagementThread ovpnManagementThread = new OpenVpnManagementThread(mProfile, this);
+            OpenVpnManagementThread ovpnManagementThread =
+                    new OpenVpnManagementThread(mProfile, this, identity);
             if (ovpnManagementThread.openManagementInterface(this)) {
-                Thread mSocketManagerThread = new Thread(ovpnManagementThread, "OpenVPNManagementThread");
-                mSocketManagerThread.start();
                 mManagement = ovpnManagementThread;
+                Thread mSocketManagerThread = new Thread(
+                        () -> VpnStatus.runWithSessionIdentity(identity, ovpnManagementThread),
+                        "OpenVPNManagementThread");
+                mSocketManagerThread.start();
                 VpnStatus.logInfo("started Socket Thread");
             } else {
-                endVpnService();
+                endVpnService(identity);
                 return;
             }
         }
@@ -902,10 +935,11 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         Runnable processThread;
         if (useOpenVPN3) {
             OpenVPNManagement mOpenVPN3 = instantiateOpenVPN3Core();
-            processThread = (Runnable) mOpenVPN3;
+            Runnable openVpn3Runner = (Runnable) mOpenVPN3;
+            processThread = () -> VpnStatus.runWithSessionIdentity(identity, openVpn3Runner);
             mManagement = mOpenVPN3;
         } else {
-            processThread = new OpenVPNThread(this, argv, nativeLibraryDirectory, tmpDir);
+            processThread = new OpenVPNThread(this, argv, nativeLibraryDirectory, tmpDir, identity);
         }
 
         boolean processStarted = false;
@@ -917,7 +951,9 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                 // Keep the Runnable identity paired with its executing Thread.
                 // Completion rejects stale sessions using this exact identity.
                 mOpenVPNThread = processThread;
-                mProcessThread = new Thread(processThread, "OpenVPNProcessThread");
+                mProcessThread = new Thread(
+                        () -> VpnStatus.runWithSessionIdentity(identity, processThread),
+                        "OpenVPNProcessThread");
                 mProcessThread.start();
                 processStarted = true;
             }
@@ -926,7 +962,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             OpenVPNManagement rejectedManagement = mManagement;
             if (rejectedManagement != null)
                 rejectedManagement.stopVPN(false);
-            endVpnService();
+            endVpnService(identity);
             return;
         }
 
@@ -944,7 +980,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
                 if (failedManagement != null) {
                     failedManagement.stopVPN(false);
                 }
-                endVpnService();
+                endVpnService(identity);
                 return;
             }
         }
@@ -958,7 +994,8 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             // check and registration with endVpnService() so teardown cannot slip
             // between the check and registerReceiver().
             synchronized (mDeviceStateReceiverLock) {
-                if (mVpnPermissionRevoked || newManagement == null || mManagement != newManagement)
+                if (mVpnPermissionRevoked || !VpnStatus.isCurrentSession(identity) ||
+                        newManagement == null || mManagement != newManagement)
                     return;
 
                 DeviceStateReceiver oldDeviceStateReceiver = mDeviceStateReceiver;
@@ -1080,7 +1117,11 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         if (receiverToUnregister != null)
             unregisterDeviceStateReceiver(receiverToUnregister);
         mCommandHandlerThread.quit();
-        // Just in case unregister for state
+        // Retire the exact session before dropping service references. Late
+        // process/management callbacks will then fail the status admission gate.
+        SessionEventIdentity identity = mSessionEventIdentity;
+        if (identity != null) VpnStatus.endSession(identity);
+        mSessionEventIdentity = null;
         VpnStatus.removeStateListener(this);
         VpnStatus.flushLog();
     }
@@ -1845,7 +1886,12 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     }
 
     public void requestInputFromUser(int resid, String needed) {
-        VpnStatus.updateStateString("NEED", "need " + needed, resid, LEVEL_WAITING_FOR_USER_INPUT);
+        requestInputFromUser(resid, needed, VpnStatus.currentSessionIdentity());
+    }
+
+    public void requestInputFromUser(int resid, String needed, SessionEventIdentity identity) {
+        VpnStatus.updateStateStringForSession("NEED", "need " + needed, resid,
+                LEVEL_WAITING_FOR_USER_INPUT, null, identity);
         showNotification(getString(resid), getString(resid), NOTIFICATION_CHANNEL_NEWSTATUS_ID, 0, LEVEL_WAITING_FOR_USER_INPUT, null);
     }
 
@@ -1863,6 +1909,10 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     }
 
     public void trigger_sso(String info) {
+        trigger_sso(info, VpnStatus.currentSessionIdentity());
+    }
+
+    public void trigger_sso(String info, SessionEventIdentity identity) {
         String method = info.split(":", 2)[0];
 
         NotificationManager mNotificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
@@ -1924,7 +1974,8 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         // to have that notification also this intent to be set
         PendingIntent pIntent = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE);
 
-        VpnStatus.updateStateString("USER_INPUT", "waiting for user input", reason, LEVEL_WAITING_FOR_USER_INPUT, intent);
+        VpnStatus.updateStateStringForSession("USER_INPUT", "waiting for user input",
+                reason, LEVEL_WAITING_FOR_USER_INPUT, intent, identity);
 
         nbuilder.setContentIntent(pIntent);
 
