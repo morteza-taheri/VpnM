@@ -20,12 +20,6 @@ concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
   cancel-in-progress: false
 
-env:
-  # The release keystore is stored in the repository as an AES-256 encrypted
-  # file; the passphrase and the JKS password are GitHub Actions secrets.
-  KEYSTORE_PASSPHRASE: ${{ secrets.KEYSTORE_PASSPHRASE }}
-  SIGN_KEY_PASSWORD: ${{ secrets.SIGN_KEY_PASSWORD }}
-
 jobs:
   build-pro:
     permissions:
@@ -68,7 +62,7 @@ jobs:
         # does not have. Create one in every plausible user.home (the Gradle
         # daemon resolves /root while the runner HOME is /github/home) so the
         # fork can still produce installable (locally-signed) artifacts.
-        if: ${{ ! env.KEYSTORE_PASSPHRASE }}
+        if: ${{ !startsWith(github.ref, 'refs/tags/v') || github.repository != 'morteza-taheri/VpnM' }}
         run: |
           gen() {
             mkdir -p "$(dirname "$1")"
@@ -87,7 +81,9 @@ jobs:
         # The passphrase is fed on stdin, never on the command line, so it
         # cannot appear in process listings or shell traces. The decrypted
         # JKS is verified against the committed SHA-256 before any build.
-        if: ${{ env.KEYSTORE_PASSPHRASE != '' }}
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && github.repository == 'morteza-taheri/VpnM' }}
+        env:
+          KEYSTORE_PASSPHRASE: ${{ secrets.KEYSTORE_PASSPHRASE }}
         run: |
           set -e
           mkdir -p keyStore
@@ -280,11 +276,11 @@ jobs:
       - name: Unit tests
         run: ./gradlew :app:testProDebugUnitTest
 
-      - name: Routing, SoftEther, and SSTP unit tests
+      - name: Routing, OpenVPN, SoftEther, and SSTP unit tests
         # The app test task does not execute tests belonging to sibling Gradle
-        # modules. Run each module's JVM suite explicitly so routing, native
-        # lifecycle, and SSTP transport regressions cannot remain invisible.
-        run: ./gradlew :routingCore:test :SoftEtherClient:testDebugUnitTest :sstpClient:testDebugUnitTest
+        # modules. Run each module's JVM suite explicitly so routing, OpenVPN,
+        # native lifecycle, and SSTP transport regressions cannot remain invisible.
+        run: ./gradlew :routingCore:test :vpnLib:testDebugUnitTest :SoftEtherClient:testDebugUnitTest :sstpClient:testDebugUnitTest
 
       - name: Compile app Android instrumentation tests
         # Compile the real Room-backed SSID history query regression test.
@@ -354,17 +350,19 @@ jobs:
           if-no-files-found: warn
 
       - name: Assemble Pro Release APK
-        # Gate behind KEYSTORE_PASSPHRASE: fork PRs do not have the encrypted
-        # release keystore passphrase, and the fail-closed guard in
-        # app/build.gradle will throw GradleException if assembleProRelease
-        # is attempted without it. Skip for forks; they still run unit tests.
-        if: ${{ env.KEYSTORE_PASSPHRASE != '' }}
+        # Signed release builds run only for version tags in the canonical
+        # repository. Signing secrets are exposed to this step, not to PR tests.
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && github.repository == 'morteza-taheri/VpnM' }}
+        env:
+          SIGN_KEY_PASSWORD: ${{ secrets.SIGN_KEY_PASSWORD }}
         run: ./gradlew assembleProRelease
 
       - name: Build signed ARM64-compatible Pro Release APK
         # Same release key as existing installations; both ARM ABIs are
         # packaged so Android 8 devices with 32-bit userspace can install it.
-        if: ${{ env.KEYSTORE_PASSPHRASE != '' }}
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && github.repository == 'morteza-taheri/VpnM' }}
+        env:
+          SIGN_KEY_PASSWORD: ${{ secrets.SIGN_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           ./gradlew :app:assembleProRelease -Parm64Fallback
@@ -373,7 +371,7 @@ jobs:
             apk-artifacts/VpnM-arm64-android8.apk
 
       - name: Upload signed ARM64-compatible Pro APK
-        if: ${{ success() && env.KEYSTORE_PASSPHRASE != '' }}
+        if: ${{ success() && startsWith(github.ref, 'refs/tags/v') && github.repository == 'morteza-taheri/VpnM' }}
         uses: actions/upload-artifact@v7
         with:
           name: vpnm-pro-arm64-android8-release-apk
@@ -383,13 +381,15 @@ jobs:
       - name: Bundle Pro Release AAB
         # Tag-gated (release tags only) AND secret-gated (main repo with the
         # keystore passphrase). Fork PRs cannot produce a signed release bundle.
-        if: ${{ (startsWith(github.ref, 'refs/tags/') || (github.ref == 'refs/heads/main' && contains(github.event.head_commit.message, '2.4.22'))) && env.KEYSTORE_PASSPHRASE != '' }}
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && github.repository == 'morteza-taheri/VpnM' }}
+        env:
+          SIGN_KEY_PASSWORD: ${{ secrets.SIGN_KEY_PASSWORD }}
         run: ./gradlew :app:bundleProRelease
 
       - name: Upload Pro APK
         # Publish signed APKs for feature-branch testing as well; this is only
         # a workflow artifact, not a GitHub Release. AABs remain tag-gated.
-        if: ${{ success() && env.KEYSTORE_PASSPHRASE != '' }}
+        if: ${{ success() && startsWith(github.ref, 'refs/tags/v') && github.repository == 'morteza-taheri/VpnM' }}
         uses: actions/upload-artifact@v7
         with:
           name: apk-pro
@@ -400,8 +400,10 @@ jobs:
         # Tag-driven: pushing `v<version>` is the release action. The previous
         # gate keyed on the literal string "2.4.22" in the commit message, which
         # made every later release depend on a substring edit.
-        if: ${{ startsWith(github.ref, 'refs/tags/v') && env.KEYSTORE_PASSPHRASE != '' }}
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && github.repository == 'morteza-taheri/VpnM' }}
         id: assets
+        env:
+          SIGN_KEY_PASSWORD: ${{ secrets.SIGN_KEY_PASSWORD }}
         run: |
           set -euo pipefail
           VERSION="$(sed -n 's/^[[:space:]]*versionName "\([^"]*\)".*/\1/p' app/build.gradle | head -n1)"
@@ -429,7 +431,7 @@ jobs:
         # Keep this step compatible with the Android SDK container, which does
         # not include Python. The current manifest stores notes as one JSON
         # string; extract that field with the POSIX tools already in the image.
-        if: ${{ startsWith(github.ref, 'refs/tags/v') && env.KEYSTORE_PASSPHRASE != '' }}
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && github.repository == 'morteza-taheri/VpnM' }}
         run: |
           set -eu
           VERSION="${{ steps.assets.outputs.version }}"
@@ -449,7 +451,7 @@ jobs:
           } > release-notes.md
 
       - name: Upload release payload
-        if: ${{ startsWith(github.ref, 'refs/tags/v') && env.KEYSTORE_PASSPHRASE != '' }}
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && github.repository == 'morteza-taheri/VpnM' }}
         uses: actions/upload-artifact@v7
         with:
           name: release-payload
@@ -459,7 +461,7 @@ jobs:
           if-no-files-found: error
 
       - name: Upload Pro AAB
-        if: ${{ startsWith(github.ref, 'refs/tags/') && env.KEYSTORE_PASSPHRASE != '' }}
+        if: ${{ startsWith(github.ref, 'refs/tags/v') && github.repository == 'morteza-taheri/VpnM' }}
         uses: actions/upload-artifact@v7
         with:
           name: aab-pro
