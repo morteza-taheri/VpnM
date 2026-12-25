@@ -4553,23 +4553,11 @@ enum class AttemptOutcome {
                     val released = adapter.awaitNativeSlotRelease(slotWaitBudget)
                     ensureRunEpochCurrentOrCancel(runEpoch)
                     if (!released) {
-                        // v1.0.37 (AUTOCONNECT-FIX-7, Fix-2): a slot-wait timeout no longer
-                        // terminals the run.
-                        //
-                        // Operator contract (§6.8.4 lead): "AutoConnect never stops for
-                        // NATIVE_BUSY." The v1.0.36 device run proved why that matters —
-                        // twice the run died on the FIRST server with
-                        // `ERROR_NATIVE_UNRESOLVED`, 431 ms after a native attempt had just
-                        // started and 7.7 s before the stack produced its own verdict
-                        // (DEVICE_VERIFY_AUTOCONNECT_FIX_6_REPORT.md §7.1). The endpoint was
-                        // never given the chance the native layer was still working towards.
-                        //
-                        // No wedge is recorded here. NATIVE_BUSY means the start was
-                        // refused because an earlier operation owns the process-wide slot.
-                        // The selected endpoint was not contacted, so repeated refusals remain
-                        // local admission failures. Only a timed-out attempt that entered the
-                        // connection path can add a server wedge.
-                        val waitedMs = System.currentTimeMillis() - slotWaitStartedAt
+                        // NATIVE_BUSY means the selected endpoint was never contacted. If
+                    // the independent cleanup deadline expires, stop with the local
+                    // ERROR_NATIVE_UNRESOLVED state; retain the fail-closed native lease
+                    // and do not assign a verdict to this or any later server.
+val waitedMs = System.currentTimeMillis() - slotWaitStartedAt
                         adapter.log(
                             "[AUTO] Slot-wait expired on ${protocol.id}; moving on " +
                                     "(no terminal, per §6.8.4)",
@@ -4827,23 +4815,11 @@ enum class AttemptOutcome {
                 adapter.disconnect() // cleanup before the next protocol attempt
                 ensureRunEpochCurrentOrCancel(runEpoch)
 
-                // AUTOCONNECT-AUDIT D-3: a failed attempt may have left the previous
-                // native operation running, and nothing above waits for it to end. The
-                // next protocol would then be refused (NATIVE_BUSY) before it ever reached
-                // the server — which is exactly the cascade that made a healthy list look
-                // exhausted.
-                //
-                // The teardown above asked the operation to stop; this waits for the
-                // process-wide slot to actually be free. It returns immediately when the
-                // slot is already free, so the healthy path pays nothing. An operation
-                // that never releases is the one genuine terminal.
-                //
-                // v1.0.32 (AUTOCONNECT-FIX-2, INSTRUMENTATION ONLY): the loop's
-                // control flow here is unchanged. `waitedMs` and the extra diagnostic
-                // line exist because the device run of 2026-10-18 left this branch as
-                // the whole-run terminal without any record of what the app believed
-                // about the tunnel it had just given up on. Root cause STILL UNKNOWN.
-                val slotWaitStartedAt = System.currentTimeMillis()
+                // The failed attempt may still own the process-wide native slot. The
+                // disconnect above asks its owner to tear down; wait for actual slot
+                // release before another protocol/server can be admitted. This cleanup
+                // deadline is independent of the per-protocol dial timeout.
+val slotWaitStartedAt = System.currentTimeMillis()
                 // v1.0.36 (AUTOCONNECT-FIX-6, Fix-3): same cap as Fix-2, applied to the
                 // post-attempt branch. The contract is per (server, protocol) time of at
                 // most 2×T here — the attempt plus a wait that cannot outlast it — instead
@@ -4862,19 +4838,11 @@ enum class AttemptOutcome {
                                 ensureRunEpochCurrentOrCancel(runEpoch)
                             }
                 if (!slotReleased) {
-                    // v1.0.37 (AUTOCONNECT-FIX-7, Fix-2): the post-attempt slot-wait
-                    // timeout no longer terminals the run either. This was the last of the
-                    // two sites that could end a whole run on a NATIVE_BUSY-shaped event;
-                    // §6.8.4 now holds at both of them.
-                    //
-                    // The same reasoning as the NATIVE_BUSY branch applies: an operation
-                    // that outlives 1×T of extra waiting is a reason to move to the next
-                    // (server, protocol) pair, not a reason to abandon the remaining list.
-                    // A server that really is unreachable accumulates strikes through
-                    // TIMED_OUT and is excluded by the wedge ledger after
-                    // EXCLUSION_THRESHOLD consecutive failures; the only terminal that
-                    // survives is ERROR_NO_SERVER once every candidate has been tried.
-                    val waitedMs = System.currentTimeMillis() - slotWaitStartedAt
+                    // The native operation did not exit within its cleanup deadline.
+                    // This is a local engine failure, not a server verdict. Stop here;
+                    // continuing would only produce more admission refusals and could
+                    // incorrectly mark healthy endpoints as failed.
+val waitedMs = System.currentTimeMillis() - slotWaitStartedAt
                     adapter.log(
                         "[AUTO] Slot-wait expired on ${protocol.id}; moving on " +
                                 "(no terminal, per §6.8.4)",
@@ -4896,11 +4864,9 @@ enum class AttemptOutcome {
                                 "ownTunnel=${adapter.isOwnTunnelEstablished()} " +
                                 "registry=${NativeLifetimeRegistry.process.describe()}",
                     )
-                    // The plain `disconnect()` above ran BEFORE this wait; this second
-                    // request is addressed to the operation that outlived it. No recovery
-                    // teardown and no ERROR_NATIVE_UNRESOLVED: the run continues, and
-                    // `giveUpWithUnresolvedNativeOperation()` is now unreferenced (kept
-                    // for the contract note in its KDoc, not called).
+                    // The first disconnect preceded the wait; this second request gives
+                    // the still-running owner another chance to finish cleanup. It does
+                    // not release the registry lease or bypass native ownership.
                     adapter.disconnect()
                     ensureRunEpochCurrentOrCancel(runEpoch)
                     adapter.log(
