@@ -114,7 +114,7 @@ class DataUtilDefaultsV1054Test {
     /**
      * BLOCK v1.0.75 PART D1 — one test per shipped default. Auto-Reconnect is
      * ON for a fresh install; the server-list interval is 24 h (daily)
-     * ([vn.unlimit.vpngate.ServerListUpdaterTest] pins that one); the per-attempt Auto Mode timeout defaults to 10 s and is clamped to 5..30
+     * ([vn.unlimit.vpngate.ServerListUpdaterTest] pins that one); the per-attempt Auto Mode timeout defaults to 8 s and is clamped to 5..30
      * ([DataUtilTimeoutRangeTest]); the per-server/protocol reconnect allowance defaults to
      * two extra dials and preserves a stored user choice (tested below); the
      * emergency default source is pinned by [vn.unlimit.vpngate.db.EmergencyDefaultSeedTest].
@@ -175,8 +175,8 @@ class DataUtilDefaultsV1054Test {
     }
 
     @Test
-    fun `Auto Mode per-protocol timeout defaults to 10 seconds`() {
-        assertEquals(10, dataUtil().getAutoModeTimeoutSeconds())
+    fun `Auto Mode per-protocol timeout defaults to 8 seconds`() {
+        assertEquals(8, dataUtil().getAutoModeTimeoutSeconds())
     }
 
     // ── PART 2.4: a stored choice always wins ─────────────────────────────
