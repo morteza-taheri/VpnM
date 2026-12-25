@@ -543,3 +543,13 @@ The following integration paths were inspected at patch level. This is a targete
 - Release version gate: failed (code 171; required >=172).
 - Physical Redmi Note 10 acceptance and all previously listed scope/security/specialist blockers remain open.
 - PR #30 remains Draft and unmerged. **Not ready for merge.**
+
+
+## Physical smoke-test feedback — APK `2.4.38 / versionCode 172`
+
+- User installed the Pro APK built from branch `audit/auto-mode-strict-audit`, source head `e934952a1513fba449f3ce4c7bb128ee286b4493`, on the corrected reference device: **Xiaomi Redmi Note 11, model 2201117TG, 6 GB RAM, Snapdragon 680, Android 13 / API 33**.
+- User reported: installation completed and no problem was observed in the initial use.
+- Record this as a **successful initial physical smoke test only**. The user has not yet reported results for explicit Stop while Connecting/Connected, unexpected-disconnect recovery, Wi-Fi/mobile handover, offline wait/retry, manual↔Auto ownership, repeated cycles, per-protocol priority/filtering, persisted settings after restart, or live custom DNS.
+- This device identification supersedes the earlier incorrect Redmi Note 10 reference in previous audit notes. All remaining physical validation must target Redmi Note 11 model `2201117TG`.
+- APK metadata previously extracted from the CI artifact: `2.4.38 / code 172`; extracted APK SHA-256 recorded in the build artifact inspection: `8e3c98cc735e23a8c8b8426bcf51d138954321e3a5d9f46830e81b95a61b16bb`. The user's successful install feedback refers to this candidate.
+- **Merge status unchanged:** this smoke test does not close the remaining lifecycle, scope, specialist-module, CI-permission, signing-fingerprint, or review gates. PR #30 remains Draft and unmerged; do not modify `main`.
