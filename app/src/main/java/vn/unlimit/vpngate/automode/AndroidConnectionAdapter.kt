@@ -1100,11 +1100,15 @@ class AndroidConnectionAdapter(
         val deferred = CompletableDeferred<Boolean>()
         val busy = CompletableDeferred<Boolean>()
         val failed = CompletableDeferred<Boolean>()
+        val localFailed = CompletableDeferred<Boolean>()
+        val unattributedFailed = CompletableDeferred<Boolean>()
         val attemptId = TunnelStateWatcher.beginAttempt(
             protocol = protocol,
             onUp = { deferred.complete(true) },
             onBusy = { busy.complete(true) },
             onFailed = { failed.complete(true) },
+            onLocal = { localFailed.complete(true) },
+            onUnattributed = { unattributedFailed.complete(true) },
             // A keyed Auto Mode attempt must not inherit a previously connected
             // manual/retired session from the process-wide last-state replay.
             replayExistingState = activeControllerAttemptKey == null,
@@ -1112,6 +1116,8 @@ class AndroidConnectionAdapter(
         armedTunnel = deferred
         armedNativeBusy = busy
         armedAttemptFailed = failed
+        armedLocalFailure = localFailed
+        armedUnattributedFailure = unattributedFailed
         armedAttemptId = attemptId
         pendingArm = protocol
         // Terminal-failure and native-busy verdicts live in the per-wait deferreds;
@@ -1138,21 +1144,26 @@ class AndroidConnectionAdapter(
             armTunnelWatch(protocol)
         }
         val snapshot = synchronized(this) {
-            ArmedTunnelSnapshot(armedAttemptId, armedTunnel, armedNativeBusy, armedAttemptFailed)
+            ArmedTunnelSnapshot(armedAttemptId, armedTunnel, armedNativeBusy, armedAttemptFailed,
+                armedLocalFailure, armedUnattributedFailure)
         }
         val attemptId = snapshot.attemptId
         val deferred = snapshot.tunnel ?: return ArmedTunnelWaitResult(
-            awaitTunnel(protocol, timeoutMs), false, false,
+            awaitTunnel(protocol, timeoutMs), false, false, false, false,
         )
         val busyDeferred = snapshot.nativeBusy
         val failedDeferred = snapshot.attemptFailed
+        val localFailedDeferred = snapshot.localFailure
+        val unattributedFailedDeferred = snapshot.unattributedFailure
         val tunnelUp = try {
             if (deferred.isCompleted) {
                 deferred.await()
             } else {
                 val busy = busyDeferred
                 val failed = failedDeferred
-                if (busy == null || failed == null) {
+                val local = localFailedDeferred
+                val unattributed = unattributedFailedDeferred
+                if (busy == null || failed == null || local == null || unattributed == null) {
                     withTimeoutOrNull(timeoutMs) { deferred.await() } ?: false
                 } else {
                     withTimeoutOrNull(timeoutMs) {
@@ -1160,6 +1171,8 @@ class AndroidConnectionAdapter(
                             deferred.onAwait { it }
                             busy.onAwait { false }
                             failed.onAwait { false }
+                            local.onAwait { false }
+                            unattributed.onAwait { false }
                         }
                     } ?: false
                 }
@@ -1172,6 +1185,8 @@ class AndroidConnectionAdapter(
                     armedTunnel = null
                     armedNativeBusy = null
                     armedAttemptFailed = null
+                    armedLocalFailure = null
+                    armedUnattributedFailure = null
                     TunnelStateWatcher.endAttempt(checkNotNull(attemptId))
                 }
             }
@@ -1180,6 +1195,8 @@ class AndroidConnectionAdapter(
             tunnelUp,
             failedDeferred?.isCompleted == true,
             busyDeferred?.isCompleted == true,
+            localFailedDeferred?.isCompleted == true,
+            unattributedFailedDeferred?.isCompleted == true,
         )
     }
 
@@ -1200,6 +1217,12 @@ class AndroidConnectionAdapter(
      */
     @Volatile
     private var armedAttemptFailed: CompletableDeferred<Boolean>? = null
+
+    @Volatile
+    private var armedLocalFailure: CompletableDeferred<Boolean>? = null
+
+    @Volatile
+    private var armedUnattributedFailure: CompletableDeferred<Boolean>? = null
 
     @Volatile
     private var lastMissingConfig = false
@@ -1367,6 +1390,8 @@ class AndroidConnectionAdapter(
         armedTunnel = null
         armedNativeBusy = null
         armedAttemptFailed = null
+        armedLocalFailure = null
+        armedUnattributedFailure = null
         TunnelStateWatcher.endAttempt(attemptId)
     }
 
@@ -1379,12 +1404,16 @@ class AndroidConnectionAdapter(
         val tunnel: CompletableDeferred<Boolean>?,
         val nativeBusy: CompletableDeferred<Boolean>?,
         val attemptFailed: CompletableDeferred<Boolean>?,
+        val localFailure: CompletableDeferred<Boolean>?,
+        val unattributedFailure: CompletableDeferred<Boolean>?,
     )
 
     private data class ArmedTunnelWaitResult(
         val tunnelUp: Boolean,
         val terminalFailure: Boolean,
         val nativeBusyRefusal: Boolean,
+        val localFailure: Boolean,
+        val unattributedFailure: Boolean,
     )
 
     /**
