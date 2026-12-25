@@ -828,14 +828,9 @@ class AutoModeNativeBusyTest {
         )
     }
 
-    // ------------------------- AUTOCONNECT-AUDIT D-2: wait for the slot, then rotate
-    //
-    // Device evidence 2026-10-17: the native connect kept running for 18,915 ms while the
-    // controller waited 5,000 ms. The controller's two blind retries expired 27 ms before the
-    // native operation returned on its own, so the whole Auto Mode cycle was abandoned while
-    // the slot was released 313 ms later. These tests pin the corrected contract: a refusal
-    // is answered by waiting for the observable release and then continuing the rotation,
-    // and only a slot that never releases ends the run.
+    // Native-slot admission is event-driven. If the slot releases during the bounded
+    // cleanup wait, Auto Mode may retry once and continue normally. If it does not release,
+    // the run stops as ERROR_NATIVE_UNRESOLVED without rotating into later candidates.
 
     @Test
     fun `a released slot lets the run rotate instead of ending it`() {
@@ -1066,18 +1061,9 @@ class AutoModeNativeBusyTest {
             "the candidate list was not exhausted",
             adapter.logs.contains("[AUTO] All compatible servers failed"),
         )
-        assertFalse(
-            "no other terminal may be published mid-list: ${adapter.logs}",
-            adapter.logs.any { it.contains("native_operation_unresolved") },
-        )
-        assertEquals(
-            "every candidate must be dialled once before the list is called exhausted",
-            12,
-            adapter.connects.size,
-        )
         assertTrue(
-            "one slot wait per refused candidate",
-            adapter.slotWaits.get() >= 12,
+            "the local unresolved-engine terminal must be visible",
+            adapter.logs.any { it.contains("native engine remains unresolved") },
         )
     }
 }
