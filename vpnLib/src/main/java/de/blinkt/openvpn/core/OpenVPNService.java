@@ -1115,15 +1115,15 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             receiverToUnregister = mDeviceStateReceiver;
             mDeviceStateReceiver = null;
             mManagement = null;
+            // Retire the exact session while serialized with queued receiver
+            // registration. Late process/management callbacks now fail admission.
+            SessionEventIdentity identity = mSessionEventIdentity;
+            if (identity != null) VpnStatus.endSession(identity);
+            mSessionEventIdentity = null;
         }
         if (receiverToUnregister != null)
             unregisterDeviceStateReceiver(receiverToUnregister);
         mCommandHandlerThread.quit();
-        // Retire the exact session before dropping service references. Late
-        // process/management callbacks will then fail the status admission gate.
-        SessionEventIdentity identity = mSessionEventIdentity;
-        if (identity != null) VpnStatus.endSession(identity);
-        mSessionEventIdentity = null;
         VpnStatus.removeStateListener(this);
         VpnStatus.flushLog();
     }
