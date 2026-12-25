@@ -4708,8 +4708,8 @@ val waitedMs = System.currentTimeMillis() - slotWaitStartedAt
                 if (outcome == AttemptOutcome.TIMED_OUT) {
                     adapter.log(
                         "[AUTO] TIMED_OUT after ${protocolTimeoutMs}ms on " +
-                                "${server.hostname ?: server.ip}; waiting for native cleanup " +
-                                "before assigning any endpoint verdict",
+                                "${server.hostname ?: server.ip}; no same-protocol retry; " +
+                                "waiting for native cleanup before assigning any endpoint verdict",
                     )
                 }
 
