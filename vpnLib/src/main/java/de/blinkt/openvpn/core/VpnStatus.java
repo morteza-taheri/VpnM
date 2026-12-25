@@ -31,7 +31,7 @@ public class VpnStatus {
     private static final Object STATUS_LOCK = new Object();
     // Serializes session replacement with event admission and listener dispatch.
     private static final Object SESSION_PUBLICATION_LOCK = new Object();
-    private static final OpenVpnSessionStatusGate SESSION_STATUS_GATE = new OpenVpnSessionStatusGate();
+    private static final OpenVpnSessionStatusGate<Boolean> SESSION_STATUS_GATE = new OpenVpnSessionStatusGate<>();
     private static boolean hasManagedSession = false;
     private static final LinkedList<LogItem> logbuffer;
 
@@ -457,7 +457,7 @@ public class VpnStatus {
     public static boolean beginSession(SessionEventIdentity identity) {
         if (identity == null || !"openvpn".equals(identity.getEngineKey())) return false;
         synchronized (SESSION_PUBLICATION_LOCK) {
-            if (!SESSION_STATUS_GATE.activate(identity)) return false;
+            if (!SESSION_STATUS_GATE.activate(identity, Boolean.TRUE)) return false;
             hasManagedSession = true;
             StateListener[] listeners;
             synchronized (STATUS_LOCK) {
@@ -532,6 +532,7 @@ public class VpnStatus {
                 if (ignored) {
                     listeners = new StateListener[0];
                 } else {
+                    if (identity != null && !SESSION_STATUS_GATE.publish(identity, Boolean.TRUE)) return;
                     mLaststate = state;
                     mLaststatemsg = msg;
                     mLastStateresid = resid;
