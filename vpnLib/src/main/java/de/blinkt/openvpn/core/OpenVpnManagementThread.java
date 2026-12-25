@@ -357,7 +357,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         if (info.startsWith("OPEN_URL:") || info.startsWith("CR_TEXT:")
             || info.startsWith("WEB_AUTH:"))
         {
-            mOpenVPNService.trigger_sso(info);
+            mOpenVPNService.trigger_sso(info, mSessionIdentity);
         }
         else
         {
@@ -751,7 +751,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             String cmd = String.format("password '%s' %s\n", needed, VpnProfile.openVpnEscape(pw));
             managmentCommand(cmd);
         } else {
-            mOpenVPNService.requestInputFromUser(R.string.password, needed);
+            mOpenVPNService.requestInputFromUser(R.string.password, needed, mSessionIdentity);
             VpnStatus.logError(String.format("Openvpn requires Authentication type '%s' but no password/key information available", needed));
         }
 
