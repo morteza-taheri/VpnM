@@ -56,13 +56,12 @@ jobs:
             echo "vpnLib already has the keep rules"
           fi
 
-      - name: Ensure debug keystore for unsigned forks
-        # Forks do not inherit the encrypted release keystore passphrase, so
-        # the build falls back to the debug keystore — which the CI container
-        # does not have. Create one in every plausible user.home (the Gradle
-        # daemon resolves /root while the runner HOME is /github/home) so the
-        # fork can still produce installable (locally-signed) artifacts.
-        if: ${{ !startsWith(github.ref, 'refs/tags/v') || github.repository != 'morteza-taheri/VpnM' }}
+      - name: Ensure debug keystore for non-release builds
+        # Branch builds and forks do not decrypt the release keystore, so
+        # create the debug keystore the CI container does not ship. Create one
+        # in every plausible user.home (Gradle may resolve /root while the
+        # runner HOME is /github/home) for installable local test artifacts.
+        if: ${{ ! startsWith(github.ref, 'refs/tags/v') || github.repository != 'morteza-taheri/VpnM' }}
         run: |
           gen() {
             mkdir -p "$(dirname "$1")"
