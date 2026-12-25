@@ -3,6 +3,8 @@ package de.blinkt.openvpn.core;
 import org.junit.Assert;
 import org.junit.Test;
 
+import java.util.concurrent.CountDownLatch;
+
 import vn.unlimit.routing.SessionEventIdentity;
 
 public class OpenVpnSessionStatusGateTest {
@@ -51,6 +53,45 @@ public class OpenVpnSessionStatusGateTest {
         Assert.assertFalse(gate.retire(a));
         Assert.assertTrue(gate.isCurrent(b));
         Assert.assertEquals("B", gate.getSnapshot().getValue());
+    }
+
+
+    @Test
+    public void concurrentLatePublicationCannotOverwriteReplacementSnapshot() throws Exception {
+        for (int iteration = 0; iteration < 100; iteration++) {
+            OpenVpnSessionStatusGate<String> gate = new OpenVpnSessionStatusGate<>();
+            SessionEventIdentity a = identity("owner-a", 1);
+            SessionEventIdentity b = identity("owner-b", 2);
+            Assert.assertTrue(gate.activate(a, "A"));
+            CountDownLatch start = new CountDownLatch(1);
+
+            Thread latePublisher = new Thread(() -> {
+                await(start);
+                gate.publish(a, "A:LATE");
+            });
+            Thread replacement = new Thread(() -> {
+                await(start);
+                gate.activate(b, "B:CONNECTING");
+            });
+
+            latePublisher.start();
+            replacement.start();
+            start.countDown();
+            latePublisher.join();
+            replacement.join();
+
+            Assert.assertEquals(b, gate.getSnapshot().getIdentity());
+            Assert.assertEquals("B:CONNECTING", gate.getSnapshot().getValue());
+        }
+    }
+
+    private static void await(CountDownLatch latch) {
+        try {
+            latch.await();
+        } catch (InterruptedException interrupted) {
+            Thread.currentThread().interrupt();
+            throw new AssertionError("Interrupted while coordinating status race test", interrupted);
+        }
     }
 
     @Test
