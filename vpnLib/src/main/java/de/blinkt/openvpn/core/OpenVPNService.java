@@ -1259,19 +1259,26 @@ public class OpenVPNService extends VpnService implements VpnStatus.IdentityStat
 
     @Override
     public void onDestroy() {
-        // Keep the same lock order as terminal cleanup (owner -> process).
-        // A service can be destroyed while startup/terminal cleanup is racing;
-        // the process thread may exist before a management backend is installed,
-        // and a backend may already have been cleared by matching-owner cleanup.
+        // Snapshot the owned resources under the service lock, but perform
+        // engine/status callbacks after releasing it. VpnStatus dispatches
+        // identity-aware listeners and must never form an owner-lock inversion.
+        final OpenVPNManagement management;
+        final OpenVPNThread processThread;
+        final SessionEventIdentity identityToRetire;
         synchronized (mSessionOwnerLock) {
             mServiceDestroyed = true;
-            OpenVPNManagement management = mManagement;
-            boolean stopRequested = management != null && management.stopVPN(true);
-            if (!stopRequested && mOpenVPNThread instanceof OpenVPNThread) {
-                // A management socket may not yet have accepted the OpenVPN process.
-                ((OpenVPNThread) mOpenVPNThread).stopProcess();
-            }
+            management = mManagement;
+            processThread = mOpenVPNThread instanceof OpenVPNThread
+                    ? (OpenVPNThread) mOpenVPNThread : null;
+            identityToRetire = getSessionEventIdentity(mSessionOwnerToken);
         }
+
+        boolean stopRequested = management != null && management.stopVPN(true);
+        if (!stopRequested && processThread != null) {
+            // A management socket may not yet have accepted the OpenVPN process.
+            processThread.stopProcess();
+        }
+        if (identityToRetire != null) VpnStatus.endSession(identityToRetire);
 
         if (mDeviceStateReceiver != null) {
             unregisterDeviceStateReceiver(mDeviceStateReceiver);
