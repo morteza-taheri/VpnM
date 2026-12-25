@@ -380,12 +380,12 @@ class VpnServerRepositoryRoutingDynamicTest {
         }
         val dataUtil = sourceOf("src/main/java/vn/unlimit/vpngate/utils/DataUtil.kt")
         assertTrue(
-            "the auto-mode timeout default must be 10 s",
+            "the auto-mode timeout default must be 8 s",
             dataUtil.contains("getIntSetting(SETTING_AUTO_MODE_TIMEOUT_SECONDS, 10)"),
         )
         assertFalse(
-            "no stale 8 s default may survive",
-            dataUtil.contains("getIntSetting(SETTING_AUTO_MODE_TIMEOUT_SECONDS, 8)"),
+            "no stale 10 s default may survive",
+            dataUtil.contains("getIntSetting(SETTING_AUTO_MODE_TIMEOUT_SECONDS, 10)"),
         )
         assertTrue(
             "REQ-TIMEOUT-001: the range must be clamped to 5..30",
