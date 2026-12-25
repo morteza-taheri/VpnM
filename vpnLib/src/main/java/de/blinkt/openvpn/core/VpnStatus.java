@@ -32,6 +32,7 @@ public class VpnStatus {
     // Serializes session replacement with event admission and listener dispatch.
     private static final Object SESSION_PUBLICATION_LOCK = new Object();
     private static final OpenVpnSessionStatusGate SESSION_STATUS_GATE = new OpenVpnSessionStatusGate();
+    private static boolean hasManagedSession = false;
     private static final LinkedList<LogItem> logbuffer;
 
     private static final Vector<LogListener> logListener;
@@ -426,8 +427,6 @@ public class VpnStatus {
     public static void updateStateString(String state, String msg, SessionEventIdentity identity) {
         // Preserve the upstream state-to-resource/level mapping while attaching
         // the identity captured by the management thread that parsed this event.
-        if (mLastLevel == ConnectionStatus.LEVEL_WAITING_FOR_USER_INPUT && state.equals("GET_CONFIG"))
-            return;
         int rid = getLocalizedState(state);
         ConnectionStatus level = getLevel(state);
         updateStateString(state, msg, rid, level, null, identity);
@@ -436,8 +435,6 @@ public class VpnStatus {
     static void updateStateString(String state, String msg) {
         // We want to skip announcing that we are trying to get the configuration since
         // this is just polling until the user input has finished.be
-        if (mLastLevel == ConnectionStatus.LEVEL_WAITING_FOR_USER_INPUT && state.equals("GET_CONFIG"))
-            return;
         int rid = getLocalizedState(state);
         ConnectionStatus level = getLevel(state);
         updateStateString(state, msg, rid, level);
@@ -461,6 +458,7 @@ public class VpnStatus {
         if (identity == null || !"openvpn".equals(identity.getEngineKey())) return false;
         synchronized (SESSION_PUBLICATION_LOCK) {
             if (!SESSION_STATUS_GATE.activate(identity)) return false;
+            hasManagedSession = true;
             StateListener[] listeners;
             synchronized (STATUS_LOCK) {
                 mLastSessionIdentity = identity;
@@ -527,7 +525,7 @@ public class VpnStatus {
             synchronized (STATUS_LOCK) {
                 SessionEventIdentity activeIdentity = SESSION_STATUS_GATE.currentIdentity();
                 if (activeIdentity != null && !activeIdentity.equals(identity)) return;
-                if (activeIdentity == null && identity != null) return;
+                if (activeIdentity == null && (identity != null || hasManagedSession)) return;
                 if (mLastLevel == ConnectionStatus.LEVEL_WAITING_FOR_USER_INPUT && state.equals("GET_CONFIG")) return;
                 ignored = mLastLevel == ConnectionStatus.LEVEL_CONNECTED &&
                         (state.equals("WAIT") || state.equals("AUTH"));
@@ -693,7 +691,7 @@ public class VpnStatus {
 
     public static void updateByteCount(long in, long out) {
         synchronized (SESSION_PUBLICATION_LOCK) {
-            if (SESSION_STATUS_GATE.currentIdentity() != null) return;
+            if (SESSION_STATUS_GATE.currentIdentity() != null || hasManagedSession) return;
             publishByteCountLocked(in, out, null);
         }
     }
