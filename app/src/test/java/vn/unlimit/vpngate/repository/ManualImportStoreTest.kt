@@ -6,6 +6,7 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Test
+import vn.unlimit.vpngate.data.model.VpnPortSource
 import vn.unlimit.vpngate.models.VPNGateItem
 import java.io.File
 import java.util.UUID
@@ -212,7 +213,7 @@ class ManualImportStoreTest {
         assertEquals(listOf("valid.example"), rows.map { it.hostName })
         // Legacy rows predate the SSTP port-source column and must receive
         // the model's UNKNOWN default instead of invalidating the whole file.
-        assertEquals("UNKNOWN", rows.single().sstpPortSource)
+        assertEquals(VpnPortSource.UNKNOWN, rows.single().sstpPortSource)
         assertEquals(original, file.readText(Charsets.UTF_8))
     }
 
