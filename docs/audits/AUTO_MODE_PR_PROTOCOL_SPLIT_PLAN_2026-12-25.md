@@ -205,3 +205,59 @@ The same path is not always the same implementation. In particular:
 - Create a clean integration candidate from `main` only after a complete source-level port map is prepared.
 - Carry the module cleanup and identity-publication changes forward without overwriting PR #30's newer shared integration APIs.
 - Run CI on the composed candidate, then run physical SSTP and OpenVPN validation on the Redmi Android 13 device before enabling merge.
+
+
+## Follow-up continuation review — 2026-12-25 (latest branch state)
+
+This section supersedes stale head counts, CI snapshots, and the earlier statement that PR #30 lacked the two protocol-specific failure classifications.
+
+### Current PR heads
+
+| PR | Branch | Head | Changed files | Commits | State |
+|---|---|---|---:|---:|---|
+| #30 | `audit/auto-mode-strict-audit` | `362d1dd45473b8e8e6d735bba90ab803186c6677` | 172 | 1,177 | Draft, unmerged |
+| #31 | `audit/sstp-module-wiring` | `195d79bf04967207587e0f0bfc55b8ad274d948e` | 127 | 632 | Draft, unmerged |
+| #32 | `audit/openvpn-module-wiring` | `1b8eb2aa1ab635a779a9c9117aba5ce9871f1b90` | 38 | 242 | Draft, unmerged |
+
+All three report `mergeable=true` against the current `main` base, but this is not evidence of compositional compatibility. The common base remains `30bd7c798ecf2a3606bc6ff29888da8761e09be5`; no PR has been merged and `main` remains unchanged.
+
+### CI and test corrections
+
+- PR #30 commit `3510b96b83a944e33bc02d666cdfea7b1730f133`, run `51769689482`: complete success, including app unit tests, instrumentation compilation, and Pro Release assembly. This run predates the latest test/workflow additions.
+- PR #30 commit `8b15b970face25ca0c39a8f7cbeffa3f25df09ae`, run `51771267607`: app Unit Tests and the expanded module test step have passed; app instrumentation compilation was still running at the time of this update.
+- Latest PR #30 head `362d1dd45473b8e8e6d735bba90ab803186c6677`, run `51771351674`: pending. This is the exact-head run required for acceptance.
+- PR #31 exact head `195d79bf04967207587e0f0bfc55b8ad274d948e`, run `51767601526`: success.
+- PR #32 exact head `1b8eb2aa1ab635a779a9c9117aba5ce9871f1b90`, run `51764356586`: success.
+
+The five prior app Unit Test failures were test-contract drift, not five new production defects:
+1. The OpenVPN listener-lock test expected direct callbacks in methods that now dispatch through snapshot helpers; the contract now checks the actual callback boundary outside `STATUS_LOCK`.
+2. Four timeout tests still asserted 10 seconds while the approved fresh-install default and production implementation are 8 seconds. Their expectations now match 8 seconds; the persisted setting remains live and clamped to 5..30 seconds.
+
+Additional regression coverage is now present on PR #30:
+- `AutoModeReconnectTest` verifies that internal recovery retains session wedge exclusions and an explicit fresh user start clears them.
+- `OpenVpnListenerLockingContractTest` checks the production `VpnStatus` begin/end, state, byte-count identity gates and the `OpenVPNService` lifecycle wiring.
+- `.github/workflows/android-ci.yml` now explicitly runs `:vpnLib:testDebugUnitTest`; the app test task alone did not execute the Android-library module's own JVM tests.
+
+### Revalidated Auto Mode invariants
+
+The current PR #30 source confirms:
+- Reconnect allowance is read from persisted settings through `du.getAutoMaxAttemptsPerServer()`; the initial default is 2, with the setting clamped to 1..10. It is tracked independently per server/protocol pair, and tests cover two extra redials before advancing to the next candidate.
+- Connection timeout is read through `du.getAutoModeTimeoutSeconds()` at each protocol-attempt boundary; the approved default is 8 seconds and the range is 5..30 seconds. Each protocol receives its own budget.
+- Exhausting a server/protocol reconnect allowance filters that pair and continues to the next usable protocol/candidate; it does not terminate the whole candidate loop while alternatives remain.
+- The explicit user-button start path calls `resetReconnectBudget()`, which clears wedge history; internal recovery uses `start()` without that reset. The new tests pin both sides.
+- Custom DNS remains wired through `VpnDnsConfig` for manual and Auto Mode SoftEther/OpenVPN paths, and SSTP's tunnel builder still reads the persisted custom-DNS preferences. The regression tests remain in the app suite.
+- Production Auto Mode candidate acquisition uses `ServerListUpdates.forAcquisition(app)` and the accepted Room-backed dataset; the screen preflight checks the stored server list. Test injection seams do not change that production path.
+
+The failure-attribution statement in the earlier cross-branch section is stale: current PR #30 already contains **both** `LOCAL_ERROR` and `UNATTRIBUTED_ERROR` in `AutoModeController.AttemptOutcome`, the adapter's per-attempt deferreds, neutral history handling, and classification tests. PR #31 carries the SSTP-specific half and PR #32 carries the OpenVPN-specific half; the current Auto Mode branch has the combined behavior. Do not re-port or overwrite it with either specialist branch's older partial version.
+
+### Remaining integration blockers
+
+1. **Scope separation:** PR #30 now has 172 changed files. The 47 protocol-owned files remain 27 SoftEther, 9 SSTP, and 11 OpenVPN. Its app diff also includes manual import/admission, server quota/catalogue, emergency-source, manual UI and general history work. Those feature groups need explicit ownership/split PRs before a clean Auto Mode candidate is merge-ready.
+2. **SSTP cleanup API generation:** PR #31's stronger cleanup behavior depends on worker join APIs, TLS close-and-join, and secret zeroization absent from PR #30's current SSTP module. PR #30's identity-bearing `SessionStateListener`, owner and generation fencing must remain the baseline. The PR #31 `SstpCleanupRunnerTest` exercises the helper and source shape; it does not inject failures through a real/faked Controller or verify service-level owner-retention and teardown-completion semantics. The port and deterministic boundary tests remain open.
+3. **OpenVPN runtime coverage:** PR #32's A→B tests exercise the reusable gate helper. The new PR #30 source-contract test pins its wiring into `VpnStatus` and `OpenVPNService`, but this is not an Android runtime test of the static status bus or listener dispatch/replay. Physical replacement/reconnect and protect-FD failure validation remain open.
+4. **Workflow secrets:** workflow/build/test permissions are now `contents: read`, with `contents: write` isolated to the tag-only `publish-release` job. The signing secrets were removed from workflow-wide `env` and are now exposed only to version-tag release/decrypt steps. They are still scoped to release steps inside `build-pro`, not yet moved to a separately protected release-build job; treat this as reduced PR exposure, not the final ideal isolation.
+5. **Physical install candidate:** `app/build.gradle` still reports `versionCode 172` / `versionName 2.4.38`, matching the previously installed build. Do not distribute a branch/debug artifact as an in-place update. Once a clean candidate is approved for device testing, increment the version code to 173, record branch/commit/SHA-256, and produce a release-key-signed test artifact through a trusted tag-only build. Physical SSTP and OpenVPN validation is still required.
+
+### Current disposition
+
+All three PRs remain Draft and unmerged. No direct or sequential merge is safe. Continue with the exact-head CI result, finish the source-level file ownership/split map, port SSTP cleanup prerequisites into the identity-aware service API, and complete physical validation before any merge to `main`.
