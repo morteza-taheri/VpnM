@@ -23,6 +23,7 @@ import java.util.Locale;
 import java.util.Vector;
 
 import de.blinkt.openvpn.R;
+import vn.unlimit.routing.SessionEventIdentity;
 
 public class VpnStatus {
     private static final LinkedList<LogItem> logbuffer;
@@ -39,6 +40,11 @@ public class VpnStatus {
     private static int mLastStateresid = R.string.state_noprocess;
 
     private static Intent mLastIntent = null;
+
+    private static SessionEventIdentity mLastSessionIdentity = null;
+    private static final OpenVpnSessionStatusGate<Boolean> SESSION_STATUS_GATE =
+            new OpenVpnSessionStatusGate<>();
+    private static final ThreadLocal<SessionEventIdentity> SESSION_CONTEXT = new ThreadLocal<>();
 
     private static HandlerThread mHandlerThread;
 
@@ -318,18 +324,25 @@ public class VpnStatus {
     }
 
     public static void updateStatePause(OpenVPNManagement.pauseReason pauseReason) {
+        updateStatePause(pauseReason, currentSessionIdentity());
+    }
+
+    public static void updateStatePause(OpenVPNManagement.pauseReason pauseReason,
+                                        SessionEventIdentity identity) {
         switch (pauseReason) {
             case noNetwork:
-                VpnStatus.updateStateString("NONETWORK", "", R.string.state_nonetwork, ConnectionStatus.LEVEL_NONETWORK);
+                updateStateStringForSession("NONETWORK", "", R.string.state_nonetwork,
+                        ConnectionStatus.LEVEL_NONETWORK, null, identity);
                 break;
             case screenOff:
-                VpnStatus.updateStateString("SCREENOFF", "", R.string.state_screenoff, ConnectionStatus.LEVEL_VPNPAUSED);
+                updateStateStringForSession("SCREENOFF", "", R.string.state_screenoff,
+                        ConnectionStatus.LEVEL_VPNPAUSED, null, identity);
                 break;
             case userPause:
-                VpnStatus.updateStateString("USERPAUSE", "", R.string.state_userpause, ConnectionStatus.LEVEL_VPNPAUSED);
+                updateStateStringForSession("USERPAUSE", "", R.string.state_userpause,
+                        ConnectionStatus.LEVEL_VPNPAUSED, null, identity);
                 break;
         }
-
     }
 
     private static ConnectionStatus getLevel(String state) {
@@ -372,41 +385,94 @@ public class VpnStatus {
 
     }
 
+    /** Activate a new OpenVPN session and atomically discard the previous status snapshot. */
+    public synchronized static boolean beginSession(SessionEventIdentity identity) {
+        if (!SESSION_STATUS_GATE.activate(identity, Boolean.TRUE)) return false;
+        mLastSessionIdentity = identity;
+        mLaststate = "NOPROCESS";
+        mLaststatemsg = "";
+        mLastStateresid = R.string.state_noprocess;
+        mLastLevel = ConnectionStatus.LEVEL_NOTCONNECTED;
+        mLastIntent = null;
+        return true;
+    }
+
+    /** Retire only the session that still owns the publication boundary. */
+    public synchronized static boolean endSession(SessionEventIdentity identity) {
+        return SESSION_STATUS_GATE.retire(identity);
+    }
+
+    public static boolean isCurrentSession(SessionEventIdentity identity) {
+        return SESSION_STATUS_GATE.isCurrent(identity);
+    }
+
+    public static SessionEventIdentity currentSessionIdentity() {
+        return SESSION_CONTEXT.get();
+    }
+
+    /** Compatibility scope for the optional reflectively loaded OpenVPN 3 runner. */
+    public static void runWithSessionIdentity(SessionEventIdentity identity, Runnable action) {
+        SessionEventIdentity previous = SESSION_CONTEXT.get();
+        SESSION_CONTEXT.set(identity);
+        try {
+            action.run();
+        } finally {
+            if (previous == null) SESSION_CONTEXT.remove();
+            else SESSION_CONTEXT.set(previous);
+        }
+    }
+
     static void updateStateString(String state, String msg) {
         // We want to skip announcing that we are trying to get the configuration since
-        // this is just polling until the user input has finished.be
+        // this is just polling until the user input has finished.
         if (mLastLevel == ConnectionStatus.LEVEL_WAITING_FOR_USER_INPUT && state.equals("GET_CONFIG"))
             return;
         int rid = getLocalizedState(state);
         ConnectionStatus level = getLevel(state);
-        updateStateString(state, msg, rid, level);
+        updateStateStringForSession(state, msg, rid, level, null, currentSessionIdentity());
     }
 
     public synchronized static void updateStateString(String state, String msg, int resid, ConnectionStatus level)
     {
-        updateStateString(state, msg, resid, level, null);
+        updateStateStringForSession(state, msg, resid, level, null, currentSessionIdentity());
     }
 
-    public synchronized static void updateStateString(String state, String msg, int resid, ConnectionStatus level, Intent intent) {
-        // Workound for OpenVPN doing AUTH and wait and being connected
-        // Simply ignore these state
-        if (mLastLevel == ConnectionStatus.LEVEL_CONNECTED &&
-                (state.equals("WAIT") || state.equals("AUTH"))) {
-            newLogItem(new LogItem((LogLevel.DEBUG), String.format("Ignoring OpenVPN Status in CONNECTED state (%s->%s): %s", state, level.toString(), msg)));
+    public synchronized static void updateStateString(String state, String msg, int resid,
+                                                       ConnectionStatus level, Intent intent) {
+        updateStateStringForSession(state, msg, resid, level, intent, currentSessionIdentity());
+    }
+
+    /** The sole status publication boundary: stale events are rejected before snapshot mutation or listener dispatch. */
+    public synchronized static void updateStateStringForSession(String state, String msg, int resid,
+                                                                 ConnectionStatus level, Intent intent,
+                                                                 SessionEventIdentity identity) {
+        if (!SESSION_STATUS_GATE.isCurrent(identity)) {
+            Log.d("VpnStatus", "Rejected stale or unowned OpenVPN status event");
             return;
         }
 
+        // Workaround for OpenVPN doing AUTH and WAIT after it is already connected.
+        if (mLastLevel == ConnectionStatus.LEVEL_CONNECTED &&
+                (state.equals("WAIT") || state.equals("AUTH"))) {
+            newLogItem(new LogItem((LogLevel.DEBUG), String.format(
+                    "Ignoring OpenVPN Status in CONNECTED state (%s->%s): %s", state, level.toString(), msg)));
+            return;
+        }
+
+        // Update the snapshot and identity while holding the same monitor used by
+        // listener registration. A replacement cannot interleave before callbacks
+        // for this admitted event have completed.
         mLaststate = state;
         mLaststatemsg = msg;
         mLastStateresid = resid;
         mLastLevel = level;
         mLastIntent = intent;
-
+        mLastSessionIdentity = identity;
+        SESSION_STATUS_GATE.publish(identity, Boolean.TRUE);
 
         for (StateListener sl : stateListener) {
             sl.updateState(state, msg, resid, level, intent);
         }
-        //newLogItem(new LogItem((LogLevel.DEBUG), String.format("New OpenVPN Status (%s->%s): %s",state,level.toString(),msg)));
     }
 
     public static void logInfo(String message) {
@@ -549,8 +615,13 @@ public class VpnStatus {
     }
 
     public static synchronized void updateByteCount(long in, long out) {
-        TrafficHistory.LastDiff diff = trafficHistory.add(in, out);
+        updateByteCountForSession(in, out, currentSessionIdentity());
+    }
 
+    public static synchronized void updateByteCountForSession(long in, long out,
+                                                               SessionEventIdentity identity) {
+        if (!SESSION_STATUS_GATE.isCurrent(identity)) return;
+        TrafficHistory.LastDiff diff = trafficHistory.add(in, out);
         for (ByteCountListener bcl : byteCountListener) {
             bcl.updateByteCount(in, out, diff.getDiffIn(), diff.getDiffOut());
         }
