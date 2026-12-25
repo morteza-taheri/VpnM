@@ -17,11 +17,20 @@ android {
         ksp {
             arg('room.schemaLocation', "$projectDir/schemas")
         }
+        // Compact phone-test APK: package only the 64-bit ARM ABI.
+        // This is opt-in and does not change ordinary debug/release builds.
+        if (project.hasProperty("compactApk")) {
+            ndk {
+                abiFilters "arm64-v8a"
+            }
+        }
 
     }
     packagingOptions {
         jniLibs {
-            useLegacyPackaging = true
+            // Compact test APK uses modern compressed native-library packaging.
+            // Preserve legacy extraction behavior for all ordinary builds.
+            useLegacyPackaging = !project.hasProperty("compactApk")
         }
     }
     // ── BLOCK v1.0.77: per-ABI release packaging, opt-in only ────────────
@@ -143,9 +152,9 @@ android {
             // v2.4.31 (165) — shared single/batch OpenVPN profile management,
             // per-server download actions, persistent profile caching and
             // cancellable sequential batch progress.
-            // v2.4.32 (166) — fixes Wi-Fi SSID-aware Auto Mode history lookup.
-            versionCode 174
-            versionName "2.4.39"
+            // v2.4.41 (176) — rebuild latest main snapshot with compact ARM64 test package.
+            versionCode 176
+            versionName "2.4.41"
         }
     }
 
@@ -157,6 +166,13 @@ android {
         }
 
         debug {
+            // Compact debug is R8/resource-shrunk and ARM64-only, while retaining
+            // the debug signing path so fork builds remain installable.
+            if (project.hasProperty("compactApk")) {
+                minifyEnabled true
+                shrinkResources true
+                proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            }
             // BLOCK v1.0.80: an official release build passes -PofficialBuild, so
             // the distributed APK carries a clean "2.4.16" instead of "2.4.16-dev".
             versionNameSuffix project.hasProperty("officialBuild") ? "" : "-dev"
