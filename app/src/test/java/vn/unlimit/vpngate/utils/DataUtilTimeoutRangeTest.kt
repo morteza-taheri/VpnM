@@ -6,7 +6,7 @@ import org.junit.Test
 
 /**
  * v1.0.46 (§1.6.39) — T-NEW-70..72: the Auto Mode timeout range.
- * the fresh-install default is 10 s; the supported range is 5..30.
+ * the approved fresh-install default is 8 s; the supported range is 5..30.
  *
  * The clamp lives in **both** the reader and the writer. Clamping on read is
  * what makes the change safe for an existing install: a value of 5, 6 or 7
@@ -20,13 +20,13 @@ class DataUtilTimeoutRangeTest {
 
     private fun dataUtil() = DataUtil(TimeoutFakeSharedPreferences())
 
-    // ── T-NEW-70: the default is 10 seconds ─────────────────────────────────
+    // ── T-NEW-70: the default is 8 seconds ─────────────────────────────────
 
     @Test
-    fun `T-NEW-70 the default timeout with no stored value is 10 seconds`() {
+    fun `T-NEW-70 the default timeout with no stored value is 8 seconds`() {
         assertEquals(
             "the fresh-install default is 10 s",
-            10,
+            8,
             dataUtil().getAutoModeTimeoutSeconds(),
         )
     }
