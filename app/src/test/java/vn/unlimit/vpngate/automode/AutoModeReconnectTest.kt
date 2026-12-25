@@ -130,6 +130,7 @@ class AutoModeReconnectTest {
         maxAttemptsPerServer: () -> Int = { 2 },
         protocols: List<AutoModeProtocol> = listOf(AutoModeProtocol.SOFTETHER_UDP),
         quarantine: ServerQuarantine = ServerQuarantine(),
+        wedgeTracker: WedgeTracker = WedgeTracker(),
     ) = AutoModeController(
         scope = scope,
         adapter = adapter,
@@ -143,6 +144,7 @@ class AutoModeReconnectTest {
         recoveryPauseDelayMs = recoveryPauseDelayMs,
         maxAttemptsPerServer = maxAttemptsPerServer,
         quarantine = quarantine,
+        wedgeTracker = wedgeTracker,
         isGlobalVpnConnected = { true },
         ambiguousLossBackoff = AmbiguousLossBackoff(baseDelayMs = 0L, maxDelayMs = 0L),
     )
@@ -927,6 +929,56 @@ class AutoModeReconnectTest {
             "owner replacement must be the loss trigger, not a global disconnected bit",
             adapter.logs.any { it.contains("service owner no longer matches") },
         )
+    }
+
+    @Test
+    fun internalRecoveryRetainsWedgeExclusionsAcrossRuns() = runBlocking {
+        val alpha = candidate("alpha")
+        val beta = candidate("beta")
+        val alphaKey = "${alpha.ip}|${alpha.hostname}"
+        val ledger = WedgeTracker().apply {
+            record(alphaKey)
+            record(alphaKey)
+        }
+        assertTrue("precondition: alpha is excluded for this session", ledger.isExcluded(alphaKey))
+
+        val controller = controller(
+            servers = listOf(alpha, beta),
+            maxAttemptsPerServer = { 1 },
+            wedgeTracker = ledger,
+        )
+
+        // This is the same start() path used by internal recovery, not the
+        // explicit user-button path that is allowed to reset session history.
+        controller.start()
+        controller.awaitConnected()
+        assertEquals("beta", adapter.connects.single().first)
+        assertTrue("an internal run must retain alpha's exclusion", ledger.isExcluded(alphaKey))
+
+        invokeArmedTunnelLost(controller, TunnelLossPolicy.SERVER_CONFIRMED_FAILURE)
+        awaitDialCount("beta", AutoModeProtocol.SOFTETHER_UDP, 2)
+        controller.awaitConnected()
+
+        assertTrue("internal recovery must not clear prior wedge exclusions", ledger.isExcluded(alphaKey))
+        assertEquals(listOf("beta", "beta"), adapter.connects.map { it.first })
+    }
+
+    @Test
+    fun explicitFreshUserStartClearsWedgeExclusions() = runBlocking {
+        val alpha = candidate("alpha")
+        val alphaKey = "${alpha.ip}|${alpha.hostname}"
+        val ledger = WedgeTracker().apply {
+            record(alphaKey)
+            record(alphaKey)
+        }
+        assertTrue(ledger.isExcluded(alphaKey))
+
+        val controller = controller(servers = listOf(alpha), wedgeTracker = ledger)
+        controller.onButtonPressed()
+        controller.awaitConnected()
+
+        assertFalse("a fresh user start must clear the previous session's wedge exclusion", ledger.isExcluded(alphaKey))
+        assertEquals(listOf("alpha"), adapter.connects.map { it.first })
     }
 
 }
