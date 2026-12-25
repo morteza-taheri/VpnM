@@ -69,10 +69,12 @@ class OpenVpnListenerLockingContractTest {
         val contracts = listOf(
             "setConnectedVPNProfile(String uuid)" to "listener.setConnectedVPN",
             "addByteCountListener(ByteCountListener bcl)" to "bcl.updateByteCount",
-            "addStateListener(StateListener sl)" to "sl.updateState",
-            "public static void updateStateString(String state, String msg, int resid, ConnectionStatus level,\n                                         Intent intent, SessionEventIdentity identity)" to "listener.updateState",
+            // State callbacks are dispatched through a snapshot helper after STATUS_LOCK is released.
+            "addStateListener(StateListener sl)" to "dispatchState(",
+            "public static void updateStateString(String state, String msg, int resid, ConnectionStatus level,\n                                         Intent intent, SessionEventIdentity identity)" to "dispatchState(",
             "newLogItem(LogItem logItem, boolean cachedLine, boolean enforceUnique)" to "listener.newLog",
-            "updateByteCount(long in, long out)" to "listener.updateByteCount",
+            // Counter callbacks are centralized in the helper that owns the STATUS_LOCK snapshot.
+            "publishByteCountLocked(long in, long out, SessionEventIdentity identity)" to "listener.updateByteCount",
             "public static void notifyProfileVersionChanged(String uuid, int version, boolean changedInThisProcess)" to "listener.notifyProfileVersionChanged",
         )
         contracts.forEach { (signature, callback) ->
