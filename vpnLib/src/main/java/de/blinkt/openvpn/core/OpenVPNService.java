@@ -471,6 +471,13 @@ public class OpenVPNService extends VpnService implements VpnStatus.IdentityStat
                 VpnStatus.logWarning("Ignoring terminal OpenVPN cleanup from an obsolete session");
                 return;
             }
+            // Retire the matching global status publisher before clearing the
+            // owner. A late A teardown must never retire replacement session B.
+            SessionEventIdentity activeIdentity = getSessionEventIdentity(expectedOwnerToken);
+            if (activeIdentity != null &&
+                    (expectedGeneration <= 0L || activeIdentity.getGeneration() == expectedGeneration)) {
+                VpnStatus.endSession(activeIdentity);
+            }
             // Profile state and owner retirement are one guarded transition. A
             // stale cleanup cannot mark a replacement profile disconnected.
             ProfileManager.setConntectedVpnProfileDisconnected(this);
@@ -1034,6 +1041,11 @@ public class OpenVPNService extends VpnService implements VpnStatus.IdentityStat
         if (sessionIdentity == null) {
             VpnStatus.logError("Rejecting OpenVPN start because its session identity could not be captured");
             endVpnService(ownerToken);
+            return;
+        }
+        if (!VpnStatus.beginSession(sessionIdentity)) {
+            VpnStatus.logError("Rejecting OpenVPN start because its status identity could not be activated");
+            endVpnService(sessionIdentity);
             return;
         }
 
@@ -2032,8 +2044,8 @@ public class OpenVPNService extends VpnService implements VpnStatus.IdentityStat
         }
     }
 
-    public void requestInputFromUser(int resid, String needed) {
-        VpnStatus.updateStateString("NEED", "need " + needed, resid, LEVEL_WAITING_FOR_USER_INPUT);
+    public void requestInputFromUser(int resid, String needed, SessionEventIdentity identity) {
+        VpnStatus.updateStateString("NEED", "need " + needed, resid, LEVEL_WAITING_FOR_USER_INPUT, identity);
         showNotification(getString(resid), getString(resid), NOTIFICATION_CHANNEL_NEWSTATUS_ID, 0, LEVEL_WAITING_FOR_USER_INPUT, null);
     }
 
@@ -2050,7 +2062,7 @@ public class OpenVPNService extends VpnService implements VpnStatus.IdentityStat
         return intent;
     }
 
-    public void trigger_sso(String info) {
+    public void trigger_sso(String info, SessionEventIdentity identity) {
         String method = info.split(":", 2)[0];
 
         NotificationManager mNotificationManager = (NotificationManager) getSystemService(Context.NOTIFICATION_SERVICE);
@@ -2112,7 +2124,7 @@ public class OpenVPNService extends VpnService implements VpnStatus.IdentityStat
         // to have that notification also this intent to be set
         PendingIntent pIntent = PendingIntent.getActivity(this, 0, intent, PendingIntent.FLAG_IMMUTABLE);
 
-        VpnStatus.updateStateString("USER_INPUT", "waiting for user input", reason, LEVEL_WAITING_FOR_USER_INPUT, intent);
+        VpnStatus.updateStateString("USER_INPUT", "waiting for user input", reason, LEVEL_WAITING_FOR_USER_INPUT, intent, identity);
 
         nbuilder.setContentIntent(pIntent);
 
