@@ -465,7 +465,7 @@ class AutoModeNativeBusyTest {
     }
 
     @Test
-    fun `a busy refusal on the last server is reported as list exhaustion`() {
+    fun `a busy refusal on the last server remains a local unresolved engine error`() {
         val adapter = BusyAwareAdapter()
         adapter.nativeBusy = true
         adapter.slotReleases = false
@@ -473,22 +473,16 @@ class AutoModeNativeBusyTest {
 
         runUntilTerminal(ctl)
 
-        // v1.0.37: rewritten under explicit operator authorization. The original test
-        // asserted that the LAST server's refusal surfaced as ERROR_NATIVE_UNRESOLVED and
-        // must not be "hidden" by a list exhaustion. That distinction no longer exists:
-        // the refusal is a rotation event, so the run reaches the ordinary exhausted-list
-        // terminal and the user is told exactly that.
         assertEquals(
-            "v1.0.37: the only remaining terminal is the exhausted list",
-            AutoModeController.ERROR_NO_SERVER,
+            AutoModeController.ERROR_NATIVE_UNRESOLVED,
             (ctl.state.value as AutoModeState.Error).message,
         )
-        assertTrue(
-            "the exhaustion must be stated, not implied: ${adapter.logs}",
+        assertFalse(
+            "a single unresolved engine owner must not be reported as list exhaustion",
             adapter.logs.any { it.contains("All compatible servers failed") },
         )
         assertTrue(
-            "the reason must still be diagnosable in the log: ${adapter.logs}",
+            "the unresolved slot remains diagnosable: ${adapter.logs}",
             adapter.logs.any { it.contains("Slot-wait expired") },
         )
     }
@@ -798,16 +792,9 @@ class AutoModeNativeBusyTest {
         )
     }
 
-    // ------------------------------- FIX-2 (v1.0.37): the give-up path no longer exists
-    //
-    // Device evidence V3 (v1.0.32) added a recovery teardown to the NATIVE_BUSY give-up:
-    // Auto Mode abandoned a wedged server while the wedged attempt still held the
-    // process-wide native slot, and nothing was ever asked to tear down. v1.0.37 removes
-    // the give-up itself — a slot-wait expiry is now a rotation event (§6.8.4) — so the
-    // contract these tests must pin has inverted: the run must clean up with the ordinary
-    // rotation disconnect and must NOT reach the recovery primitive at all. The primitive
-    // is kept in the controller (unreferenced) so the device evidence it encodes is not
-    // silently deleted; this test is what proves it is no longer on any live path.
+    // A held native slot is a local engine failure. Auto Mode requests owner-scoped
+    // teardown, waits for the independent cleanup deadline, and stops unresolved rather
+    // than advancing through endpoints that cannot be admitted.
 
     @Test
     fun `a slot-wait timeout does not issue a recovery teardown`() {
@@ -818,11 +805,8 @@ class AutoModeNativeBusyTest {
 
         runToCompletion(ctl)
 
-        // v1.0.37: rewritten under explicit operator authorization. The original test
-        // asserted the give-up issued exactly one recovery teardown, never a disconnect,
-        // and stopped on ERROR_NATIVE_UNRESOLVED. That path is gone; what survives is the
-        // property it existed to protect — the still-held operation is asked to stop, and
-        // the run does not leave a wedged native operation behind with no cleanup request.
+        // No recovery teardown bypasses the service owner. The normal owner-scoped
+        // disconnect is requested, but the unresolved process-wide lease is retained.
         assertEquals(
             "v1.0.37: the recovery primitive must no longer be reached",
             0,
@@ -838,8 +822,8 @@ class AutoModeNativeBusyTest {
             adapter.disconnects.get() >= 1,
         )
         assertEquals(
-            "the run must not terminal mid-list; it ends when the list is exhausted",
-            AutoModeController.ERROR_NO_SERVER,
+            "an unresolved native operation is a local engine terminal, not list exhaustion",
+            AutoModeController.ERROR_NATIVE_UNRESOLVED,
             (ctl.state.value as AutoModeState.Error).message,
         )
     }
@@ -1025,16 +1009,11 @@ class AutoModeNativeBusyTest {
     // ------------------------------------------- AUTOCONNECT-FIX-7 (v1.0.37): the contract
 
     /**
-     * T-NEW-19: a slot-wait timeout in the NATIVE_BUSY branch moves on to the next server
-     * and never publishes `ERROR_NATIVE_UNRESOLVED`.
-     *
-     * This is the exact device sequence of v1.0.36 §7.1 — a refusal followed by a wait that
-     * expires — but with two candidates, so "moved on" is observable rather than inferred
-     * from the terminal alone. The log string is pinned verbatim because it is the line the
-     * next device run will be read against.
+     * A slot-wait timeout in the NATIVE_BUSY branch must stop as a local unresolved-engine
+     * condition and must not dispatch the next candidate.
      */
     @Test
-    fun `a slot-wait timeout moves on to the next server instead of terminating`() {
+    fun `a slot-wait timeout stops before the next server`() {
         val adapter = BusyAwareAdapter()
         adapter.nativeBusy = true
         adapter.slotReleases = false
@@ -1044,43 +1023,27 @@ class AutoModeNativeBusyTest {
 
         val state = ctl.state.value
         assertTrue("expected a terminal state, was $state", state is AutoModeState.Error)
-        assertNotEquals(
-            "v1.0.37: the removed terminal must not be published on a slot-wait expiry",
+        assertEquals(
             AutoModeController.ERROR_NATIVE_UNRESOLVED,
             (state as AutoModeState.Error).message,
         )
         assertTrue(
-            "the exact move-on line must be emitted: ${adapter.logs}",
-            adapter.logs.contains(
-                "[AUTO] Slot-wait expired on SOFTETHER_TCP; moving on (no terminal, per §6.8.4)",
-            ),
+            "the explicit stop must be emitted: ${adapter.logs}",
+            adapter.logs.any { it.contains("Stopping rotation: native engine remains unresolved") },
         )
         assertEquals(
-            "the run must advance to the second server before it can exhaust the list",
-            listOf(
-                AutoModeProtocol.SOFTETHER_TCP,
-                AutoModeProtocol.SOFTETHER_TCP,
-            ),
+            "the next server must not be dispatched while the slot is held",
+            listOf(AutoModeProtocol.SOFTETHER_TCP),
             adapter.connects.toList(),
-        )
-        assertEquals(
-            "the list, not the refusal, is what ends the run",
-            AutoModeController.ERROR_NO_SERVER,
-            (ctl.state.value as AutoModeState.Error).message,
         )
     }
 
     /**
-     * T-NEW-20: `ERROR_NO_SERVER` is the ONLY terminal after the list is exhausted, however
-     * many refusals were absorbed on the way.
-     *
-     * The old contract produced `ERROR_NATIVE_UNRESOLVED` for the FIRST refusal, so a
-     * twelve-server list was abandoned on server #1. This test walks the whole list and
-     * asserts that exactly one terminal is published at the end — the ordinary one — and
-     * that every candidate was given its turn.
+     * A long candidate list must not cause repeated futile dispatches when the global
+     * native slot remains unresolved. The first refusal plus failed cleanup stops the run.
      */
     @Test
-    fun `every refusal is absorbed and the list ends with ERROR_NO_SERVER`() {
+    fun `unresolved native slot stops a long list after the first refusal`() {
         val adapter = BusyAwareAdapter()
         adapter.nativeBusy = true
         adapter.slotReleases = false
@@ -1090,12 +1053,17 @@ class AutoModeNativeBusyTest {
         runUntilTerminal(ctl)
 
         assertEquals(
-            "v1.0.37: the exhausted list is the only terminal left",
-            AutoModeController.ERROR_NO_SERVER,
+            AutoModeController.ERROR_NATIVE_UNRESOLVED,
             (ctl.state.value as AutoModeState.Error).message,
         )
-        assertTrue(
-            "the exhaustion must be stated explicitly: ${adapter.logs}",
+        assertEquals(
+            "only the first candidate may be dispatched while the global slot is held",
+            listOf(AutoModeProtocol.SOFTETHER_TCP),
+            adapter.connects.toList(),
+        )
+        assertEquals("one bounded cleanup wait is sufficient", 1, adapter.slotWaits.get())
+        assertFalse(
+            "the candidate list was not exhausted",
             adapter.logs.contains("[AUTO] All compatible servers failed"),
         )
         assertFalse(
