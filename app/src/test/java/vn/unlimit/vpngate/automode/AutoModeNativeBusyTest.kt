@@ -101,12 +101,23 @@ class AutoModeNativeBusyTest {
 
         /** How many slot waits the controller performed. */
         val slotWaits = AtomicInteger(0)
+        val slotWaitBudgets = CopyOnWriteArrayList<Long>()
+
+        /** Simulate a timed-out dial whose native call still owns the global slot. */
+        @Volatile
+        var slotHeldAfterTimeout = false
+
+        /** Consume the whole dial budget before returning TIMED_OUT. */
+        @Volatile
+        var timeoutConsumesBudget = false
 
         override suspend fun awaitNativeSlotRelease(timeoutMs: Long): Boolean {
             slotWaits.incrementAndGet()
-            if (!nativeBusy) return true
+            slotWaitBudgets += timeoutMs
+            if (!nativeBusy && !slotHeldAfterTimeout) return true
             if (slotReleases) {
                 nativeBusy = false
+                slotHeldAfterTimeout = false
                 return true
             }
             return false
@@ -131,10 +142,15 @@ class AutoModeNativeBusyTest {
         override suspend fun awaitArmedOutcome(
             protocol: AutoModeProtocol,
             timeoutMs: Long,
-        ): AutoModeController.AttemptOutcome = when {
-            tunnelUp -> AutoModeController.AttemptOutcome.TUNNEL_UP
-            nativeBusy -> AutoModeController.AttemptOutcome.NATIVE_BUSY
-            else -> AutoModeController.AttemptOutcome.TIMED_OUT
+        ): AutoModeController.AttemptOutcome {
+            if (timeoutConsumesBudget && !tunnelUp && !nativeBusy) {
+                kotlinx.coroutines.delay(timeoutMs)
+            }
+            return when {
+                tunnelUp -> AutoModeController.AttemptOutcome.TUNNEL_UP
+                nativeBusy -> AutoModeController.AttemptOutcome.NATIVE_BUSY
+                else -> AutoModeController.AttemptOutcome.TIMED_OUT
+            }
         }
 
         override suspend fun isOwnTunnelEstablished(): Boolean = false
@@ -227,7 +243,7 @@ class AutoModeNativeBusyTest {
     // ---------------------------------------------------- Auto Mode behaviour
 
     @Test
-    fun `native-busy refusal does not stop the run and does not record a false wedge`() {
+    fun `unresolved native-busy refusal stops rotation without blaming any server`() {
         val adapter = BusyAwareAdapter()
         adapter.nativeBusy = true
         adapter.slotReleases = false
@@ -238,25 +254,15 @@ class AutoModeNativeBusyTest {
 
         runUntilTerminal(ctl)
 
-        // v1.0.37: rewritten under explicit operator authorization to match the contract
-        // that AutoConnect does not stop for NATIVE_BUSY (§6.8.4 lead, §1.6.29).
-        //
-        // The original test asserted that a refusal ends the run with
-        // ERROR_NATIVE_UNRESOLVED. That terminal is gone. Its INTENT — "a refusal must not
-        // be turned into a verdict about the server" — is preserved and strengthened here:
-        // the refused server is never contacted, so it must receive no wedge either.
+        // A held process-wide native slot is a local engine failure. Continuing to
+        // rotate would only generate more refusals and could mislabel healthy servers.
         val state = ctl.state.value
         assertTrue("expected a terminal state, was $state", state is AutoModeState.Error)
         assertEquals(
-            "v1.0.37: a refusal is not a reason to abandon the remaining list",
-            AutoModeController.ERROR_NO_SERVER,
+            AutoModeController.ERROR_NATIVE_UNRESOLVED,
             (state as AutoModeState.Error).message,
         )
-        assertNotEquals(
-            "v1.0.37: the removed terminal must never be published",
-            AutoModeController.ERROR_NATIVE_UNRESOLVED,
-            state.message,
-        )
+        assertEquals("only the first refused attempt may be dispatched", 1, adapter.connects.size)
         assertFalse(
             "a refusal must not blame the server: ${adapter.logs}",
             adapter.logs.any { it.contains("Recording a wedge on the NATIVE_BUSY terminal") },
@@ -302,7 +308,7 @@ class AutoModeNativeBusyTest {
     }
 
     @Test
-    fun `a slot that never releases does rotate to the next server`() {
+    fun `a slot that never releases stops before the next server`() {
         val adapter = BusyAwareAdapter()
         adapter.nativeBusy = true
         adapter.slotReleases = false // the operation never finishes
@@ -310,32 +316,24 @@ class AutoModeNativeBusyTest {
 
         runUntilTerminal(ctl)
 
-        // v1.0.37: rewritten under explicit operator authorization. The original test
-        // asserted that the run stops after the FIRST server's first protocol (connects == 1)
-        // because a stuck slot was a terminal. Under the new contract the expiry is a
-        // rotation event: every server gets its turn and the list is exhausted normally.
         assertEquals(
-            "v1.0.37: the expiry must rotate instead of ending the run",
-            AutoModeController.ERROR_NO_SERVER,
+            "an unresolved process-wide slot must not be treated as server exhaustion",
+            AutoModeController.ERROR_NATIVE_UNRESOLVED,
             (ctl.state.value as AutoModeState.Error).message,
         )
         assertEquals(
-            "each server must be dialled exactly once, in order, before the list is exhausted",
-            listOf(
-                AutoModeProtocol.SOFTETHER_TCP,
-                AutoModeProtocol.SOFTETHER_TCP,
-                AutoModeProtocol.SOFTETHER_TCP,
-            ),
+            "no later server may be dispatched while the global slot remains held",
+            listOf(AutoModeProtocol.SOFTETHER_TCP),
             adapter.connects.toList(),
         )
-        assertTrue(
-            "the rotation must be driven by the slot wait, not by blind retries",
-            adapter.slotWaits.get() >= 3,
-        )
+        assertEquals("only one bounded cleanup wait is allowed", 1, adapter.slotWaits.get())
+        assertEquals(0, ctl.wedgeCountFor(server("a")))
+        assertEquals(0, ctl.wedgeCountFor(server("b")))
+        assertEquals(0, ctl.wedgeCountFor(server("c")))
     }
 
     @Test
-    fun `native-busy refusal advances past the refused protocol instead of retrying it`() {
+    fun `native-busy unresolved refusal never advances to another server or protocol`() {
         val adapter = BusyAwareAdapter()
         adapter.nativeBusy = true
         adapter.slotReleases = false
@@ -345,34 +343,53 @@ class AutoModeNativeBusyTest {
 
         runUntilTerminal(ctl)
 
-        // v1.0.37: rewritten under explicit operator authorization. The original test
-        // asserted that a refusal never advances and never issues a rotation disconnect
-        // (connects == [TCP], disconnects == 0, exactly one recovery teardown). All three
-        // of those encoded the removed terminal. Under the new contract the expiry issues a
-        // cleanup disconnect and leaves the refused protocol behind.
-        assertTrue(
-            "a rotation disconnect must be issued before the next candidate: " +
-                "${adapter.disconnects.get()}",
-            adapter.disconnects.get() >= 1,
+        assertEquals(
+            AutoModeController.ERROR_NATIVE_UNRESOLVED,
+            (ctl.state.value as AutoModeState.Error).message,
         )
         assertEquals(
-            "the refused protocol must not be retried and the server's second protocol must " +
-                "not be dialled; the cursor advances to the next server",
-            listOf(
-                AutoModeProtocol.SOFTETHER_TCP,
-                AutoModeProtocol.SOFTETHER_TCP,
-            ),
+            "no protocol or server after the unresolved refusal may be dialled",
+            listOf(AutoModeProtocol.SOFTETHER_TCP),
             adapter.connects.toList(),
         )
-        assertFalse(
-            "no UDP dial may happen on a refused server: ${adapter.connects}",
-            adapter.connects.contains(AutoModeProtocol.SOFTETHER_UDP),
-        )
+        assertTrue(adapter.disconnects.get() >= 1)
         assertTrue(
-            "the expiry must be logged: ${adapter.logs}",
-            adapter.logs.any {
-                it.contains("Slot-wait expired") && it.contains("moving on (no terminal")
-            },
+            "the unresolved local-engine condition must be explicit in diagnostics",
+            adapter.logs.any { it.contains("Stopping rotation: native engine remains unresolved") },
+        )
+    }
+ 
+    @Test
+    fun `timed-out dial uses independent cleanup budget and unresolved slot does not poison server`() {
+        val adapter = BusyAwareAdapter().apply {
+            slotHeldAfterTimeout = true
+            timeoutConsumesBudget = true
+        }
+        val a = server("timeout-unresolved")
+        val b = server("must-not-be-tried")
+        val ctl = controller(adapter, listOf(a, b))
+
+        runUntilTerminal(ctl)
+
+        assertEquals(
+            AutoModeController.ERROR_NATIVE_UNRESOLVED,
+            (ctl.state.value as AutoModeState.Error).message,
+        )
+        assertEquals("the dial budget is exhausted before cleanup begins", 1, adapter.slotWaits.get())
+        assertEquals(
+            "cleanup receives its own configured bound, not zero remaining dial time",
+            listOf(200L),
+            adapter.slotWaitBudgets.toList(),
+        )
+        assertEquals(
+            "unresolved engine state must stop candidate rotation",
+            listOf(AutoModeProtocol.SOFTETHER_TCP),
+            adapter.connects.toList(),
+        )
+        assertEquals("unresolved cleanup is not a server wedge", 0, ctl.wedgeCountFor(a))
+        assertEquals("later candidates are untouched", 0, ctl.wedgeCountFor(b))
+        assertTrue(
+            adapter.logs.any { it.contains("remains unclassified") },
         )
     }
 
@@ -397,12 +414,13 @@ class AutoModeNativeBusyTest {
         // therefore cost one server, not the whole list.
         val adapter = object : BusyAwareAdapter() {
             override suspend fun awaitNativeSlotRelease(timeoutMs: Long): Boolean {
-                val released = super.awaitNativeSlotRelease(timeoutMs)
-                // The previous native operation finishes right after this wait expires,
-                // and the following server is reachable.
+                slotWaits.incrementAndGet()
+                slotWaitBudgets += timeoutMs
+                // The previous native operation finishes during this independent cleanup
+                // wait, so the retry is genuinely admissible.
                 nativeBusy = false
-                tunnelUp = true
-                return released
+                slotHeldAfterTimeout = false
+                return true
             }
         }
         adapter.nativeBusy = true
@@ -427,7 +445,7 @@ class AutoModeNativeBusyTest {
         )
         assertTrue(
             "the refusal must still be visible in the log: ${adapter.logs}",
-            adapter.logs.any { it.contains("Slot-wait expired") },
+            adapter.logs.any { it.contains("Native slot released; retrying") },
         )
     }
 
