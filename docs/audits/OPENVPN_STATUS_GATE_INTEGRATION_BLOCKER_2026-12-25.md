@@ -67,7 +67,7 @@ The two protocol-specific classifications identified in the cross-branch review 
 Key commits:
 - `75c40e38183d1b234fc7a9408021f7580d70c4d3` — identity-aware watcher callbacks for local OpenVPN and unattributed SSTP errors.
 - `ac9e9e2ed4129e35f312d49b96ec65d8dad9658f`, `a846bba9261d948cd18ecdb9be0e0516268a96a6`, `0684898de32a3d84a5a1755d6b000f790dda9cc9`, `2258231ac679bf74648b01d87748dffc558ba36d` — per-attempt result propagation and classification.
-- `bd4c522c266f76dddc4db7cc7049ea5009899b` — neutral Auto Mode history handling and native-slot short-circuit.
+- `bd4c522c266f76ddffdc4db7cc7049ea5009899b` — neutral Auto Mode history handling and native-slot short-circuit.
 - `e9109ff1d9f95a293715a0fd75d2d28dc3199f8b` — classification and identity-aware watcher tests.
 - `d7044d9699c06c89962199e6b0969af8d77c6fcf` — guaranteed OpenVPN descriptor closure and local failure report.
 - `3290d76360de01357a97bfa96598ed66c350504d` — service interface cleanup.
