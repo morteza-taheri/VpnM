@@ -595,3 +595,34 @@ Reviewed the PR patches and corresponding tests for `ServerListCap.kt`, `ManualI
 ### Current scope disposition
 
 These are not all confirmed implementation defects. The quota and timeout mechanics are internally tested, but the associated product decisions remain unapproved in the audit record. The emergency-source enabled-state compatibility issue is a concrete upgrade-risk requiring a decision before merge. Keep PR #30 Draft.
+
+
+## Specialist-branch comparison against the Auto Mode PR — 2026-12-25
+
+Compared the current contents of the three specialist branches with the corresponding files in PR #30 at head `e0b72ebbcf74a26de406d30187c996a27beb6878`. This is important because the Auto Mode PR contains protocol-module changes that the project policy says should be owned and validated on their specialist branches.
+
+### SoftEther — confirmed not integrated into Auto Mode PR
+
+- Specialist branch `audit/softether-performance-rework`, file `SoftEtherClient/src/main/cpp/softether-core/src/socket/tcp_socket.c`, blob `b7c73c2e3caaf1e614c7f4b5e01eda66e44348ea`: the inspected IPv4/IPv6 literal copy paths use the correct C NUL literal `'\\0'`.
+- Auto Mode PR file blob `615a8d969f43207ecbb8a1c66316829cb964af23`: both corresponding assignments still use the incorrect multi-character literal `'\\\\0'`.
+- Therefore the specialist-branch correction is **not present** in the Auto Mode PR. Do not claim the SoftEther defect is fixed for the candidate. Keep the fix and its native tests on the specialist branch; either exclude/revert the affected module patch from the Auto Mode PR or formally rebase only after specialist validation and explicit scope approval.
+
+### SSTP — Auto Mode PR has the older, weaker teardown path
+
+- Specialist branch `audit/sstp-module-wiring`, blob `3787394dacd62b2261cc5a138394baa0a76d8c63`, uses a root IO cleanup job and `NonCancellable`, joins orchestration and client workers, and closes terminals before releasing ownership.
+- Auto Mode PR blob `ace884f2ef56dc02125aac0cb8789ec5b397b2a1` still uses the older sequential cleanup in the service scope: `observer.close()`, `jobMain.cancel()`, `cancelClients()`, caller cleanup, `closeTerminals()`, then service close/reconnect. An exception in an earlier step can skip later resource closure.
+- The specialist branch is a material behavioral divergence, but its current cleanup sequence still deserves injected-exception tests for observer close, manager cancellation, client join, terminal close, and service bridge close. Do not treat either branch as fully validated solely from code shape.
+
+### OpenVPN — identity publication gate remains unresolved
+
+- The Auto Mode PR's `VpnStatus.updateStateString(..., identity)` path still writes process-global last-state fields and notifies shared listeners before the service-level identity ownership check.
+- The specialist branch file still has the shared `updateStateString` publication boundary updating global `mLaststate` / `mLaststatemsg` and iterating listeners without an identity argument/gate at that boundary.
+- Thus the stale-event pollution concern is not demonstrated as fixed in the specialist branch. The required fix belongs at the shared publication boundary, with A→B replacement / late-A event tests and a positive B event assertion.
+
+### Merge disposition from this comparison
+
+- The three protocol modules are part of the 167-file Auto Mode PR even though specialist branches exist and the project policy calls for module-specific ownership.
+- SoftEther's concrete NUL-literal fix is present only on its specialist branch, not in the Auto Mode PR.
+- SSTP's specialist branch has a stronger teardown design than the Auto Mode PR, but needs failure-injection proof.
+- OpenVPN stale global publication remains unresolved.
+- **Do not merge PR #30 in its current form.** The protocol-module file sets should be split out/reverted from the Auto Mode integration, with module fixes and validation completed on their specialist branches. Keep PR #30 Draft.
