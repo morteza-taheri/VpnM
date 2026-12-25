@@ -51,3 +51,25 @@ The first port into PR #30 is now committed (CI pending):
 - The new publication lock serializes activation and callback dispatch. The service owner-lock inversion discovered during review was removed by retiring the status identity outside the owner lock and then rechecking the exact owner/generation before cleanup. Keep reviewing callback lock order during final code review.
 
 This is an integration implementation pass, not a completed acceptance claim. PR #30 remains Draft.
+
+
+## Auto Mode failure-attribution port — 2026-12-25
+
+The two protocol-specific classifications identified in the cross-branch review have now been ported behaviorally into the PR #30 integration layer:
+
+- `TunnelStateWatcher` now routes identity-matched SSTP `SessionState.ERROR` to a separate unattributed-failure callback rather than the endpoint-rejection callback.
+- The OpenVPN service/management path now treats Android `VpnService.protect()` rejection or descriptor-reflection failure as `LOCAL_PROTECTFD_FAILED`, bound to the exact management/session identity. The descriptor is closed in `finally` even when reflection or socket protection fails.
+- `TunnelStateWatcher` routes the identity-matched `LOCAL_PROTECTFD_FAILED` event to a local-failure callback.
+- `AndroidConnectionAdapter` captures separate per-attempt deferreds for local and unattributed failures, preserving attempt ownership and failure precedence.
+- `AutoModeController.AttemptOutcome` now includes `LOCAL_ERROR` and `UNATTRIBUTED_ERROR`. Both are recorded as `HistoryOutcome.NEUTRAL` with `HistoryFailureReason.UNKNOWN`; neither sets the endpoint-rejection flag. Both short-circuit the SoftEther native-slot wait because neither outcome owns that slot.
+- Classification tests now assert local/unattributed outcomes are distinct from endpoint rejection and take the intended precedence over a simultaneous stale/replayed tunnel-up signal.
+
+Key commits:
+- `75c40e38183d1b234fc7a9408021f7580d70c4d3` — identity-aware watcher callbacks for local OpenVPN and unattributed SSTP errors.
+- `ac9e9e2ed4129e35f312d49b96ec65d8dad9658f`, `a846bba9261d948cd18ecdb9be0e0516268a96a6`, `0684898de32a3d84a5a1755d6b000f790dda9cc9`, `2258231ac679bf74648b01d87748dffc558ba36d` — per-attempt result propagation and classification.
+- `bd4c522c266f76dddc4db7cc7049ea5009899b` — neutral Auto Mode history handling and native-slot short-circuit.
+- `e9109ff1d9f95a293715a0fd75d2d28dc3199f8b` — classification and identity-aware watcher tests.
+- `d7044d9699c06c89962199e6b0969af8d77c6fcf` — guaranteed OpenVPN descriptor closure and local failure report.
+- `3290d76360de01357a97bfa96598ed66c350504d` — service interface cleanup.
+
+The new local/unattributed classification behavior is now present on the Auto Mode integration branch, but the latest source head still requires exact-head CI. Physical OpenVPN protect-FD failure injection and SSTP local-vs-endpoint scenario testing have not been performed.
