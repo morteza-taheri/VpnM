@@ -103,8 +103,9 @@ jobs:
 
       - name: Install JDK 17 for Gradle toolchains
         # Android builds continue to run on the image's JDK 21. routingCore
-        # and SSTP use a Java 17 toolchain, so install JDK 17 alongside it
-        # without changing the active JAVA_HOME or bytecode target.
+        # explicitly compiles with a Java 17 toolchain, so install JDK 17
+        # alongside it for Gradle toolchain discovery without changing
+        # the project's bytecode target or the active JAVA_HOME.
         run: |
           apt-get update
           DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends openjdk-17-jdk-headless
