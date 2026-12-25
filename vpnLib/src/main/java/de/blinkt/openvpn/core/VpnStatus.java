@@ -29,6 +29,9 @@ public class VpnStatus {
     // Protects status snapshots and mutable collections only. Listener code must
     // never execute while this lock is held.
     private static final Object STATUS_LOCK = new Object();
+    // Serializes session replacement with event admission and listener dispatch.
+    private static final Object SESSION_PUBLICATION_LOCK = new Object();
+    private static SessionEventIdentity mActiveSessionIdentity = null;
     private static final LinkedList<LogItem> logbuffer;
 
     private static final Vector<LogListener> logListener;
@@ -316,29 +319,23 @@ public class VpnStatus {
     }
 
     public static void addStateListener(StateListener sl) {
-        String state, message;
-        int resourceId;
-        ConnectionStatus level;
-        Intent intent;
-        SessionEventIdentity identity;
-        boolean notify;
-        synchronized (STATUS_LOCK) {
-            if (stateListener.contains(sl)) return;
-            stateListener.add(sl);
-            notify = mLaststate != null;
-            state = mLaststate;
-            message = mLaststatemsg;
-            resourceId = mLastStateresid;
-            level = mLastLevel;
-            intent = mLastIntent;
-            identity = mLastSessionIdentity;
-        }
-        if (notify) {
-            if (sl instanceof IdentityStateListener) {
-                ((IdentityStateListener) sl).updateState(state, message, resourceId, level, intent, identity);
-            } else {
-                sl.updateState(state, message, resourceId, level, intent);
+        synchronized (SESSION_PUBLICATION_LOCK) {
+            String state, message;
+            int resourceId;
+            ConnectionStatus level;
+            Intent intent;
+            SessionEventIdentity identity;
+            synchronized (STATUS_LOCK) {
+                if (stateListener.contains(sl)) return;
+                stateListener.add(sl);
+                state = mLaststate;
+                message = mLaststatemsg;
+                resourceId = mLastStateresid;
+                level = mLastLevel;
+                intent = mLastIntent;
+                identity = mLastSessionIdentity;
             }
+            dispatchState(new StateListener[]{sl}, state, message, resourceId, level, intent, identity);
         }
     }
 
@@ -460,36 +457,98 @@ public class VpnStatus {
         updateStateString(state, msg, resid, level, null, identity);
     }
 
-    public static void updateStateString(String state, String msg, int resid, ConnectionStatus level,
-                                         Intent intent, SessionEventIdentity identity) {
-        StateListener[] listeners;
-        boolean ignored;
-        synchronized (STATUS_LOCK) {
-            ignored = mLastLevel == ConnectionStatus.LEVEL_CONNECTED &&
-                    (state.equals("WAIT") || state.equals("AUTH"));
-            if (ignored) {
-                listeners = new StateListener[0];
-            } else {
-                mLaststate = state;
-                mLaststatemsg = msg;
-                mLastStateresid = resid;
-                mLastLevel = level;
-                mLastIntent = intent;
+    public static boolean beginSession(SessionEventIdentity identity) {
+        if (identity == null || !"openvpn".equals(identity.getEngineKey())) return false;
+        synchronized (SESSION_PUBLICATION_LOCK) {
+            StateListener[] listeners;
+            synchronized (STATUS_LOCK) {
+                mActiveSessionIdentity = identity;
                 mLastSessionIdentity = identity;
+                mLaststate = "NOPROCESS";
+                mLaststatemsg = "";
+                mLastStateresid = R.string.state_noprocess;
+                mLastLevel = ConnectionStatus.LEVEL_NOTCONNECTED;
+                mLastIntent = null;
                 listeners = stateListener.toArray(new StateListener[0]);
             }
+            dispatchState(listeners, "NOPROCESS", "", R.string.state_noprocess,
+                    ConnectionStatus.LEVEL_NOTCONNECTED, null, identity);
         }
-        if (ignored) {
-            newLogItem(new LogItem((LogLevel.DEBUG), String.format(
-                    "Ignoring OpenVPN Status in CONNECTED state (%s->%s): %s", state, level.toString(), msg)));
-            return;
+        return true;
+    }
+
+    public static boolean endSession(SessionEventIdentity identity) {
+        synchronized (SESSION_PUBLICATION_LOCK) {
+            StateListener[] listeners;
+            synchronized (STATUS_LOCK) {
+                if (identity == null || !identity.equals(mActiveSessionIdentity)) return false;
+                mActiveSessionIdentity = null;
+                mLastSessionIdentity = null;
+                mLaststate = "NOPROCESS";
+                mLaststatemsg = "";
+                mLastStateresid = R.string.state_noprocess;
+                mLastLevel = ConnectionStatus.LEVEL_NOTCONNECTED;
+                mLastIntent = null;
+                listeners = stateListener.toArray(new StateListener[0]);
+            }
+            dispatchState(listeners, "NOPROCESS", "", R.string.state_noprocess,
+                    ConnectionStatus.LEVEL_NOTCONNECTED, null, null);
+            return true;
         }
+    }
+
+    public static SessionEventIdentity currentSessionIdentity() {
+        synchronized (SESSION_PUBLICATION_LOCK) { return mActiveSessionIdentity; }
+    }
+
+    public static boolean isCurrentSession(SessionEventIdentity identity) {
+        synchronized (SESSION_PUBLICATION_LOCK) {
+            return identity != null && identity.equals(mActiveSessionIdentity);
+        }
+    }
+
+    private static void dispatchState(StateListener[] listeners, String state, String message,
+                                      int resourceId, ConnectionStatus level, Intent intent,
+                                      SessionEventIdentity identity) {
         for (StateListener listener : listeners) {
             if (listener instanceof IdentityStateListener) {
-                ((IdentityStateListener) listener).updateState(state, msg, resid, level, intent, identity);
+                ((IdentityStateListener) listener).updateState(
+                        state, message, resourceId, level, intent, identity);
             } else {
-                listener.updateState(state, msg, resid, level, intent);
+                listener.updateState(state, message, resourceId, level, intent);
             }
+        }
+    }
+
+    public static void updateStateString(String state, String msg, int resid, ConnectionStatus level,
+                                         Intent intent, SessionEventIdentity identity) {
+        synchronized (SESSION_PUBLICATION_LOCK) {
+            StateListener[] listeners;
+            boolean ignored;
+            synchronized (STATUS_LOCK) {
+                if (mActiveSessionIdentity != null && !mActiveSessionIdentity.equals(identity)) return;
+                if (mActiveSessionIdentity == null && identity != null) return;
+                if (mLastLevel == ConnectionStatus.LEVEL_WAITING_FOR_USER_INPUT && state.equals("GET_CONFIG")) return;
+                ignored = mLastLevel == ConnectionStatus.LEVEL_CONNECTED &&
+                        (state.equals("WAIT") || state.equals("AUTH"));
+                if (ignored) {
+                    listeners = new StateListener[0];
+                } else {
+                    mLaststate = state;
+                    mLaststatemsg = msg;
+                    mLastStateresid = resid;
+                    mLastLevel = level;
+                    mLastIntent = intent;
+                    mLastSessionIdentity = identity;
+                    listeners = stateListener.toArray(new StateListener[0]);
+                }
+            }
+            if (ignored) {
+                newLogItem(new LogItem((LogLevel.DEBUG), String.format(
+                        "Ignoring OpenVPN Status in CONNECTED state (%s->%s): %s", state, level.toString(), msg)));
+                return;
+            }
+            dispatchState(listeners, state, msg, resid, level, intent, identity);
         }
     }
 
@@ -633,18 +692,21 @@ public class VpnStatus {
     }
 
     public static void updateByteCount(long in, long out) {
-        TrafficHistory.LastDiff diff;
-        ByteCountListener[] listeners;
-        synchronized (STATUS_LOCK) {
-            diff = trafficHistory.add(in, out);
-            listeners = byteCountListener.toArray(new ByteCountListener[0]);
+        synchronized (SESSION_PUBLICATION_LOCK) {
+            if (mActiveSessionIdentity != null) return;
+            publishByteCountLocked(in, out, null);
         }
-        for (ByteCountListener listener : listeners)
-            listener.updateByteCount(in, out, diff.getDiffIn(), diff.getDiffOut());
     }
 
-    /** Publish counters with the identity captured by the management session. */
+    /** Publish counters only for the exact active management session. */
     public static void updateByteCount(long in, long out, SessionEventIdentity identity) {
+        synchronized (SESSION_PUBLICATION_LOCK) {
+            if (identity == null || !identity.equals(mActiveSessionIdentity)) return;
+            publishByteCountLocked(in, out, identity);
+        }
+    }
+
+    private static void publishByteCountLocked(long in, long out, SessionEventIdentity identity) {
         TrafficHistory.LastDiff diff;
         ByteCountListener[] listeners;
         synchronized (STATUS_LOCK) {
