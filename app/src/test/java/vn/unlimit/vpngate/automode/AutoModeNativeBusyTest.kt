@@ -420,6 +420,7 @@ class AutoModeNativeBusyTest {
                 // wait, so the retry is genuinely admissible.
                 nativeBusy = false
                 slotHeldAfterTimeout = false
+                tunnelUp = true
                 return true
             }
         }
