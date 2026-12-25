@@ -410,7 +410,6 @@
     <string name="update_check_notification_channel">اعلان‌های به‌روزرسانی برنامه</string>
     <string name="update_check_notification_title">نسخهٔ جدید SoftEthergai منتشر شده است</string>
     <string name="update_check_notification_body">نسخهٔ %1$s منتشر شده است. برای باز کردن صفحهٔ دریافت لمس کنید.</string>
-    <string name="server_favourite_add">افزودن به موردعلاقه‌ها</string>
     <string name="server_favourite_remove">حذف از موردعلاقه‌ها</string>
     <string name="server_favourite_badge">موردعلاقه</string>
     <string name="server_filter_favourites">موردعلاقه‌ها</string>
