@@ -21,6 +21,7 @@ import org.jetbrains.annotations.NotNull;
 
 import de.blinkt.openvpn.R;
 import de.blinkt.openvpn.VpnProfile;
+import vn.unlimit.routing.SessionEventIdentity;
 
 import java.io.FileDescriptor;
 import java.io.IOException;
@@ -42,6 +43,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     private volatile LocalSocket mSocket;
     private VpnProfile mProfile;
     private OpenVPNService mOpenVPNService;
+    private final SessionEventIdentity sessionIdentity;
     private LinkedList<FileDescriptor> mFDList = new LinkedList<>();
     private volatile LocalServerSocket mServerSocket;
     private volatile boolean mWaitingForRelease = false;
@@ -109,11 +111,12 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     };
     private transient Connection mCurrentProxyConnection;
 
-    public OpenVpnManagementThread(VpnProfile profile, OpenVPNService openVpnService) {
+    public OpenVpnManagementThread(VpnProfile profile, OpenVPNService openVpnService,
+                                   SessionEventIdentity sessionIdentity) {
         mProfile = profile;
         mOpenVPNService = openVpnService;
+        this.sessionIdentity = sessionIdentity;
         mResumeHandler = new Handler(openVpnService.getMainLooper());
-
     }
 
     private boolean stopOpenVPN() {
@@ -309,7 +312,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
     private boolean protectFileDescriptor(FileDescriptor fd) {
         if (fd == null) {
             VpnStatus.logError("OpenVPN requested PROTECTFD without an ancillary descriptor");
-            mOpenVPNService.onProtectFdFailure(this);
+            mOpenVPNService.onProtectFdFailure(this, sessionIdentity);
             return false;
         }
         try {
@@ -478,7 +481,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         if (info.startsWith("OPEN_URL:") || info.startsWith("CR_TEXT:")
             || info.startsWith("WEB_AUTH:"))
         {
-            mOpenVPNService.trigger_sso(info);
+            mOpenVPNService.trigger_sso(info, sessionIdentity);
         }
         else
         {
@@ -541,8 +544,9 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         int waittime = Integer.parseInt(argument.split(":")[1]);
         if (shouldBeRunning()) {
             if (waittime > 1)
-                VpnStatus.updateStateString("CONNECTRETRY", String.valueOf(waittime),
-                        R.string.state_waitconnectretry, ConnectionStatus.LEVEL_CONNECTING_NO_SERVER_REPLY_YET);
+                VpnStatus.updateStateStringForSession("CONNECTRETRY", String.valueOf(waittime),
+                        R.string.state_waitconnectretry, ConnectionStatus.LEVEL_CONNECTING_NO_SERVER_REPLY_YET,
+                        null, sessionIdentity);
             mResumeHandler.postDelayed(mResumeHoldRunnable, waittime * 1000L);
             if (waittime > 5)
                 VpnStatus.logInfo(R.string.state_waitconnectretry, String.valueOf(waittime));
@@ -550,7 +554,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
                 VpnStatus.logDebug(R.string.state_waitconnectretry, String.valueOf(waittime));
 
         } else {
-            VpnStatus.updateStatePause(lastPauseReason);
+            VpnStatus.updateStatePause(lastPauseReason, sessionIdentity);
         }
     }
 
@@ -644,7 +648,9 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         }
 
         if (proxyType == Connection.ProxyType.ORBOT) {
-            VpnStatus.updateStateString("WAIT_ORBOT", "Waiting for Orbot to start", R.string.state_waitorbot, ConnectionStatus.LEVEL_CONNECTING_NO_SERVER_REPLY_YET);
+            VpnStatus.updateStateStringForSession("WAIT_ORBOT", "Waiting for Orbot to start",
+                    R.string.state_waitorbot, ConnectionStatus.LEVEL_CONNECTING_NO_SERVER_REPLY_YET,
+                    null, sessionIdentity);
             OrbotHelper orbotHelper = OrbotHelper.get(mOpenVPNService);
             if (!OrbotHelper.checkTorReceier(mOpenVPNService))
                 VpnStatus.logError("Orbot does not seem to be installed!");
@@ -679,9 +685,13 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         String currentstate = args[1];
 
         if (args[2].equals(",,"))
-            VpnStatus.updateStateString(currentstate, "");
+            VpnStatus.updateStateStringForSession(currentstate, "", 
+                    VpnStatus.getLocalizedStateForSession(currentstate), VpnStatus.getLevelForSession(currentstate),
+                    null, sessionIdentity);
         else
-            VpnStatus.updateStateString(currentstate, args[2]);
+            VpnStatus.updateStateStringForSession(currentstate, args[2],
+                    VpnStatus.getLocalizedStateForSession(currentstate), VpnStatus.getLevelForSession(currentstate),
+                    null, sessionIdentity);
     }
 
     private void processByteCount(String argument) {
@@ -690,7 +700,7 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
         long in = Long.parseLong(argument.substring(0, comma));
         long out = Long.parseLong(argument.substring(comma + 1));
 
-        VpnStatus.updateByteCount(in, out);
+        VpnStatus.updateByteCountForSession(in, out, sessionIdentity);
 
     }
 
@@ -895,14 +905,15 @@ public class OpenVpnManagementThread implements Runnable, OpenVPNManagement {
             String cmd = String.format("password '%s' %s\n", needed, VpnProfile.openVpnEscape(pw));
             managmentCommand(cmd);
         } else {
-            mOpenVPNService.requestInputFromUser(R.string.password, needed);
+            mOpenVPNService.requestInputFromUser(R.string.password, needed, sessionIdentity);
             VpnStatus.logError(String.format("Openvpn requires Authentication type '%s' but no password/key information available", needed));
         }
 
     }
 
     private void proccessPWFailed(String needed, String args) {
-        VpnStatus.updateStateString("AUTH_FAILED", needed + args, R.string.state_auth_failed, ConnectionStatus.LEVEL_AUTH_FAILED);
+        VpnStatus.updateStateStringForSession("AUTH_FAILED", needed + args, R.string.state_auth_failed,
+                ConnectionStatus.LEVEL_AUTH_FAILED, null, sessionIdentity);
     }
 
     @Override
