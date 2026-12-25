@@ -47,6 +47,10 @@ public final class OpenVpnSessionStatusGate<T> {
         return isCurrentLocked(identity);
     }
 
+    public synchronized SessionEventIdentity currentIdentity() {
+        return activeIdentity;
+    }
+
     public synchronized Snapshot<T> getSnapshot() {
         return snapshot;
     }
