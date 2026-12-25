@@ -1266,7 +1266,7 @@ class AndroidConnectionAdapter(
         // state: the VPN interface itself must not count as internet access.
         val waitResult = if (!GlobalVpnTracker.isAnyNetworkAvailable()) {
             disarmArmedTunnelWatch()
-            ArmedTunnelWaitResult(false, false, false)
+            ArmedTunnelWaitResult(false, false, false, false, false)
         } else {
             coroutineScope {
                 val attempt = async { awaitArmedTunnelResult(protocol, timeoutMs) }
@@ -1291,6 +1291,8 @@ class AndroidConnectionAdapter(
             tunnelUp = waitResult.tunnelUp,
             terminalFailure = waitResult.terminalFailure,
             nativeBusyRefusal = waitResult.nativeBusyRefusal,
+            localFailure = waitResult.localFailure,
+            unattributedFailure = waitResult.unattributedFailure,
         )
         logClassification(protocol, outcome)
         return outcome
