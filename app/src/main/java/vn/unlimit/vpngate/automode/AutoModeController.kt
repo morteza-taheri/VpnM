@@ -677,7 +677,7 @@ enum class AttemptOutcome {
          * v1.0.61 (§1.6.59): the bound on the once-per-run history read.
          *
          * The read is advisory, so it must never be able to delay a run. 1500 ms is
-         * chosen to sit **under** the 2 s write bound and under the 10 s per-attempt
+         * chosen to sit **under** the 2 s write bound and under the 8 s per-attempt
          * budget: a read that cannot answer within a second and a half is a database
          * that is busy, and waiting longer would only delay the first dial without
          * improving the order. On expiry the run proceeds on the quality order, which
@@ -687,7 +687,7 @@ enum class AttemptOutcome {
 
         /**
          * Pure-JVM fallback for [attemptTimeoutMs], kept equal to the approved
-         * fresh-install setting: 10 seconds, with a supported range of 5..30.
+         * fresh-install setting: 8 seconds, with a supported range of 5..30.
          *
          * Production injects a provider from [AutoModeEngine] that reads
          * `DataUtil.getAutoModeTimeoutSeconds()` for each protocol attempt, so
@@ -695,7 +695,7 @@ enum class AttemptOutcome {
          * This constant is used only by direct construction (tests and library
          * callers) that do not supply the production provider.
          */
-        const val DEFAULT_ATTEMPT_TIMEOUT_MS = 10_000L
+        const val DEFAULT_ATTEMPT_TIMEOUT_MS = 8_000L
 
         /**
          * v1.0.32 (AUTOCONNECT-FIX-2, BUG-B): how many `NATIVE_BUSY` refusals on the
