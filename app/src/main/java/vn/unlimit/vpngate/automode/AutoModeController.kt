@@ -615,6 +615,12 @@ enum class AttemptOutcome {
      */
     NATIVE_ERROR,
 
+    /** Local OpenVPN client/runtime failure; it must not penalize the selected endpoint. */
+    LOCAL_ERROR,
+
+    /** SSTP terminal error without safe endpoint attribution; record neutral history. */
+    UNATTRIBUTED_ERROR,
+
     /**
      * v1.0.53 (§1.6.45) TASK B.6: the attempt could not be dialled at all because the
      * data it was selected on does not carry what the protocol needs. Today that is one
@@ -4773,6 +4779,32 @@ enum class AttemptOutcome {
                     ensureRunEpochCurrentOrCancel(runEpoch)
                 }
 
+                if (outcome == AttemptOutcome.LOCAL_ERROR ||
+                    outcome == AttemptOutcome.UNATTRIBUTED_ERROR
+                ) {
+                    val detail = if (outcome == AttemptOutcome.LOCAL_ERROR) {
+                        "local client/runtime failure"
+                    } else {
+                        "SSTP terminal error without endpoint attribution"
+                    }
+                    adapter.log(
+                        "[AUTO] ${outcome.name} on ${protocol.id}: $detail; " +
+                                "recording neutral history and moving to the next candidate",
+                    )
+                    recordHistory(
+                        server = server,
+                        protocol = protocol,
+                        eventType = HistoryEventType.PROTOCOL_ATTEMPT,
+                        outcome = HistoryOutcome.NEUTRAL,
+                        reason = HistoryFailureReason.UNKNOWN,
+                        networkType = attemptNetwork,
+                        wifiSsid = attemptWifiSsid,
+                        token = attemptToken,
+                        startedAt = attemptStartedAt,
+                    )
+                    ensureRunEpochCurrentOrCancel(runEpoch)
+                }
+
                 // AUTOCONNECT-AUDIT D-4 + D-6: the stack delivered a terminal failure
                 // before the budget expired, so this endpoint is not usable over this
                 // protocol (a refused port, a rejected handshake, or an answer to the
@@ -4838,6 +4870,8 @@ enum class AttemptOutcome {
                 val postWaitBudget = minOf(nativeSlotAwaitMs(), remainingProtocolBudgetMs())
                 val slotReleased =
                     outcome == AttemptOutcome.NATIVE_ERROR ||
+                            outcome == AttemptOutcome.LOCAL_ERROR ||
+                            outcome == AttemptOutcome.UNATTRIBUTED_ERROR ||
                             adapter.awaitNativeSlotRelease(postWaitBudget).also {
                                 ensureRunEpochCurrentOrCancel(runEpoch)
                             }
