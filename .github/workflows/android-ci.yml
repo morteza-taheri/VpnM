@@ -91,8 +91,16 @@ jobs:
                 --decrypt keyStore/release.jks.enc
           (cd keyStore && sha256sum -c release.jks.sha256)
 
+      - name: Install Java 17 toolchain
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
       - name: Java version
-        run: java --version
+        run: |
+          java --version
+          javac --version
 
       - name: Install Android SDK platform 37
         # The runner image ships an older SDK; the project pins
@@ -253,7 +261,7 @@ jobs:
 
       - name: Build OpenSSL headers
         run: |
-          cd SoftEtherClient/src/main/cpp && ./build-openssl-android.sh --headers-only
+          cd SoftEtherClient/src/main/cpp && bash ./build-openssl-android.sh --headers-only
 
       - name: Unit tests
         run: ./gradlew :app:testProDebugUnitTest
@@ -303,24 +311,28 @@ jobs:
           path: app/build/outputs/apk/pro/debug/app-pro-debug.apk
           if-no-files-found: error
 
-      - name: Build ARM64-compatible Pro Debug APK for Android 8+
-        # This single APK contains arm64-v8a and armeabi-v7a native libraries.
-        # It is installable on 64-bit ARM devices and ARM devices whose Android
-        # userspace is 32-bit. minSdk 24 keeps Android 8 (API 26) supported.
+      - name: Build compact ARM64 Pro Debug APK
+        # R8 + resource shrinking, ARM64-only JNI packaging, optimized SoftEther
+        # native build, and no test-only native library. This is the phone-test
+        # artifact; ordinary debug/test variants remain unchanged.
         run: |
           set -euo pipefail
-          ./gradlew :app:assembleProDebug -Parm64Fallback
-          # `apk-artifacts/`, not `release-assets/`: this APK is a workflow
-          # artifact for branch testing and must never end up on a release page.
+          ./gradlew :app:assembleProDebug -PcompactApk
           mkdir -p apk-artifacts
           cp app/build/outputs/apk/pro/debug/app-pro-debug.apk \
-            apk-artifacts/VpnM-debug-arm64-android8.apk
+            apk-artifacts/VpnM-2.4.41-code176-arm64-compact-debug.apk
+          SIZE=$(stat -c%s apk-artifacts/VpnM-2.4.41-code176-arm64-compact-debug.apk)
+          echo "Compact APK size: $SIZE bytes"
+          if [ "$SIZE" -gt 16777216 ]; then
+            echo "::error::Compact APK exceeds the requested 16 MiB limit."
+            exit 1
+          fi
 
-      - name: Upload ARM64-compatible Pro Debug APK
+      - name: Upload compact ARM64 Pro Debug APK
         uses: actions/upload-artifact@v7
         with:
-          name: vpnm-pro-arm64-android8-debug-apk
-          path: apk-artifacts/VpnM-debug-arm64-android8.apk
+          name: vpnm-pro-arm64-compact-debug-apk
+          path: apk-artifacts/VpnM-2.4.41-code176-arm64-compact-debug.apk
           if-no-files-found: error
 
       - name: Upload unit-test reports
