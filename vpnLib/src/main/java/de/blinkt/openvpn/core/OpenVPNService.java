@@ -421,13 +421,15 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     }
 
     private void endVpnService(SessionEventIdentity expectedIdentity) {
-        if (expectedIdentity == null || mSessionEventIdentity == null ||
-                !mSessionEventIdentity.equals(expectedIdentity) ||
-                !VpnStatus.endSession(expectedIdentity)) {
-            VpnStatus.logDebug("Ignoring OpenVPN teardown for a retired or unidentified session");
-            return;
+        synchronized (mDeviceStateReceiverLock) {
+            if (expectedIdentity == null || mSessionEventIdentity == null ||
+                    !mSessionEventIdentity.equals(expectedIdentity) ||
+                    !VpnStatus.endSession(expectedIdentity)) {
+                VpnStatus.logDebug("Ignoring OpenVPN teardown for a retired or unidentified session");
+                return;
+            }
+            mSessionEventIdentity = null;
         }
-        mSessionEventIdentity = null;
         if (!isVpnAlwaysOnEnabled() && !isAlwaysActiveEnabled()) {
             /* if we should be an always on VPN, keep the timer running */
             keepVPNAlive.unscheduleKeepVPNAliveJobService(this);
@@ -863,12 +865,14 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
 
         SessionEventIdentity identity = new SessionEventIdentity(
                 "openvpn", UUID.randomUUID().toString(), SessionEventIdentity.nextGeneration("openvpn"));
-        if (!VpnStatus.beginSession(identity)) {
-            VpnStatus.logError("Could not activate OpenVPN status identity; refusing start");
-            stopSelf(startId);
-            return;
+        synchronized (mDeviceStateReceiverLock) {
+            if (!VpnStatus.beginSession(identity)) {
+                VpnStatus.logError("Could not activate OpenVPN status identity; refusing start");
+                stopSelf(startId);
+                return;
+            }
+            mSessionEventIdentity = identity;
         }
-        mSessionEventIdentity = identity;
         VpnStatus.updateStateStringForSession("VPN_GENERATE_CONFIG", "",
                 R.string.building_configration, ConnectionStatus.LEVEL_START, null, identity);
         VpnStatus.addStateListener(this);
