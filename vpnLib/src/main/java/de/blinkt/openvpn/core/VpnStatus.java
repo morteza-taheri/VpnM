@@ -44,7 +44,7 @@ public class VpnStatus {
     private static SessionEventIdentity mLastSessionIdentity = null;
     private static final OpenVpnSessionStatusGate<Boolean> SESSION_STATUS_GATE =
             new OpenVpnSessionStatusGate<>();
-    private static final ThreadLocal<SessionEventIdentity> SESSION_CONTEXT = new ThreadLocal<>();
+    private static final InheritableThreadLocal<SessionEventIdentity> SESSION_CONTEXT = new InheritableThreadLocal<>();
 
     private static HandlerThread mHandlerThread;
 
