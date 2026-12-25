@@ -315,7 +315,8 @@ public class VpnStatus {
                     ((IdentityByteCountListener) bcl).updateByteCount(
                             diff.getIn(), diff.getOut(), diff.getDiffIn(), diff.getDiffOut(), identity);
                 }
-            } else if (!hasManagedSession) {
+            } else if (!hasManagedSession ||
+                    (identity != null && SESSION_STATUS_GATE.isCurrent(identity))) {
                 bcl.updateByteCount(diff.getIn(), diff.getOut(), diff.getDiffIn(), diff.getDiffOut());
             }
         }
