@@ -153,3 +153,55 @@ Commit `710f4a943b237d1c3e261a39309d428f7d9a5ce8` moved GitHub Release publishin
 - Build isolated candidates from reviewed file sets, preserving the stable module APIs and avoiding duplicate shared identity files.
 - Resolve app feature groups into Auto Mode, specialist protocol, or separate feature PR ownership before any squash merge.
 - Keep physical SSTP and OpenVPN validation as separate acceptance gates; CI success alone does not satisfy them.
+
+
+## Exact-head CI passed; cross-branch API and file-overlap audit — 2026-12-25
+
+### Exact-head CI confirmation
+
+All three currently recorded PR heads have completed their associated push CI successfully:
+
+- PR #30 head `fbb0908ae3b51ed58492f3523102b932a1e0d3a4`, run `51756947033`: success.
+- PR #31 head `248f078a009a37a23bc701eb499c95088246d120`, run `51754673304`: success.
+- PR #32 head `be4ede4438fe6cc9ba859e05cb0a40e40729358e`, run `51756509251`: success.
+
+This is exact-head CI evidence only; it does not replace device acceptance or prove that the three PRs compose correctly.
+
+### Shared-file overlap is substantive, not merely textual conflict
+
+The changed-file intersection is:
+
+- PR #30 ∩ PR #31: 15 paths.
+- PR #30 ∩ PR #32: 12 paths.
+- PR #31 ∩ PR #32: 5 paths.
+- Five paths are changed by all three PRs: `DetailActivity.kt`, `AndroidConnectionAdapter.kt`, `AutoModeController.kt`, `TunnelStateWatcher.kt`, and `AutoConnectAttemptClassificationTest.kt`.
+
+Important additional shared paths:
+- PR #30 and #31 both change `.github/workflows/android-ci.yml` and `app/build.gradle`.
+- PR #30 and #31 both change SSTP runtime paths including `sstpClient/.../Controller.kt`, `SstpVpnService.kt`, `SstpTileService.kt`, `IncomingManager.kt`, and `IPTerminal.kt`.
+- PR #30 and #32 both change `routingCore/.../SessionEventIdentity.java` (this one was verified byte-for-byte identical), plus OpenVPN's `VpnStatus.java`, `OpenVPNService.java`, `OpenVPNThread.java`, `OpenVpnManagementThread.java`, and `VPNLaunchHelper.java`.
+
+### Confirmed API-generation mismatch
+
+The same path is not always the same implementation. In particular:
+
+- `sstpClient/.../SstpVpnService.kt` on PR #30 has the identity-bearing `SessionStateListener` API; PR #31's version does not.
+- `app/.../TunnelStateWatcher.kt` on PR #30 consumes SSTP session-state events and OpenVPN identity-state events; PR #31 uses the older SharedPreferences ROOT_STATE / generation-based SSTP failure path; PR #32 contains an older watcher plus a local OpenVPN failure callback.
+- `sstpClient/.../control/Controller.kt` differs materially between PR #30 and #31. The PR #31 version contains the newer cleanup runner and failure-injection seam, while PR #30 has the newer integration/API generation.
+- `AutoModeController.kt` and `AndroidConnectionAdapter.kt` are three different full-file versions. PR #31 adds an `UNATTRIBUTED_ERROR` classification for SSTP terminal errors; PR #32 adds a `LOCAL_ERROR` classification for OpenVPN client-side failures; PR #30 has neither classification in its current version.
+- The PR #31 workflow adds JDK 17 toolchain installation and SSTP unit tests; PR #30's workflow isolates Release write permission and also adds SSTP unit tests. Both changes are required in a reconciled workflow, not a last-writer-wins replacement.
+
+### Integration decisions
+
+1. Use PR #30's identity-aware Auto Mode integration layer as the integration baseline for `TunnelStateWatcher`, `SstpVpnService`, and the shared adapter/controller surfaces; it is the only one of the three that currently consumes the session-identity event APIs.
+2. Port the *behavior*, not the older full files, from PR #31: preserve its SSTP cleanup runner/exception-safety work and its neutral `UNATTRIBUTED_ERROR` classification. Adapt the service listener implementation to PR #30's identity-bearing API and retain generation/owner checks where they remain necessary.
+3. Port the *behavior*, not the older full files, from PR #32: retain the OpenVPN module's identity-checked VpnStatus publication boundary and its local-failure classification, adapting the latter to PR #30's watcher/adapter interfaces.
+4. Reconcile `.github/workflows/android-ci.yml` manually: keep workflow/build/test permissions read-only, isolate `contents: write` to the release publisher, preserve signed-payload gating, install JDK 17 for Gradle toolchain discovery, and execute all routing, SoftEther, SSTP, and OpenVPN unit suites.
+5. Reconcile `app/build.gradle` and the five shared Auto Mode paths in one integration change. Do not merge the three PRs in sequence and assume GitHub's `mergeable=true` means the resulting code is compatible.
+6. The current branches are technically mergeable individually against their current base, but they are not compositionally merge-ready. No merge is performed in this pass.
+
+### Current next actions
+
+- Create a clean integration candidate from `main` only after a complete source-level port map is prepared.
+- Carry the module cleanup and identity-publication changes forward without overwriting PR #30's newer shared integration APIs.
+- Run CI on the composed candidate, then run physical SSTP and OpenVPN validation on the Redmi Android 13 device before enabling merge.
