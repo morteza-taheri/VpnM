@@ -247,6 +247,8 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
                 onTunnelUp = null
                 onNativeBusy = null
                 onAttemptFailed = null
+                onLocalFailure = null
+                onUnattributedFailure = null
                 armedTeardown = null
                 lastTeardownAttemptId = 0
             }
@@ -263,6 +265,8 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
         onUp: (AutoModeProtocol) -> Unit,
         onBusy: (() -> Unit)? = null,
         onFailed: (() -> Unit)? = null,
+        onLocal: (() -> Unit)? = null,
+        onUnattributed: (() -> Unit)? = null,
         replayExistingState: Boolean = true,
     ): Long {
         nextAttemptId += 1L
@@ -272,6 +276,8 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
         onTunnelUp = onUp
         onNativeBusy = onBusy
         onAttemptFailed = onFailed
+        onLocalFailure = onLocal
+        onUnattributedFailure = onUnattributed
         // A new attempt means no session is connected yet; a terminal event
         // arriving from the previous one must not be attributed to it.
         connectedStack = null
@@ -329,6 +335,8 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
         onTunnelUp = null
         onNativeBusy = null
         onAttemptFailed = null
+        onLocalFailure = null
+        onUnattributedFailure = null
         expectedSessionOwner = null
         expectedSessionIdentity = null
         sessionOwnerBindingRequired = false
@@ -618,6 +626,12 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
             field = value
         }
 
+    @Volatile
+    var onLocalFailure: (() -> Unit)? = null
+
+    @Volatile
+    var onUnattributedFailure: (() -> Unit)? = null
+
     @Synchronized
     override fun onSoftEtherStateChanged(state: String, assignedIp: String) {
         // Legacy callback has no session proof; route it through the identity-aware
@@ -671,7 +685,7 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
                     }
                 }
                 SstpVpnService.SessionState.ERROR -> {
-                    if (acceptsAttemptSession(identity)) onAttemptFailed?.invoke()
+                    if (acceptsAttemptSession(identity)) onUnattributedFailure?.invoke()
                 }
                 else -> Unit
             }
@@ -721,7 +735,9 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, IdentityStateList
                 onTunnelUp?.invoke(armed)
             }
             // An unscoped/stale failure must not fail the currently armed attempt.
-            if (status == ConnectionStatus.LEVEL_AUTH_FAILED && acceptsAttemptSession(identity)) {
+            if (state == "LOCAL_PROTECTFD_FAILED" && acceptsAttemptSession(identity)) {
+                onLocalFailure?.invoke()
+            } else if (status == ConnectionStatus.LEVEL_AUTH_FAILED && acceptsAttemptSession(identity)) {
                 onAttemptFailed?.invoke()
             }
         }
