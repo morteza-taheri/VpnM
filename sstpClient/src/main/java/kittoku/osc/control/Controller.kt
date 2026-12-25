@@ -84,6 +84,7 @@ internal class Controller(
     private var jobMain: Job? = null
 
     private val mutex = Mutex()
+    private val killLock = Any()
     @Volatile
     private var destructionJob: Job? = null
 
@@ -414,27 +415,21 @@ internal class Controller(
         }
     }
 
-    internal fun kill(isReconnectionRequested: Boolean, cleanup: (suspend () -> Unit)?): Job? {
-        Log.d("SSTPController", "kill() called, isReconnectionRequested=$isReconnectionRequested")
-        
-        if (!mutex.tryLock()) {
-            Log.d("SSTPController", "kill(): Failed to acquire lock, returning existing destructionJob")
-            return destructionJob
-        }
+    internal fun kill(isReconnectionRequested: Boolean, cleanup: (suspend () -> Unit)?): Job? =
+        synchronized(killLock) {
+            Log.d("SSTPController", "kill() called, isReconnectionRequested=$isReconnectionRequested")
 
-        // Teardown must outlive the service's connection scope. Android calls
-        // Service.onDestroy() synchronously; that method cancels service.scope
-        // immediately after requesting cleanup. Launching cleanup in that scope
-        // can cancel this job before its body starts, leaving mutex locked and
-        // sockets/TUN descriptors unreleased. This root IO job is intentionally
-        // independent and is bounded by the explicit close/join operations below.
-        // Publish the job before it can execute. Without LAZY start, a very
-        // fast cleanup can finish before the assignment below, allowing a
-        // concurrent kill() to observe a stale/null destructionJob.
-        val cleanupJob = CoroutineScope(Dispatchers.IO).launch(start = CoroutineStart.LAZY) {
-            // Teardown must finish even if the caller cancels its orchestration
-            // job. Descriptor closure and mutex release must not be skipped.
-            try {
+            if (!mutex.tryLock()) {
+                Log.d("SSTPController", "kill(): Failed to acquire lock, returning existing destructionJob")
+                return@synchronized destructionJob
+            }
+
+            // Teardown must outlive the service's connection scope. Android calls
+            // Service.onDestroy() synchronously; that method cancels service.scope
+            // immediately after requesting cleanup. This root IO job is independent.
+            // LAZY start plus killLock publishes the job before another kill can
+            // observe the held mutex and return a stale/null destructionJob.
+            val cleanupJob = CoroutineScope(Dispatchers.IO).launch(start = CoroutineStart.LAZY) {
                 withContext(NonCancellable) {
                     Log.d("SSTPController", "kill(): Launching cleanup job")
                     val cleanupFailures = attemptAllSstpCleanupSteps(
@@ -470,18 +465,19 @@ internal class Controller(
                         bridge.service.closeIfCurrent(generation)
                     }
                 }
-            } finally {
-                // Clear while still holding the mutex. Unlocking first permits
-                // a new kill() to publish its job before this one clears it.
-                destructionJob = null
-                runCatching { mutex.unlock() }
             }
+            destructionJob = cleanupJob
+            cleanupJob.invokeOnCompletion {
+                // Also runs when a lazy job is cancelled before its body starts.
+                // Publish/clear and mutex release are serialized with concurrent kill().
+                synchronized(killLock) {
+                    if (destructionJob === cleanupJob) destructionJob = null
+                    runCatching { mutex.unlock() }
+                }
+            }
+            cleanupJob.start()
+            cleanupJob
         }
-        destructionJob = cleanupJob
-        cleanupJob.start()
-        return cleanupJob
-
-    }
 
     private fun cancelClients() {
         val failures = mutableListOf<Throwable>()
