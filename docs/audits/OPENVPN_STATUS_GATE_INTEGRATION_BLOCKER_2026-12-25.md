@@ -27,3 +27,27 @@ PR #32 contains the reusable `OpenVpnSessionStatusGate` and A→B tests, but its
 ## Disposition
 
 The OpenVPN implementation on PR #32 is a specialist implementation reference, not yet proof that PR #30's target tree is fixed. This is an explicit remaining integration blocker. The two PRs must be composed and tested before merge; no source merge is performed by this documentation change.
+
+
+## Integration implementation pass — 2026-12-25
+
+The first port into PR #30 is now committed (CI pending):
+
+- `985f56d5afc0fb5e632522027cc3187ed2b2a920` — add session publication serialization, begin/end session, active identity checks before status snapshot mutation and listener dispatch, and identity-gated byte counters while preserving PR #30's `STATUS_LOCK` design.
+- `13b3d4138e32f5ec6d65ce10d2fa3112d5e8d241` — add the reusable `OpenVpnSessionStatusGate` policy.
+- `88798d0fb355e5061af01217ecbd997159b38a12` — wire VpnStatus to the reusable gate.
+- `683cc25a14d0295d0c033ddb8b6dba4eeb2bc7f2` — add gate tests for A→B replacement, stale A retirement, null/foreign identity rejection, and concurrent stale retirement.
+- `08c40cd348f97efc1687f96a27a21c7e085533c7`, `27c01d7c8ba597672be7b0d4398479740492d6ec` — activate/retire the status identity from the service and bind SSO/password prompts and management retry events to the captured identity.
+- `6879f425276300ef0cc161548e44058c5227453c` — move status-session retirement outside the service owner lock to avoid a service-lock ↔ status-listener lock inversion; revalidate owner/generation after retirement.
+- `edd5d6cf6007a27beaf0d2f42b7f26b80a9e1af8` — reject unscoped status/traffic after the first owned session, including late callbacks arriving after session retirement.
+- `097531029aa3001f1cdc0b62e83d9cb10b639cb8` — make OpenVPN service byte-count delivery identity-aware and reject stale traffic callbacks.
+
+### Current validation status
+
+- Exact current PR #30 head: `097531029aa3001f1cdc0b62e83d9cb10b639cb8`.
+- Android CI run `51761530694` is pending; Auto Mode instrumentation run `51761530715` is in progress at this update.
+- The tests exercise the reusable identity admission gate, not Android `VpnStatus` itself. A deterministic integration test covering listener replay and dispatch ordering remains desirable.
+- Physical OpenVPN replacement/reconnect validation remains open.
+- The new publication lock serializes activation and callback dispatch. The service owner-lock inversion discovered during review was removed by retiring the status identity outside the owner lock and then rechecking the exact owner/generation before cleanup. Keep reviewing callback lock order during final code review.
+
+This is an integration implementation pass, not a completed acceptance claim. PR #30 remains Draft.
