@@ -626,3 +626,23 @@ Compared the current contents of the three specialist branches with the correspo
 - SSTP's specialist branch has a stronger teardown design than the Auto Mode PR, but needs failure-injection proof.
 - OpenVPN stale global publication remains unresolved.
 - **Do not merge PR #30 in its current form.** The protocol-module file sets should be split out/reverted from the Auto Mode integration, with module fixes and validation completed on their specialist branches. Keep PR #30 Draft.
+
+
+## Branch integration coordination — 2026-12-25
+
+User explicitly authorized review and merge of:
+- `audit/sstp-module-wiring`
+- `audit/openvpn-module-wiring`
+- `audit/auto-mode-strict-audit`
+
+Authorization is recorded. It does not waive CI, correctness, scope, or dependency gates.
+
+### Dedicated specialist PRs opened
+
+- SSTP: Draft PR #31, `audit/sstp-module-wiring` → `main`, head `85adbef58897cd968311278ee9f9844a62c9537a`. 125 changed files, 621 commits reported by GitHub compare/history. Android CI run `51650079658` failed: 1/1695 tests failed. XML artifact `17794708068` identifies `ManualImportStoreTest.rows with missing or null host identity are skipped without rewriting source`: expected `[valid.example]`, actual `[]`. This is a real test failure and cannot be waived. The fixture currently supplies only `hostName` and `ip` for the supposed valid row, whereas persisted `VPNGateItem` records normally contain the full model shape; determine whether the correct fix is to complete the fixture or harden per-row deserialization, then add regression coverage. SSTP cleanup failure-injection tests remain absent.
+- OpenVPN: Draft PR #32, `audit/openvpn-module-wiring` → `main`, head `40f8aa02063b324525d310ffaf9558460cfb9ae3`. 33 changed files, 217 commits reported. Android CI run `51650173510` succeeded on exact head. Not merge-ready: stale global status publication remains unresolved at `VpnStatus.updateStateString`; add A→B replacement/late-A-event isolation tests, refresh the branch against main, then rerun CI.
+- Auto Mode: existing Draft PR #30, branch `audit/auto-mode-strict-audit`, head `79fede77ebdef259ec161bd246605a3ae8de3bdf`, 168 changed files. Android CI run `51743845095` was still in progress at the latest poll, at `Verify patched Hev 2.20.0 native build`. Keep Draft. Protocol module changes must be separated/validated on specialist PRs before Auto Mode scope is reduced.
+
+### Merge decision
+
+No merge has been performed. PR #31 and #32 are intentionally Draft; PR #30 remains Draft. The specialist branches are not clean module-only changesets yet; SSTP includes broad app-level changes and a failing unit test, OpenVPN has a known stale-event defect, and Auto Mode includes protocol implementation plus product-policy changes outside its intended scope. All three must be corrected and tested on their exact final heads before sequential integration. Preserve the user's physical acceptance evidence for APK 2.4.38 / code 172, but do not treat it as validation of these distinct branch heads.
