@@ -627,9 +627,9 @@ class AutoModeNativeBusyTest {
         // on the adapter's dispatcher; nothing in the contract requires them to share a
         // thread. Keeping the default intact preserves "a genuine failure still waits".
         //
-        // Pin the approved 10-second fresh-install default so Settings and the
+        // Pin the approved 8-second fresh-install default so Settings and the
         // controller cannot drift apart. Explicit stored values remain user-controlled.
-        assertEquals(10_000L, AutoModeController.DEFAULT_ATTEMPT_TIMEOUT_MS)
+        assertEquals(8_000L, AutoModeController.DEFAULT_ATTEMPT_TIMEOUT_MS)
     }
 
     // ------------------------------------- Stage 2F-F.28AL-AUTOCONNECT-BUG-FIX (BUG 2)
