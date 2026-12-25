@@ -25,7 +25,7 @@ class DataUtilTimeoutRangeTest {
     @Test
     fun `T-NEW-70 the default timeout with no stored value is 8 seconds`() {
         assertEquals(
-            "the fresh-install default is 10 s",
+            "the fresh-install default is 8 s",
             8,
             dataUtil().getAutoModeTimeoutSeconds(),
         )
