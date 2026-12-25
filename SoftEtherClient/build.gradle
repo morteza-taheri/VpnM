@@ -60,15 +60,17 @@ android {
             debuggable true
             externalNativeBuild {
                 cmake {
-                    cppFlags "-O0 -g"
-                    cFlags "-O0 -g"
+                    cppFlags project.hasProperty("compactApk") ? "-O2 -fPIC -std=c++17" : "-O0 -g"
+                    cFlags project.hasProperty("compactApk") ? "-O2 -fPIC" : "-O0 -g"
                     // DEEP-REVIEW-VERIFY L-01/L-02: the debug variant builds the
                     // native test library. There is no `testBuildType` override in
                     // this project, so androidTest runs against the debug variant
                     // and `src/androidTest` (NativeConnectionTest.kt, which calls
                     // System.loadLibrary("softether_test")) resolves the library
                     // from here.
-                    arguments "-DBUILD_TESTING=ON"
+                    // The compact installable APK excludes test-only JNI code;
+                    // regular debug builds keep it for native instrumentation tests.
+                    arguments project.hasProperty("compactApk") ? "-DBUILD_TESTING=OFF" : "-DBUILD_TESTING=ON"
                 }
             }
         }
