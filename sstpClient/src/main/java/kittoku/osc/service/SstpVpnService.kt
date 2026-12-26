@@ -87,6 +87,8 @@ class SstpVpnService : VpnService() {
     private var controller: Controller?  = null
     private var mWasConnected = false
     private var currentConnectedIp = ""
+    @Volatile
+    private var connectedSinceMs = 0L
     private var totalInBytes = 0L
     private var totalOutBytes = 0L
     private var lastPublishedInBytes = 0L
@@ -203,8 +205,8 @@ class SstpVpnService : VpnService() {
                 description = getString(R.string.sstp_channel_description_critical)
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 250, 250, 250)
-                
-                // Set sound
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+
                 val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
                 setSound(soundUri, AudioAttributes.Builder()
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
@@ -223,10 +225,12 @@ class SstpVpnService : VpnService() {
                 val startKeyField = notificationTargetActivity!!.getField("TYPE_START")
                 val startValueField = notificationTargetActivity!!.getField("TYPE_FROM_NOTIFY")
 
-                val startKey = startKeyField.get(null).toString()
-                val startValue = startValueField.get(null).toString().toInt()
+                val startKey = startKeyField.get(null)?.toString()
+                val startValue = startValueField.get(null)?.toString()?.toIntOrNull()
 
-                intent.putExtra(startKey, startValue)
+                if (startKey != null && startValue != null) {
+                    intent.putExtra(startKey, startValue)
+                }
             } catch (_: NoSuchFieldException) {
                 // MainActivity is also a valid notification target but does not
                 // define DetailActivity's TYPE_START extras; opening it directly
@@ -243,15 +247,23 @@ class SstpVpnService : VpnService() {
             )
         }
 
+        val errorText = getString(R.string.sstp_notification_disconnected_error)
         val builder = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.drawable.ic_notification)
+            .setSubText("MS-SSTP")
             .setContentTitle(getString(R.string.notification_title_disconnected))
-            .setContentText(getString(R.string.sstp_notification_disconnected_error))
-            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setContentText(errorText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(errorText))
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setColor(0xFFD32F2F.toInt())
             .setDefaults(Notification.DEFAULT_ALL)
             .setVibrate(longArrayOf(0, 250, 250, 250))
+            .setOnlyAlertOnce(true)
+            .setLocalOnly(true)
             .setAutoCancel(true)
-        
+
         if (contentPendingIntent != null) {
             builder.setContentIntent(contentPendingIntent)
         }
@@ -291,10 +303,12 @@ class SstpVpnService : VpnService() {
                 val connectedIp = getStringPrefValue(OscPrefKey.HOME_CONNECTED_IP, prefs)
                 if (connectedIp != "") {
                     mWasConnected = true
+                    if (connectedSinceMs == 0L) connectedSinceMs = System.currentTimeMillis()
                     currentConnectedIp = connectedIp
                     beForegrounded(connectedIp)
                 } else {
                     currentConnectedIp = ""
+                    connectedSinceMs = 0L
                 }
             }
         }
@@ -329,6 +343,7 @@ class SstpVpnService : VpnService() {
                 controller?.kill(false, null)
                 mWasConnected = false
                 currentConnectedIp = ""
+                connectedSinceMs = 0L
                 prefs.edit().putString(PREF_LAST_CONNECTION_ERROR, "").apply()
                 resetTrafficTracking()
 
@@ -357,6 +372,7 @@ class SstpVpnService : VpnService() {
 
                 setStringPrefValue("", OscPrefKey.HOME_CONNECTED_IP, prefs)
                 currentConnectedIp = ""
+                connectedSinceMs = 0L
                 notifyTrafficListeners(SstpTrafficSnapshot.EMPTY)
 
                 close()
@@ -459,146 +475,134 @@ class SstpVpnService : VpnService() {
         }
     }
 
-    private fun beForegrounded(connectedIp: String = "") {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            arrayOf(
-                NOTIFICATION_ERROR_CHANNEL,
-                NOTIFICATION_RECONNECT_CHANNEL,
+    private fun ensureNotificationChannels() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val channels = listOf(
+            NotificationChannel(
                 NOTIFICATION_DISCONNECT_CHANNEL,
+                getString(R.string.sstp_channel_name_status),
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = getString(R.string.sstp_channel_description_status)
+                setShowBadge(false)
+                enableLights(false)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            },
+            NotificationChannel(
+                NOTIFICATION_ERROR_CHANNEL,
+                getString(R.string.sstp_channel_name_error),
+                NotificationManager.IMPORTANCE_HIGH,
+            ).apply {
+                description = getString(R.string.sstp_channel_description_error)
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            },
+            NotificationChannel(
+                NOTIFICATION_RECONNECT_CHANNEL,
+                getString(R.string.sstp_channel_name_reconnect),
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = getString(R.string.sstp_channel_description_reconnect)
+                setShowBadge(false)
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            },
+            NotificationChannel(
                 NOTIFICATION_CERTIFICATE_CHANNEL,
-            ).map {
-                NotificationChannel(it, it, NotificationManager.IMPORTANCE_NONE)
-            }.also {
-                notificationManager.createNotificationChannels(it)
-            }
-        }
-
-        val disconnectPendingIntent = PendingIntent.getService(
-            this,
-            0,
-            Intent(this, SstpVpnService::class.java).setAction(ACTION_VPN_DISCONNECT),
-            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
+                getString(R.string.sstp_channel_name_certificate),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = getString(R.string.sstp_channel_description_certificate)
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            },
         )
+        notificationManager.createNotificationChannels(channels)
+    }
 
-        var contentPendingIntent: PendingIntent? = null
-        if (notificationTargetActivity != null) {
-            val intent = Intent(this, notificationTargetActivity!!)
-            intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-
+    private fun buildContentPendingIntent(): PendingIntent? {
+        val target = notificationTargetActivity ?: return null
+        val intent = Intent(this, target).apply {
+            flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
             try {
-                val startKeyField = notificationTargetActivity!!.getField("TYPE_START")
-                val startValueField = notificationTargetActivity!!.getField("TYPE_FROM_NOTIFY")
-
-                val startKey = startKeyField.get(null).toString()
-                val startValue = startValueField.get(null).toString().toInt()
-
-                intent.putExtra(startKey, startValue)
+                val startKey = target.getField("TYPE_START").get(null)?.toString()
+                val startValue = target.getField("TYPE_FROM_NOTIFY").get(null)?.toString()?.toIntOrNull()
+                if (startKey != null && startValue != null) {
+                    putExtra(startKey, startValue)
+                }
             } catch (_: NoSuchFieldException) {
-                // MainActivity is also a valid notification target but does not
-                // define DetailActivity's TYPE_START extras; opening it directly
-                // is intentional, not a notification failure.
+                // MainActivity is also a valid notification target without TYPE_START extras.
             } catch (e: Exception) {
                 Log.w("SstpVpnService", "Unable to add optional notification launch extras", e)
             }
-
-            contentPendingIntent = PendingIntent.getActivity(
-                this,
-                0,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
         }
+        return PendingIntent.getActivity(
+            this,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
+        )
+    }
 
-        val builder = NotificationCompat.Builder(this, NOTIFICATION_DISCONNECT_CHANNEL).also {
-            it.priority = NotificationCompat.PRIORITY_DEFAULT
-            it.setAutoCancel(true)
-            val serverName = getStringPrefValue(OscPrefKey.HOME_SERVER_NAME, prefs)
-                .ifEmpty { getStringPrefValue(OscPrefKey.HOME_HOSTNAME, prefs) }
-            it.setContentTitle(getString(R.string.notification_title, serverName))
-            if (connectedIp != "") {
-                val contentText = if (mDisplaySpeed && currentTrafficSnapshot != SstpTrafficSnapshot.EMPTY) {
-                    formatTrafficSnapshot(currentTrafficSnapshot)
-                } else {
-                    getString(R.string.connected_notification_content, connectedIp)
-                }
-                it.setContentText(contentText)
+    private fun buildForegroundNotification(connectedIp: String): Notification {
+        val disconnectPendingIntent = PendingIntent.getService(
+            this,
+            1,
+            Intent(this, SstpVpnService::class.java).setAction(ACTION_VPN_DISCONNECT),
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        val contentPendingIntent = buildContentPendingIntent()
+        val serverName = getStringPrefValue(OscPrefKey.HOME_SERVER_NAME, prefs)
+            .ifEmpty { getStringPrefValue(OscPrefKey.HOME_HOSTNAME, prefs) }
+        val contentText = if (connectedIp.isNotEmpty()) {
+            if (mDisplaySpeed && currentTrafficSnapshot != SstpTrafficSnapshot.EMPTY) {
+                formatTrafficSnapshot(currentTrafficSnapshot)
             } else {
-                it.setContentText(getString(R.string.connecting_notification_content))
+                getString(R.string.connected_notification_content, connectedIp)
+            }
+        } else {
+            getString(R.string.connecting_notification_content)
+        }
+        val showTimer = connectedIp.isNotEmpty() && connectedSinceMs > 0L
+
+        return NotificationCompat.Builder(this, NOTIFICATION_DISCONNECT_CHANNEL).also {
+            it.setSmallIcon(R.drawable.ic_notification)
+            it.setSubText("MS-SSTP")
+            it.setContentTitle(getString(R.string.sstp_notification_title, serverName))
+            it.setContentText(contentText)
+            it.setStyle(NotificationCompat.BigTextStyle().bigText(contentText))
+            it.setCategory(NotificationCompat.CATEGORY_SERVICE)
+            it.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            it.priority = NotificationCompat.PRIORITY_LOW
+            it.color = 0xFF1565C0.toInt()
+            it.setOngoing(true)
+            it.setAutoCancel(false)
+            it.setOnlyAlertOnce(true)
+            it.setSilent(true)
+            it.setLocalOnly(true)
+            it.setShowWhen(showTimer)
+            it.setUsesChronometer(showTimer)
+            if (showTimer) {
+                it.setWhen(connectedSinceMs)
             }
             if (contentPendingIntent != null) {
                 it.setContentIntent(contentPendingIntent)
             }
-            it.setSmallIcon(R.drawable.ic_notification)
             it.addAction(R.drawable.ic_baseline_close_24, getString(R.string.disconnect), disconnectPendingIntent)
-        }
+        }.build()
+    }
+
+    private fun beForegrounded(connectedIp: String = "") {
+        ensureNotificationChannels()
+        val notification = buildForegroundNotification(connectedIp)
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            startForeground(NOTIFICATION_DISCONNECT_ID, builder.build(), ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
+            startForeground(NOTIFICATION_DISCONNECT_ID, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE)
         } else {
-            startForeground(NOTIFICATION_DISCONNECT_ID, builder.build())
+            startForeground(NOTIFICATION_DISCONNECT_ID, notification)
         }
     }
 
     private fun updateForegroundNotification() {
         if (currentConnectedIp.isEmpty()) return
         tryNotify(buildForegroundNotification(currentConnectedIp), NOTIFICATION_DISCONNECT_ID)
-    }
-
-    private fun buildForegroundNotification(connectedIp: String): Notification {
-        val disconnectPendingIntent = PendingIntent.getService(
-            this,
-            0,
-            Intent(this, SstpVpnService::class.java).setAction(ACTION_VPN_DISCONNECT),
-            PendingIntent.FLAG_ONE_SHOT or PendingIntent.FLAG_IMMUTABLE
-        )
-
-        var contentPendingIntent: PendingIntent? = null
-        if (notificationTargetActivity != null) {
-            val intent = Intent(this, notificationTargetActivity!!)
-            intent.flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP
-
-            try {
-                val startKeyField = notificationTargetActivity!!.getField("TYPE_START")
-                val startValueField = notificationTargetActivity!!.getField("TYPE_FROM_NOTIFY")
-
-                val startKey = startKeyField.get(null).toString()
-                val startValue = startValueField.get(null).toString().toInt()
-
-                intent.putExtra(startKey, startValue)
-            } catch (_: NoSuchFieldException) {
-                // MainActivity is also a valid notification target but does not
-                // define DetailActivity's TYPE_START extras; opening it directly
-                // is intentional, not a notification failure.
-            } catch (e: Exception) {
-                Log.w("SstpVpnService", "Unable to add optional notification launch extras", e)
-            }
-
-            contentPendingIntent = PendingIntent.getActivity(
-                this,
-                0,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-        }
-
-        return NotificationCompat.Builder(this, NOTIFICATION_DISCONNECT_CHANNEL).also {
-            it.priority = NotificationCompat.PRIORITY_DEFAULT
-            it.setAutoCancel(true)
-            val serverName = getStringPrefValue(OscPrefKey.HOME_SERVER_NAME, prefs)
-                .ifEmpty { getStringPrefValue(OscPrefKey.HOME_HOSTNAME, prefs) }
-            it.setContentTitle(getString(R.string.notification_title, serverName))
-            it.setContentText(
-                if (mDisplaySpeed && currentTrafficSnapshot != SstpTrafficSnapshot.EMPTY) {
-                    formatTrafficSnapshot(currentTrafficSnapshot)
-                } else {
-                    getString(R.string.connected_notification_content, connectedIp)
-                }
-            )
-            if (contentPendingIntent != null) {
-                it.setContentIntent(contentPendingIntent)
-            }
-            it.setSmallIcon(R.drawable.ic_notification)
-            it.addAction(R.drawable.ic_baseline_close_24, getString(R.string.disconnect), disconnectPendingIntent)
-        }.build()
     }
 
     internal fun notifyMessage(message: String, id: Int, channel: String) {
@@ -608,11 +612,28 @@ class SstpVpnService : VpnService() {
             notificationManager.cancel(id)
             return
         }
+        ensureNotificationChannels()
+        val titleRes = when (channel) {
+            NOTIFICATION_ERROR_CHANNEL -> R.string.sstp_channel_name_error
+            NOTIFICATION_RECONNECT_CHANNEL -> R.string.sstp_channel_name_reconnect
+            NOTIFICATION_CERTIFICATE_CHANNEL -> R.string.sstp_channel_name_certificate
+            else -> R.string.sstp_channel_name_status
+        }
+        val isError = channel == NOTIFICATION_ERROR_CHANNEL
         NotificationCompat.Builder(this, channel).also {
             it.setSmallIcon(R.drawable.ic_notification)
+            it.setSubText("MS-SSTP")
+            it.setContentTitle(getString(titleRes))
             it.setContentText(message)
-            it.priority = NotificationCompat.PRIORITY_DEFAULT
+            it.setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            it.setCategory(if (isError) NotificationCompat.CATEGORY_ERROR else NotificationCompat.CATEGORY_STATUS)
+            it.setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            it.priority = if (isError) NotificationCompat.PRIORITY_HIGH else NotificationCompat.PRIORITY_DEFAULT
+            it.color = if (isError) 0xFFD32F2F.toInt() else 0xFF1565C0.toInt()
+            it.setLocalOnly(true)
+            it.setOnlyAlertOnce(true)
             it.setAutoCancel(true)
+            buildContentPendingIntent()?.let(it::setContentIntent)
 
             tryNotify(it.build(), id)
         }
