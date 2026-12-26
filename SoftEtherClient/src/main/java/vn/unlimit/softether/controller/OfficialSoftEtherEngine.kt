@@ -115,9 +115,9 @@ internal object OfficialSoftEtherEngine {
         se.dhcp = true
         se.useIpv4 = true
         se.useIpv6 = false
-        // Self-signed VPN Gate endpoints use TOFU pinning right after handshake
-        // (via nativeGetConnInfo SHA-1 digest) before TUN installation.
-        se.checkServerCert = false
+        // Certificate verification is enabled by default. An explicit user preference
+        // may disable CA validation only while the separate endpoint pinning policy remains active.
+        se.checkServerCert = config.checkServerCert
         se.halfConnection = !fullDuplex
         se.maxConnection = config.maxConnections.coerceIn(1, 32)
         se.disableNatTraversal = false
