@@ -28,8 +28,10 @@ class AutoModeEndToEndTest {
         val protocolOrder = mutableListOf<String>()
         /** Hosts whose tunnel never comes up. */
         val deadHosts = mutableSetOf<String>()
+        private var ownTunnelUp = false
 
         override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol) {
+            ownTunnelUp = false
             connectOrder += candidate.hostname.orEmpty()
             protocolOrder += protocol.id
         }
@@ -38,8 +40,11 @@ class AutoModeEndToEndTest {
 
         override suspend fun awaitTunnel(protocol: AutoModeProtocol, timeoutMs: Long): Boolean {
             val host = connectOrder.lastOrNull { it.isNotBlank() }.orEmpty()
-            return host !in deadHosts
+            ownTunnelUp = host !in deadHosts
+            return ownTunnelUp
         }
+
+        override suspend fun isOwnTunnelEstablished(): Boolean = ownTunnelUp
 
         override fun log(message: String) = Unit
     }
