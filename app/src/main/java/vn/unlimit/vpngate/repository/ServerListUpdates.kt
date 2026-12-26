@@ -451,7 +451,7 @@ object ServerListUpdates {
             val urls = if (!sourceUrl.isNullOrBlank()) {
                 listOf(sourceUrl.trim())
             } else {
-                app.emergencySourceConfigDao.listAll().map { it.url }
+                app.emergencySourceConfigDao.listEnabled().map { it.url }
             }
             if (urls.isEmpty()) {
                 val stored = runCatching { app.vpnGateItemDao.count() }.getOrDefault(0)
@@ -483,7 +483,7 @@ object ServerListUpdates {
                 ServerCountryPolicy.excludeRussia(legacy + app.manualImportStore?.items().orEmpty(), excludeRussia)
             }.getOrDefault(emptyList())
 
-            mergeAll(
+            mergeFallback(
                 dao = app.vpnGateItemDao,
                 incoming = allowed,
                 manualRows = manualRows,
@@ -854,18 +854,18 @@ internal const val MAX_RETAINED_SERVERS: Int = 500
  * of manually added servers, in percent.
  *
  * This is a percentage, not a count: the count is
- * `ceil(MAX_RETAINED_SERVERS × 90%)`, so it scales with the capacity above and
+ * `ceil(MAX_RETAINED_SERVERS × 10%)`, so it scales with the capacity above and
  * can never drift out of step with it.
  */
-internal const val RESERVED_CAPACITY_PERCENT: Int = 90
+internal const val RESERVED_CAPACITY_PERCENT: Int = 50
 
 /**
  * REQ-RETENTION-002 — the number of slots reserved from manual-server
- * allocation: `ceil(total × 90%)`.
+ * allocation: `ceil(total × 10%)`.
  *
- * Integer arithmetic only — `(total * 90 + 99) / 100` is exactly
- * `ceil(total * 90 / 100)` for every non-negative total, with no floating-point
- * rounding to drift on values such as 501 (→ 451 reserved, leaving 50 manual).
+ * Integer arithmetic only — `(total * 10 + 99) / 100` is exactly
+ * `ceil(total * 10 / 100)` for every non-negative total, with no floating-point
+ * rounding to drift on values such as 501 (→ 51, not 50).
  */
 internal fun reservedCapacity(total: Int = ServerListCap.current()): Int {
     if (total <= 0) return 0
@@ -877,7 +877,7 @@ internal fun reservedCapacity(total: Int = ServerListCap.current()): Int {
  * REQ-RETENTION-002 — the maximum number of manually added servers:
  * `total − reservedCapacity(total)`.
  *
- * Derived on every call, never stored: 500 → 50, 501 → 50, 1000 → 100.
+ * Derived on every call, never stored: 500 → 450, 501 → 450, 1000 → 900.
  */
 internal fun manualServerQuota(total: Int = ServerListCap.current()): Int =
     (total - reservedCapacity(total)).coerceAtLeast(0)
