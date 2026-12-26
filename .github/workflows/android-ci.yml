@@ -402,7 +402,14 @@ jobs:
           PY
           SIZE="$(stat -c%s "apk-artifacts/$NAME")"
           SHA256="$(sha256sum "apk-artifacts/$NAME" | awk '{print $1}')"
-          CERT="$(grep -m1 'Signer #1 certificate SHA-256 digest:' apk-artifacts/signature-verification.txt | sed 's/^[[:space:]]*//')"
+          CERT="$(grep -m1 'Signer #1 certificate SHA-256 digest:' apk-artifacts/signature-verification.txt | sed 's/^[[:space:]]*//' || true)"
+          if [ -z "$CERT" ]; then
+            CERT="$(keytool -list -v -keystore "$KEYSTORE" -storepass "$SIGN_KEY_PASSWORD" -alias key_pro | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*/SHA-256: /p' | head -n1)"
+          fi
+          if [ -z "$CERT" ]; then
+            echo "::error::Could not determine the release signing certificate fingerprint."
+            exit 1
+          fi
           {
             printf 'versionName=%s\n' "$VERSION"
             printf 'versionCode=%s\n' "$CODE"
