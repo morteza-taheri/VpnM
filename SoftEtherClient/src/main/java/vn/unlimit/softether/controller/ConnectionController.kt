@@ -1803,6 +1803,18 @@ class ConnectionController(
                                     "requested=${config.maxConnections}",
                             )
                             lastReportedConnectionCount = activeConnections
+                            val fullDuplex = DuplexModeSelector.resolve(service, config)
+                            vn.unlimit.softether.SoftEtherVpnService.publishRuntimeTelemetry(
+                                vn.unlimit.softether.SoftEtherRuntimeTelemetry(
+                                    udpAccelActive = null,
+                                    activeConnections = activeConnections,
+                                    requestedConnections = config.maxConnections.coerceIn(1, 32),
+                                    fullDuplexApplied = fullDuplex,
+                                    effectiveMtu = config.mtu,
+                                    udpAccelPolicyName = config.udpAccelerationPolicy.name,
+                                    engineName = "SoftEther Legacy",
+                                ),
+                            )
                         }
                     }
                 } catch (e: CancellationException) {
@@ -2072,17 +2084,30 @@ class ConnectionController(
         currentState = ConnectionState.CONNECTED
         TunnelHealth.noteRxAdvance()
         resetTrafficPublishing(publishSnapshot = true)
-        startOfficialSessionMonitor(handle, trafficBaseline)
+        val initialDuplex = DuplexModeSelector.resolve(service, effectiveConfig)
+        val initialConnInfo = runCatching { SeNative.nativeGetConnInfo(handle) }.getOrNull()
+        vn.unlimit.softether.SoftEtherVpnService.publishRuntimeTelemetry(
+            OfficialSoftEtherEngine.parseRuntimeTelemetry(
+                connInfo = initialConnInfo,
+                config = effectiveConfig,
+                fullDuplexApplied = initialDuplex,
+                engineName = "SoftEther 5.2",
+            ),
+        )
+        startOfficialSessionMonitor(handle, trafficBaseline, effectiveConfig, initialDuplex)
         return true
     }
 
     private fun startOfficialSessionMonitor(
         handle: Long,
         initialBaseline: OfficialSoftEtherEngine.TrafficBaseline,
+        effectiveConfig: ConnectionConfig,
+        fullDuplexApplied: Boolean,
     ) {
         officialMonitorJob?.cancel()
         officialMonitorJob = scope.launch {
             var prev = initialBaseline
+            var tickCount = 0
             while (!isCancelled.get() &&
                 !nativeLifecycle.isDestroyed() &&
                 currentState == ConnectionState.CONNECTED &&
@@ -2120,6 +2145,17 @@ class ConnectionController(
                         packetsSent.addAndGet(deltaTxPkts)
                     }
                     maybePublishTrafficSnapshot()
+                    if (++tickCount % 6 == 0) {
+                        val connInfo = runCatching { SeNative.nativeGetConnInfo(handle) }.getOrNull()
+                        vn.unlimit.softether.SoftEtherVpnService.publishRuntimeTelemetry(
+                            OfficialSoftEtherEngine.parseRuntimeTelemetry(
+                                connInfo = connInfo,
+                                config = effectiveConfig,
+                                fullDuplexApplied = fullDuplexApplied,
+                                engineName = "SoftEther 5.2",
+                            ),
+                        )
+                    }
                     delay(500)
                 } catch (_: CancellationException) {
                     break
