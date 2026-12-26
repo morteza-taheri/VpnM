@@ -771,39 +771,51 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
         assignedIp: String? = _vpnState.value.assignedIp,
         errorMessage: String? = null
     ) {
+        var publishedState: GlobalVpnState? = null
         synchronized(stateLock) {
-        val verdict = VpnStackLedger.reconcile(
-            live = liveStacks.toList(),
-            current = _vpnState.value,
-            event = VpnStackEvent(
-                status = status,
-                protocol = protocol,
-                serverHost = serverHost,
-                serverIp = serverIp,
-                assignedIp = assignedIp,
-                errorMessage = errorMessage,
-            ),
-        )
-        liveStacks.clear()
-        liveStacks.addAll(verdict.live)
-        verdict.publish?.let {
-            _vpnState.value = it
-            // v1.0.41 (§1.6.34 / A2): anchor the CONNECTED transition. Only a
-            // *transition* stamps it — the A-3 ledger republishes a surviving
-            // stack when the other one tears down, and re-stamping there would
-            // silently move the anchor forward. Only the timestamp is touched
-            // here; what gets published is still decided entirely by the ledger
-            // above, so A-3's behaviour is unchanged.
-            when (it.status) {
-                VpnConnectionStatus.CONNECTED ->
-                    if (connectedAtMsValue == 0L) {
-                        connectedAtMsValue = System.currentTimeMillis()
-                    }
-                VpnConnectionStatus.DISCONNECTED,
-                VpnConnectionStatus.ERROR -> connectedAtMsValue = 0L
-                else -> Unit
+            val verdict = VpnStackLedger.reconcile(
+                live = liveStacks.toList(),
+                current = _vpnState.value,
+                event = VpnStackEvent(
+                    status = status,
+                    protocol = protocol,
+                    serverHost = serverHost,
+                    serverIp = serverIp,
+                    assignedIp = assignedIp,
+                    errorMessage = errorMessage,
+                ),
+            )
+            liveStacks.clear()
+            liveStacks.addAll(verdict.live)
+            verdict.publish?.let {
+                publishedState = it
+                _vpnState.value = it
+                // v1.0.41 (§1.6.34 / A2): anchor the CONNECTED transition. Only a
+                // *transition* stamps it — the A-3 ledger republishes a surviving
+                // stack when the other one tears down, and re-stamping there would
+                // silently move the anchor forward. Only the timestamp is touched
+                // here; what gets published is still decided entirely by the ledger
+                // above, so A-3's behaviour is unchanged.
+                when (it.status) {
+                    VpnConnectionStatus.CONNECTED ->
+                        if (connectedAtMsValue == 0L) {
+                            connectedAtMsValue = System.currentTimeMillis()
+                        }
+                    VpnConnectionStatus.DISCONNECTED,
+                    VpnConnectionStatus.ERROR -> connectedAtMsValue = 0L
+                    else -> Unit
+                }
             }
-            }
+        }
+        val published = publishedState
+        val ctx = appContext
+        if (
+            ctx != null &&
+            published?.status == VpnConnectionStatus.CONNECTED &&
+            published.protocol != null
+        ) {
+            vn.unlimit.vpngate.utils.NotificationPolicy
+                .enforceSingleActiveTunnelNotification(ctx, published.protocol)
         }
     }
 
