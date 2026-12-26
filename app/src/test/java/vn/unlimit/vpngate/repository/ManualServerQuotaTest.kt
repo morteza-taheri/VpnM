@@ -27,11 +27,11 @@ import vn.unlimit.vpngate.models.VPNGateItem
  * The rule under test is arithmetic, not a magic number:
  *
  * ```
- * reserved = ceil(total × 50%)
+ * reserved = ceil(total × 90%)
  * manual   = total − reserved
  * ```
  *
- * so 500 → 250 reserved → 250 manual (operator BLOCK v1.0.86).
+ * so 500 → 450 reserved → 50 manual (approved project default).
  *
  * Pure JVM: an in-memory [ManualServerDao] fake and a temporary file, no
  * Android, no Room, no network.
@@ -111,16 +111,16 @@ class ManualServerQuotaTest {
     // ============================================================ A. defaults
 
     @Test
-    fun `A the default capacity reserves half and leaves 250 manual slots`() {
+    fun `A the default capacity reserves ninety percent and leaves 50 manual slots`() {
         assertEquals("the approved total capacity", 500, MAX_RETAINED_SERVERS)
-        assertEquals("50% of 500", 250, reservedCapacity())
-        assertEquals("500 - 250", 250, manualServerQuota())
+        assertEquals("90% of 500", 450, reservedCapacity())
+        assertEquals("500 - 450", 50, manualServerQuota())
     }
 
     @Test
     fun `A the quota is derived, never stored as an independent constant`() {
         // The only literal is the percentage; every count follows from it.
-        assertEquals(RESERVED_CAPACITY_PERCENT, 50)
+        assertEquals(RESERVED_CAPACITY_PERCENT, 90)
         for (total in listOf(100, 250, 500, 501, 1000)) {
             assertEquals(
                 "manual quota for $total must equal total - reserved",
@@ -133,15 +133,15 @@ class ManualServerQuotaTest {
     // ========================================================== B. below limit
 
     @Test
-    fun `B adding the 250th manual server succeeds`() = runBlocking {
-        val dao = FakeDao((0 until 249).map { entity(it) })
+    fun `B adding the 50th manual server succeeds`() = runBlocking {
+        val dao = FakeDao((0 until 49).map { entity(it) })
         val store = store(dao)
 
-        val outcome = store.addDetailed(host(249), "443", VpnProtocolNames.SSTP, null, null)
+        val outcome = store.addDetailed(host(49), "443", VpnProtocolNames.SSTP, null, null)
 
         assertTrue("expected Stored, got $outcome", outcome is AddOutcome.Stored)
         assertFalse("a new record is not an update", (outcome as AddOutcome.Stored).updated)
-        assertEquals("the quota is now exactly full", 250, dao.count())
+        assertEquals("the quota is now exactly full", 50, dao.count())
         assertTrue("the quota is not exceeded", dao.count() <= manualServerQuota())
     }
 
@@ -149,25 +149,25 @@ class ManualServerQuotaTest {
 
     @Test
     fun `C adding a new manual server at the limit is rejected and writes nothing`() = runBlocking {
-        val dao = FakeDao((0 until 250).map { entity(it) })
+        val dao = FakeDao((0 until 50).map { entity(it) })
         val store = store(dao)
 
-        val outcome = store.addDetailed(host(250), "443", VpnProtocolNames.SSTP, null, null)
+        val outcome = store.addDetailed(host(50), "443", VpnProtocolNames.SSTP, null, null)
 
         assertTrue("expected QuotaReached, got $outcome", outcome is AddOutcome.QuotaReached)
         val rejected = outcome as AddOutcome.QuotaReached
-        assertEquals("the count the user is shown", 250, rejected.manualCount)
-        assertEquals("the quota the user is shown", 250, rejected.quota)
+        assertEquals("the count the user is shown", 50, rejected.manualCount)
+        assertEquals("the quota the user is shown", 50, rejected.quota)
         assertEquals("the capacity the user is shown", 500, rejected.totalCapacity)
 
-        assertEquals("no record may be added past the quota", 250, dao.count())
+        assertEquals("no record may be added past the quota", 50, dao.count())
         assertTrue(
             "existing records must be untouched",
-            (0 until 250).all { i -> dao.listAll().any { it.host == host(i) } },
+            (0 until 50).all { i -> dao.listAll().any { it.host == host(i) } },
         )
         assertTrue(
             "the rejected host must not be stored",
-            dao.listAll().none { it.host == host(250) },
+            dao.listAll().none { it.host == host(50) },
         )
     }
 
@@ -180,7 +180,7 @@ class ManualServerQuotaTest {
             "a full quota must not look like success",
             store.add(host(250), "443", VpnProtocolNames.SSTP, null, null),
         )
-        assertEquals(250, dao.count())
+        assertEquals(50, dao.count())
     }
 
     // ======================================================== D. duplicate
@@ -195,7 +195,7 @@ class ManualServerQuotaTest {
 
         assertTrue("a duplicate edit must still be stored, got $outcome", outcome is AddOutcome.Stored)
         assertTrue("and it must be reported as an update", (outcome as AddOutcome.Stored).updated)
-        assertEquals("no extra record", 250, dao.count())
+        assertEquals("no extra record", 50, dao.count())
         assertEquals(
             "the edit landed on the existing row",
             "Home",
@@ -209,10 +209,10 @@ class ManualServerQuotaTest {
     fun `E the reserved share follows the configured capacity`() {
         val expected = mapOf(
             100 to (50 to 50),
-            250 to (125 to 125),
-            500 to (250 to 250),
-            501 to (251 to 250),
-            1000 to (500 to 500),
+            250 to (225 to 25),
+            500 to (450 to 50),
+            501 to (451 to 50),
+            1000 to (900 to 100),
         )
         for ((total, pair) in expected) {
             val (reserved, manual) = pair
@@ -223,13 +223,13 @@ class ManualServerQuotaTest {
 
     @Test
     fun `E a capacity not divisible by ten rounds the reservation upward`() {
-        // 123 × 50% = 61.5 → 62 reserved (rounds up, never down).
-        assertEquals(62, reservedCapacity(123))
-        assertEquals(61, manualServerQuota(123))
+        // 123 × 90% = 110.7 → 111 reserved (rounds up, never down).
+        assertEquals(111, reservedCapacity(123))
+        assertEquals(12, manualServerQuota(123))
 
-        // 501 × 50% = 250.5 → 251, so the manual quota stays at 250.
-        assertEquals(251, reservedCapacity(501))
-        assertEquals(250, manualServerQuota(501))
+        // 501 × 90% = 450.9 → 451, leaving a manual quota of 50.
+        assertEquals(451, reservedCapacity(501))
+        assertEquals(50, manualServerQuota(501))
 
         // Small capacities still reserve something rather than nothing.
         assertEquals(1, reservedCapacity(1))
@@ -243,19 +243,19 @@ class ManualServerQuotaTest {
         // The same persisted state, two capacities: only the derived number moves.
         val dao = FakeDao((0 until 95).map { entity(it) })
         assertTrue(
-            "95 records already exceed a 100-slot capacity's 90 manual slots",
+            "95 records already exceed a 100-slot capacity's 10 manual slots",
             95 > manualServerQuota(100),
         )
         val small = store(dao, quota = manualServerQuota(100))
         assertTrue(
-            "a 100-slot capacity leaves only 90 manual slots",
+            "a 100-slot capacity leaves only 10 manual slots",
             small.addDetailed(host(95), "443", VpnProtocolNames.SSTP, null, null)
                 is AddOutcome.QuotaReached,
         )
 
         val large = store(dao, quota = manualServerQuota(1000))
         assertTrue(
-            "a 1000-slot capacity leaves 500, so the same add fits",
+            "a 1000-slot capacity leaves 100, so the same add fits",
             large.addDetailed(host(95), "443", VpnProtocolNames.SSTP, null, null)
                 is AddOutcome.Stored,
         )
@@ -288,7 +288,7 @@ class ManualServerQuotaTest {
 
     @Test
     fun `F the retained list never exceeds the total capacity`() {
-        val manual = (0 until 250).map { row(host(it)) }
+        val manual = (0 until 50).map { row(host(it)) }
         val network = (0 until 500).map { row("net-$it.example") }
         val capped = capRetainedServers(
             rows = network + manual,
@@ -341,7 +341,7 @@ class ManualServerQuotaTest {
 
     @Test
     fun `G data already over the quota is preserved and cannot get worse`() = runBlocking {
-        // 260 persisted manual records against a 250 quota — the state a user
+        // 260 persisted manual records against a 50 quota — the state a user
         // can be in after a capacity change, or from a build without the cap.
         val dao = FakeDao((0 until 260).map { entity(it) })
         val store = store(dao)
