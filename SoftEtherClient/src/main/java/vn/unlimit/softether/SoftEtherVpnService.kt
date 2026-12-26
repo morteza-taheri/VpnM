@@ -116,6 +116,13 @@ class SoftEtherVpnService : VpnService() {
             manager.cancel(DISCONNECTED_NOTIFICATION_ID)
         }
 
+        fun cancelActiveNotifications(context: Context) {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            manager.cancel(NOTIFICATION_ID)
+            manager.cancel(DISCONNECTED_NOTIFICATION_ID)
+            manager.cancel(NOTIFICATION_CHANNEL_ERROR_ID.hashCode())
+        }
+
         /**
          * Stage 2F-F.28Y: how long teardown waits for native cleanup to be *confirmed*
          * before it reports teardown complete anyway.
