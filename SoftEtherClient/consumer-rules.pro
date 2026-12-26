@@ -6,6 +6,11 @@
     public *;
 }
 
+# Keep official SoftEtherVPN 5.2.5192 JNI bridge classes
+-keep class org.softether.android.** {
+    *;
+}
+
 # Keep native methods
 -keepclasseswithmembernames class * {
     native <methods>;
