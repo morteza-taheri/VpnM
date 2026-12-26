@@ -307,8 +307,6 @@ fun SettingsScreen(
     // v1.0.52 TASK A.1: the "try tunnel first for server-list update" switch was
     // REMOVED. Collector routing is fully automatic; the collector measures
     // which transport works instead of asking the user to declare it.
-    var softetherMaxConnections by remember { mutableStateOf(dataUtil.getSoftEtherMaxConnections()) }
-    var softetherCheckServerCert by remember { mutableStateOf(dataUtil.getSoftEtherCheckServerCert()) }
     // Scheduled server list refresh interval, in hours (1..24, default 12).
     var serverUpdateInterval by remember {
         mutableStateOf(dataUtil.getServerListUpdateIntervalHours())
@@ -325,7 +323,6 @@ fun SettingsScreen(
     var showWifiProtocolPriorityDialog by remember { mutableStateOf(false) }
     var showCellularProtocolPriorityDialog by remember { mutableStateOf(false) }
     var showAutoTimeoutPicker by remember { mutableStateOf(false) }
-    var showSoftetherConnectionsPicker by remember { mutableStateOf(false) }
     // BLOCK v1.0.86: operator-configurable server-list ceiling.
     var serverListCap by remember { mutableStateOf(dataUtil!!.getServerListCap()) }
     var showServerListCapPicker by remember { mutableStateOf(false) }
@@ -563,24 +560,10 @@ fun SettingsScreen(
                         },
                     )
                     SettingDivider()
-                    SettingValueRow(
-                        title = stringResource(R.string.setting_softether_max_connections_label),
-                        value = stringResource(
-                            R.string.setting_softether_max_connections_value,
-                            softetherMaxConnections,
-                        ),
-                        icon = Icons.Outlined.Hub,
-                        onClick = { showSoftetherConnectionsPicker = true },
-                    )
-                    SettingDivider()
-                    SettingSwitchRow(
-                        title = stringResource(R.string.setting_softether_check_cert_label),
-                        subtitle = stringResource(R.string.setting_softether_check_cert_desc),
-                        icon = Icons.Outlined.Hub,
-                        checked = softetherCheckServerCert,
-                        onChecked = {
-                            softetherCheckServerCert = it
-                            dataUtil.setSoftEtherCheckServerCert(it)
+                    SoftEtherSettingsSection(
+                        dataUtil = dataUtil,
+                        onFeedback = { message ->
+                            scope.launch { snackbarHostState.showSnackbar(message) }
                         },
                     )
                     SettingDivider()
@@ -1782,23 +1765,6 @@ fun SettingsScreen(
                     Text(stringResource(android.R.string.cancel))
                 }
             },
-        )
-    }
-
-    if (showSoftetherConnectionsPicker) {
-        // BLOCK v1.0.80: the ladder reaches the protocol ceiling (32). Quality
-        // above 8 is being measured by the operator; a high value cannot wedge the
-        // session (watchdog grace + connect backoff). Fresh-install default is 8.
-        val values = listOf(1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32)
-        SingleChoiceDialog(
-            title = stringResource(R.string.setting_softether_max_connections_label),
-            options = values.map { context.getString(R.string.setting_softether_max_connections_value, it) },
-            selectedIndex = values.indexOf(softetherMaxConnections).let { if (it < 0) values.indexOf(8) else it },
-            onSelect = { index ->
-                softetherMaxConnections = values[index]
-                dataUtil.setSoftEtherMaxConnections(values[index])
-            },
-            onDismiss = { showSoftetherConnectionsPicker = false },
         )
     }
 
