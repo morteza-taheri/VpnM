@@ -69,7 +69,7 @@ class AutoModeController(
      * provider at ATTEMPT time makes a Settings change apply to the next
      * attempt.
      *
-     * Default is 8 s, aligned with the fresh-install Settings value. A caller that
+     * Default is 10 s, aligned with the fresh-install Settings value. A caller that
      * does not model the setting therefore keeps the same shipped default.
      */
     private val attemptTimeoutMsProvider: () -> Long = { DEFAULT_ATTEMPT_TIMEOUT_MS },
@@ -654,11 +654,11 @@ enum class AttemptOutcome {
          * injects the user's setting explicitly. It exists for direct
          * construction (tests, library callers).
          *
-         * The approved fresh-install default is 8 s, with
+         * The approved fresh-install default is 10 s, with
          * the range 5..30. This constant, `DataUtil.getAutoModeTimeoutSeconds()`
          * and the Settings picker must stay one number.
          */
-        const val DEFAULT_ATTEMPT_TIMEOUT_MS = 12_000L
+        const val DEFAULT_ATTEMPT_TIMEOUT_MS = 10_000L
 
         /**
          * v1.0.32 (AUTOCONNECT-FIX-2, BUG-B): how many `NATIVE_BUSY` refusals on the
