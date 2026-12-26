@@ -2,31 +2,42 @@ package vn.unlimit.softether.controller
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
-import org.softether.android.SeConfig
 import vn.unlimit.softether.model.ConnectionConfig
 import vn.unlimit.softether.model.UdpAccelerationPolicy
 
 class SoftEtherSpeedTuningTest {
 
     @Test
-    fun defaultsRemainConservativeAndSecure() {
-        val cfg = config()
-        assertEquals(8, cfg.maxConnections)
+    fun connectionConfigDefaultsFavorThroughput() {
+        val cfg = ConnectionConfig(
+            serverHost = "vpn.example.opengw.net",
+            serverPort = 443,
+            username = "vpn",
+            password = "vpn",
+        )
+        assertEquals(16, cfg.maxConnections)
         assertEquals(1400, cfg.mtu)
-        assertEquals(UdpAccelerationPolicy.ONLY_ADVERTISED_UDP, cfg.udpAccelerationPolicy)
-        assertTrue(cfg.noRoutingTracking)
+        assertEquals(UdpAccelerationPolicy.AUTO, cfg.udpAccelerationPolicy)
+        assertNull(cfg.fullDuplex)
         assertFalse(cfg.useCompression)
         assertFalse(cfg.disableNatTraversal)
+        assertTrue(cfg.noRoutingTracking)
         assertFalse(cfg.randomMacPerConnect)
         assertEquals(1, cfg.additionalConnectionIntervalSec)
         assertTrue(cfg.checkServerCert)
     }
 
     @Test
-    fun tuningOptionsMapIntoOfficialSoftEtherConfig() {
-        val cfg = config(
+    fun applyTuningOptionsMapsAllFieldsAndKeepsEncryptionOn() {
+        val se = org.softether.android.SeConfig()
+        val cfg = ConnectionConfig(
+            serverHost = "vpn.example.opengw.net",
+            serverPort = 443,
+            username = "vpn",
+            password = "vpn",
             maxConnections = 24,
             udpAccelerationPolicy = UdpAccelerationPolicy.OFF,
             useCompression = true,
@@ -35,10 +46,8 @@ class SoftEtherSpeedTuningTest {
             randomMacPerConnect = false,
             additionalConnectionIntervalSec = 5,
         )
-        val se = SeConfig()
         OfficialSoftEtherEngine.applyTuningOptions(se, cfg, fullDuplex = false)
-        assertTrue(se.encrypt)
-        assertTrue(se.checkServerCert)
+        assertTrue("TLS encryption must always stay enabled", se.encrypt)
         assertEquals(24, se.maxConnection)
         assertTrue(se.halfConnection)
         assertTrue(se.noUdpAcceleration)
@@ -47,13 +56,23 @@ class SoftEtherSpeedTuningTest {
         assertFalse(se.noRoutingTracking)
         assertFalse(se.randomMacPerConnect)
         assertEquals(5, se.additionalConnectionInterval)
-        assertEquals(OfficialSoftEtherEngine.deriveStableMac(cfg.serverHost, cfg.serverPort), se.macAddress)
+        assertEquals(
+            OfficialSoftEtherEngine.deriveStableMac(cfg.serverHost, cfg.serverPort),
+            se.macAddress,
+        )
     }
 
     @Test
-    fun randomMacIsLocallyAdministeredAndIntervalIsClamped() {
-        val cfg = config(randomMacPerConnect = true, additionalConnectionIntervalSec = 99)
-        val se = SeConfig()
+    fun applyTuningOptionsGeneratesLocallyAdministeredRandomMacWhenEnabled() {
+        val se = org.softether.android.SeConfig()
+        val cfg = ConnectionConfig(
+            serverHost = "vpn.example.opengw.net",
+            serverPort = 443,
+            username = "vpn",
+            password = "vpn",
+            randomMacPerConnect = true,
+            additionalConnectionIntervalSec = 99,
+        )
         OfficialSoftEtherEngine.applyTuningOptions(se, cfg, fullDuplex = true)
         assertTrue(se.randomMacPerConnect)
         assertTrue(se.macAddress.startsWith("5E:"))
@@ -63,62 +82,116 @@ class SoftEtherSpeedTuningTest {
     }
 
     @Test
-    fun advertisedOnlyPolicyPreservesExistingTransportBehavior() {
-        val tcpOnly = config(useTcp = true, useUdp = false, udpPort = 0, udpOnly = false)
-        assertFalse(OfficialSoftEtherEngine.shouldEnableUdpAcceleration(tcpOnly))
-        assertTrue(OfficialSoftEtherEngine.shouldEnableUdpAcceleration(tcpOnly.copy(udpPort = 4500)))
-        assertTrue(OfficialSoftEtherEngine.shouldEnableUdpAcceleration(tcpOnly.copy(useUdp = true)))
+    fun autoUdpPolicyRequestsAccelerationEvenOnTcpOnlyServers() {
+        val tcpOnlyCfg = ConnectionConfig(
+            serverHost = "vpn.example.opengw.net",
+            serverPort = 443,
+            username = "vpn",
+            password = "vpn",
+            useTcp = true,
+            useUdp = false,
+            udpPort = 0,
+            udpOnly = false,
+            udpAccelerationPolicy = UdpAccelerationPolicy.AUTO,
+        )
+        assertTrue(OfficialSoftEtherEngine.shouldEnableUdpAcceleration(tcpOnlyCfg))
     }
 
     @Test
-    fun autoAndOffPoliciesAreAppliedExplicitly() {
-        val tcpOnly = config(useTcp = true, useUdp = false, udpPort = 0, udpOnly = false)
-        assertTrue(OfficialSoftEtherEngine.shouldEnableUdpAcceleration(
-            tcpOnly.copy(udpAccelerationPolicy = UdpAccelerationPolicy.AUTO),
-        ))
-        assertFalse(OfficialSoftEtherEngine.shouldEnableUdpAcceleration(
-            tcpOnly.copy(udpAccelerationPolicy = UdpAccelerationPolicy.OFF, udpPort = 4500),
-        ))
+    fun advertisedOnlyUdpPolicyRespectsServerCapability() {
+        val withoutUdp = ConnectionConfig(
+            serverHost = "vpn.example.opengw.net",
+            serverPort = 443,
+            username = "vpn",
+            password = "vpn",
+            useTcp = true,
+            useUdp = false,
+            udpPort = 0,
+            udpOnly = false,
+            udpAccelerationPolicy = UdpAccelerationPolicy.ONLY_ADVERTISED_UDP,
+        )
+        assertFalse(OfficialSoftEtherEngine.shouldEnableUdpAcceleration(withoutUdp))
+
+        val withUdpPort = withoutUdp.copy(udpPort = 4500)
+        assertTrue(OfficialSoftEtherEngine.shouldEnableUdpAcceleration(withUdpPort))
+
+        val withUseUdp = withoutUdp.copy(useUdp = true)
+        assertTrue(OfficialSoftEtherEngine.shouldEnableUdpAcceleration(withUseUdp))
     }
 
     @Test
-    fun tlsCertificateValidationCanOnlyChangeThroughExplicitConfig() {
-        val se = SeConfig()
-        OfficialSoftEtherEngine.applyTuningOptions(se, config(checkServerCert = false), fullDuplex = true)
+    fun offUdpPolicyAlwaysDisablesAcceleration() {
+        val cfg = ConnectionConfig(
+            serverHost = "vpn.example.opengw.net",
+            serverPort = 443,
+            username = "vpn",
+            password = "vpn",
+            useUdp = true,
+            udpPort = 4500,
+            udpOnly = true,
+            udpAccelerationPolicy = UdpAccelerationPolicy.OFF,
+        )
+        assertFalse(OfficialSoftEtherEngine.shouldEnableUdpAcceleration(cfg))
+    }
+
+    @Test
+    fun telemetryParserLeavesUnreportedFieldsNullAndParsesSelfDescribingTokens() {
+        val cfg = ConnectionConfig(
+            serverHost = "vpn.example.opengw.net",
+            serverPort = 443,
+            username = "vpn",
+            password = "vpn",
+            maxConnections = 16,
+            mtu = 1400,
+        )
+        val opaque = OfficialSoftEtherEngine.parseRuntimeTelemetry(
+            connInfo = arrayOf("vpn.example.opengw.net", "443", "vpngate", "AES256", "TLS1.3", "ok", "deadbeef"),
+            config = cfg,
+            fullDuplexApplied = true,
+            engineName = "SoftEther 5.2",
+        )
+        assertNull(opaque.udpAccelActive)
+        assertNull(opaque.activeConnections)
+        assertEquals(16, opaque.requestedConnections)
+        assertEquals(true, opaque.fullDuplexApplied)
+        assertEquals(1400, opaque.effectiveMtu)
+
+        val selfDescribing = OfficialSoftEtherEngine.parseRuntimeTelemetry(
+            connInfo = arrayOf("udp_accel=active", "connections=12"),
+            config = cfg,
+            fullDuplexApplied = true,
+            engineName = "SoftEther 5.2",
+        )
+        assertEquals(true, selfDescribing.udpAccelActive)
+        assertEquals(12, selfDescribing.activeConnections)
+    }
+
+    @Test
+    fun tlsCertificateVerificationDefaultsToTrueAndPropagates() {
+        val defaultSe = org.softether.android.SeConfig()
+        assertTrue(defaultSe.checkServerCert)
+
+        val parsedWithoutFlag = org.softether.android.SeConfig.fromTriples(
+            arrayOf(
+                "AccountDatabase/Account0/ClientOption/Hostname",
+                "string",
+                "vpn.example.opengw.net",
+            ),
+        )
+        assertTrue(parsedWithoutFlag.checkServerCert)
+
+        val se = org.softether.android.SeConfig()
+        val verifyOffCfg = ConnectionConfig(
+            serverHost = "vpn.example.opengw.net",
+            serverPort = 443,
+            username = "vpn",
+            password = "vpn",
+            checkServerCert = false,
+        )
+        OfficialSoftEtherEngine.applyTuningOptions(se, verifyOffCfg, fullDuplex = true)
         assertFalse(se.checkServerCert)
-        OfficialSoftEtherEngine.applyTuningOptions(se, config(checkServerCert = true), fullDuplex = true)
+
+        OfficialSoftEtherEngine.applyTuningOptions(se, verifyOffCfg.copy(checkServerCert = true), fullDuplex = true)
         assertTrue(se.checkServerCert)
     }
-
-    private fun config(
-        maxConnections: Int = 8,
-        udpAccelerationPolicy: UdpAccelerationPolicy = UdpAccelerationPolicy.ONLY_ADVERTISED_UDP,
-        useCompression: Boolean = false,
-        disableNatTraversal: Boolean = false,
-        noRoutingTracking: Boolean = true,
-        randomMacPerConnect: Boolean = false,
-        additionalConnectionIntervalSec: Int = 1,
-        useTcp: Boolean = true,
-        useUdp: Boolean = false,
-        udpPort: Int = 0,
-        udpOnly: Boolean = false,
-        checkServerCert: Boolean = true,
-    ) = ConnectionConfig(
-        serverHost = "vpn.example.opengw.net",
-        serverPort = 443,
-        username = "vpn",
-        password = "vpn",
-        maxConnections = maxConnections,
-        udpAccelerationPolicy = udpAccelerationPolicy,
-        useCompression = useCompression,
-        disableNatTraversal = disableNatTraversal,
-        noRoutingTracking = noRoutingTracking,
-        randomMacPerConnect = randomMacPerConnect,
-        additionalConnectionIntervalSec = additionalConnectionIntervalSec,
-        useTcp = useTcp,
-        useUdp = useUdp,
-        udpPort = udpPort,
-        udpOnly = udpOnly,
-        checkServerCert = checkServerCert,
-    )
 }
