@@ -1184,7 +1184,6 @@ enum class AttemptOutcome {
                     val throughputHistory = loadThroughputHistory(networkType)
                     val all = (overrideServers ?: serverProvider())
                         .withMeasuredThroughput(priorities, history, throughputHistory)
-                        .withActiveRtt(priorities)
                         .sortedForAutoConnect(history, networkType, wifiSsidHistory = exactWifiHistory)
                     var untried = all.filter {
                         serverKey(it) !in sessionTriedKeys &&
@@ -1353,7 +1352,6 @@ enum class AttemptOutcome {
                 val throughputHistory = loadThroughputHistory(networkType)
                 val all = (overrideServers ?: serverProvider())
                     .withMeasuredThroughput(priorities, history, throughputHistory)
-                    .withActiveRtt(priorities)
                     .sortedForAutoConnect(history, networkType, wifiSsidHistory = exactWifiHistory)
                 var untried = all.filter {
                     serverKey(it) !in sessionTriedKeys &&
@@ -2450,38 +2448,14 @@ enum class AttemptOutcome {
         )
     }
 
-    private fun List<AutoModeCandidate>.withActiveRtt(
-        priorities: List<AutoModeProtocol>,
-    ): List<AutoModeCandidate> = map { it.copy(activeRttMs = representativeRtt(it, priorities)) }
-
     /**
-     * Stage 2F-F.15 (D4): Auto Connect's ranking — the Phase 1 primary keys
-     * first, then active RTT as the final tie-break.
+     * Auto Connect's history-only server ranking.
      *
-     * RTT is applied as a *pass* over the already-primary-sorted list rather
-     * than as one more `thenBy` key, because "missing RTT is neutral" (Y1-a) is
-     * not expressible as a comparable key:
-     *
-     * - `thenBy { it.activeRttMs ?: Long.MAX_VALUE }` is banned by Y1-a and for a
-     *   good reason: it would rank every unmeasured server below every measured
-     *   one, which is exactly the implicit "missing is worse" penalty the stage
-     *   forbids — and a server that simply has not been probed yet would be
-     *   demoted for it.
-     * - returning `0` from the comparator whenever either side is missing is
-     *   neutral in the pairwise sense but is NOT a valid ordering: with
-     *   `A(100ms) == B(unknown) == C(50ms)` and `C < A`, the relation is not
-     *   transitive. `sortedWith` delegates to TimSort, which detects exactly this
-     *   and throws `IllegalArgumentException: Comparison method violates its
-     *   general contract!` on lists large enough to merge — i.e. on real server
-     *   lists. Shipping that would turn a ranking nicety into a crash.
-     *
-     * So the tie-break is a stable insertion pass inside each run of
-     * equal-primary candidates: candidates with a valid RTT are ordered ascending
-     * among themselves, a candidate with no RTT never moves, and it never pushes
-     * another candidate either. RTT therefore only ever orders two candidates
-     * that both have a measurement — the semantics Y1-a asks for — with input
-     * order preserved everywhere else, which keeps the result deterministic
-     * without reaching for identity or hash codes.
+     * Orders servers solely by recorded past behaviour on the current network:
+     * observed real-traffic aggregates first ([byQuality]), then persisted
+     * history/SSID tiers ([applyHistoryTieBreak]) within exact ties. Advertised
+     * VPN Gate speed, ping, score, sessions, and active probe RTT are never
+     * used as ranking inputs.
      */
     internal fun List<AutoModeCandidate>.sortedForAutoConnect(
         history: Map<String, ServerHistoryView> = emptyMap(),
@@ -2499,11 +2473,9 @@ enum class AttemptOutcome {
             while (runEnd < ordered.size && byQuality.compare(ordered[runStart], ordered[runEnd]) == 0) {
                 runEnd++
             }
-            // Behavioural ranking is based only on real traffic; RTT is diagnostic, not a rank input.
-            // F.29 §10.2: history runs LAST inside the same equal-quality window,
-            // so it refines the RTT order instead of replacing it. The sort is
-            // stable, which is what makes "RTT first, then history, ties keep
-            // their order" true rather than merely intended.
+            // Ranking uses only recorded past behaviour (real traffic, then
+            // persisted history/SSID tiers). Advertised speed/ping/score and
+            // diagnostic probe RTT never influence candidate order.
             applyHistoryTieBreak(ordered, runStart, runEnd, history, network, wifiSsidHistory)
             runStart = runEnd
         }
@@ -2728,31 +2700,6 @@ enum class AttemptOutcome {
         val slice = ordered.subList(from, to)
         val reordered = slice.sortedWith(historyComparator(history, network, wifiSsidHistory))
         for (i in reordered.indices) slice[i] = reordered[i]
-    }
-
-    /**
-     * Insertion sort over [from, to) comparing only pairs where BOTH sides have a
-     * valid RTT. A candidate without a measured RTT acts as a barrier: it is
-     * neither moved nor moved past.
-     */
-    private fun applyRttTieBreak(
-        ordered: MutableList<AutoModeCandidate>,
-        from: Int,
-        to: Int,
-    ) {
-        for (i in from + 1 until to) {
-            val current = ordered[i]
-            val rtt = current.activeRttMs
-            if (rtt == null) continue
-            var j = i - 1
-            while (j >= 0) {
-                val previous = ordered[j].activeRttMs ?: break
-                if (previous <= rtt) break
-                ordered[j + 1] = ordered[j]
-                j--
-            }
-            ordered[j + 1] = current
-        }
     }
 
     /**
@@ -3086,7 +3033,6 @@ enum class AttemptOutcome {
         }
 
         val qualitySortedByQuality = throughputRanked
-            .withActiveRtt(priorities)
             .sortedForAutoConnect(history, runNetworkType, wifiSsidHistory = exactWifiHistory)
         // An unexpected drop seeds its server as the recovery target. Preserve
         // that target at the head after quality sorting so the remaining
