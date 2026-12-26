@@ -121,6 +121,25 @@ class EmergencyCsvParserTest {
     // ── the whole §10.2 mapping ───────────────────────────────────────────
 
     @Test
+    fun `non-finite performance values are not imported`() {
+        val result = EmergencyCsvParser.parse(
+            body(
+                row(
+                    "Speed" to "NaN",
+                    "Uptime" to "Infinity",
+                    "TotalTraffic" to "-Infinity",
+                ),
+            ),
+        )
+        val server = validRecords(result).single()
+        val performance = VpnRecords.performance(server)
+
+        assertNull(performance["speedMbps"])
+        assertNull(performance["uptimeDays"])
+        assertNull(performance["totalTrafficGB"])
+    }
+
+    @Test
     fun `the parser tag is the identity tag`() {
         // Two constants for the same rule, in two layers. The parser has its
         // own so it does not depend on the remote layer; this keeps them
