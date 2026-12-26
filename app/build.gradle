@@ -163,8 +163,9 @@ android {
             // per-server download actions, persistent profile caching and
             // cancellable sequential batch progress.
             // v2.4.42 (177) — Python/zlib-compressed, R8-optimized compact ARM64 test package.
-            versionCode 178
-            versionName "2.4.43"
+            // v2.4.44 (179) — imported UI refresh and NetworkSpace regression fix.
+            versionCode 179
+            versionName "2.4.44"
         }
     }
 

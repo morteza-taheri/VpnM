@@ -18,9 +18,14 @@ import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.UnknownHostException;
 import java.util.Arrays;
+import java.util.List;
+import java.util.Deque;
+import java.util.Comparator;
+import java.util.Collections;
+import java.util.ArrayList;
+import java.util.ArrayDeque;
 import java.util.Collection;
 import java.util.Locale;
-import java.util.PriorityQueue;
 import java.util.TreeSet;
 import java.util.Vector;
 
@@ -288,89 +293,142 @@ public class NetworkSpace {
         mIpAddresses.add(ip);
     }
 
+    private static final class ResolvedInterval {
+        BigInteger start;
+        BigInteger end;
+        final boolean included;
+        final boolean isV4;
+
+        ResolvedInterval(BigInteger start, BigInteger end, boolean included, boolean isV4) {
+            this.start = start;
+            this.end = end;
+            this.included = included;
+            this.isV4 = isV4;
+        }
+    }
+
+    private static void appendInterval(
+            List<ResolvedInterval> intervals,
+            BigInteger start,
+            BigInteger end,
+            boolean included,
+            boolean isV4
+    ) {
+        if (start.compareTo(end) > 0) {
+            return;
+        }
+        if (!intervals.isEmpty()) {
+            ResolvedInterval prev = intervals.get(intervals.size() - 1);
+            if (prev.included == included
+                    && prev.isV4 == isV4
+                    && prev.end.add(BigInteger.ONE).equals(start)) {
+                prev.end = end;
+                return;
+            }
+        }
+        intervals.add(new ResolvedInterval(start, end, included, isV4));
+    }
+
+    private static void emitRangeAsCidrs(
+            BigInteger start,
+            BigInteger end,
+            boolean included,
+            boolean isV4,
+            TreeSet<IpAddress> out
+    ) {
+        int maxBits = isV4 ? 32 : 128;
+        BigInteger cur = start;
+        while (cur.compareTo(end) <= 0) {
+            int trailingZeros = cur.signum() == 0
+                    ? maxBits
+                    : Math.min(cur.getLowestSetBit(), maxBits);
+            BigInteger remaining = end.subtract(cur).add(BigInteger.ONE);
+            int maxLenBits = remaining.bitLength() - 1;
+            int hostBits = Math.min(trailingZeros, maxLenBits);
+            int mask = maxBits - hostBits;
+            out.add(new IpAddress(cur, mask, included, isV4));
+            cur = cur.add(BigInteger.ONE.shiftLeft(hostBits));
+        }
+    }
+
     TreeSet<IpAddress> generateIPList() {
-
-        PriorityQueue<IpAddress> networks = new PriorityQueue<IpAddress>(mIpAddresses);
-
         TreeSet<IpAddress> ipsDone = new TreeSet<IpAddress>();
-
-        IpAddress currentNet = networks.poll();
-        if (currentNet == null)
+        if (mIpAddresses.isEmpty()) {
             return ipsDone;
+        }
 
-        while (currentNet != null) {
-            // Check if it and the next of it are compatible
-            IpAddress nextNet = networks.poll();
+        // Preorder sort: ascending first address, then widest network (smallest mask) first.
+        // Because mIpAddresses is a TreeSet keyed by (firstAddress, -networkMask), each
+        // (firstAddress, networkMask) pair is unique and every enclosing parent strictly
+        // precedes all of its descendants.
+        List<IpAddress> sorted = new ArrayList<IpAddress>(mIpAddresses);
+        Collections.sort(sorted, new Comparator<IpAddress>() {
+            @Override
+            public int compare(IpAddress a, IpAddress b) {
+                int comp = a.getFirstAddress().compareTo(b.getFirstAddress());
+                if (comp != 0) {
+                    return comp;
+                }
+                return Integer.compare(a.networkMask, b.networkMask);
+            }
+        });
 
-            if (BuildConfig.DEBUG) assertTrue(currentNet!=null);
-            if (nextNet == null || currentNet.getLastAddress().compareTo(nextNet.getFirstAddress()) == -1) {
-                // Everything good, no overlapping nothing to do
-                ipsDone.add(currentNet);
+        List<ResolvedInterval> intervals = new ArrayList<ResolvedInterval>();
+        Deque<IpAddress> stack = new ArrayDeque<IpAddress>();
+        BigInteger cursor = BigInteger.ZERO;
 
-                currentNet = nextNet;
-            } else {
-                // This network is smaller or equal to the next but has the same base address
-                if (currentNet.getFirstAddress().equals(nextNet.getFirstAddress()) && currentNet.networkMask >= nextNet.networkMask) {
-                    if (currentNet.included == nextNet.included) {
-                        // Included in the next next and same type
-                        // Simply forget our current network
-                        currentNet = nextNet;
-                    } else {
-                        // our currentNet is included in next and types differ. Need to split the next network
-                        IpAddress[] newNets = nextNet.split();
+        for (IpAddress nextNet : sorted) {
+            BigInteger nextFirst = nextNet.getFirstAddress();
 
-
-                        // TODO: The contains method of the Priority is stupid linear search
-
-                        // First add the second half to keep the order in networks
-                        if (!networks.contains(newNets[1]))
-                            networks.add(newNets[1]);
-
-                        if (newNets[0].getLastAddress().equals(currentNet.getLastAddress())) {
-                            if (BuildConfig.DEBUG)
-                                assertTrue(newNets[0].networkMask == currentNet.networkMask);
-                            // Don't add the lower half that would conflict with currentNet
-                        } else {
-                            if (!networks.contains(newNets[0]))
-                                networks.add(newNets[0]);
-                        }
-                        // Keep currentNet as is
-                    }
-                } else {
-                    if (BuildConfig.DEBUG) {
-                        assertTrue(currentNet.networkMask < nextNet.networkMask);
-                        assertTrue(nextNet.getFirstAddress().compareTo(currentNet.getFirstAddress()) == 1);
-                        assertTrue(currentNet.getLastAddress().compareTo(nextNet.getLastAddress()) != -1);
-                    }
-                    // This network is bigger than the next and last ip of current >= next
-
-                    //noinspection StatementWithEmptyBody
-                    if (currentNet.included == nextNet.included) {
-                        // Next network is in included in our network with the same type,
-                        // simply ignore the next and move on
-                    } else {
-                        // We need to split our network
-                        IpAddress[] newNets = currentNet.split();
-
-
-                        if (newNets[1].networkMask == nextNet.networkMask) {
-                            if (BuildConfig.DEBUG) {
-                                assertTrue(newNets[1].getFirstAddress().equals(nextNet.getFirstAddress()));
-                                assertTrue(newNets[1].getLastAddress().equals(currentNet.getLastAddress()));
-                                // split second equal the next network, do not add it
-                            }
-                            networks.add(nextNet);
-                        } else {
-                            // Add the smaller network first
-                            networks.add(newNets[1]);
-                            networks.add(nextNet);
-                        }
-                        currentNet = newNets[0];
-
-                    }
+            // Close active enclosing networks that end before nextNet begins.
+            while (!stack.isEmpty() && stack.peek().getLastAddress().compareTo(nextFirst) < 0) {
+                IpAddress top = stack.pop();
+                BigInteger start = cursor.compareTo(top.getFirstAddress()) > 0
+                        ? cursor
+                        : top.getFirstAddress();
+                BigInteger end = top.getLastAddress();
+                if (start.compareTo(end) <= 0) {
+                    appendInterval(intervals, start, end, top.included, top.isV4);
+                    cursor = end.add(BigInteger.ONE);
                 }
             }
 
+            // Emit the uncovered prefix of the current enclosing network before nextNet starts.
+            if (!stack.isEmpty()) {
+                IpAddress top = stack.peek();
+                BigInteger start = cursor.compareTo(top.getFirstAddress()) > 0
+                        ? cursor
+                        : top.getFirstAddress();
+                if (start.compareTo(nextFirst) < 0) {
+                    appendInterval(
+                            intervals,
+                            start,
+                            nextFirst.subtract(BigInteger.ONE),
+                            top.included,
+                            top.isV4
+                    );
+                }
+            }
+
+            cursor = nextFirst;
+            stack.push(nextNet);
+        }
+
+        // Flush remaining active networks.
+        while (!stack.isEmpty()) {
+            IpAddress top = stack.pop();
+            BigInteger start = cursor.compareTo(top.getFirstAddress()) > 0
+                    ? cursor
+                    : top.getFirstAddress();
+            BigInteger end = top.getLastAddress();
+            if (start.compareTo(end) <= 0) {
+                appendInterval(intervals, start, end, top.included, top.isV4);
+                cursor = end.add(BigInteger.ONE);
+            }
+        }
+
+        for (ResolvedInterval interval : intervals) {
+            emitRangeAsCidrs(interval.start, interval.end, interval.included, interval.isV4, ipsDone);
         }
 
         return ipsDone;
