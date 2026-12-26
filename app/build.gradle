@@ -152,9 +152,9 @@ android {
             // v2.4.31 (165) — shared single/batch OpenVPN profile management,
             // per-server download actions, persistent profile caching and
             // cancellable sequential batch progress.
-            // v2.4.41 (176) — rebuild latest main snapshot with compact ARM64 test package.
-            versionCode 176
-            versionName "2.4.41"
+            // v2.4.42 (177) — Python/zlib-compressed, R8-optimized compact ARM64 test package.
+            versionCode 177
+            versionName "2.4.42"
         }
     }
 
