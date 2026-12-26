@@ -97,15 +97,25 @@ object AppUpdateWeeklyCheck {
     }
 
     private fun notifyUpdateAvailable(context: Context, manifest: AppUpdateManifest) {
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            androidx.core.content.ContextCompat.checkSelfPermission(
+                context,
+                android.Manifest.permission.POST_NOTIFICATIONS,
+            ) != android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            nm.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_ID,
-                    context.getString(R.string.update_check_notification_channel),
-                    NotificationManager.IMPORTANCE_DEFAULT,
-                )
-            )
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                context.getString(R.string.update_check_notification_channel),
+                NotificationManager.IMPORTANCE_DEFAULT,
+            ).apply {
+                description = context.getString(R.string.update_check_notification_channel_desc)
+                lockscreenVisibility = Notification.VISIBILITY_PUBLIC
+            }
+            nm.createNotificationChannel(channel)
         }
 
         val openPage = Intent(Intent.ACTION_VIEW, Uri.parse(manifest.releasePageUrl)).apply {
@@ -125,10 +135,16 @@ object AppUpdateWeeklyCheck {
         )
         val notification: Notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_auto_mode)
+            .setSubText(context.getString(R.string.app_name))
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+            .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+            .setColor(androidx.core.content.ContextCompat.getColor(context, R.color.colorPrimary))
             .setContentIntent(contentPendingIntent)
+            .addAction(0, context.getString(R.string.update_check_open_page), contentPendingIntent)
             .setAutoCancel(true)
             .build()
         // BLOCK v1.0.76 audit fix: notify (and its eventual tap) must never
