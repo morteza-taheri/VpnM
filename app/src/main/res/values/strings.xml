@@ -615,4 +615,6 @@
     <string name="server_action_export_clipboard_hint">Copy raw CSV data to clipboard</string>
     <string name="server_action_debug_hint">Inspect collector provenance &amp; raw capture</string>
     <string name="server_action_delete_hint">Hide permanently across future updates</string>
+    <string name="setting_softether_check_cert_label">Verify TLS server certificate</string>
+    <string name="setting_softether_check_cert_desc">Checks the server certificate against Android trusted CAs (on by default). Disabling it is risky: endpoint pinning remains, but first-use TOFU cannot independently verify the server identity.</string>
 </resources>
