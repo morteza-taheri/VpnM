@@ -1,11 +1,13 @@
 package vn.unlimit.vpngate.automode
 
+import android.Manifest
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageManager
 import android.os.Build
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
@@ -20,13 +22,11 @@ import vn.unlimit.vpngate.utils.NotificationPolicy
  * through servers.
  *
  * Once a tunnel is actually up we deliberately do **not** post a second
- * ongoing notification: the VPN foreground service (SoftEtherVpnService,
- * id 1001) already surfaces the connected state — title carries the server
- * name and there is a disconnect action. Posting a second ongoing
- * notification from a different channel/id is exactly what produced the
- * "two separate notifications" complaint, so on [notifyConnected] we clear
- * the Auto Mode notification and let the service notification be the single
- * source of truth.
+ * ongoing notification: the VPN foreground service already surfaces the
+ * connected state — title carries the server name and there is a disconnect
+ * action. Posting a second ongoing notification from a different channel/id
+ * produced duplicate notifications, so on [notifyConnected] we clear the Auto
+ * Mode notification and let the service notification be the single source of truth.
  *
  * The Auto Mode notification is cleared in every non-Connecting outcome
  * (Connected / Idle / Stopped / Error) and when the run stops.
@@ -48,38 +48,60 @@ object AutoModeNotifier {
             attempt,
             total,
         )
-        post(context, context.getString(R.string.auto_mode_notification_title), text, ongoing = true)
+        post(
+            context = context,
+            title = context.getString(R.string.auto_mode_notification_title),
+            text = text,
+            attempt = attempt,
+            total = total,
+            ongoing = true,
+        )
     }
 
     /**
-     * Called when a tunnel comes up. The VPN foreground service notification
-     * (id 1001) already shows the connected server with a disconnect action,
-     * so posting a second ongoing notification here is what created the
-     * duplicate. Instead we clear the Auto Mode notification and defer to the
-     * service notification as the single persistent indicator.
-     *
-     * [hostname] / [protocolId] are accepted for API compatibility with the
-     * engine's call site but are no longer rendered.
+     * Called when a tunnel comes up. Clears the Auto Mode scan notification so
+     * the VPN foreground service notification stays the single persistent indicator.
      */
     fun notifyConnected(context: Context, hostname: String?, protocolId: String) {
         clear(context)
     }
 
     fun clear(context: Context) {
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         nm.cancel(NOTIFICATION_ID)
     }
 
-    private fun post(context: Context, title: String, text: String, ongoing: Boolean) {
-        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+    private fun canPostNotifications(context: Context): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) return true
+        return ContextCompat.checkSelfPermission(
+            context,
+            Manifest.permission.POST_NOTIFICATIONS,
+        ) == PackageManager.PERMISSION_GRANTED
+    }
+
+    private fun post(
+        context: Context,
+        title: String,
+        text: String,
+        attempt: Int,
+        total: Int,
+        ongoing: Boolean,
+    ) {
+        if (!canPostNotifications(context)) return
+        val nm = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-            nm.createNotificationChannel(
-                NotificationChannel(
-                    CHANNEL_ID,
-                    context.getString(R.string.auto_mode_notification_title),
-                    NotificationManager.IMPORTANCE_LOW,
-                )
-            )
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                context.getString(R.string.auto_mode_notification_title),
+                NotificationManager.IMPORTANCE_LOW,
+            ).apply {
+                description = context.getString(R.string.auto_mode_notification_channel_desc)
+                setShowBadge(false)
+                enableLights(false)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+            }
+            nm.createNotificationChannel(channel)
         }
 
         val launchIntent = Intent().apply {
@@ -94,17 +116,28 @@ object AutoModeNotifier {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE,
         )
 
+        val indeterminate = total <= 0
+        val clampedAttempt = if (indeterminate) 0 else attempt.coerceIn(0, total)
         val notification: Notification = NotificationCompat.Builder(context, CHANNEL_ID)
             .setSmallIcon(R.drawable.ic_auto_mode)
+            .setSubText(context.getString(R.string.app_name))
             .setContentTitle(title)
             .setContentText(text)
             .setStyle(NotificationCompat.BigTextStyle().bigText(text))
+            .setProgress(total.coerceAtLeast(0), clampedAttempt, indeterminate)
             .setContentIntent(contentPendingIntent)
+            .setCategory(NotificationCompat.CATEGORY_PROGRESS)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
             .setOngoing(ongoing)
+            .setAutoCancel(false)
             .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setLocalOnly(true)
+            .setShowWhen(false)
             .setColor(ContextCompat.getColor(context, R.color.colorPrimary))
             .build()
 
-        nm.notify(NOTIFICATION_ID, notification)
+        runCatching { nm.notify(NOTIFICATION_ID, notification) }
     }
 }
