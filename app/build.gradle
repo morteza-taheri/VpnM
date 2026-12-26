@@ -74,6 +74,16 @@ android {
             }
         }
     }
+    // Phone-specific compact builds: strict 64-bit ARM only. The official
+    // SoftEther 5.2 runtime is bundled for arm64-v8a; 32-bit builds retain the
+    // legacy native backend and are produced separately.
+    if (project.hasProperty("arm64Only")) {
+        defaultConfig {
+            ndk {
+                abiFilters "arm64-v8a"
+            }
+        }
+    }
     // ── Release signing resolution ──────────────────────────────────────
     // Resolve credentials once at the android-block scope so both the
     // signingConfigs block and the fail-closed guard below can read them.
