@@ -21,19 +21,19 @@ object DuplexModeSelector {
     private const val TAG = "DuplexModeSelector"
 
     /**
-     * Thresholds (tunable). Flagship tier -> full-duplex.
+     * Only severely constrained hardware falls back to Half-Duplex automatically.
+     * Modern phones (Wi-Fi or cellular) default to Full-Duplex to match Windows desktop throughput.
      */
-    private const val MIN_CORES_FULL = 4
-    private const val MIN_RAM_GB_FULL = 4
+    private const val MIN_CORES_FULL = 2
+    private const val MIN_RAM_GB_FULL = 2
 
     /**
      * Resolve the duplex mode.
      *
      * Precedence:
-     *  1. Explicit manual override in [ConnectionConfig.fullDuplex] (testing/debug).
-     *  2. Network link strength gate: a volatile cellular/poor link goes half-duplex
-     *     regardless of device power (multi-socket concurrency only adds stalls there).
-     *  3. Device capability tier: cores + RAM thresholds.
+     *  1. Explicit manual override in [ConnectionConfig.fullDuplex].
+     *  2. Hardware floor: devices with >= 2 CPU cores and >= 2 GB RAM use Full-Duplex
+     *     regardless of carrier-reported uplink bandwidth estimates.
      *
      * @return true = full-duplex (all BOTH), false = half-duplex (directional split).
      */
@@ -45,16 +45,11 @@ object DuplexModeSelector {
 
         val cores = Runtime.getRuntime().availableProcessors()
         val totalMemGB = totalMemGb(context)
-        val network = classifyNetwork(context)
-
-        val capabilityFull = cores >= MIN_CORES_FULL && totalMemGB >= MIN_RAM_GB_FULL
-        val linkStrong = network in listOf(NetworkKind.WIFI, NetworkKind.CELLULAR_STRONG)
-        val fullDuplex = capabilityFull && linkStrong
+        val fullDuplex = cores >= MIN_CORES_FULL && totalMemGB >= MIN_RAM_GB_FULL
 
         Log.d(
             TAG,
-            "Duplex auto: cores=$cores totalMemGB=$totalMemGB network=$network " +
-                "=> fullDuplex=$fullDuplex (capability=$capabilityFull linkStrong=$linkStrong)"
+            "Duplex auto-full: cores=$cores totalMemGB=$totalMemGB => fullDuplex=$fullDuplex"
         )
         return fullDuplex
     }
@@ -66,29 +61,5 @@ object DuplexModeSelector {
             am.getMemoryInfo(memInfo)
             (memInfo.totalMem / (1024L * 1024L * 1024L)).toInt()
         }.getOrDefault(0)
-    }
-
-    private fun classifyNetwork(context: Context): NetworkKind {
-        return runCatching {
-            val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-            val caps = cm.getNetworkCapabilities(cm.activeNetwork) ?: return NetworkKind.UNKNOWN
-            val isWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
-            val isCellular = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR)
-            val strongCellular = isCellular &&
-                caps.linkUpstreamBandwidthKbps >= 10_000 // ~10 Mbps uplink as "strong" proxy
-            when {
-                isWifi -> NetworkKind.WIFI
-                strongCellular -> NetworkKind.CELLULAR_STRONG
-                isCellular -> NetworkKind.CELLULAR_WEAK
-                else -> NetworkKind.UNKNOWN
-            }
-        }.getOrDefault(NetworkKind.UNKNOWN)
-    }
-
-    private enum class NetworkKind {
-        WIFI,
-        CELLULAR_STRONG,
-        CELLULAR_WEAK,
-        UNKNOWN
     }
 }
