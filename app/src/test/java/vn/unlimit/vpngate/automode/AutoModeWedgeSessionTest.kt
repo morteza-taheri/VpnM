@@ -45,7 +45,7 @@ class AutoModeWedgeSessionTest {
         scope = scope,
         adapter = FakeAdapter(),
         protocolPriorityProvider = { listOf(AutoModeProtocol.SOFTETHER_UDP) },
-        serverProvider = { listOf(candidate()) },
+        serverProvider = { emptyList() },
         attemptTimeoutMsProvider = { 100 },
         autoReconnectEnabled = { true },
         reconnectInitialDelayMs = 0,
