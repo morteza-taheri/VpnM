@@ -26,14 +26,21 @@ class AutoModeQuarantineTest {
     private class FakeAdapter : AutoModeController.ConnectionAdapter {
         val logs = mutableListOf<String>()
         val connects = mutableListOf<String?>()
+        private var ownTunnelUp = false
 
         override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol) {
+            ownTunnelUp = false
             connects += candidate.hostname
         }
 
         override suspend fun disconnect() = Unit
 
-        override suspend fun awaitTunnel(protocol: AutoModeProtocol, timeoutMs: Long): Boolean = true
+        override suspend fun awaitTunnel(protocol: AutoModeProtocol, timeoutMs: Long): Boolean {
+            ownTunnelUp = true
+            return true
+        }
+
+        override suspend fun isOwnTunnelEstablished(): Boolean = ownTunnelUp
 
         override fun log(message: String) {
             logs += message
