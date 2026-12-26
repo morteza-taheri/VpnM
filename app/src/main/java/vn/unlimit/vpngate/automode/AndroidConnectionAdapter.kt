@@ -1111,6 +1111,12 @@ internal enum class AutoConnectAttemptClass {
      * A defect in the data, never in the endpoint.
      */
     MISSING_CONFIG,
+
+    /**
+     * The module reported a tunnel, but ownership could not be attributed to this app.
+     * Keep this neutral: it is neither verified success nor evidence against the server.
+     */
+    UNATTRIBUTED,
 }
 
 /** The one mapping from an armed outcome to its logged class. Pure and exhaustive. */
@@ -1122,4 +1128,5 @@ internal fun classifyAttempt(
     AutoModeController.AttemptOutcome.TIMED_OUT -> AutoConnectAttemptClass.TIMEOUT_NO_VERDICT
     AutoModeController.AttemptOutcome.NATIVE_ERROR -> AutoConnectAttemptClass.ENDPOINT_REJECTED
     AutoModeController.AttemptOutcome.MISSING_CONFIG -> AutoConnectAttemptClass.MISSING_CONFIG
+    AutoModeController.AttemptOutcome.UNATTRIBUTED_ERROR -> AutoConnectAttemptClass.UNATTRIBUTED
 }
