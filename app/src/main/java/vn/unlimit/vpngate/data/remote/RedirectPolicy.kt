@@ -60,5 +60,22 @@ data class RedirectPolicy(
         /** A mirror keeps its own identity: same host, and same port when it had one. */
         fun forMirror(identity: SourceIdentity): RedirectPolicy =
             RedirectPolicy(allowedAuthorities = setOf(identity.authority))
+
+        /**
+         * Emergency source redirect policy.
+         * Confines redirects to the source authority, with safe alias support for
+         * GitHub sources (allowing transitions between github.com, www.github.com,
+         * and raw.githubusercontent.com).
+         */
+        fun forEmergency(identity: SourceIdentity): RedirectPolicy {
+            val authorities = mutableSetOf(identity.authority)
+            val host = identity.host.lowercase()
+            if (host == "github.com" || host == "www.github.com" || host == "raw.githubusercontent.com") {
+                authorities.add("github.com")
+                authorities.add("www.github.com")
+                authorities.add("raw.githubusercontent.com")
+            }
+            return RedirectPolicy(allowedAuthorities = authorities)
+        }
     }
 }
