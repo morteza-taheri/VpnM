@@ -604,7 +604,7 @@
     <string name="setting_softether_random_mac_label">آدرس MAC تصادفی در هر اتصال</string>
     <string name="setting_softether_random_mac_desc">به‌جای MAC ثابت برای هر سرور، هر بار یک MAC جدید می‌سازد. اگر سروری آی‌پی قبلی DHCP را گیر انداخته باشد مفید است.</string>
     <string name="setting_softether_keep_alive_label">بازهٔ Keep-Alive</string>
-    <string name="setting_softether_keep_alive_desc">فاصلهٔ ارسال بستهٔ زنده‌ماندن اتصال. اگر دیتای موبایل در حالت بیکاری قطع می‌شود روی ۲۰ تا ۳۰ ثانیه بگذارید.</string>
+    <string name="setting_softether_keep_alive_desc">فاصلهٔ بررسی محلی زنده‌بودن اتصال در VpnM را تنظیم می‌کند. زمان‌بندی heartbeat در موتور Native جداگانه مدیریت می‌شود؛ این گزینه ارسال بسته برای باز نگه‌داشتن NAT را تضمین نمی‌کند.</string>
     <string name="setting_softether_connect_timeout_label">مهلت اتصال (اتصال دستی)</string>
     <string name="setting_softether_connect_timeout_desc">حداکثر زمان انتظار برای برقراری اتصال دستی SoftEther. در اتوکانکت زمان‌بندی به‌صورت خودکار مدیریت می‌شود.</string>
     <string name="setting_softether_reset_defaults">بازنشانی به پیش‌فرض پیشنهادی</string>
