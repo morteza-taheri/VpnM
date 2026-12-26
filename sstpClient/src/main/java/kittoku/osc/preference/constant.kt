@@ -72,6 +72,9 @@ enum class OscPrefKey {
      * and certificate verification keep using the hostname.
      */
     HOME_HOSTNAME_IP,
+    SSL_TCP_NODELAY,
+    SSL_CONNECT_TIMEOUT_SEC,
+    PPP_ECHO_INTERVAL_SEC,
 }
 
 
@@ -94,7 +97,8 @@ internal val DEFAULT_BOOLEAN_MAP = mapOf(
     OscPrefKey.ROUTE_DO_ENABLE_APP_BASED_RULE to false,
     OscPrefKey.ROUTE_DO_SHOW_BACKGROUND_APPS to false,
     OscPrefKey.RECONNECTION_ENABLED to false,
-    OscPrefKey.LOG_DO_SAVE_LOG to false
+    OscPrefKey.LOG_DO_SAVE_LOG to false,
+    OscPrefKey.SSL_TCP_NODELAY to true
 )
 
 internal val DEFAULT_INT_MAP = mapOf(
@@ -105,7 +109,9 @@ internal val DEFAULT_INT_MAP = mapOf(
     OscPrefKey.PPP_AUTH_TIMEOUT to 3,
     OscPrefKey.RECONNECTION_COUNT to 3,
     OscPrefKey.RECONNECTION_INTERVAL to 10,
-    OscPrefKey.RECONNECTION_LIFE to 0
+    OscPrefKey.RECONNECTION_LIFE to 0,
+    OscPrefKey.SSL_CONNECT_TIMEOUT_SEC to 10,
+    OscPrefKey.PPP_ECHO_INTERVAL_SEC to 20
 )
 
 private const val EMPTY_TEXT = ""
