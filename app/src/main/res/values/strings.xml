@@ -675,7 +675,7 @@
     <string name="setting_softether_random_mac_label">Random virtual MAC</string>
     <string name="setting_softether_random_mac_desc">Uses a new virtual MAC on every connect instead of a stable per-server address. Useful if a server caches stale DHCP leases.</string>
     <string name="setting_softether_keep_alive_label">Keep-alive interval</string>
-    <string name="setting_softether_keep_alive_desc">Heartbeat frequency to keep NAT mappings open. Lower to 20–30 s if mobile data silently drops idle tunnels.</string>
+    <string name="setting_softether_keep_alive_desc">Adjusts VpnM's local connection-liveness monitor interval. SoftEther's native heartbeat cadence is managed separately; this option does not guarantee NAT keep-alive packets.</string>
     <string name="setting_softether_connect_timeout_label">Connect timeout (manual)</string>
     <string name="setting_softether_connect_timeout_desc">Wait limit for manual SoftEther connections before giving up. Auto Mode manages its own per-server time budget.</string>
     <string name="setting_softether_reset_defaults">Reset SoftEther defaults</string>
