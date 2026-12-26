@@ -118,9 +118,9 @@ class DataUtilTimeoutRangeTest {
     }
 
     @Test
-    fun `server list update timeout defaults to 45 seconds and clamps`() {
+    fun `server list update timeout defaults to 120 seconds and clamps`() {
         val util = dataUtil()
-        assertEquals(45, util.getServerListUpdateTimeoutSeconds())
+        assertEquals(120, util.getServerListUpdateTimeoutSeconds())
         util.setServerListUpdateTimeoutSeconds(5)
         assertEquals(10, util.getServerListUpdateTimeoutSeconds())
         util.setServerListUpdateTimeoutSeconds(300)
