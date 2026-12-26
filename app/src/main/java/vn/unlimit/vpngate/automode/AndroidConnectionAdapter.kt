@@ -881,6 +881,7 @@ class AndroidConnectionAdapter(
                 .map { it.packageName },
             splitRoutingEnabled = SplitRoutingSettings.enabled(dataUtil),
             bypassRoutes = SplitRoutingSettings.softEtherBypassRoutes(dataUtil, context),
+            checkServerCert = dataUtil.getSoftEtherCheckServerCert(),
         )
         SoftEtherVpnService.notificationTargetActivity =
             vn.unlimit.vpngate.activities.MainActivity::class.java
