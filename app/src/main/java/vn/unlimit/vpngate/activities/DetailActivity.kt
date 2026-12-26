@@ -980,7 +980,6 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
             putString(OscPrefKey.HOME_PASSWORD.toString(), "vpn")
             putString(OscPrefKey.SSL_PORT.toString(), mVpnGateConnection!!.sstpConnectPort.toString())
             putStringSet(OscPrefKey.ROUTE_EXCLUDED_APPS.toString(), excludedPackageNames)
-            putBoolean(OscPrefKey.PPP_IPv6_ENABLED.toString(), true)
             putString(OscPrefKey.HOME_ULA_V6.toString(), Ipv6Ula.getOrDerive(this@DetailActivity))
         }
         isConnecting = true
