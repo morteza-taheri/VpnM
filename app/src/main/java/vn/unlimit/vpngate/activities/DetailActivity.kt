@@ -1044,6 +1044,9 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
         if (checkStatus()) {
             stopVpn()
         }
+        if (isSoftEtherRunning()) {
+            disconnectSoftEther()
+        }
         val intent = VpnService.prepare(this)
 
         if (intent != null) {
@@ -1513,8 +1516,19 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
             return
         }
 
-        if (isSoftEtherConnected || isSoftEtherConnecting) {
+        NotificationPolicy.enforceSingleActiveTunnelNotification(this, "SoftEther")
+        if (isSoftEtherRunning()) {
             disconnectSoftEther()
+        }
+        if (isSstpRunning()) {
+            isSSTPConnected = false
+            isSSTPConnectOrDisconnecting = false
+            startVpnSSTPService(ACTION_VPN_DISCONNECT)
+            lastDisconnectTime = System.currentTimeMillis()
+        }
+        if (checkStatus()) {
+            stopVpn()
+            lastDisconnectTime = System.currentTimeMillis()
         }
 
         val timeSinceDisconnect = System.currentTimeMillis() - lastDisconnectTime
