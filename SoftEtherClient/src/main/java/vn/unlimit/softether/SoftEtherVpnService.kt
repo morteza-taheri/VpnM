@@ -359,6 +359,8 @@ class SoftEtherVpnService : VpnService() {
 
     private val serviceScope = CoroutineScope(Dispatchers.IO + SupervisorJob())
     private var controller: ConnectionController? = null
+    @Volatile
+    private var isServiceDestroyed = false
 
     /**
      * Stage 2F-F.28J: TUN establishment is owned by a session, not by the service.
@@ -501,6 +503,7 @@ class SoftEtherVpnService : VpnService() {
 
     override fun onCreate() {
         super.onCreate()
+        isServiceDestroyed = false
         Log.d(TAG, "Service created")
         // Only the channel is created here. This method runs inside the
         // startForegroundService() window, so no other binder round trip (the
@@ -657,7 +660,13 @@ class SoftEtherVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        isServiceDestroyed = true
         super.onDestroy()
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.cancel(NOTIFICATION_ID)
+        if (currentState != STATE_DISCONNECTED && currentState != STATE_ERROR) {
+            sendConnectionStateBroadcast(STATE_DISCONNECTED)
+        }
         publishRuntimeTelemetry(null)
         connectedSinceMs = 0L
         cancelPendingStateUpdate()
@@ -1898,6 +1907,7 @@ if (sessionPolicy.isRunning) {
     }
 
     private fun updateNotification(content: String, showDisconnectAction: Boolean = true) {
+        if (isServiceDestroyed || sessionPolicy.isStopping) return
         val notification = createNotification(content, showDisconnectAction)
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notificationManager.notify(NOTIFICATION_ID, notification)
@@ -1906,7 +1916,9 @@ if (sessionPolicy.isRunning) {
     private fun handleTrafficUpdate(snapshot: SoftEtherTrafficSnapshot) {
         accumulatePersistedTraffic(snapshot.diffInBytes, snapshot.diffOutBytes)
         notifyTrafficListeners(snapshot)
-        if (currentState == STATE_CONNECTED && mDisplaySpeed) {
+        if (!isServiceDestroyed && !sessionPolicy.isStopping && controller != null &&
+            currentState == STATE_CONNECTED && mDisplaySpeed
+        ) {
             updateNotification(formatTrafficSnapshot(snapshot))
         }
     }
