@@ -14,6 +14,30 @@ enum class AuthMethod {
 }
 
 /**
+ * Controls whether SoftEther attempts UDP Acceleration for data transport.
+ */
+enum class UdpAccelerationPolicy {
+    /** Always request UDP Acceleration (even on TCP-only servers via TCP control channel). */
+    AUTO,
+    /** Request UDP Acceleration only when the server advertises a UDP port or UDP transport is selected. */
+    ONLY_ADVERTISED_UDP,
+    /** Disable UDP Acceleration and force pure TCP/TLS transport (for restrictive networks). */
+    OFF
+}
+
+/**
+ * Controls SoftEther half/full-duplex negotiation policy.
+ */
+enum class DuplexPolicy {
+    /** Prefer Full-Duplex by default; fall back to Half-Duplex only on severely constrained devices. */
+    AUTO_FULL,
+    /** Always request Full-Duplex (all TCP connections carry both directions). */
+    FULL,
+    /** Always request Half-Duplex (separate directional C2S/S2C connections). */
+    HALF
+}
+
+/**
  * Configuration for SoftEther VPN connection
  */
 data class ConnectionConfig(
@@ -27,7 +51,7 @@ data class ConnectionConfig(
     val prefixLength: Int = 24,
     val dnsServer: String = "8.8.8.8",
     val secondaryDnsServer: String = "8.8.4.4",
-    val mtu: Int = 1500,
+    val mtu: Int = 1400,
     val routes: List<Route> = listOf(Route("0.0.0.0", 0)), // Default route all traffic
     val localAddressV6: String = "",
     val prefixLengthV6: Int = 128,
@@ -59,6 +83,13 @@ data class ConnectionConfig(
     val splitRoutingEnabled: Boolean = false,
     // Numeric IPv4/IPv6 CIDRs that should bypass the VPN when enabled.
     val bypassRoutes: List<Route> = emptyList(),
+    // UDP acceleration policy; preserve current advertised-UDP behavior by default.
+    val udpAccelerationPolicy: UdpAccelerationPolicy = UdpAccelerationPolicy.ONLY_ADVERTISED_UDP,
+    val useCompression: Boolean = false,
+    val disableNatTraversal: Boolean = false,
+    val noRoutingTracking: Boolean = true,
+    val randomMacPerConnect: Boolean = false,
+    val additionalConnectionIntervalSec: Int = 1,
     // Verify the peer TLS certificate against trusted system CAs. Secure by default.
     val checkServerCert: Boolean = true
 ) : Parcelable {
@@ -105,6 +136,12 @@ data class ConnectionConfig(
         },
         splitRoutingEnabled = parcel.readByte() != 0.toByte(),
         bypassRoutes = parcel.createTypedArrayList(Route.CREATOR) ?: emptyList(),
+        udpAccelerationPolicy = runCatching { UdpAccelerationPolicy.valueOf(parcel.readString() ?: UdpAccelerationPolicy.ONLY_ADVERTISED_UDP.name) }.getOrDefault(UdpAccelerationPolicy.ONLY_ADVERTISED_UDP),
+        useCompression = parcel.readByte() != 0.toByte(),
+        disableNatTraversal = parcel.readByte() != 0.toByte(),
+        noRoutingTracking = parcel.readByte() != 0.toByte(),
+        randomMacPerConnect = parcel.readByte() != 0.toByte(),
+        additionalConnectionIntervalSec = parcel.readInt(),
         checkServerCert = parcel.readByte() != 0.toByte()
     )
 
@@ -148,6 +185,12 @@ data class ConnectionConfig(
         })
         parcel.writeByte(if (splitRoutingEnabled) 1 else 0)
         parcel.writeTypedList(bypassRoutes)
+        parcel.writeString(udpAccelerationPolicy.name)
+        parcel.writeByte(if (useCompression) 1 else 0)
+        parcel.writeByte(if (disableNatTraversal) 1 else 0)
+        parcel.writeByte(if (noRoutingTracking) 1 else 0)
+        parcel.writeByte(if (randomMacPerConnect) 1 else 0)
+        parcel.writeInt(additionalConnectionIntervalSec)
         parcel.writeByte(if (checkServerCert) 1 else 0)
     }
 
