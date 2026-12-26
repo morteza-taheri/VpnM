@@ -34,7 +34,13 @@ class SoftEtherClient {
     var externalHandle: Long = 0
 
     init {
-        System.loadLibrary("softether")
+        try {
+            if (!org.softether.android.SeNative.ensureLoaded()) {
+                System.loadLibrary("softether_legacy")
+            }
+        } catch (e: UnsatisfiedLinkError) {
+            Log.w(tag, "Native softether library unavailable in this build: ${e.message}")
+        }
     }
 
     /**
