@@ -3429,6 +3429,15 @@ enum class AttemptOutcome {
                         true
                     } ?: false
                 } catch (e: VpnPermissionMissingException) {
+                    // Permission failure is local: no endpoint dial occurred, so refund
+                    // the reconnect allowance just like MISSING_CONFIG / NATIVE_BUSY.
+                    consumedReconnectRetryKey?.let { key ->
+                        synchronized(reconnectLock) {
+                            val current = attemptsPerProtocol[key] ?: 0
+                            if (current > 1) attemptsPerProtocol[key] = current - 1
+                            else attemptsPerProtocol.remove(key)
+                        }
+                    }
                     adapter.log("[AUTO] VPN permission missing; stopping Auto Mode")
                     // F.29 §8.4: a local failure. Recorded so the attempt is not
                     // invisible, but it is NEUTRAL — the server was never tried.
