@@ -1,13 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name" translatable="false">Open SSTP Client</string>
     <string name="connecting_notification_content">Connecting…</string>
-    <string name="notification_title">MS-SSTP - %1$s</string>
+    <string name="sstp_notification_title">MS-SSTP - %1$s</string>
     <string name="connected_notification_content">Assigned IP: %1$s</string>
     <string name="sstp_statusline_bytecount">↓%2$s %1$s - ↑%4$s %3$s</string>
     <string name="disconnect">Disconnect</string>
-    <string name="reconnecting">Reconnection will be tried (LIFE = %1$d)</string>
-    <string name="sstp_channel_name_critical">SSTP VPN Critical</string>
-    <string name="sstp_channel_description_critical">Critical notifications for SSTP VPN</string>
-    <string name="notification_title_disconnected">SSTP VPN Disconnected</string>
-    <string name="sstp_notification_disconnected_error">SSTP VPN disconnected due to error</string>
+    <string name="reconnecting">Reconnecting in %1$d</string>
+    <string name="sstp_channel_name_critical">SSTP VPN Error</string>
+    <string name="sstp_channel_description_critical">Critical notifications for SSTP VPN disconnections</string>
+    <string name="sstp_channel_name_status">SSTP VPN Status</string>
+    <string name="sstp_channel_description_status">Ongoing SSTP VPN connection status and traffic</string>
+    <string name="sstp_channel_name_error">SSTP VPN Connection Errors</string>
+    <string name="sstp_channel_description_error">Alerts when an SSTP VPN connection fails to establish</string>
+    <string name="sstp_channel_name_reconnect">SSTP VPN Reconnection</string>
+    <string name="sstp_channel_description_reconnect">Progress alerts while reconnecting an SSTP VPN session</string>
+    <string name="sstp_channel_name_certificate">SSTP VPN Certificate</string>
+    <string name="sstp_channel_description_certificate">Notices about SSTP server TLS certificates</string>
+    <string name="notification_title_disconnected">SSTP VPN disconnected</string>
+    <string name="sstp_notification_disconnected_error">SSTP VPN disconnected due to an error</string>
 </resources>
