@@ -723,11 +723,13 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
                     // being re-parented. A short grace period keeps that case
                     // safe while shrinking the stale-CONNECTED window 10x.
                     mainHandler.postDelayed({
-                        val hasVpnTransport = cm.allNetworks.any { net ->
-                            runCatching {
-                                cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
-                            }.getOrDefault(false)
-                        }
+                        val hasVpnTransport = runCatching {
+                            cm.allNetworks.any { net ->
+                                runCatching {
+                                    cm.getNetworkCapabilities(net)?.hasTransport(NetworkCapabilities.TRANSPORT_VPN) == true
+                                }.getOrDefault(false)
+                            }
+                        }.getOrDefault(false)
                         if (!hasVpnTransport && currentStatus == VpnConnectionStatus.CONNECTED) {
                             Log.w("GlobalVpnTracker", "All system VPN transports lost while connected! Triggering fast disconnect.")
                             TunnelStateWatcher.onTunnelLost?.invoke()
