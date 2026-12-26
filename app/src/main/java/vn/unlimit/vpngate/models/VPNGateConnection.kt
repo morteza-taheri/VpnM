@@ -268,7 +268,7 @@ class VPNGateConnection : Parcelable {
         )
 
     private fun useDomainToConnect(): Boolean =
-        instance?.dataUtil?.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false) ?: false
+        instance?.dataUtil?.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, DataUtil.DEFAULT_USE_DOMAIN_TO_CONNECT) ?: DataUtil.DEFAULT_USE_DOMAIN_TO_CONNECT
 
     fun setOpenVpnConfigDataString(openVpnConfigData: String) {
         this.openVpnConfigData = decodeBase64(openVpnConfigData)?.takeIf { it.isNotBlank() }
@@ -459,7 +459,7 @@ class VPNGateConnection : Parcelable {
 
     fun getName(useUdp: Boolean, useSoftEther: Boolean = false): String {
         var address = ip
-        if (instance!!.dataUtil!!.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)) {
+        if (instance!!.dataUtil!!.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, DataUtil.DEFAULT_USE_DOMAIN_TO_CONNECT)) {
             val domain = calculateHostName
             if (domain.isNotEmpty()) {
                 address = domain
