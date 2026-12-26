@@ -11,9 +11,8 @@ import vn.unlimit.vpngate.App
  * seam: production reads the SharedPreferences setting, tests override
  * [resolver] with a fixed number.
  *
- * The quota rule the operator asked for: **half** of the configured ceiling is
- * reserved for user-supplied servers (manual form + CSV import). The other half
- * belongs to the network feed. An import that would cross that line is rejected
+ * The approved rule is **one tenth** of the configured ceiling for user-supplied
+ * servers (manual form + CSV import). The remaining 90% belongs to the network feed. An import that would cross that line is rejected
  * with a warning by [ManualImportStore].
  */
 object ServerListCap {
@@ -34,6 +33,6 @@ object ServerListCap {
         return App.instance?.dataUtil?.getServerListCap() ?: DEFAULT
     }
 
-    /** Half of the ceiling is the manual/import quota. */
-    fun manualQuota(): Int = current() / 2
+    /** One tenth of the ceiling is the combined manual/import quota. */
+    fun manualQuota(): Int = manualServerQuota(current())
 }
