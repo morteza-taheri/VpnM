@@ -471,7 +471,7 @@ class DataUtil(context: Context?) {
     }
 
     // SoftEther client concurrent TCP connections (1..32, native MAX_SE_CONNECTIONS).
-    // Default remains 8 until device/server benchmarks justify a higher value.
+    // Default is 16 to better saturate high-RTT mobile and broadband links.
     fun getSoftEtherMaxConnections(): Int =
         getIntSetting(SETTING_SOFTETHER_MAX_CONNECTIONS, DEFAULT_SOFTETHER_MAX_CONNECTIONS)
             .coerceIn(1, MAX_SOFTETHER_CONNECTIONS)
@@ -483,11 +483,11 @@ class DataUtil(context: Context?) {
     fun getSoftEtherUdpAccelerationPolicy(): vn.unlimit.softether.model.UdpAccelerationPolicy {
         val raw = getStringSetting(
             SETTING_SOFTETHER_UDP_ACCEL_POLICY,
-            vn.unlimit.softether.model.UdpAccelerationPolicy.ONLY_ADVERTISED_UDP.name,
-        ) ?: return vn.unlimit.softether.model.UdpAccelerationPolicy.ONLY_ADVERTISED_UDP
+            vn.unlimit.softether.model.UdpAccelerationPolicy.AUTO.name,
+        ) ?: return vn.unlimit.softether.model.UdpAccelerationPolicy.AUTO
         return runCatching {
             vn.unlimit.softether.model.UdpAccelerationPolicy.valueOf(raw)
-        }.getOrDefault(vn.unlimit.softether.model.UdpAccelerationPolicy.ONLY_ADVERTISED_UDP)
+        }.getOrDefault(vn.unlimit.softether.model.UdpAccelerationPolicy.AUTO)
     }
 
     fun setSoftEtherUdpAccelerationPolicy(policy: vn.unlimit.softether.model.UdpAccelerationPolicy) {
@@ -1069,7 +1069,7 @@ class DataUtil(context: Context?) {
          * transport has actually carried at 0 % packet loss, and a fresh install
          * asks for the same value the native layer would fall back to.
          */
-        const val DEFAULT_SOFTETHER_MAX_CONNECTIONS: Int = 8
+        const val DEFAULT_SOFTETHER_MAX_CONNECTIONS: Int = 16
         /**
          * BLOCK v1.0.80: 32 — the SoftEther protocol's documented maximum, and the
          * value the native layer accepts (MAX_SE_CONNECTIONS).
