@@ -24,6 +24,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarDefaults
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
@@ -164,6 +165,7 @@ fun AppRoot(
                     modifier = Modifier.height(metrics.bottomBarHeight),
                     containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
                     tonalElevation = 0.dp,
+                    windowInsets = NavigationBarDefaults.windowInsets,
                 ) {
                     destinations.forEach { dest ->
                         val selected = currentRoute == dest.route
