@@ -129,8 +129,8 @@ class DataUtilDefaultsV1054Test {
     }
 
     @Test
-    fun `server list update timeout defaults to 45 seconds`() {
-        assertEquals(45, dataUtil().getServerListUpdateTimeoutSeconds())
+    fun `server list update timeout defaults to 120 seconds`() {
+        assertEquals(120, dataUtil().getServerListUpdateTimeoutSeconds())
     }
 
     @Test
