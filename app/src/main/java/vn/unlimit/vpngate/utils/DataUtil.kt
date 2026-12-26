@@ -479,6 +479,14 @@ class DataUtil(context: Context?) {
     // is 32; users may select any supported value from 1..32.
     fun getSoftEtherMaxConnections(): Int =
         getIntSetting(SETTING_SOFTETHER_MAX_CONNECTIONS, DEFAULT_SOFTETHER_MAX_CONNECTIONS)
+
+    /** TLS certificate validation is secure by default; disabling it is an explicit risk choice. */
+    fun getSoftEtherCheckServerCert(): Boolean =
+        getBooleanSetting(SETTING_SOFTETHER_CHECK_SERVER_CERT, true)
+
+    fun setSoftEtherCheckServerCert(enabled: Boolean) {
+        setBooleanSetting(SETTING_SOFTETHER_CHECK_SERVER_CERT, enabled)
+    }
             .coerceIn(1, MAX_SOFTETHER_CONNECTIONS)
 
     fun setSoftEtherMaxConnections(value: Int) {
@@ -888,6 +896,7 @@ class DataUtil(context: Context?) {
          */
         const val SETTING_AUTO_RECONNECT_IN_AUTO_MODE: String = "SETTING_AUTO_RECONNECT_IN_AUTO_MODE"
         const val SETTING_SOFTETHER_MAX_CONNECTIONS: String = "SETTING_SOFTETHER_MAX_CONNECTIONS"
+        const val SETTING_SOFTETHER_CHECK_SERVER_CERT: String = "SETTING_SOFTETHER_CHECK_SERVER_CERT"
 
         /**
          * Default for "Enable speed/statistics in notify".
