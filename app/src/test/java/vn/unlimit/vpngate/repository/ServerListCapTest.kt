@@ -9,8 +9,8 @@ import vn.unlimit.vpngate.utils.DataUtil
 /**
  * BLOCK v1.0.86 — the operator-configurable server-list ceiling.
  *
- * The ceiling is 500 by default, lives in [10, 2000], and exactly half of it is
- * the manual/import quota. [ServerListCap] is injected with a resolver so these
+ * The ceiling is 500 by default, lives in [10, 2000], and exactly one tenth of it is
+ * the combined manual/import quota. [ServerListCap] is injected with a resolver so these
  * rules are testable without Android/SharedPreferences.
  */
 class ServerListCapTest {
