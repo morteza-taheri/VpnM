@@ -3404,12 +3404,19 @@ enum class AttemptOutcome {
                 // Reconnect allowance is consumed at the actual protocol dial,
                 // not when the tunnel-loss callback fires. If the network is
                 // unavailable during backoff, no retry has happened yet.
+                // Consume a reconnect allowance only for an actual dial. Some outcomes
+                // below (missing local profile or our own native slot still busy) mean
+                // the server was never contacted and must not spend the user's retry budget.
+                var consumedReconnectRetryKey: String? = null
                 if (runOrigin == ConnectionOrigin.AUTO_RECONNECT) {
                     val retryKey = "${serverKey(server)}|${protocol.id}"
                     val retryLimit = maxAttemptsPerServer().coerceAtLeast(1)
                     val dialNumber = synchronized(reconnectLock) {
                         val used = attemptsPerProtocol[retryKey] ?: 0
-                        if (used < retryLimit) attemptsPerProtocol[retryKey] = used + 1
+                        if (used < retryLimit) {
+                            attemptsPerProtocol[retryKey] = used + 1
+                            consumedReconnectRetryKey = retryKey
+                        }
                         used + 1
                     }
                     adapter.log("[AUTO] Reconnect dial $dialNumber/$retryLimit for ${protocol.id}")
@@ -3539,6 +3546,13 @@ enum class AttemptOutcome {
                 // non-timeout failure (v1.0.31 D-2), so the no-terminal contract of
                 // v1.0.37 is untouched.
                 if (outcome == AttemptOutcome.MISSING_CONFIG) {
+                    consumedReconnectRetryKey?.let { key ->
+                        synchronized(reconnectLock) {
+                            val current = attemptsPerProtocol[key] ?: 0
+                            if (current > 1) attemptsPerProtocol[key] = current - 1
+                            else attemptsPerProtocol.remove(key)
+                        }
+                    }
                     adapter.log(
                         "[AUTO] MISSING_CONFIG on ${server.hostname ?: server.ip}/" +
                                 "${protocol.id}; no profile bytes for this protocol, " +
@@ -3579,6 +3593,13 @@ enum class AttemptOutcome {
                 // measured 18.9 s. The run therefore died 27 ms before the native operation
                 // returned on its own. The slot release is observable, so it is waited for.
                 if (outcome == AttemptOutcome.NATIVE_BUSY) {
+                    consumedReconnectRetryKey?.let { key ->
+                        synchronized(reconnectLock) {
+                            val current = attemptsPerProtocol[key] ?: 0
+                            if (current > 1) attemptsPerProtocol[key] = current - 1
+                            else attemptsPerProtocol.remove(key)
+                        }
+                    }
                     // F.29 §8.4: our own previous native operation still held the
                     // slot, so the server was never contacted. NEUTRAL, no counter,
                     // no matter how many times this branch runs.
