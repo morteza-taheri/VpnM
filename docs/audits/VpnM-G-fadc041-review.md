@@ -73,3 +73,36 @@ GitHub Actions run `51945606719` for destination commit `59649adda05efa65bf7006d
 ## Decision
 
 Do not import `fadc041` wholesale. Continue with a dependency-aware selective port only after the TLS pinning and Keep-Alive behavior gates above are resolved. Keep all work on `feature/ui-visual-refresh-test`; do not merge to destination `main` before physical testing and explicit approval.
+
+
+## Follow-up source commit — 73749ee (2026-12-26)
+
+Source HEAD is now `73749ee4dec1082b35b08348ddb5c1bee43a02dd`, one commit ahead of `fadc041`. The new commit is titled `feat(vpn): enable server certificate verification by default` and changes 20 files. In addition to SoftEther TLS defaults, it adds the SSTP advanced-settings UI and persistence/timeout/echo/TCP_NODELAY behavior.
+
+### TLS correction verified in source
+
+- `SeConfig.checkServerCert` defaults to true.
+- Missing `CheckServerCert` values parsed from CFG default to true.
+- `ConnectionConfig.checkServerCert` defaults to true and is serialized through Parcelable.
+- `OfficialSoftEtherEngine.applyTuningOptions` maps the explicit setting into the native CFG.
+- The settings UI exposes an opt-out. Its explanatory text says system CA verification is enabled by default and warns that disabling it is risky; first-use TOFU is not an independent identity check.
+
+### TLS correction ported to destination
+
+The destination branch now has the secure default and propagation in:
+- `SeConfig.kt` (default and CFG parser fallback true)
+- `OfficialSoftEtherEngine.kt` (uses `config.checkServerCert`, no hard-coded false)
+- `ConnectionConfig.kt` (true default and Parcelable field)
+- `DataUtil.kt` (new preference defaults true)
+- `DetailActivity.kt`, `AndroidConnectionAdapter.kt`, and `StatusViewModel.kt` (pass the persisted preference)
+- `SettingsScreen.kt` plus English, Persian, and Vietnamese strings (opt-out control and explicit first-use TOFU warning)
+
+These are targeted changes preserving the destination's existing native SHA-256 endpoint-pin implementation. They are not a wholesale replacement of the destination's more extensive connection controller with the source's older SHA-1 TOFU path.
+
+### Remaining source changes not yet ported
+
+The remaining SSTP additions in the 20-file source commit are still under dependency-aware review: `SstpSettingsSection.kt`, `SstpSettings.kt`, supporting SSTP preference/terminal changes, localization, and tests. The earlier 13-file SoftEther tuning commit `fadc041` also remains only partially ported. Do not describe the complete source branch as merged until these are reconciled and CI passes.
+
+### Current destination CI
+
+Run `51949919379` is building commit `b78f090064f5d47f1b1aad576c84de626980f158`. At the last check it was still in progress and had no published artifacts. No new installable APK has been claimed.
