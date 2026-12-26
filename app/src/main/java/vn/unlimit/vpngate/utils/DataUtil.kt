@@ -600,7 +600,7 @@ class DataUtil(context: Context?) {
 
     fun resetSoftEtherDefaults() {
         setSoftEtherMaxConnections(DEFAULT_SOFTETHER_MAX_CONNECTIONS)
-        setSoftEtherUdpAccelerationPolicy(vn.unlimit.softether.model.UdpAccelerationPolicy.ONLY_ADVERTISED_UDP)
+        setSoftEtherUdpAccelerationPolicy(vn.unlimit.softether.model.UdpAccelerationPolicy.AUTO)
         setSoftEtherDuplexPolicy(vn.unlimit.softether.model.DuplexPolicy.AUTO_FULL)
         setSoftEtherMtu(DEFAULT_SOFTETHER_MTU)
         setSoftEtherUseCompression(false)
@@ -1065,9 +1065,8 @@ class DataUtil(context: Context?) {
          */
         /**
          * BLOCK v1.0.80: the default moves 4 -> 8 (operator decision) now that the
-         * setting is fully wired — 8 is the highest value the multi-connection
-         * transport has actually carried at 0 % packet loss, and a fresh install
-         * asks for the same value the native layer would fall back to.
+         * setting is fully wired — 16 is the tested throughput-oriented default
+         * for modern devices; the protocol ceiling remains 32.
          */
         const val DEFAULT_SOFTETHER_MAX_CONNECTIONS: Int = 16
         /**
@@ -1134,7 +1133,7 @@ class DataUtil(context: Context?) {
         const val MIN_SERVER_LIST_UPDATE_INTERVAL_HOURS: Int = 1
         const val MAX_SERVER_LIST_UPDATE_INTERVAL_HOURS: Int = 168
 
-        /** Server-list refresh deadline: default 45 s, hard bounds 10..180 s. */
+        /** Server-list refresh deadline: default 120 s, hard bounds 10..180 s. */
         const val DEFAULT_SERVER_LIST_UPDATE_TIMEOUT_SECONDS: Int = 120
         const val MIN_SERVER_LIST_UPDATE_TIMEOUT_SECONDS: Int = 10
         const val MAX_SERVER_LIST_UPDATE_TIMEOUT_SECONDS: Int = 180
