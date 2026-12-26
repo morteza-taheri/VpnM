@@ -122,6 +122,10 @@ class SstpVpnService : VpnService() {
         var mDisplaySpeed: Boolean = true
         var mShowDisconnectNotifications: Boolean = false
 
+        @Volatile
+        var isSessionActive: Boolean = false
+            private set
+
         fun cancelOptionalNotifications(context: Context) {
             val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
             manager.cancel(NOTIFICATION_CRITICAL_ID)
@@ -295,7 +299,12 @@ class SstpVpnService : VpnService() {
         }
     }
 
+    @Volatile
+    private var isServiceActive = false
+
     override fun onCreate() {
+        super.onCreate()
+        isServiceActive = true
         notificationManager = NotificationManagerCompat.from(this)
 
         prefs = PreferenceManager.getDefaultSharedPreferences(this)
@@ -338,6 +347,8 @@ class SstpVpnService : VpnService() {
         beForegrounded()
         return when (intent?.action) {
             ACTION_VPN_CONNECT -> {
+                isServiceActive = true
+                isSessionActive = true
                 // SEC-F14: a scheduled reconnect must not survive an explicit
                 // user CONNECT. Without this, its delay elapses and calls
                 // initializeClient() with a fresh generation, replacing the
@@ -372,6 +383,8 @@ class SstpVpnService : VpnService() {
             }
 
             else -> {
+                isServiceActive = false
+                isSessionActive = false
                 // ensure that reconnection has been completely canceled or done
                 runBlocking { jobReconnect?.cancelAndJoin() }
 
@@ -609,7 +622,7 @@ class SstpVpnService : VpnService() {
     }
 
     private fun updateForegroundNotification() {
-        if (currentConnectedIp.isEmpty()) return
+        if (!isServiceActive || controller == null || currentConnectedIp.isEmpty()) return
         tryNotify(buildForegroundNotification(currentConnectedIp), NOTIFICATION_DISCONNECT_ID)
     }
 
@@ -693,7 +706,28 @@ class SstpVpnService : VpnService() {
         stopSelf()
     }
 
+    override fun onRevoke() {
+        Log.w("SstpVpnService", "VPN permission revoked; stopping SSTP service and clearing notification")
+        isServiceActive = false
+        isSessionActive = false
+        jobReconnect?.cancel()
+        jobReconnect = null
+        controller?.kill(false, null)
+        controller = null
+        mWasConnected = false
+        currentConnectedIp = ""
+        connectedSinceMs = 0L
+        if (::prefs.isInitialized) {
+            setStringPrefValue("", OscPrefKey.HOME_CONNECTED_IP, prefs)
+            setRootState(false)
+        }
+        resetTrafficTracking()
+        close()
+    }
+
     override fun onDestroy() {
+        isServiceActive = false
+        isSessionActive = false
         logWriter?.write("Terminate VPN connection")
         logWriter?.close()
         logWriter = null
