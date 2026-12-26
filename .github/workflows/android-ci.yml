@@ -322,7 +322,7 @@ jobs:
           import zipfile
           from pathlib import Path
           source = Path("app/build/outputs/apk/pro/debug/app-pro-debug.apk")
-          target = Path("apk-artifacts/VpnM-2.4.41-code176-arm64-compact.apk")
+          target = Path("apk-artifacts/VpnM-2.4.42-code177-arm64-compact.apk")
           target.parent.mkdir(parents=True, exist_ok=True)
           with zipfile.ZipFile(source, "r") as zin, zipfile.ZipFile(
               target, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
@@ -361,13 +361,13 @@ jobs:
           test -x "$ZIPALIGN"
           test -x "$APKSIGNER"
           test -f "$KEYSTORE"
-          "$ZIPALIGN" -f -v 4 apk-artifacts/VpnM-2.4.41-code176-arm64-compact.apk apk-artifacts/aligned.apk
+          "$ZIPALIGN" -f -v 4 apk-artifacts/VpnM-2.4.42-code177-arm64-compact.apk apk-artifacts/aligned.apk
           "$APKSIGNER" sign --ks "$KEYSTORE" --ks-key-alias androiddebugkey \
             --ks-pass pass:android --key-pass pass:android \
-            --out apk-artifacts/VpnM-2.4.41-code176-arm64-compact-signed.apk apk-artifacts/aligned.apk
-          "$APKSIGNER" verify --verbose --print-certs apk-artifacts/VpnM-2.4.41-code176-arm64-compact-signed.apk
-          mv apk-artifacts/VpnM-2.4.41-code176-arm64-compact-signed.apk apk-artifacts/VpnM-2.4.41-code176-arm64-compact.apk
-          SIZE=$(stat -c%s apk-artifacts/VpnM-2.4.41-code176-arm64-compact.apk)
+            --out apk-artifacts/VpnM-2.4.42-code177-arm64-compact-signed.apk apk-artifacts/aligned.apk
+          "$APKSIGNER" verify --verbose --print-certs apk-artifacts/VpnM-2.4.42-code177-arm64-compact-signed.apk
+          mv apk-artifacts/VpnM-2.4.42-code177-arm64-compact-signed.apk apk-artifacts/VpnM-2.4.42-code177-arm64-compact.apk
+          SIZE=$(stat -c%s apk-artifacts/VpnM-2.4.42-code177-arm64-compact.apk)
           echo "Final signed compact APK size: $SIZE bytes"
           if [ "$SIZE" -gt 16777216 ]; then
             echo "::error::Compressed compact APK exceeds the requested 16 MiB limit."
@@ -378,7 +378,7 @@ jobs:
         uses: actions/upload-artifact@v7
         with:
           name: vpnm-pro-arm64-compact-debug-apk
-          path: apk-artifacts/VpnM-2.4.41-code176-arm64-compact.apk
+          path: apk-artifacts/VpnM-2.4.42-code177-arm64-compact.apk
           if-no-files-found: error
 
       - name: Upload unit-test reports
