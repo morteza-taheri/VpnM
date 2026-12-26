@@ -77,6 +77,8 @@ class DataUtilDefaultsV1054Test {
         assertEquals(AutoModeProtocol.SOFTETHER_TCP, default[2])
         assertEquals(AutoModeProtocol.SOFTETHER_UDP, default[3])
         assertEquals(AutoModeProtocol.MS_SSTP, default[4])
+        assertEquals(default, DataUtil.DEFAULT_AUTO_PROTOCOL_PRIORITY_WIFI)
+        assertEquals(default, DataUtil.DEFAULT_AUTO_PROTOCOL_PRIORITY_CELLULAR)
         assertTrue(default.none { it == AutoModeProtocol.L2TP_IPSEC })
     }
 
