@@ -12,7 +12,7 @@ class SourceIdentityRedirectPolicyTest {
     fun githubBlobUrlWithFragmentNormalizesToRawContentUrl() {
         assertEquals(
             "https://raw.githubusercontent.com/acme/vpn/main/Servers.csv",
-            SourceIdentity.normalizeEmergencyUrl(
+            SourceUrl.normalizeEmergencyUrl(
                 "https://github.com/acme/vpn/blob/main/Servers.csv#L12",
             ),
         )
@@ -21,18 +21,18 @@ class SourceIdentityRedirectPolicyTest {
     @Test
     fun githubUrlWithoutFilePathIsNotRewritten() {
         val url = "https://github.com/acme/vpn/blob/main/"
-        assertEquals(url, SourceIdentity.normalizeEmergencyUrl(url))
+        assertEquals(url, SourceUrl.normalizeEmergencyUrl(url))
     }
 
     @Test
     fun ordinaryEmergencyUrlIsPreserved() {
         val url = "https://example.net/servers.csv#section"
-        assertEquals(url, SourceIdentity.normalizeEmergencyUrl(url))
+        assertEquals(url, SourceUrl.normalizeEmergencyUrl(url))
     }
 
     @Test
     fun standardGithubEmergencySourceAllowsOnlyKnownGithubAliases() {
-        val identity = SourceIdentity.parse(
+        val identity = SourceUrl.parse(
             "https://github.com/acme/vpn/blob/main/Servers.csv",
             SourceKind.EMERGENCY_CSV,
         )
@@ -45,7 +45,7 @@ class SourceIdentityRedirectPolicyTest {
 
     @Test
     fun nonDefaultGithubPortDoesNotGainCrossHostRedirectAliases() {
-        val identity = SourceIdentity.parse(
+        val identity = SourceUrl.parse(
             "https://github.com:8443/servers.csv",
             SourceKind.EMERGENCY_CSV,
         )
