@@ -151,7 +151,6 @@ All paths below have different blob hashes between source main and destination i
 - `SoftEtherClient/src/test/java/vn/unlimit/softether/controller/OfficialSoftEtherEngineTest.kt`
 
 ### app (30)
-- `.github/workflows/android-ci.yml`
 - `app/build.gradle`
 - `app/src/main/AndroidManifest.xml`
 - `app/src/main/java/vn/unlimit/vpngate/App.kt`
@@ -183,7 +182,8 @@ All paths below have different blob hashes between source main and destination i
 - `app/src/test/java/vn/unlimit/vpngate/repository/EmergencyTunnelFirstRoutingTest.kt`
 - `app/src/test/java/vn/unlimit/vpngate/ui/screens/home/ServerListSearchStateTest.kt`
 
-### Build / SSTP (3)
+### Build / CI / SSTP (4)
+- `.github/workflows/android-ci.yml`
 - `settings.gradle`
 - `sstpClient/src/main/AndroidManifest.xml`
 - `sstpClient/src/main/java/kittoku/osc/preference/constant.kt`
