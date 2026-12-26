@@ -274,3 +274,63 @@ Next implementation order:
 - `VpnM/main` was not changed.
 - All future integration changes remain restricted to `VpnM/feature/ui-visual-refresh-test` until physical testing and the user's explicit merge approval.
 - No installable APK was built in this audit pass.
+
+
+## Phase 2 — SoftEther semantic review and selective integration (2026-12-26)
+
+A deeper review was completed for the SoftEther-related source changes in commits `3e0f9e69`, `fadc0418`, and the earlier official-engine integration commit `39473c09`. The compatible tuning controls were selectively ported to the destination integration branch. The source repository and destination `main` remain unchanged.
+
+### Verified architectural decisions
+
+1. **Keep the destination CMake target name `softether_legacy`.** Source commit `3e0f9e69` changes this target back to `softether`, while source commit `39473c09` also adds the official SoftEther 5.2 JNI libraries under `jniLibs/<abi>/libsoftether.so`. The destination's two-engine layout is deliberate: the old VpnM JNI backend loads `softether_legacy`, while `SeNative` loads the official `mayaqua`, `cedar`, and `softether` libraries. Do not import the source CMake rename; it risks a same-name collision between the legacy CMake output and the official prebuilt library.
+2. **Preserve the destination's `DuplexModeSelector`.** Source removes the network-quality gate and lowers the automatic full-duplex hardware threshold to 2 cores / 2 GB. Destination keeps its network-aware gate and 4-core / 4-GB threshold. The user's Redmi Note 11 meets the destination hardware threshold, but weak cellular-link behavior still warrants keeping the destination gate until measured.
+3. **Keep fresh-install max connections at 8.** Source raises it to 16. Destination's documented 8-connection baseline is retained; 16/24/32 remain selectable for controlled throughput testing.
+4. **Keep current UDP acceleration behavior as the default.** Source defaults to `AUTO`, which requests acceleration even on TCP-only endpoints. Destination now exposes `AUTO`, `ONLY_ADVERTISED_UDP`, and `OFF`, but defaults to `ONLY_ADVERTISED_UDP` to preserve the previous behavior until explicit user selection.
+5. **Do not import the source's per-packet TUN flush removal yet.** This may reduce overhead, but it needs an actual device throughput/latency comparison and regression test before changing the destination data path.
+6. **Do not claim native keep-alive packet cadence is user-controlled.** The current controller's `startKeepalive` loop updates the local `KeepAliveManager` and documents that packet keepalive is handled by the native layer. The settings description was corrected to say this is a local liveness-monitor interval and does not guarantee NAT keep-alive packets.
+7. **TLS validation remains secure by default.** The new tuning mapper always copies the explicit `checkServerCert` preference into `SeConfig`; it does not silently disable validation. Endpoint fingerprint/TOFU checks and the destination's native lifecycle/ownership code remain intact.
+
+### Selectively integrated files
+
+| Destination path | Change |
+|---|---|
+| `SoftEtherClient/src/main/java/vn/unlimit/softether/model/ConnectionConfig.kt` | Added UDP policy, compression, NAT traversal, routing-tracking, random-MAC and additional-connection-interval fields; Parcelable read/write updated in matching order. Fresh defaults remain 8 connections, MTU 1400, advertised-UDP-only, TLS verification ON. |
+| `SoftEtherClient/src/main/java/vn/unlimit/softether/controller/OfficialSoftEtherEngine.kt` | Added `applyTuningOptions` and `shouldEnableUdpAcceleration`; maps tuning fields into official `SeConfig`, keeps encryption and explicit TLS validation, uses stable MAC unless random MAC is explicitly selected. |
+| `app/src/main/java/vn/unlimit/vpngate/utils/DataUtil.kt` | Added persisted getters/setters, validation ranges, constants and reset defaults for SoftEther tuning. Existing max-connection default 8 and TLS default true preserved. |
+| `app/src/main/java/vn/unlimit/vpngate/activities/DetailActivity.kt` | Manual connection now passes MTU, connect timeout, monitor interval, duplex and advanced tuning settings. |
+| `app/src/main/java/vn/unlimit/vpngate/automode/AndroidConnectionAdapter.kt` | Auto Mode passes the advanced settings while preserving its existing calculated native timeout budget (the per-attempt deadline is not replaced by the manual timeout preference). |
+| `app/src/main/java/vn/unlimit/vpngate/ui/screens/status/StatusViewModel.kt` | Status-screen connection path passes the same persisted tuning options and split-routing config. |
+| `app/src/main/java/vn/unlimit/vpngate/ui/screens/settings/SettingsScreen.kt` | Replaced the old max-connections and TLS-only rows/dialog with the consolidated SoftEther settings section. |
+| `app/src/main/java/vn/unlimit/vpngate/ui/screens/settings/SoftEtherSettingsSection.kt` | Added source settings UI with presets, UDP/duplex/MTU, compression, NAT traversal, routing tracking, MAC, connection interval, monitor interval, connect timeout and explicit TLS validation control. |
+| `app/src/main/res/values/strings.xml`, `values-fa/strings.xml`, `values-vi/strings.xml` | Corrected keep-alive description to distinguish local monitoring from native packet heartbeat behavior. |
+| `SoftEtherClient/src/test/java/vn/unlimit/softether/controller/SoftEtherSpeedTuningTest.kt` | Added tests for conservative defaults, option mapping, UDP policy, random MAC, interval clamp and explicit TLS preference propagation. |
+
+### Integration commits
+
+- DataUtil: `129689d3c4a612ce9aff7589dedb9fc38a43c490`
+- ConnectionConfig: `adee3fadabfdbd91db040c263674441483b8d73e`
+- Official engine mapper: `a914ee3e344ca62bc00402756b489f71a0220ebd`
+- DetailActivity: `5765a4ad1421662d65cd45d9786f4a0b923f1a36`
+- Auto Mode adapter: `bc0857ce5e504137a2649e70e158f2f4d9e74961`
+- StatusViewModel: `79e76031f631e17b3d4df58ae29b138f9b130371`
+- SettingsScreen: `60bec59d238d5e2cdecb5b027255a162133bd6fd`
+- SoftEtherSettingsSection: `65fa79e4b6b392f9b0888305db4dee9ba174646b`
+- Locale semantics: `138f2179e7bbc4359317edf1515aace19b86e6c8`, `0f9db5f339d02cbc2760a7041a745abdbb990d9c`, `a51c5e196d490f06588698021adf359d05eeb534`
+- SoftEther tuning tests: `b985c6013f9b16e347bd013de6b623220d7c578e`
+- Version bump: `89f5b0da8cfd1880102d5f5342fe428c75ab732a` (`2.4.46`, versionCode `181`)
+
+### Validation status
+
+- Static review confirms the advanced settings methods used by `SoftEtherSettingsSection` exist in `DataUtil`.
+- The TLS preference remains in `ConnectionConfig` and is explicitly mapped by the engine.
+- The Auto Mode adapter retains its pre-existing native timeout fraction and does not substitute the manual timeout setting.
+- The three locale resource files contain the keep-alive semantics correction.
+- GitHub Actions run `51952900994` was triggered for the new `2.4.46` / versionCode `181` branch head. At the time of this update it was still running; no successful build, test result, APK size, or artifact is claimed yet.
+- The earlier automatic run on versionCode 180 is not a candidate installable build and must not be distributed or installed as the new test build.
+
+### Still not imported / still requires review
+
+- Runtime telemetry UI and service-flow additions from source commit `3e0f9e69`; source fields remain nullable where the native API does not expose metrics, and requested settings must not be mislabeled as measured runtime state.
+- Source's changed `SoftEtherVpnService.kt`, `ConnectionController.kt`, and `TunTerminal.kt` remain unmerged because destination has critical native ownership, timeout, teardown and TOFU protections.
+- Source's modified OpenVPN, Auto Mode, server-source and SSTP files remain outside this SoftEther integration pass.
+- Physical throughput comparison is still required before changing the 8-connection default, relaxing the duplex network gate, or enabling aggressive UDP acceleration by default.
