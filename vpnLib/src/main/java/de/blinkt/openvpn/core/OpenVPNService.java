@@ -136,6 +136,15 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
         NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
         if (manager != null) manager.cancel(NOTIFICATION_CHANNEL_ERROR_ID.hashCode());
     }
+
+    public static void cancelActiveNotifications(Context context) {
+        NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager != null) {
+            manager.cancel(NOTIFICATION_CHANNEL_NEWSTATUS_ID.hashCode());
+            manager.cancel(NOTIFICATION_CHANNEL_BG_ID.hashCode());
+            manager.cancel(NOTIFICATION_CHANNEL_USERREQ_ID.hashCode());
+        }
+    }
     private static final int PRIORITY_MIN = -2;
     private static final int PRIORITY_DEFAULT = 0;
     private static final int PRIORITY_MAX = 2;
