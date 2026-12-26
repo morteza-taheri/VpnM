@@ -9,6 +9,7 @@ import vn.unlimit.vpngate.data.remote.EmergencySourceFetcher
 import vn.unlimit.vpngate.data.remote.HttpFetcher
 import vn.unlimit.vpngate.data.remote.ManualServer
 import vn.unlimit.vpngate.data.remote.ManualServerDao
+import vn.unlimit.vpngate.data.remote.OkHttpFetcher
 import vn.unlimit.vpngate.data.remote.SourceIdentity
 import vn.unlimit.vpngate.data.remote.SourceUrl
 import vn.unlimit.vpngate.db.VPNGateItemDao
@@ -243,11 +244,7 @@ object ServerListUpdates {
         tunnelFetcherProvider: () -> HttpFetcher? = {
             if (isOwnTunnelAvailableForEmergency()) VpnServerRepository.productionTunnelFetcher() else null
         },
-        openFetcherProvider: () -> HttpFetcher? = {
-            VpnServerRepository.productionBoundFetcher()
-                ?: VpnServerRepository.productionForeignVpnFetcher()
-                ?: VpnServerRepository.productionDefaultFetcher()
-        },
+        openFetcherProvider: (() -> HttpFetcher?)? = null,
     ): Pair<List<VpnServerRecord>, String?> {
         val collected = mutableListOf<VpnServerRecord>()
         var lastError: String? = null
@@ -299,49 +296,87 @@ object ServerListUpdates {
                 }
             }
 
-            // Phase 2: If tunnel was unavailable or failed, intelligently fetch via open path
+            // Phase 2: If tunnel was unavailable or failed, intelligently fetch via open path.
+            // Try ordered distinct candidates (foreign VPN -> physical -> default) so a
+            // third-party VPN remains usable when the physical network is censored.
             if (!fetchedSuccess) {
-                val openHttp = runCatching { openFetcherProvider() }.getOrNull()
-                val openFetcher = openHttp?.let { EmergencySourceFetcher(it) } ?: EmergencySourceFetcher()
-                CollectorLog.d("Fetching emergency source via open path: $url")
-
-                when (val fetched = openFetcher.fetch(url)) {
-                    is EmergencySourceFetcher.FetchResult.Success -> {
-                        when (
-                            val parsed = EmergencyCsvParser.parse(fetched.body, SourceIdentity.EMERGENCY_TAG)
-                        ) {
-                            is EmergencyCsvParser.Result.Valid,
-                            is EmergencyCsvParser.Result.Partial,
-                            -> {
-                                val records = EmergencyCsvParser.recordsOrEmpty(parsed)
-                                collected.addAll(records)
-                                CollectorLog.d("Emergency source $url fetched via open path (${records.size} records)")
-                            }
-
-                            is EmergencyCsvParser.Result.Malformed -> {
-                                lastError = parsed.reason
-                                CollectorLog.d("Emergency source $url rejected: ${parsed.reason}")
-                            }
+                val openCandidates: List<EmergencySourceFetcher> = if (openFetcherProvider != null) {
+                    val custom = runCatching { openFetcherProvider() }.getOrNull()
+                    listOf(custom?.let { EmergencySourceFetcher(it) } ?: EmergencySourceFetcher())
+                } else {
+                    val networks = ArrayList<Pair<android.net.Network?, HttpFetcher>>(3)
+                    runCatching {
+                        val net = GlobalVpnTracker.currentForeignVpnNetwork()
+                        if (net != null) {
+                            VpnServerRepository.productionForeignVpnFetcher()?.let { networks.add(net to it) }
                         }
                     }
-
-                    is EmergencySourceFetcher.FetchResult.HttpError -> {
-                        lastError = "HTTP ${fetched.status}"
-                        CollectorLog.d("Emergency source $url answered HTTP ${fetched.status}")
+                    runCatching {
+                        val net = GlobalVpnTracker.currentPhysicalNetwork()
+                        if (net != null && networks.none { it.first == net }) {
+                            VpnServerRepository.productionBoundFetcher()?.let { networks.add(net to it) }
+                        }
                     }
-
-                    is EmergencySourceFetcher.FetchResult.NetworkError -> {
-                        lastError = fetched.reason
-                        CollectorLog.d("Emergency source $url unreachable: ${fetched.reason}")
+                    runCatching {
+                        val net = GlobalVpnTracker.currentDefaultNetwork()
+                        if (net != null && networks.none { it.first == net }) {
+                            VpnServerRepository.productionDefaultFetcher()?.let { networks.add(net to it) }
+                        }
                     }
-
-                    is EmergencySourceFetcher.FetchResult.TooLarge -> {
-                        lastError = "Response too large"
-                        CollectorLog.d(
-                            "Emergency source $url body of ${fetched.length} chars exceeds " +
-                                "${EmergencySourceFetcher.MAX_BODY_CHARS}",
-                        )
+                    if (networks.isNotEmpty()) {
+                        networks.map { EmergencySourceFetcher(it.second) }
+                    } else {
+                        listOf(EmergencySourceFetcher(VpnServerRepository.productionDefaultFetcher() ?: OkHttpFetcher()))
                     }
+                }
+
+                for (openFetcher in openCandidates) {
+                    CollectorLog.d("Fetching emergency source via open path: $url")
+
+                    when (val fetched = openFetcher.fetch(url)) {
+                        is EmergencySourceFetcher.FetchResult.Success -> {
+                            when (
+                                val parsed = EmergencyCsvParser.parse(fetched.body, SourceIdentity.EMERGENCY_TAG)
+                            ) {
+                                is EmergencyCsvParser.Result.Valid,
+                                is EmergencyCsvParser.Result.Partial,
+                                -> {
+                                    val records = EmergencyCsvParser.recordsOrEmpty(parsed)
+                                    if (records.isNotEmpty()) {
+                                        collected.addAll(records)
+                                        fetchedSuccess = true
+                                        CollectorLog.d("Emergency source $url fetched via open path (${records.size} records)")
+                                    } else {
+                                        CollectorLog.d("Emergency source $url open path parsed 0 records")
+                                    }
+                                }
+
+                                is EmergencyCsvParser.Result.Malformed -> {
+                                    lastError = parsed.reason
+                                    CollectorLog.d("Emergency source $url rejected: ${parsed.reason}")
+                                }
+                            }
+                        }
+
+                        is EmergencySourceFetcher.FetchResult.HttpError -> {
+                            lastError = "HTTP ${fetched.status}"
+                            CollectorLog.d("Emergency source $url answered HTTP ${fetched.status}")
+                        }
+
+                        is EmergencySourceFetcher.FetchResult.NetworkError -> {
+                            lastError = fetched.reason
+                            CollectorLog.d("Emergency source $url unreachable: ${fetched.reason}")
+                        }
+
+                        is EmergencySourceFetcher.FetchResult.TooLarge -> {
+                            lastError = "Response too large"
+                            CollectorLog.d(
+                                "Emergency source $url body of ${fetched.length} chars exceeds " +
+                                    "${EmergencySourceFetcher.MAX_BODY_CHARS}",
+                            )
+                        }
+                    }
+                    if (fetchedSuccess) break
                 }
             }
         }
