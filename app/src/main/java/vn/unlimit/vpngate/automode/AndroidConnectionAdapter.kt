@@ -164,7 +164,7 @@ class AndroidConnectionAdapter(
         // certificate verification on the hostname. Runs off the main thread
         // and never throws; null means "not resolved", which restores the
         // previous behaviour.
-        val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
+        val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, DataUtil.DEFAULT_USE_DOMAIN_TO_CONNECT)
         val sstpAddress = if (protocol == AutoModeProtocol.MS_SSTP) {
             if (useDomain && conn.calculateHostName.isNotEmpty()) {
                 // Domain mode: leave HOME_HOSTNAME_IP blank so SSLTerminal dials the hostname directly.
@@ -812,7 +812,7 @@ class AndroidConnectionAdapter(
         // 0/UNKNOWN — into a TCP field. 0 = no TCP listener published.
         val serverPort = conn.seTcpPort
         val serverName = conn.getName(!useTcp, true)
-        val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
+        val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, DataUtil.DEFAULT_USE_DOMAIN_TO_CONNECT)
         val serverHost = if (useDomain && conn.calculateHostName.isNotEmpty()) {
             conn.calculateHostName
         } else {
