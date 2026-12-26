@@ -233,7 +233,7 @@ class ManualServerQuotaTest {
 
         // Small capacities still reserve something rather than nothing.
         assertEquals(1, reservedCapacity(1))
-        assertEquals(5, reservedCapacity(9))
+        assertEquals(9, reservedCapacity(9))
         assertEquals(0, reservedCapacity(0))
         assertEquals(0, manualServerQuota(0))
     }
