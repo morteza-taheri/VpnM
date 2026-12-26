@@ -3607,7 +3607,7 @@ val sstp = AutoModeCandidate(
     @Test
     fun postSlotTunnelUpSignalWithoutOwnedVpnIsNotAccepted() = runBlocking {
         adapter.autoOwnTunnelOnTunnelUp = false
-        adapter.scriptBusy(false, true)
+        adapter.scriptBusy("unowned-after-slot", false, true)
         val c = controller(
             servers = listOf(server("unowned-after-slot")),
             timeout = 300,
