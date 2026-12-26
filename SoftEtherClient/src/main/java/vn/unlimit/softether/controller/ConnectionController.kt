@@ -13,6 +13,7 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
+import org.softether.android.SeNative
 import vn.unlimit.softether.NativeLifetimeRegistry
 import vn.unlimit.softether.SoftEtherVpnService
 import vn.unlimit.softether.TeardownCompletion
@@ -100,7 +101,11 @@ class ConnectionController(
     private var statisticsJob: Job? = null
     @Volatile
     private var reconnectJob: Job? = null
+    @Volatile
+    private var officialMonitorJob: Job? = null
     private var keepAliveManager: KeepAliveManager? = null
+    private val officialEngineActive: Boolean
+        get() = OfficialSoftEtherEngine.isAvailable()
     // True while a connect flow owns the native handle (performConnect alive).
     // Deliberately NOT derived from currentState: disconnect() resets the state
     // to DISCONNECTED immediately, but the blocked nativeConnectWithHub JNI
@@ -146,10 +151,20 @@ class ConnectionController(
                 Log.d(TAG, "Released process-wide native slot for this attempt")
             }
         },
-        interruptNative = { handle -> client.nativeForceCloseSocket(handle) },
+        interruptNative = { handle ->
+            if (officialEngineActive) {
+                SeNative.disconnectOnce(handle)
+            } else {
+                client.nativeForceCloseSocket(handle)
+            }
+        },
         destroyNative = { handle ->
             try {
-                client.nativeDestroy(handle)
+                if (officialEngineActive) {
+                    SeNative.disconnectOnce(handle)
+                } else {
+                    client.nativeDestroy(handle)
+                }
             } catch (e: Throwable) {
                 // The free is unproven: record the loss on the slot so no later
                 // claim can read the emptied handle as a completed cleanup, then
@@ -471,28 +486,32 @@ class ConnectionController(
         // softether_protocol_login / ssl_write).
         connectInFlight.set(true)
         try {
-            val created = client.nativeCreate()
-            // Publish to the flow first: teardown uses this to shut the socket down even
-            // if the assignment to `nativeHandle` below is still in flight.
-            flow.publishHandle(created)
-            nativeHandle = created
-            if (created == 0L) {
-                throw Exception("Failed to create native connection")
-            }
+            if (officialEngineActive) {
+                officialDialAndAttachTun(flow, isReconnect = false)
+            } else {
+                val created = client.nativeCreate()
+                // Publish to the flow first: teardown uses this to shut the socket down even
+                // if the assignment to `nativeHandle` below is still in flight.
+                flow.publishHandle(created)
+                nativeHandle = created
+                if (created == 0L) {
+                    throw Exception("Failed to create native connection")
+                }
 
-            // v1.0.51 (ADDITIONAL-CONNECT-PROTECT): arm the native socket
-            // protector BEFORE any connect can start. The additional TCP
-            // sockets are created in native code after tun0 exists, so they
-            // must be protected at creation time — the periodic
-            // protectAdditionalSockets() safety net only sees an fd after its
-            // connect() has already been routed into the tunnel.
-            // Fail closed: without an armed protector the additional connects
-            // would dial unprotected sockets, which is the v1.0.47 defect.
-            if (!client.setSocketProtector(created, service)) {
-                throw Exception("Failed to arm the additional-connect socket protector")
-            }
+                // v1.0.51 (ADDITIONAL-CONNECT-PROTECT): arm the native socket
+                // protector BEFORE any connect can start. The additional TCP
+                // sockets are created in native code after tun0 exists, so they
+                // must be protected at creation time — the periodic
+                // protectAdditionalSockets() safety net only sees an fd after its
+                // connect() has already been routed into the tunnel.
+                // Fail closed: without an armed protector the additional connects
+                // would dial unprotected sockets, which is the v1.0.47 defect.
+                if (!client.setSocketProtector(created, service)) {
+                    throw Exception("Failed to arm the additional-connect socket protector")
+                }
 
-            performConnectInner()
+                performConnectInner()
+            }
         } catch (e: Throwable) {
             Log.d(TAG, "Connect flow ended (${e.javaClass.simpleName}), tearing down native handle")
             teardownNativeConnection()
@@ -568,8 +587,12 @@ class ConnectionController(
     private fun destroyClaimedNativeHandle(handle: Long) {
         try {
             Log.d(TAG, "Tearing down native handle $handle")
-            client.nativeDisconnect(handle)
-            client.nativeDestroy(handle)
+            if (officialEngineActive) {
+                SeNative.disconnectOnce(handle)
+            } else {
+                client.nativeDisconnect(handle)
+                client.nativeDestroy(handle)
+            }
             Log.d(TAG, "Native handle $handle torn down")
             nativeHandleSlot.settleDestroyed()
         } catch (e: Throwable) {
@@ -952,6 +975,8 @@ class ConnectionController(
         statisticsJob = null
         reconnectJob?.cancel()
         reconnectJob = null
+        officialMonitorJob?.cancel()
+        officialMonitorJob = null
 
         // Stop TunTerminal first to avoid reading from closed interface
         try {
@@ -968,6 +993,10 @@ class ConnectionController(
             Log.e(TAG, "Error closing VPN interface", e)
         }
         vpnInterface = null
+
+        if (officialEngineActive) {
+            runCatching { SeNative.nativeResetAddressCache() }
+        }
 
         currentState = ConnectionState.DISCONNECTED
         Log.d(TAG, "VPN disconnected. Stats: sent=${bytesSent.get()} bytes (${packetsSent.get()} pkts), " +
@@ -997,6 +1026,8 @@ class ConnectionController(
         statisticsJob = null
         reconnectJob?.cancel()
         reconnectJob = null
+        officialMonitorJob?.cancel()
+        officialMonitorJob = null
 
         // Stop keepalive manager
         try {
@@ -1028,6 +1059,10 @@ class ConnectionController(
             Log.e(TAG, "Error closing VPN interface", e)
         }
         vpnInterface = null
+
+        if (officialEngineActive) {
+            runCatching { SeNative.nativeResetAddressCache() }
+        }
 
         // Stage 2F-F.28Y: hand the native structure and the lease to the coordinator.
         //
@@ -1372,6 +1407,9 @@ class ConnectionController(
             // Reset isCancelled so loops and subsequent operations can proceed
             isCancelled.set(false)
 
+            officialMonitorJob?.cancel()
+            officialMonitorJob = null
+
             // Tear down old data forwarding (stop TunTerminal to avoid reading from stale fd)
             try {
                 tunTerminal?.stop()
@@ -1380,19 +1418,30 @@ class ConnectionController(
             }
             tunTerminal = null
 
-            // Close old VPN interface
-            try {
-                vpnInterface?.close()
-            } catch (e: Exception) {
-                Log.e(TAG, "Error closing VPN interface during reconnect", e)
-            }
-            vpnInterface = null
+            if (officialEngineActive) {
+                // Stop native pump thread before closing TUN descriptor.
+                claimAndDestroyNativeHandle()
+                try {
+                    vpnInterface?.close()
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error closing VPN interface during reconnect", e)
+                }
+                vpnInterface = null
+            } else {
+                // Close old VPN interface
+                try {
+                    vpnInterface?.close()
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error closing VPN interface during reconnect", e)
+                }
+                vpnInterface = null
 
-// Disconnect old native handle.
-            // Stage 2F-F.28AL-U: through the shared atomic claim, so this teardown
-            // can never race the coordinator's cleanup (or disconnect()'s) for the
-            // same handle — exactly one of them destroys it.
-            claimAndDestroyNativeHandle()
+                // Disconnect old native handle.
+                // Stage 2F-F.28AL-U: through the shared atomic claim, so this teardown
+                // can never race the coordinator's cleanup (or disconnect()'s) for the
+                // same handle — exactly one of them destroys it.
+                claimAndDestroyNativeHandle()
+            }
 
 
             if (isCancelled.get() || nativeLifecycle.isDestroyed() || currentState == ConnectionState.DISCONNECTED) {
@@ -1432,213 +1481,219 @@ class ConnectionController(
             flow = registered
             connectInFlight.set(true)
 
-            // Create new native connection
-            val created = client.nativeCreate()
-            registered.publishHandle(created)
-            nativeHandle = created
-            if (created == 0L) {
-                throw Exception("Failed to create native connection for reconnect")
-            }
-
-            // v1.0.51 (ADDITIONAL-CONNECT-PROTECT): a reconnect builds a brand
-            // new native connection, so the socket protector must be re-armed
-            // on the fresh handle before nativeConnectWithHub can create any
-            // additional socket. Fail closed, exactly as on the initial path.
-            if (!client.setSocketProtector(created, service)) {
-                throw Exception("Failed to arm the additional-connect socket protector for reconnect")
-            }
-
-            client.setTimeout(nativeHandle, config.connectTimeoutMs)
-
-            // Set auth type
-            val hubName = config.virtualHub.ifEmpty { "VPN" }
-            if (config.authMethod != vn.unlimit.softether.model.AuthMethod.AUTO) {
-                val authTypeInt = when (config.authMethod) {
-                    vn.unlimit.softether.model.AuthMethod.ANONYMOUS -> 0
-                    vn.unlimit.softether.model.AuthMethod.PASSWORD -> 1
-                    vn.unlimit.softether.model.AuthMethod.PLAIN_PASSWORD -> 2
-                    vn.unlimit.softether.model.AuthMethod.AUTO -> 0
-                }
-                client.nativeSetAuthType(nativeHandle, authTypeInt)
-            }
-
-            // Phase 17: re-apply duplex mode to the fresh reconnect handle
-            // (nativeCreate resets half_connection to 0, i.e. full-duplex).
-            val reconnectFullDuplex = DuplexModeSelector.resolve(service, config)
-            client.setHalfConnection(nativeHandle, !reconnectFullDuplex)
-            Log.d(TAG, "Reconnect duplex mode: ${if (reconnectFullDuplex) "FULL" else "HALF"}")
-            // BLOCK v1.0.79: the reconnect builds a FRESH native handle, and
-            // nativeCreate() resets max_connection to its default of 4 — so the
-            // value pushed in performConnect is lost here. Without this line every
-            // reconnect silently fell back to 4 connections while the Settings row
-            // still showed the user's choice.
-            client.nativeSetMaxConnection(nativeHandle, config.maxConnections)
-            Log.d(TAG, "Reconnect max connections: requesting ${config.maxConnections}")
-
-            // Connect to server (TLS + protocol + auth + session)
-            startNativeStateMonitor()
-            val reconnectClientInfo = buildClientInfo(0)
-            // [DIAG] T5-SLOT diagnosis — LOG-ONLY (no behavior change). See the matching
-            // entry/exit pair in performConnectInner().
-            val reconnectServerKey = ServerKey(
-                hostname = config.serverHost,
-                ip = config.serverHost,
-                port = config.serverPort,
-            )
-            val reconnectExpectedPeerFingerprint =
-                fingerprintStore.lookup(reconnectServerKey).orEmpty()
-            val diagAttemptId = nativeLease?.attemptId ?: -1L
-            val diagEntryMs = System.currentTimeMillis()
-            var diagOutcome: String? = null
-            Log.d(TAG, "[DIAG] nativeConnectWithHub entry (attempt=$diagAttemptId, ts=$diagEntryMs, path=reconnect)")
-            val result = try {
-                client.nativeConnectWithHub(
-                    nativeHandle,
-                    config.serverHost,
-                    config.serverPort,
-                    config.username,
-                    config.password,
-                    hubName,
-                    config.useTcp,
-                    reconnectClientInfo.productName, reconnectClientInfo.productVersion, reconnectClientInfo.productBuild,
-                    reconnectClientInfo.osName, reconnectClientInfo.osVersion, reconnectClientInfo.osProductId,
-                    reconnectClientInfo.hostName, reconnectClientInfo.clientIpAddress, reconnectClientInfo.clientPort,
-                    reconnectClientInfo.serverHostName, reconnectClientInfo.serverIpAddress, reconnectClientInfo.serverPort,
-                    reconnectExpectedPeerFingerprint
-                ).also { diagOutcome = "result=$it" }
-            } finally {
-                stopNativeStateMonitor()
-                Log.d(
-                    TAG,
-                    "[DIAG] nativeConnectWithHub exit (attempt=$diagAttemptId, " +
-                            "ts=${System.currentTimeMillis()}, " +
-                            "elapsed=${System.currentTimeMillis() - diagEntryMs}ms, " +
-                            "outcome=${diagOutcome ?: "exception"}, path=reconnect)",
-                )
-            }
-
-            if (result != 0) {
-                if (result == SoftEtherError.ERR_CERTIFICATE_MISMATCH) {
-                    currentState = ConnectionState.ERROR
-                    isCancelled.set(true)
-                    claimAndDestroyNativeHandle()
-                    onError("Server TLS identity could not be verified")
+            if (officialEngineActive) {
+                if (!officialDialAndAttachTun(registered, isReconnect = true)) {
                     return
                 }
-                throw Exception("Reconnection failed with error code: $result")
-            }
-
-            // SEC-01 — TOFU certificate-fingerprint pinning (Design B, audit §2).
-            //
-            // The reconnect above performed a NEW TLS handshake (the old handle was
-            // claimed/destroyed at the top of this function and a fresh nativeCreate +
-            // nativeConnectWithHub ran), so it must run the SAME check as the initial
-            // connect. Without this, a relay substituted after first use would go
-            // undetected on every reconnect — a latent bypass of the pin.
-            if (verifyTofuAfterHandshake(nativeHandle) == TofuDecision.BLOCK) {
-                currentState = ConnectionState.ERROR
-                // Stop any further work in this attempt (the checks below all read
-                // isCancelled) and tear down through the existing single-owner claim —
-                // the same primitive every other early-exit branch in this function uses.
-                isCancelled.set(true)
-                claimAndDestroyNativeHandle()
-                onError("TLS fingerprint mismatch")
-                // Deliberately NOT a throw. This function's catch block unconditionally
-                // calls onError("Reconnect failed: …"), so throwing would emit a second,
-                // differently worded error and re-run the dual-channel teardown the F.28
-                // lifecycle work exists to prevent. Returning after the explicit cleanup
-                // above keeps exactly one owner and one error report, matching what the
-                // initial-connect path produces (see performConnectInner).
-                return
-            }
-
-            if (isCancelled.get() || nativeLifecycle.isDestroyed() || currentState == ConnectionState.DISCONNECTED) {
-                // Stage 2F-F.28AL-U: single-owner claim, as every cleanup path uses.
-                claimAndDestroyNativeHandle()
-                return
-            }
-
-            // Verify that every active primary transport descriptor is protected.
-            // The native socket-protector callback is also armed before connects;
-            // this post-connect pass is a final fail-closed assertion.
-            val socketFd = client.nativeGetSocketFd(nativeHandle)
-            val rudpFd = client.nativeGetRudpSocketFd(nativeHandle)
-            val natTUdpFd = client.nativeGetNatTUdpSocketFd(nativeHandle)
-            val transportSockets = listOf(
-                "TCP/control" to socketFd,
-                "RUDP" to rudpFd,
-                "NAT-T" to natTUdpFd,
-            ).filter { it.second >= 0 }.distinctBy { it.second }
-            if (transportSockets.isEmpty()) {
-                throw IllegalStateException("No SoftEther transport socket is available after reconnect")
-            }
-            for ((label, fd) in transportSockets) {
-                if (!service.protect(fd)) {
-                    throw IllegalStateException("Failed to protect SoftEther $label socket during reconnect")
-                }
-                Log.d(TAG, "$label socket fd=$fd protected during reconnect")
-            }
-
-            client.externalHandle = nativeHandle
-
-            // Perform DHCP over the new tunnel
-            Log.d(TAG, "Starting DHCP over reconnected tunnel...")
-            val dhcpResult = client.doDhcp(nativeHandle)
-            if (dhcpResult != null) {
-                Log.d(TAG, "DHCP success on reconnect: IP=${dhcpResult.assignedIp}/${dhcpResult.prefixLength}")
-                assignedLocalIp = dhcpResult.assignedIp
-                // DNS: keep the app-configured public resolvers (see primary connect path).
-                // Stage 2F-F.28J: re-check after DHCP, BEFORE establishing.
-                //
-                // This mirrors the initial-connect guard and closes the window the
-                // post-install check used to leave open: destroyResources() only *requests*
-                // cancellation, so the blocking native connect and doDhcp() above can
-                // outlive it and reach the establishment with isCancelled already set.
-                //
-                // This check is defence in depth, not the ownership boundary. Cancellation
-                // can still arrive immediately after it, so installTun() below remains the
-                // authoritative guard — it re-tests ownership inside the same critical
-                // section in which the descriptor is created.
-                if (isCancelled.get() || nativeLifecycle.isDestroyed() || currentState == ConnectionState.DISCONNECTED) {
-                    Log.d(TAG, "Reconnection cancelled during DHCP, not establishing the interface")
-                // Stage 2F-F.28AL-U: single-owner claim, as every cleanup path uses.
-                claimAndDestroyNativeHandle()
-                return
-            }
-
-                val dhcpConfig = config.copy(
-                    localAddress = dhcpResult.assignedIp,
-                    prefixLength = dhcpResult.prefixLength,
-                )
-                vpnInterface = installTun(dhcpConfig)
             } else {
-                Log.w(TAG, "DHCP failed on reconnect, falling back to hardcoded config")
-                assignedLocalIp = config.localAddress
-                vpnInterface = installTun(config)
-            }
+                // Create new native connection
+                val created = client.nativeCreate()
+                registered.publishHandle(created)
+                nativeHandle = created
+                if (created == 0L) {
+                    throw Exception("Failed to create native connection for reconnect")
+                }
 
-            if (isCancelled.get() || nativeLifecycle.isDestroyed() || currentState == ConnectionState.DISCONNECTED) {
-                Log.d(TAG, "Reconnection aborted after establishVpnInterface")
-                // Stage 2F-F.28J: release through the service, not by closing the local
-                // reference. The service's ownership record must be cleared in the same
-                // critical section that closes the descriptor, otherwise the service
-                // keeps registering a closed descriptor and the start gate would refuse
-                // every later connection — the exact latch reported in F.28I.
-                vpnInterface = null
-                service.releaseVpnInterface(sessionId)
-                // Stage 2F-F.28AL-U: single-owner claim, as every cleanup path uses.
-                claimAndDestroyNativeHandle()
-                return
-            }
+                // v1.0.51 (ADDITIONAL-CONNECT-PROTECT): a reconnect builds a brand
+                // new native connection, so the socket protector must be re-armed
+                // on the fresh handle before nativeConnectWithHub can create any
+                // additional socket. Fail closed, exactly as on the initial path.
+                if (!client.setSocketProtector(created, service)) {
+                    throw Exception("Failed to arm the additional-connect socket protector for reconnect")
+                }
 
-            // Transition to CONNECTED and restart data forwarding
-            // Stage 2F-F.28W: reconnect keeps the same lease — it replaces the handle
-            // inside an attempt that already owns the slot, so it must not re-acquire.
-            NativeLifetimeRegistry.process.markConnected(nativeLease)
-            currentState = ConnectionState.CONNECTED
-            resetTrafficPublishing(publishSnapshot = true)
-            startDataForwarding()
-            startStatisticsLogging()
+                client.setTimeout(nativeHandle, config.connectTimeoutMs)
+
+                // Set auth type
+                val hubName = config.virtualHub.ifEmpty { "VPN" }
+                if (config.authMethod != vn.unlimit.softether.model.AuthMethod.AUTO) {
+                    val authTypeInt = when (config.authMethod) {
+                        vn.unlimit.softether.model.AuthMethod.ANONYMOUS -> 0
+                        vn.unlimit.softether.model.AuthMethod.PASSWORD -> 1
+                        vn.unlimit.softether.model.AuthMethod.PLAIN_PASSWORD -> 2
+                        vn.unlimit.softether.model.AuthMethod.AUTO -> 0
+                    }
+                    client.nativeSetAuthType(nativeHandle, authTypeInt)
+                }
+
+                // Phase 17: re-apply duplex mode to the fresh reconnect handle
+                // (nativeCreate resets half_connection to 0, i.e. full-duplex).
+                val reconnectFullDuplex = DuplexModeSelector.resolve(service, config)
+                client.setHalfConnection(nativeHandle, !reconnectFullDuplex)
+                Log.d(TAG, "Reconnect duplex mode: ${if (reconnectFullDuplex) "FULL" else "HALF"}")
+                // BLOCK v1.0.79: the reconnect builds a FRESH native handle, and
+                // nativeCreate() resets max_connection to its default of 4 — so the
+                // value pushed in performConnect is lost here. Without this line every
+                // reconnect silently fell back to 4 connections while the Settings row
+                // still showed the user's choice.
+                client.nativeSetMaxConnection(nativeHandle, config.maxConnections)
+                Log.d(TAG, "Reconnect max connections: requesting ${config.maxConnections}")
+
+                // Connect to server (TLS + protocol + auth + session)
+                startNativeStateMonitor()
+                val reconnectClientInfo = buildClientInfo(0)
+                // [DIAG] T5-SLOT diagnosis — LOG-ONLY (no behavior change). See the matching
+                // entry/exit pair in performConnectInner().
+                val reconnectServerKey = ServerKey(
+                    hostname = config.serverHost,
+                    ip = config.serverHost,
+                    port = config.serverPort,
+                )
+                val reconnectExpectedPeerFingerprint =
+                    fingerprintStore.lookup(reconnectServerKey).orEmpty()
+                val diagAttemptId = nativeLease?.attemptId ?: -1L
+                val diagEntryMs = System.currentTimeMillis()
+                var diagOutcome: String? = null
+                Log.d(TAG, "[DIAG] nativeConnectWithHub entry (attempt=$diagAttemptId, ts=$diagEntryMs, path=reconnect)")
+                val result = try {
+                    client.nativeConnectWithHub(
+                        nativeHandle,
+                        config.serverHost,
+                        config.serverPort,
+                        config.username,
+                        config.password,
+                        hubName,
+                        config.useTcp,
+                        reconnectClientInfo.productName, reconnectClientInfo.productVersion, reconnectClientInfo.productBuild,
+                        reconnectClientInfo.osName, reconnectClientInfo.osVersion, reconnectClientInfo.osProductId,
+                        reconnectClientInfo.hostName, reconnectClientInfo.clientIpAddress, reconnectClientInfo.clientPort,
+                        reconnectClientInfo.serverHostName, reconnectClientInfo.serverIpAddress, reconnectClientInfo.serverPort,
+                        reconnectExpectedPeerFingerprint
+                    ).also { diagOutcome = "result=$it" }
+                } finally {
+                    stopNativeStateMonitor()
+                    Log.d(
+                        TAG,
+                        "[DIAG] nativeConnectWithHub exit (attempt=$diagAttemptId, " +
+                                "ts=${System.currentTimeMillis()}, " +
+                                "elapsed=${System.currentTimeMillis() - diagEntryMs}ms, " +
+                                "outcome=${diagOutcome ?: "exception"}, path=reconnect)",
+                    )
+                }
+
+                if (result != 0) {
+                    if (result == SoftEtherError.ERR_CERTIFICATE_MISMATCH) {
+                        currentState = ConnectionState.ERROR
+                        isCancelled.set(true)
+                        claimAndDestroyNativeHandle()
+                        onError("Server TLS identity could not be verified")
+                        return
+                    }
+                    throw Exception("Reconnection failed with error code: $result")
+                }
+
+                // SEC-01 — TOFU certificate-fingerprint pinning (Design B, audit §2).
+                //
+                // The reconnect above performed a NEW TLS handshake (the old handle was
+                // claimed/destroyed at the top of this function and a fresh nativeCreate +
+                // nativeConnectWithHub ran), so it must run the SAME check as the initial
+                // connect. Without this, a relay substituted after first use would go
+                // undetected on every reconnect — a latent bypass of the pin.
+                if (verifyTofuAfterHandshake(nativeHandle) == TofuDecision.BLOCK) {
+                    currentState = ConnectionState.ERROR
+                    // Stop any further work in this attempt (the checks below all read
+                    // isCancelled) and tear down through the existing single-owner claim —
+                    // the same primitive every other early-exit branch in this function uses.
+                    isCancelled.set(true)
+                    claimAndDestroyNativeHandle()
+                    onError("TLS fingerprint mismatch")
+                    // Deliberately NOT a throw. This function's catch block unconditionally
+                    // calls onError("Reconnect failed: …"), so throwing would emit a second,
+                    // differently worded error and re-run the dual-channel teardown the F.28
+                    // lifecycle work exists to prevent. Returning after the explicit cleanup
+                    // above keeps exactly one owner and one error report, matching what the
+                    // initial-connect path produces (see performConnectInner).
+                    return
+                }
+
+                if (isCancelled.get() || nativeLifecycle.isDestroyed() || currentState == ConnectionState.DISCONNECTED) {
+                    // Stage 2F-F.28AL-U: single-owner claim, as every cleanup path uses.
+                    claimAndDestroyNativeHandle()
+                    return
+                }
+
+                // Verify that every active primary transport descriptor is protected.
+                // The native socket-protector callback is also armed before connects;
+                // this post-connect pass is a final fail-closed assertion.
+                val socketFd = client.nativeGetSocketFd(nativeHandle)
+                val rudpFd = client.nativeGetRudpSocketFd(nativeHandle)
+                val natTUdpFd = client.nativeGetNatTUdpSocketFd(nativeHandle)
+                val transportSockets = listOf(
+                    "TCP/control" to socketFd,
+                    "RUDP" to rudpFd,
+                    "NAT-T" to natTUdpFd,
+                ).filter { it.second >= 0 }.distinctBy { it.second }
+                if (transportSockets.isEmpty()) {
+                    throw IllegalStateException("No SoftEther transport socket is available after reconnect")
+                }
+                for ((label, fd) in transportSockets) {
+                    if (!service.protect(fd)) {
+                        throw IllegalStateException("Failed to protect SoftEther $label socket during reconnect")
+                    }
+                    Log.d(TAG, "$label socket fd=$fd protected during reconnect")
+                }
+
+                client.externalHandle = nativeHandle
+
+                // Perform DHCP over the new tunnel
+                Log.d(TAG, "Starting DHCP over reconnected tunnel...")
+                val dhcpResult = client.doDhcp(nativeHandle)
+                if (dhcpResult != null) {
+                    Log.d(TAG, "DHCP success on reconnect: IP=${dhcpResult.assignedIp}/${dhcpResult.prefixLength}")
+                    assignedLocalIp = dhcpResult.assignedIp
+                    // DNS: keep the app-configured public resolvers (see primary connect path).
+                    // Stage 2F-F.28J: re-check after DHCP, BEFORE establishing.
+                    //
+                    // This mirrors the initial-connect guard and closes the window the
+                    // post-install check used to leave open: destroyResources() only *requests*
+                    // cancellation, so the blocking native connect and doDhcp() above can
+                    // outlive it and reach the establishment with isCancelled already set.
+                    //
+                    // This check is defence in depth, not the ownership boundary. Cancellation
+                    // can still arrive immediately after it, so installTun() below remains the
+                    // authoritative guard — it re-tests ownership inside the same critical
+                    // section in which the descriptor is created.
+                    if (isCancelled.get() || nativeLifecycle.isDestroyed() || currentState == ConnectionState.DISCONNECTED) {
+                        Log.d(TAG, "Reconnection cancelled during DHCP, not establishing the interface")
+                    // Stage 2F-F.28AL-U: single-owner claim, as every cleanup path uses.
+                    claimAndDestroyNativeHandle()
+                    return
+                }
+
+                    val dhcpConfig = config.copy(
+                        localAddress = dhcpResult.assignedIp,
+                        prefixLength = dhcpResult.prefixLength,
+                    )
+                    vpnInterface = installTun(dhcpConfig)
+                } else {
+                    Log.w(TAG, "DHCP failed on reconnect, falling back to hardcoded config")
+                    assignedLocalIp = config.localAddress
+                    vpnInterface = installTun(config)
+                }
+
+                if (isCancelled.get() || nativeLifecycle.isDestroyed() || currentState == ConnectionState.DISCONNECTED) {
+                    Log.d(TAG, "Reconnection aborted after establishVpnInterface")
+                    // Stage 2F-F.28J: release through the service, not by closing the local
+                    // reference. The service's ownership record must be cleared in the same
+                    // critical section that closes the descriptor, otherwise the service
+                    // keeps registering a closed descriptor and the start gate would refuse
+                    // every later connection — the exact latch reported in F.28I.
+                    vpnInterface = null
+                    service.releaseVpnInterface(sessionId)
+                    // Stage 2F-F.28AL-U: single-owner claim, as every cleanup path uses.
+                    claimAndDestroyNativeHandle()
+                    return
+                }
+
+                // Transition to CONNECTED and restart data forwarding
+                // Stage 2F-F.28W: reconnect keeps the same lease — it replaces the handle
+                // inside an attempt that already owns the slot, so it must not re-acquire.
+                NativeLifetimeRegistry.process.markConnected(nativeLease)
+                currentState = ConnectionState.CONNECTED
+                resetTrafficPublishing(publishSnapshot = true)
+                startDataForwarding()
+                startStatisticsLogging()
+            }
 
             reconnectAttempts.set(0)
             Log.d(TAG, "Reconnection successful — data forwarding restarted")
@@ -1896,6 +1951,185 @@ class ConnectionController(
                 Log.d(TAG, "NAT-T UDP socket fd=$natTUdpFd protected from TUN routing")
             } else {
                 Log.e(TAG, "Failed to protect NAT-T UDP socket fd=$natTUdpFd")
+            }
+        }
+    }
+
+    /**
+     * Dial and attach TUN using the official SoftEtherVPN 5.2.5192 native
+     * engine (`SeNative` + Cedar + Mayaqua + VLanAndroid).
+     */
+    private suspend fun officialDialAndAttachTun(
+        flow: NativeAttemptCoordinator.Flow,
+        isReconnect: Boolean,
+    ): Boolean {
+        officialMonitorJob?.cancel()
+        officialMonitorJob = null
+
+        if (isCancelled.get() || nativeLifecycle.isDestroyed()) {
+            throw CancellationException("Connection cancelled before SoftEther 5.2 dial")
+        }
+
+        val serverBypassRoutes = OfficialSoftEtherEngine.resolveServerBypassRoutes(config.serverHost)
+        val cfg = OfficialSoftEtherEngine.buildCfg(service, config)
+        val trafficBaseline = OfficialSoftEtherEngine.captureTrafficBaseline()
+
+        SeNative.disconnectOnce(SeNative.handle)
+        currentState = ConnectionState.TLS_HANDSHAKE
+
+        val handle = SeNative.nativeConnect(cfg, false)
+        flow.publishHandle(handle)
+        nativeHandle = handle
+        SeNative.handle = handle
+        if (handle == 0L) {
+            throw Exception("Failed to start SoftEther 5.2 native connection")
+        }
+
+        val timeoutMs = config.connectTimeoutMs.coerceAtLeast(5_000).toLong()
+        val deadlineMs = System.currentTimeMillis() + timeoutMs
+        while (true) {
+            if (isCancelled.get() || nativeLifecycle.isDestroyed() || currentState == ConnectionState.DISCONNECTED) {
+                throw CancellationException("Connection cancelled by user")
+            }
+            val status = SeNative.nativeGetStatus(handle)
+            if (status == SeNative.STATUS_CONFIG_OK) {
+                break
+            }
+            val statusText = runCatching { SeNative.nativeGetStatusText(handle) }.getOrDefault("")
+            if (status == SeNative.STATUS_CONFIG_ERROR || status == SeNative.STATUS_DISCONNECTED) {
+                throw Exception(statusText.ifBlank { "SoftEther 5.2 connection failed ($status)" })
+            }
+            val mapped = OfficialSoftEtherEngine.mapStatusTextToState(statusText)
+            if (mapped != currentState &&
+                currentState != ConnectionState.CONNECTED &&
+                currentState != ConnectionState.DISCONNECTING
+            ) {
+                currentState = mapped
+            }
+            if (System.currentTimeMillis() >= deadlineMs) {
+                throw Exception("SoftEther 5.2 connection timed out: $statusText")
+            }
+            delay(50)
+        }
+
+        if (OfficialSoftEtherEngine.verifyServerTofu(service, config, handle) == TofuDecision.BLOCK) {
+            currentState = ConnectionState.ERROR
+            isCancelled.set(true)
+            if (isReconnect) {
+                claimAndDestroyNativeHandle()
+            }
+            onError("TLS fingerprint mismatch")
+            if (isReconnect) {
+                return false
+            }
+            throw Exception("TLS fingerprint mismatch")
+        }
+
+        if (isCancelled.get() || nativeLifecycle.isDestroyed() || currentState == ConnectionState.DISCONNECTED) {
+            if (isReconnect) {
+                claimAndDestroyNativeHandle()
+                return false
+            }
+            throw CancellationException("Connection cancelled after handshake")
+        }
+
+        currentState = ConnectionState.SESSION_SETUP
+        val info4 = runCatching { SeNative.nativeGetIPv4Info(handle) }.getOrNull()
+        val effectiveConfig = OfficialSoftEtherEngine.buildEffectiveTunConfig(
+            baseConfig = config,
+            info4 = info4,
+            serverBypassRoutes = serverBypassRoutes,
+        )
+        assignedLocalIp = effectiveConfig.localAddress
+        Log.d(
+            TAG,
+            "SoftEther 5.2 DHCP: IP=${effectiveConfig.localAddress}/${effectiveConfig.prefixLength} " +
+                "bypass=${serverBypassRoutes.size} routes=${effectiveConfig.routes.size}",
+        )
+
+        if (isCancelled.get() || nativeLifecycle.isDestroyed() || currentState == ConnectionState.DISCONNECTED) {
+            if (isReconnect) {
+                claimAndDestroyNativeHandle()
+                return false
+            }
+            throw CancellationException("Connection cancelled during setup")
+        }
+
+        val establishedTun = installTun(effectiveConfig)
+        vpnInterface = establishedTun
+
+        if (isReconnect && (isCancelled.get() || nativeLifecycle.isDestroyed() || currentState == ConnectionState.DISCONNECTED)) {
+            vpnInterface = null
+            service.releaseVpnInterface(sessionId)
+            claimAndDestroyNativeHandle()
+            return false
+        }
+
+        SeNative.nativeSetTunFd(handle, establishedTun.fd)
+
+        reconnectAttempts.set(0)
+        NativeLifetimeRegistry.process.markConnected(nativeLease)
+        currentState = ConnectionState.CONNECTED
+        TunnelHealth.noteRxAdvance()
+        resetTrafficPublishing(publishSnapshot = true)
+        startOfficialSessionMonitor(handle, trafficBaseline)
+        return true
+    }
+
+    private fun startOfficialSessionMonitor(
+        handle: Long,
+        initialBaseline: OfficialSoftEtherEngine.TrafficBaseline,
+    ) {
+        officialMonitorJob?.cancel()
+        officialMonitorJob = scope.launch {
+            var prev = initialBaseline
+            while (!isCancelled.get() &&
+                !nativeLifecycle.isDestroyed() &&
+                currentState == ConnectionState.CONNECTED &&
+                nativeHandle == handle
+            ) {
+                try {
+                    val status = SeNative.nativeGetStatus(handle)
+                    if (status == SeNative.STATUS_DISCONNECTED || status == SeNative.STATUS_CONFIG_ERROR) {
+                        val reason = runCatching { SeNative.nativeGetStatusText(handle) }.getOrDefault("")
+                        Log.w(TAG, "SoftEther 5.2 session dropped (status=$status): $reason")
+                        if (!isCancelled.get() && !nativeLifecycle.isDestroyed()) {
+                            triggerReconnect()
+                        }
+                        break
+                    }
+
+                    val cur = OfficialSoftEtherEngine.captureTrafficBaseline()
+                    val deltaRx = (cur.rxBytes - prev.rxBytes).coerceAtLeast(0L)
+                    val deltaTx = (cur.txBytes - prev.txBytes).coerceAtLeast(0L)
+                    val deltaRxPkts = (cur.rxPackets - prev.rxPackets).coerceAtLeast(0L)
+                    val deltaTxPkts = (cur.txPackets - prev.txPackets).coerceAtLeast(0L)
+                    prev = cur
+
+                    if (deltaRx > 0L) {
+                        bytesReceived.addAndGet(deltaRx)
+                        TunnelHealth.noteRxAdvance()
+                    }
+                    if (deltaTx > 0L) {
+                        bytesSent.addAndGet(deltaTx)
+                    }
+                    if (deltaRxPkts > 0L) {
+                        packetsReceived.addAndGet(deltaRxPkts)
+                    }
+                    if (deltaTxPkts > 0L) {
+                        packetsSent.addAndGet(deltaTxPkts)
+                    }
+                    maybePublishTrafficSnapshot()
+                    delay(500)
+                } catch (_: CancellationException) {
+                    break
+                } catch (e: Exception) {
+                    Log.w(TAG, "SoftEther 5.2 monitor error: ${e.message}")
+                    if (!isCancelled.get() && !nativeLifecycle.isDestroyed()) {
+                        triggerReconnect()
+                    }
+                    break
+                }
             }
         }
     }
