@@ -79,6 +79,46 @@ class OfficialSoftEtherEngineTest {
     }
 
     @Test
+    fun tlsCertificateVerificationDefaultsToTrueAndCanOnlyBeDisabledExplicitly() {
+        assertTrue(ConnectionConfig(
+            serverHost = "vpn.example.net",
+            username = "vpn",
+            password = "vpn",
+        ).checkServerCert)
+        assertTrue(SeConfig().checkServerCert)
+
+        val parsedWithoutFlag = SeConfig.fromTriples(arrayOf(
+            "AccountDatabase/Account0/ClientOption/Hostname", "string", "vpn.example.net",
+        ))
+        assertTrue(parsedWithoutFlag.checkServerCert)
+
+        val nativeConfig = SeConfig()
+        OfficialSoftEtherEngine.applyTuningOptions(
+            nativeConfig,
+            ConnectionConfig(
+                serverHost = "vpn.example.net",
+                username = "vpn",
+                password = "vpn",
+                checkServerCert = false,
+            ),
+            fullDuplex = true,
+        )
+        assertFalse(nativeConfig.checkServerCert)
+
+        OfficialSoftEtherEngine.applyTuningOptions(
+            nativeConfig,
+            ConnectionConfig(
+                serverHost = "vpn.example.net",
+                username = "vpn",
+                password = "vpn",
+                checkServerCert = true,
+            ),
+            fullDuplex = true,
+        )
+        assertTrue(nativeConfig.checkServerCert)
+    }
+
+    @Test
     fun mapStatusTextToStateMapsExpectedPhases() {
         assertEquals(
             ConnectionState.PROTOCOL_HANDSHAKE,
