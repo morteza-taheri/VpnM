@@ -108,8 +108,10 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
         // Stage 2F-F.28AA: drop any armed waiter. A detach must not leave a completion
         // able to resume a wait whose caller is gone. The high-water mark is cleared too:
         // it is per-watcher state, and nothing may be compared against a stale baseline.
-        armedTeardown = null
-        lastTeardownAttemptId = 0
+        synchronized(teardownLock) {
+            armedTeardown = null
+            lastTeardownAttemptId = 0
+        }
     }
 
     /** Arm the watcher for one attempt of [protocol]. */
@@ -131,6 +133,9 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
         // Replay is safe to repeat — every consumer completes a
         // CompletableDeferred, which ignores a second completion.
         if (shouldReplayConnectedOnArm(protocol, currentServiceState())) {
+            if (isSoftEtherProtocol(protocol)) {
+                connectedStack = Stack.SOFTETHER
+            }
             onUp(protocol)
         }
     }
