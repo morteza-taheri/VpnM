@@ -1135,7 +1135,7 @@ class DataUtil(context: Context?) {
         const val MAX_SERVER_LIST_UPDATE_INTERVAL_HOURS: Int = 168
 
         /** Server-list refresh deadline: default 45 s, hard bounds 10..180 s. */
-        const val DEFAULT_SERVER_LIST_UPDATE_TIMEOUT_SECONDS: Int = 45
+        const val DEFAULT_SERVER_LIST_UPDATE_TIMEOUT_SECONDS: Int = 120
         const val MIN_SERVER_LIST_UPDATE_TIMEOUT_SECONDS: Int = 10
         const val MAX_SERVER_LIST_UPDATE_TIMEOUT_SECONDS: Int = 180
         const val AUTO_LAST_SUCCESS_HOST: String = "AUTO_LAST_SUCCESS_HOST"
