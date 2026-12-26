@@ -140,7 +140,11 @@ data class SourceIdentity(
 
     /** The redirect policy this source is allowed to follow. */
     fun redirectPolicy(): RedirectPolicy =
-        if (isCanonical) RedirectPolicy.canonical() else RedirectPolicy.forMirror(this)
+        when (kind) {
+            SourceKind.CANONICAL_HTML, SourceKind.CANONICAL_API -> RedirectPolicy.canonical()
+            SourceKind.EMERGENCY_CSV -> RedirectPolicy.forEmergency(this)
+            else -> RedirectPolicy.forMirror(this)
+        }
 
     override fun toString(): String = "SourceIdentity(${sourceTag}, $url)"
 
@@ -243,12 +247,35 @@ object SourceUrl {
         return true
     }
 
+    private val GITHUB_BLOB_OR_RAW_RE = Regex(
+        "^https?://(?:www\\.)?github\\.com/([^/]+)/([^/]+)/(?:blob|raw)/(.*)$",
+        RegexOption.IGNORE_CASE,
+    )
+
+    /**
+     * Normalizes an emergency source URL.
+     * Converts GitHub repository web URLs (e.g. `https://github.com/user/repo/blob/main/Servers.csv`
+     * or `/raw/`) to direct raw content endpoints (`https://raw.githubusercontent.com/user/repo/main/Servers.csv`),
+     * while preserving other valid HTTP/HTTPS URLs.
+     */
+    fun normalizeEmergencyUrl(rawUrl: String): String {
+        val trimmed = rawUrl.trim()
+        val match = GITHUB_BLOB_OR_RAW_RE.matchEntire(trimmed) ?: return trimmed
+        val (owner, repo, path) = match.destructured
+        return "https://raw.githubusercontent.com/$owner/$repo/$path"
+    }
+
     fun parse(
         url: String,
         kind: SourceKind,
         discoveryOrigin: String? = null,
     ): SourceIdentity? {
-        val raw = url.trim()
+        val normalized = if (kind == SourceKind.EMERGENCY_CSV) {
+            normalizeEmergencyUrl(url)
+        } else {
+            url
+        }
+        val raw = normalized.trim()
         if (raw.isEmpty()) return null
 
         val scheme = raw.substringBefore("://", missingDelimiterValue = "").lowercase()
