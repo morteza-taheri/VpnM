@@ -16,6 +16,8 @@ import kittoku.osc.client.ppp.auth.PAPClient
 import kittoku.osc.extension.probeByte
 import kittoku.osc.extension.probeShort
 import kittoku.osc.extension.toIntAsUShort
+import kittoku.osc.preference.OscPrefKey
+import kittoku.osc.preference.accessor.getIntPrefValue
 import kittoku.osc.unit.ppp.Frame
 import kittoku.osc.unit.ppp.IpcpConfigureFrame
 import kittoku.osc.unit.ppp.Ipv6cpConfigureFrame
@@ -78,13 +80,16 @@ internal class IncomingManager(internal val bridge: SharedBridge) {
     internal var pppMailbox: Channel<Frame>? = null
     internal var sstpMailbox: Channel<ControlPacket>? = null
 
-    private val sstpTimer = EchoTimer(SSTP_ECHO_INTERVAL) {
+    private val echoIntervalMs =
+        getIntPrefValue(OscPrefKey.PPP_ECHO_INTERVAL_SEC, bridge.prefs).coerceIn(10, 120) * 1000L
+
+    private val sstpTimer = EchoTimer(echoIntervalMs) {
         SstpEchoRequest().also {
             bridge.sslTerminal!!.send(it.toByteBuffer())
         }
     }
 
-    private val pppTimer = EchoTimer(PPP_ECHO_INTERVAL) {
+    private val pppTimer = EchoTimer(echoIntervalMs) {
         LCPEchoRequest().also {
             it.id = bridge.allocateNewFrameID()
             it.holder = "Abura Mashi Mashi".toByteArray(Charsets.US_ASCII)
