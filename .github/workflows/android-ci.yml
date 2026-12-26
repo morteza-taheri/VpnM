@@ -336,7 +336,10 @@ jobs:
               for item in zin.infolist():
                   entry = item.filename
                   upper = entry.upper()
-                  if entry.startswith("META-INF/") and upper.endswith((".RSA", ".DSA", ".EC", ".SF")):
+                  if entry.startswith("META-INF/") and (
+                      upper == "META-INF/MANIFEST.MF"
+                      or upper.endswith((".RSA", ".DSA", ".EC", ".SF"))
+                  ):
                       continue
                   data = zin.read(entry)
                   info = zipfile.ZipInfo(entry, item.date_time)
@@ -374,16 +377,29 @@ jobs:
           "$ZIPALIGN" -c -v 4 "apk-artifacts/$NAME"
           BADGING="$("$AAPT" dump badging "apk-artifacts/$NAME")"
           echo "$BADGING" | grep -F "package: name='vn.unlimit.vpngatepro' versionCode='$CODE' versionName='$VERSION'"
-          unzip -Z1 "apk-artifacts/$NAME" | grep -q '^lib/arm64-v8a/libopenvpn.so$'
-          unzip -Z1 "apk-artifacts/$NAME" | grep -q '^lib/arm64-v8a/libosslutil.so$'
-          unzip -Z1 "apk-artifacts/$NAME" | grep -q '^lib/arm64-v8a/libovpnutil.so$'
-          unzip -Z1 "apk-artifacts/$NAME" | grep -q '^lib/arm64-v8a/libcedar.so$'
-          unzip -Z1 "apk-artifacts/$NAME" | grep -q '^lib/arm64-v8a/libmayaqua.so$'
-          unzip -Z1 "apk-artifacts/$NAME" | grep -q '^lib/arm64-v8a/libsoftether.so$'
-          if unzip -Z1 "apk-artifacts/$NAME" | grep -q 'libsoftether_legacy.so'; then
-            echo "::error::Compact ARM64 APK unexpectedly contains the legacy SoftEther library."
-            exit 1
-          fi
+          python3 - "apk-artifacts/$NAME" <<'PY'
+          import sys
+          import zipfile
+
+          apk = sys.argv[1]
+          with zipfile.ZipFile(apk, "r") as archive:
+              names = set(archive.namelist())
+              required = {
+                  "lib/arm64-v8a/libopenvpn.so",
+                  "lib/arm64-v8a/libosslutil.so",
+                  "lib/arm64-v8a/libovpnutil.so",
+                  "lib/arm64-v8a/libcedar.so",
+                  "lib/arm64-v8a/libmayaqua.so",
+                  "lib/arm64-v8a/libsoftether.so",
+              }
+              missing = sorted(required - names)
+              if missing:
+                  raise SystemExit("Missing required ARM64 native libraries: " + ", ".join(missing))
+              legacy = sorted(name for name in names if name.endswith("/libsoftether_legacy.so"))
+              if legacy:
+                  raise SystemExit("Compact ARM64 APK unexpectedly contains legacy SoftEther: " + ", ".join(legacy))
+          print("Verified all required ARM64 OpenVPN and official SoftEther native libraries.")
+          PY
           SIZE="$(stat -c%s "apk-artifacts/$NAME")"
           SHA256="$(sha256sum "apk-artifacts/$NAME" | awk '{print $1}')"
           CERT="$(grep -m1 'Signer #1 certificate SHA-256 digest:' apk-artifacts/signature-verification.txt | sed 's/^[[:space:]]*//')"
