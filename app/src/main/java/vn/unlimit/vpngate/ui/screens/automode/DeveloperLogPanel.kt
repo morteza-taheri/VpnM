@@ -77,6 +77,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
@@ -91,20 +92,99 @@ import kotlinx.coroutines.launch
 import vn.unlimit.vpngate.R
 import vn.unlimit.vpngate.automode.AutoModeLogStore
 import vn.unlimit.vpngate.automode.AutoModeState
+import vn.unlimit.vpngate.ui.theme.ExtendedTheme
 import vn.unlimit.vpngate.ui.theme.rememberWindowMetrics
 
-private val ConsoleBackground = Color(0xFF070B14)
-private val ConsoleHeaderBg = Color(0xFF0E1525)
-private val ConsoleBorder = Color(0xFF1E293B)
-private val ConsoleTextPrimary = Color(0xFFE2E8F0)
-private val ConsoleTextMuted = Color(0xFF64748B)
-private val LevelErrorColor = Color(0xFFFB7185)
-private val LevelWarnColor = Color(0xFFFBBF24)
-private val LevelSuccessColor = Color(0xFF34D399)
-private val LevelInfoColor = Color(0xFF60A5FA)
-private val LevelDebugColor = Color(0xFF94A3B8)
-private val HighlightBg = Color(0x66F59E0B)
-private val HighlightText = Color(0xFFFFFBEB)
+private data class LogConsolePalette(
+    val viewportBg: Color,
+    val headerBg: Color,
+    val controlsBg: Color,
+    val searchFieldBg: Color,
+    val border: Color,
+    val textPrimary: Color,
+    val textMuted: Color,
+    val highlightedButtonBg: Color,
+    val highlightedButtonTint: Color,
+    val sourceTagText: Color,
+    val levelError: Color,
+    val levelWarn: Color,
+    val levelSuccess: Color,
+    val levelInfo: Color,
+    val levelDebug: Color,
+    val messageError: Color,
+    val messageWarn: Color,
+    val messageSuccess: Color,
+    val messageInfo: Color,
+    val messageDebug: Color,
+    val highlightBg: Color,
+    val highlightText: Color,
+    val jumpBottomBg: Color,
+    val jumpBottomContent: Color,
+)
+
+@Composable
+private fun rememberLogConsolePalette(): LogConsolePalette {
+    val colorScheme = MaterialTheme.colorScheme
+    val extended = ExtendedTheme
+    val isDark = colorScheme.surface.luminance() < 0.5f
+    return remember(colorScheme, extended, isDark) {
+        if (isDark) {
+            LogConsolePalette(
+                viewportBg = colorScheme.surfaceContainerLowest,
+                headerBg = colorScheme.surfaceContainer,
+                controlsBg = colorScheme.surfaceContainerLow,
+                searchFieldBg = colorScheme.surfaceContainerLowest,
+                border = extended.cardBorder,
+                textPrimary = colorScheme.onSurface,
+                textMuted = colorScheme.onSurfaceVariant,
+                highlightedButtonBg = colorScheme.primaryContainer,
+                highlightedButtonTint = colorScheme.onPrimaryContainer,
+                sourceTagText = Color(0xFF93C5FD),
+                levelError = Color(0xFFFB7185),
+                levelWarn = extended.autoConnecting,
+                levelSuccess = extended.autoConnected,
+                levelInfo = extended.link,
+                levelDebug = colorScheme.onSurfaceVariant,
+                messageError = Color(0xFFFECDD3),
+                messageWarn = Color(0xFFFDE68A),
+                messageSuccess = Color(0xFFA7F3D0),
+                messageInfo = colorScheme.onSurface,
+                messageDebug = colorScheme.onSurfaceVariant,
+                highlightBg = Color(0x66F59E0B),
+                highlightText = Color(0xFFFFFBEB),
+                jumpBottomBg = extended.link.copy(alpha = 0.92f),
+                jumpBottomContent = Color(0xFF041022),
+            )
+        } else {
+            LogConsolePalette(
+                viewportBg = colorScheme.surfaceContainerLowest,
+                headerBg = colorScheme.surfaceContainer,
+                controlsBg = colorScheme.surfaceContainerLow,
+                searchFieldBg = colorScheme.surfaceContainerLowest,
+                border = extended.cardBorder,
+                textPrimary = colorScheme.onSurface,
+                textMuted = colorScheme.onSurfaceVariant,
+                highlightedButtonBg = colorScheme.primaryContainer,
+                highlightedButtonTint = colorScheme.onPrimaryContainer,
+                sourceTagText = colorScheme.primary,
+                levelError = Color(0xFFDC2626),
+                levelWarn = Color(0xFFB45309),
+                levelSuccess = Color(0xFF047857),
+                levelInfo = extended.link,
+                levelDebug = colorScheme.onSurfaceVariant,
+                messageError = Color(0xFF991B1B),
+                messageWarn = Color(0xFF92400E),
+                messageSuccess = Color(0xFF065F46),
+                messageInfo = colorScheme.onSurface,
+                messageDebug = colorScheme.onSurfaceVariant,
+                highlightBg = Color(0xFFFDE68A),
+                highlightText = Color(0xFF78350F),
+                jumpBottomBg = colorScheme.primary,
+                jumpBottomContent = colorScheme.onPrimary,
+            )
+        }
+    }
+}
 
 /**
  * Specialized, terminal-style Developer Log Console with live level & source filtering,
@@ -204,15 +284,17 @@ fun DeveloperLogPanel(
         label = "liveDotAlpha",
     )
 
+    val palette = rememberLogConsolePalette()
+
     val statusDotColor by animateColorAsState(
-        targetValue = if (isPaused) LevelWarnColor else LevelSuccessColor,
+        targetValue = if (isPaused) palette.levelWarn else palette.levelSuccess,
         label = "statusDotColor",
     )
 
     Surface(
         shape = MaterialTheme.shapes.large,
-        color = ConsoleHeaderBg,
-        border = BorderStroke(1.dp, ConsoleBorder),
+        color = palette.headerBg,
+        border = BorderStroke(1.dp, palette.border),
         modifier = modifier,
     ) {
         Column(modifier = Modifier.fillMaxWidth()) {
@@ -223,7 +305,8 @@ fun DeveloperLogPanel(
                     contentDescription = stringResource(
                         if (isPaused) R.string.log_resume else R.string.log_pause,
                     ),
-                    tint = if (isPaused) LevelWarnColor else ConsoleTextPrimary,
+                    tint = if (isPaused) palette.levelWarn else palette.textPrimary,
+                    highlightedBg = palette.highlightedButtonBg,
                     onClick = { AutoModeLogStore.setPaused(!isPaused) },
                 )
                 HeaderIconButton(
@@ -231,20 +314,27 @@ fun DeveloperLogPanel(
                     contentDescription = stringResource(
                         if (expanded) R.string.log_collapse else R.string.log_expand,
                     ),
-                    tint = ConsoleTextPrimary,
+                    tint = palette.textPrimary,
+                    highlightedBg = palette.highlightedButtonBg,
                     onClick = { expanded = !expanded },
                 )
                 HeaderIconButton(
                     icon = Icons.Rounded.Tune,
                     contentDescription = stringResource(R.string.log_controls_toggle),
-                    tint = if (showControls || hasActiveFilter) LevelInfoColor else ConsoleTextPrimary,
+                    tint = when {
+                        showControls -> palette.highlightedButtonTint
+                        hasActiveFilter -> palette.levelInfo
+                        else -> palette.textPrimary
+                    },
                     highlighted = showControls,
+                    highlightedBg = palette.highlightedButtonBg,
                     onClick = { showControls = !showControls },
                 )
                 HeaderIconButton(
                     icon = Icons.Rounded.ContentCopy,
                     contentDescription = stringResource(R.string.auto_mode_log_copy),
-                    tint = ConsoleTextPrimary,
+                    tint = palette.textPrimary,
+                    highlightedBg = palette.highlightedButtonBg,
                     onClick = {
                         val text = AutoModeLogStore.asText(
                             lines = filteredLines,
@@ -267,7 +357,8 @@ fun DeveloperLogPanel(
                 HeaderIconButton(
                     icon = Icons.Rounded.Share,
                     contentDescription = stringResource(R.string.log_share),
-                    tint = ConsoleTextPrimary,
+                    tint = palette.textPrimary,
+                    highlightedBg = palette.highlightedButtonBg,
                     onClick = {
                         val text = AutoModeLogStore.asText(
                             lines = filteredLines,
@@ -295,7 +386,8 @@ fun DeveloperLogPanel(
                 HeaderIconButton(
                     icon = Icons.Rounded.DeleteOutline,
                     contentDescription = stringResource(R.string.auto_mode_log_clear),
-                    tint = LevelErrorColor.copy(alpha = 0.85f),
+                    tint = palette.levelError.copy(alpha = 0.85f),
+                    highlightedBg = palette.highlightedButtonBg,
                     onClick = { AutoModeLogStore.clear() },
                 )
             }
@@ -334,7 +426,7 @@ fun DeveloperLogPanel(
                                 text = stringResource(R.string.auto_mode_log_title),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
-                                color = ConsoleTextPrimary,
+                                color = palette.textPrimary,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -357,7 +449,7 @@ fun DeveloperLogPanel(
                                 fontFeatureSettings = "tnum",
                                 fontSize = 10.sp,
                             ),
-                            color = ConsoleTextMuted,
+                            color = palette.textMuted,
                         )
                     }
                     if (!compactToolbar) {
@@ -384,15 +476,15 @@ fun DeveloperLogPanel(
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .background(Color(0xFF0B1120))
+                        .background(palette.controlsBg)
                         .padding(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(9.dp),
                 ) {
                     // Compact terminal search bar
                     Surface(
                         shape = RoundedCornerShape(10.dp),
-                        color = ConsoleBackground,
-                        border = BorderStroke(0.75.dp, ConsoleBorder),
+                        color = palette.searchFieldBg,
+                        border = BorderStroke(0.75.dp, palette.border),
                         modifier = Modifier.fillMaxWidth(),
                     ) {
                         Row(
@@ -402,7 +494,7 @@ fun DeveloperLogPanel(
                             Icon(
                                 Icons.Rounded.Search,
                                 contentDescription = null,
-                                tint = ConsoleTextMuted,
+                                tint = palette.textMuted,
                                 modifier = Modifier.size(16.dp),
                             )
                             Spacer(modifier = Modifier.width(8.dp))
@@ -413,7 +505,7 @@ fun DeveloperLogPanel(
                                         style = MaterialTheme.typography.bodySmall.copy(
                                             fontFamily = FontFamily.Monospace,
                                         ),
-                                        color = ConsoleTextMuted,
+                                        color = palette.textMuted,
                                     )
                                 }
                                 BasicTextField(
@@ -421,10 +513,10 @@ fun DeveloperLogPanel(
                                     onValueChange = { searchQuery = it },
                                     singleLine = true,
                                     textStyle = MaterialTheme.typography.bodySmall.copy(
-                                        color = ConsoleTextPrimary,
+                                        color = palette.textPrimary,
                                         fontFamily = FontFamily.Monospace,
                                     ),
-                                    cursorBrush = SolidColor(LevelInfoColor),
+                                    cursorBrush = SolidColor(palette.levelInfo),
                                     modifier = Modifier.fillMaxWidth(),
                                 )
                             }
@@ -432,7 +524,7 @@ fun DeveloperLogPanel(
                                 Icon(
                                     Icons.Rounded.Close,
                                     contentDescription = stringResource(R.string.log_reset_filters),
-                                    tint = ConsoleTextMuted,
+                                    tint = palette.textMuted,
                                     modifier = Modifier
                                         .size(16.dp)
                                         .clip(CircleShape)
@@ -450,11 +542,11 @@ fun DeveloperLogPanel(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         val levelItems = listOf(
-                            Triple(AutoModeLogStore.Level.ERROR, LevelErrorColor, errorCount),
-                            Triple(AutoModeLogStore.Level.WARN, LevelWarnColor, warnCount),
-                            Triple(AutoModeLogStore.Level.SUCCESS, LevelSuccessColor, okCount),
-                            Triple(AutoModeLogStore.Level.INFO, LevelInfoColor, infoCount),
-                            Triple(AutoModeLogStore.Level.DEBUG, LevelDebugColor, debugCount),
+                            Triple(AutoModeLogStore.Level.ERROR, palette.levelError, errorCount),
+                            Triple(AutoModeLogStore.Level.WARN, palette.levelWarn, warnCount),
+                            Triple(AutoModeLogStore.Level.SUCCESS, palette.levelSuccess, okCount),
+                            Triple(AutoModeLogStore.Level.INFO, palette.levelInfo, infoCount),
+                            Triple(AutoModeLogStore.Level.DEBUG, palette.levelDebug, debugCount),
                         )
                         levelItems.forEach { (level, color, count) ->
                             val selected = level in selectedLevels
@@ -462,6 +554,7 @@ fun DeveloperLogPanel(
                                 label = "${level.tag.trim()} $count",
                                 selected = selected,
                                 accent = color,
+                                palette = palette,
                                 showDot = true,
                                 onClick = {
                                     selectedLevels = if (selected && selectedLevels.size > 1) {
@@ -486,7 +579,8 @@ fun DeveloperLogPanel(
                         LogFilterPill(
                             label = stringResource(R.string.log_follow_protocol),
                             selected = followActiveProtocol,
-                            accent = LevelSuccessColor,
+                            accent = palette.levelSuccess,
+                            palette = palette,
                             onClick = { followActiveProtocol = !followActiveProtocol },
                         )
                         AutoModeLogStore.Source.entries.forEach { source ->
@@ -494,7 +588,8 @@ fun DeveloperLogPanel(
                             LogFilterPill(
                                 label = source.name,
                                 selected = active,
-                                accent = LevelInfoColor,
+                                accent = palette.levelInfo,
+                                palette = palette,
                                 onClick = {
                                     followActiveProtocol = false
                                     selectedSources = if (source in selectedSources && selectedSources.size > 1) {
@@ -519,40 +614,45 @@ fun DeveloperLogPanel(
                         LogToggleChip(
                             label = stringResource(R.string.log_auto_scroll),
                             checked = autoScroll,
+                            palette = palette,
                             onClick = { autoScroll = !autoScroll },
                         )
                         LogToggleChip(
                             label = stringResource(R.string.log_timestamps),
                             checked = showTimestamp,
+                            palette = palette,
                             onClick = { showTimestamp = !showTimestamp },
                         )
                         LogToggleChip(
                             label = stringResource(R.string.log_source_tag),
                             checked = showSourceTag,
+                            palette = palette,
                             onClick = { showSourceTag = !showSourceTag },
                         )
                         LogToggleChip(
                             label = stringResource(R.string.log_word_wrap),
                             checked = wordWrap,
+                            palette = palette,
                             onClick = { wordWrap = !wordWrap },
                         )
                         LogToggleChip(
                             label = stringResource(R.string.log_compact),
                             checked = compactMode,
+                            palette = palette,
                             onClick = { compactMode = !compactMode },
                         )
                     }
                 }
             }
 
-            HorizontalDivider(thickness = 1.dp, color = ConsoleBorder)
+            HorizontalDivider(thickness = 1.dp, color = palette.border)
 
-            // ── High-contrast console viewport ──
+            // ── Theme-aware console viewport ──
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .height(consoleHeight)
-                    .background(ConsoleBackground),
+                    .background(palette.viewportBg),
             ) {
                 if (filteredLines.isEmpty()) {
                     Column(
@@ -573,7 +673,7 @@ fun DeveloperLogPanel(
                             style = MaterialTheme.typography.bodySmall.copy(
                                 fontFamily = FontFamily.Monospace,
                             ),
-                            color = ConsoleTextMuted,
+                            color = palette.textMuted,
                         )
                         if (hasActiveFilter && allLines.isNotEmpty()) {
                             Spacer(modifier = Modifier.height(6.dp))
@@ -587,7 +687,7 @@ fun DeveloperLogPanel(
                             ) {
                                 Text(
                                     text = stringResource(R.string.log_reset_filters),
-                                    color = LevelInfoColor,
+                                    color = palette.levelInfo,
                                 )
                             }
                         }
@@ -620,6 +720,7 @@ fun DeveloperLogPanel(
                                     compact = compactMode,
                                     wordWrap = wordWrap,
                                     query = searchQuery.trim(),
+                                    palette = palette,
                                 )
                             }
                         }
@@ -637,7 +738,7 @@ fun DeveloperLogPanel(
                 ) {
                     Surface(
                         shape = RoundedCornerShape(50),
-                        color = LevelInfoColor.copy(alpha = 0.92f),
+                        color = palette.jumpBottomBg,
                         shadowElevation = 6.dp,
                         modifier = Modifier.clickable {
                             scope.launch {
@@ -653,7 +754,7 @@ fun DeveloperLogPanel(
                             Icon(
                                 Icons.Rounded.ArrowDownward,
                                 contentDescription = stringResource(R.string.log_jump_bottom),
-                                tint = Color(0xFF041022),
+                                tint = palette.jumpBottomContent,
                                 modifier = Modifier.size(14.dp),
                             )
                             Text(
@@ -661,14 +762,14 @@ fun DeveloperLogPanel(
                                 style = MaterialTheme.typography.labelSmall.copy(
                                     fontWeight = FontWeight.Bold,
                                 ),
-                                color = Color(0xFF041022),
+                                color = palette.jumpBottomContent,
                             )
                         }
                     }
                 }
             }
 
-            HorizontalDivider(thickness = 1.dp, color = ConsoleBorder)
+            HorizontalDivider(thickness = 1.dp, color = palette.border)
 
             // ── Compact footer summary bar ──
             Row(
@@ -676,13 +777,13 @@ fun DeveloperLogPanel(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .background(ConsoleHeaderBg)
+                    .background(palette.headerBg)
                     .padding(horizontal = 12.dp, vertical = 7.dp),
             ) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                    FooterCount(label = "ERR", count = errorCount, color = LevelErrorColor)
-                    FooterCount(label = "WRN", count = warnCount, color = LevelWarnColor)
-                    FooterCount(label = "OK", count = okCount, color = LevelSuccessColor)
+                    FooterCount(label = "ERR", count = errorCount, color = palette.levelError, mutedColor = palette.textMuted)
+                    FooterCount(label = "WRN", count = warnCount, color = palette.levelWarn, mutedColor = palette.textMuted)
+                    FooterCount(label = "OK", count = okCount, color = palette.levelSuccess, mutedColor = palette.textMuted)
                 }
                 Text(
                     text = stringResource(
@@ -707,6 +808,7 @@ private fun HeaderIconButton(
     contentDescription: String,
     tint: Color,
     highlighted: Boolean = false,
+    highlightedBg: Color,
     onClick: () -> Unit,
 ) {
     IconButton(
@@ -714,7 +816,7 @@ private fun HeaderIconButton(
         modifier = Modifier
             .size(31.dp)
             .clip(RoundedCornerShape(8.dp))
-            .background(if (highlighted) Color(0xFF1D2C49) else Color.Transparent),
+            .background(if (highlighted) highlightedBg else Color.Transparent),
     ) {
         Icon(
             imageVector = icon,
@@ -730,15 +832,16 @@ private fun LogFilterPill(
     label: String,
     selected: Boolean,
     accent: Color,
+    palette: LogConsolePalette,
     showDot: Boolean = false,
     onClick: () -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = if (selected) accent.copy(alpha = 0.18f) else Color.Transparent,
+        color = if (selected) accent.copy(alpha = 0.16f) else Color.Transparent,
         border = BorderStroke(
             width = 0.75.dp,
-            color = if (selected) accent.copy(alpha = 0.65f) else ConsoleBorder,
+            color = if (selected) accent.copy(alpha = 0.65f) else palette.border,
         ),
         modifier = Modifier.clickable(onClick = onClick),
     ) {
@@ -752,7 +855,7 @@ private fun LogFilterPill(
                     modifier = Modifier
                         .size(6.dp)
                         .clip(CircleShape)
-                        .background(if (selected) accent else ConsoleTextMuted),
+                        .background(if (selected) accent else palette.textMuted),
                 )
             }
             Text(
@@ -763,7 +866,7 @@ private fun LogFilterPill(
                     fontSize = 10.5.sp,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
                 ),
-                color = if (selected) accent else ConsoleTextMuted,
+                color = if (selected) accent else palette.textMuted,
             )
         }
     }
@@ -773,14 +876,15 @@ private fun LogFilterPill(
 private fun LogToggleChip(
     label: String,
     checked: Boolean,
+    palette: LogConsolePalette,
     onClick: () -> Unit,
 ) {
     Surface(
         shape = RoundedCornerShape(8.dp),
-        color = if (checked) LevelSuccessColor.copy(alpha = 0.16f) else Color.Transparent,
+        color = if (checked) palette.levelSuccess.copy(alpha = 0.14f) else Color.Transparent,
         border = BorderStroke(
             width = 0.75.dp,
-            color = if (checked) LevelSuccessColor.copy(alpha = 0.55f) else ConsoleBorder,
+            color = if (checked) palette.levelSuccess.copy(alpha = 0.55f) else palette.border,
         ),
         modifier = Modifier.clickable(onClick = onClick),
     ) {
@@ -790,7 +894,7 @@ private fun LogToggleChip(
                 fontSize = 10.5.sp,
                 fontWeight = if (checked) FontWeight.SemiBold else FontWeight.Normal,
             ),
-            color = if (checked) LevelSuccessColor else ConsoleTextMuted,
+            color = if (checked) palette.levelSuccess else palette.textMuted,
             modifier = Modifier.padding(horizontal = 9.dp, vertical = 5.dp),
         )
     }
@@ -804,13 +908,14 @@ private fun LogLineRow(
     compact: Boolean,
     wordWrap: Boolean,
     query: String,
+    palette: LogConsolePalette,
 ) {
     val levelColor = when (line.level) {
-        AutoModeLogStore.Level.ERROR -> LevelErrorColor
-        AutoModeLogStore.Level.WARN -> LevelWarnColor
-        AutoModeLogStore.Level.SUCCESS -> LevelSuccessColor
-        AutoModeLogStore.Level.INFO -> LevelInfoColor
-        AutoModeLogStore.Level.DEBUG -> LevelDebugColor
+        AutoModeLogStore.Level.ERROR -> palette.levelError
+        AutoModeLogStore.Level.WARN -> palette.levelWarn
+        AutoModeLogStore.Level.SUCCESS -> palette.levelSuccess
+        AutoModeLogStore.Level.INFO -> palette.levelInfo
+        AutoModeLogStore.Level.DEBUG -> palette.levelDebug
     }
     val fontSize = if (compact) 10.sp else 11.sp
     val lineHeight = if (compact) 13.5.sp else 15.5.sp
@@ -832,13 +937,14 @@ private fun LogLineRow(
         )
         Spacer(modifier = Modifier.width(6.dp))
         Text(
-            text = remember(line, showTimestamp, showSource, query, levelColor) {
+            text = remember(line, showTimestamp, showSource, query, levelColor, palette) {
                 buildLogAnnotatedString(
                     line = line,
                     levelColor = levelColor,
                     showTimestamp = showTimestamp,
                     showSource = showSource,
                     query = query,
+                    palette = palette,
                 )
             },
             style = MaterialTheme.typography.bodySmall.copy(
@@ -859,9 +965,10 @@ private fun buildLogAnnotatedString(
     showTimestamp: Boolean,
     showSource: Boolean,
     query: String,
+    palette: LogConsolePalette,
 ): AnnotatedString = buildAnnotatedString {
     if (showTimestamp) {
-        pushStyle(SpanStyle(color = ConsoleTextMuted))
+        pushStyle(SpanStyle(color = palette.textMuted))
         append(AutoModeLogStore.formatTimestampOnly(line))
         append(' ')
         pop()
@@ -871,7 +978,7 @@ private fun buildLogAnnotatedString(
     append(' ')
     pop()
     if (showSource) {
-        pushStyle(SpanStyle(color = Color(0xFF93C5FD)))
+        pushStyle(SpanStyle(color = palette.sourceTagText))
         append('[')
         append(line.source.name)
         append("] ")
@@ -881,11 +988,11 @@ private fun buildLogAnnotatedString(
     pushStyle(
         SpanStyle(
             color = when (line.level) {
-                AutoModeLogStore.Level.ERROR -> Color(0xFFFECDD3)
-                AutoModeLogStore.Level.WARN -> Color(0xFFFDE68A)
-                AutoModeLogStore.Level.SUCCESS -> Color(0xFFA7F3D0)
-                AutoModeLogStore.Level.DEBUG -> ConsoleTextMuted
-                AutoModeLogStore.Level.INFO -> ConsoleTextPrimary
+                AutoModeLogStore.Level.ERROR -> palette.messageError
+                AutoModeLogStore.Level.WARN -> palette.messageWarn
+                AutoModeLogStore.Level.SUCCESS -> palette.messageSuccess
+                AutoModeLogStore.Level.DEBUG -> palette.messageDebug
+                AutoModeLogStore.Level.INFO -> palette.messageInfo
             },
         ),
     )
@@ -899,8 +1006,8 @@ private fun buildLogAnnotatedString(
         while (index >= 0) {
             addStyle(
                 style = SpanStyle(
-                    background = HighlightBg,
-                    color = HighlightText,
+                    background = palette.highlightBg,
+                    color = palette.highlightText,
                     fontWeight = FontWeight.Bold,
                 ),
                 start = messageStart + index,
@@ -916,6 +1023,7 @@ private fun FooterCount(
     label: String,
     count: Int,
     color: Color,
+    mutedColor: Color,
 ) {
     Row(
         verticalAlignment = Alignment.CenterVertically,
@@ -925,7 +1033,7 @@ private fun FooterCount(
             modifier = Modifier
                 .size(6.dp)
                 .clip(CircleShape)
-                .background(if (count > 0) color else ConsoleTextMuted.copy(alpha = 0.45f)),
+                .background(if (count > 0) color else mutedColor.copy(alpha = 0.45f)),
         )
         Text(
             text = "$label: $count",
@@ -934,7 +1042,7 @@ private fun FooterCount(
                 fontFeatureSettings = "tnum",
                 fontSize = 10.sp,
             ),
-            color = if (count > 0) color else ConsoleTextMuted,
+            color = if (count > 0) color else mutedColor,
         )
     }
 }
