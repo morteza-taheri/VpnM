@@ -173,6 +173,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
 
     private DeviceStateReceiver mDeviceStateReceiver;
     private boolean mDisplayBytecount = false;
+    private volatile boolean mServiceDestroyed = false;
     private boolean mStarting = false;
     private boolean mIsUserDisconnect = false;
     private boolean mWasConnected = false;
@@ -329,6 +330,9 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     @Override
     public void onRevoke() {
         VpnStatus.logError(R.string.permission_revoked);
+        mNotificationAlwaysVisible = false;
+        mDisplayBytecount = false;
+        mIsUserDisconnect = false;
         final OpenVPNManagement managment = mManagement;
         // onRevoke can arrive before the management channel is initialised.
         if (managment != null) {
@@ -393,6 +397,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
 
     private void showNotification(final String msg, String tickerText, @NonNull String channel,
                                   long when, ConnectionStatus status, Intent intent) {
+        if (mServiceDestroyed) return;
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             channel = createNotificationChannel(channel, channel + " Name");
         } else {
@@ -905,6 +910,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     @Override
     public void onCreate() {
         super.onCreate();
+        mServiceDestroyed = false;
         guiHandler = new Handler(getMainLooper());
         mCommandHandlerThread = new HandlerThread("OpenVPNServiceCommandThread");
         mCommandHandlerThread.start();
@@ -913,8 +919,11 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
 
     @Override
     public void onDestroy() {
+        mServiceDestroyed = true;
+        mNotificationAlwaysVisible = false;
+        mDisplayBytecount = false;
         synchronized (mProcessLock) {
-            if (mProcessThread != null) {
+            if (mProcessThread != null && mManagement != null) {
                 mManagement.stopVPN(true);
             }
         }
@@ -923,10 +932,14 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
             unregisterDeviceStateReceiver(mDeviceStateReceiver);
             mDeviceStateReceiver = null;
         }
+        stopForeground(true);
+        cancelActiveNotifications(this);
         mCommandHandlerThread.quit();
         // Just in case unregister for state
         VpnStatus.removeStateListener(this);
+        VpnStatus.removeByteCountListener(this);
         VpnStatus.flushLog();
+        super.onDestroy();
     }
 
     private static String getTunConfigString(TunConfig tc) {
@@ -1651,7 +1664,7 @@ public class OpenVPNService extends VpnService implements StateListener, Callbac
     @Override
     public void updateByteCount(long in, long out, long diffIn, long diffOut) {
         TotalTraffic.calcTraffic(this, in, out, diffIn, diffOut);
-        if (mDisplayBytecount && mDisplaySpeed) {
+        if (!mServiceDestroyed && mProcessThread != null && mDisplayBytecount && mDisplaySpeed) {
             String netstat = String.format(getString(R.string.statusline_bytecount),
                     humanReadableByteCount(in, false, getResources()),
                     humanReadableByteCount(diffIn / OpenVPNManagement.mBytecountInterval, true, getResources()),
