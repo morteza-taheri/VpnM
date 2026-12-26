@@ -933,6 +933,7 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
             maxConnections = dataUtil.getSoftEtherMaxConnections(),
             excludedApps = (App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList())
                 .map { it.packageName },
+            checkServerCert = dataUtil.getSoftEtherCheckServerCert(),
         )
         val isStartUpDetail = dataUtil.getIntSetting(DataUtil.SETTING_STARTUP_SCREEN, 0) == 0
         SoftEtherVpnService.notificationTargetActivity =
