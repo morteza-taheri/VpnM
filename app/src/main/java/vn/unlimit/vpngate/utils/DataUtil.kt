@@ -907,6 +907,7 @@ class DataUtil(context: Context?) {
         /** Id of the selected [DnsPresets] entry (or [DnsPresets.ID_CUSTOM]). */
         const val CUSTOM_DNS_PRESET: String = "CUSTOM_DNS_PRESET"
         const val USE_DOMAIN_TO_CONNECT: String = "USE_DOMAIN_TO_CONNECT"
+        const val DEFAULT_USE_DOMAIN_TO_CONNECT: Boolean = true
         const val SETTING_STARTUP_SCREEN: String = "SETTING_STARTUP_SCREEN"
         const val SETTING_THEME: String = "SETTING_THEME"
 
