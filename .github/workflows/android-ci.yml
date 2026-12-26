@@ -13,10 +13,10 @@ on:
   workflow_dispatch: {}
 
 concurrency:
-  # Do not kill an active Android build when another commit is pushed to
-  # the same branch. Keep the in-flight run and queue the newest pending run.
+  # A newer push supersedes stale builds on the same branch so CI always
+  # spends its runner time on the latest candidate APK.
   group: ${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: false
+  cancel-in-progress: true
 
 env:
   # The release keystore is stored in the repository as an AES-256 encrypted
