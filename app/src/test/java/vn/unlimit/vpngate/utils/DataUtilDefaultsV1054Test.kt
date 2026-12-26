@@ -128,8 +128,8 @@ class DataUtilDefaultsV1054Test {
     }
 
     @Test
-    fun `Auto Mode per-protocol timeout defaults to 12 seconds`() {
-        assertEquals(12, dataUtil().getAutoModeTimeoutSeconds())
+    fun `Auto Mode per-protocol timeout defaults to 10 seconds`() {
+        assertEquals(10, dataUtil().getAutoModeTimeoutSeconds())
     }
 
     // ── PART 2.4: a stored choice always wins ─────────────────────────────
