@@ -6,15 +6,18 @@ import kotlinx.coroutines.withContext
 import vn.unlimit.vpngate.data.model.CollectorLog
 import vn.unlimit.vpngate.data.model.VpnServerRecord
 import vn.unlimit.vpngate.data.remote.EmergencySourceFetcher
+import vn.unlimit.vpngate.data.remote.HttpFetcher
 import vn.unlimit.vpngate.data.remote.ManualServer
 import vn.unlimit.vpngate.data.remote.ManualServerDao
 import vn.unlimit.vpngate.data.remote.SourceIdentity
+import vn.unlimit.vpngate.data.remote.SourceUrl
 import vn.unlimit.vpngate.db.VPNGateItemDao
 import vn.unlimit.vpngate.history.ServerHistoryDao
 import vn.unlimit.vpngate.merger.VpnServerMerger
 import vn.unlimit.vpngate.models.VPNGateItem
 import vn.unlimit.vpngate.parser.EmergencyCsvParser
 import vn.unlimit.vpngate.ranking.ServerQualityCalculator
+import vn.unlimit.vpngate.state.GlobalVpnTracker
 
 /**
  * The production wiring of [ServerListUpdater].
@@ -223,46 +226,122 @@ object ServerListUpdates {
         val error: String? = null,
     )
 
-    private suspend fun fetchEmergencyFromUrls(urls: List<String>): Pair<List<VpnServerRecord>, String?> {
-        val fetcher = EmergencySourceFetcher()
+    /**
+     * Checks if the app's own VPN tunnel is active and available for routing.
+     * Requires the VPN to be connected or usable, the system VPN network to be bound,
+     * and ensures the VPN is not owned by a foreign third-party app.
+     */
+    internal fun isOwnTunnelAvailableForEmergency(): Boolean {
+        val isConnected = GlobalVpnTracker.isConnected || GlobalVpnTracker.isTunnelUsableForRouting()
+        val hasVpnNetwork = GlobalVpnTracker.currentVpnNetwork() != null
+        val isForeignVpn = GlobalVpnTracker.currentForeignVpnNetwork() != null
+        return isConnected && hasVpnNetwork && !isForeignVpn
+    }
+
+    internal suspend fun fetchEmergencyFromUrls(
+        urls: List<String>,
+        tunnelFetcherProvider: () -> HttpFetcher? = {
+            if (isOwnTunnelAvailableForEmergency()) VpnServerRepository.productionTunnelFetcher() else null
+        },
+        openFetcherProvider: () -> HttpFetcher? = {
+            VpnServerRepository.productionBoundFetcher()
+                ?: VpnServerRepository.productionForeignVpnFetcher()
+                ?: VpnServerRepository.productionDefaultFetcher()
+        },
+    ): Pair<List<VpnServerRecord>, String?> {
         val collected = mutableListOf<VpnServerRecord>()
         var lastError: String? = null
 
-        // Read every source sequentially in its configured order and aggregate valid records
-        // before the shared merge/validation pass.
-        for (url in urls) {
-            when (val fetched = fetcher.fetch(url)) {
-                is EmergencySourceFetcher.FetchResult.Success -> {
-                    when (
-                        val parsed = EmergencyCsvParser.parse(fetched.body, SourceIdentity.EMERGENCY_TAG)
-                    ) {
-                        is EmergencyCsvParser.Result.Valid,
-                        is EmergencyCsvParser.Result.Partial,
-                        -> collected.addAll(EmergencyCsvParser.recordsOrEmpty(parsed))
+        val tunnelHttp = runCatching { tunnelFetcherProvider() }.getOrNull()
+        val tunnelFetcher = tunnelHttp?.let { EmergencySourceFetcher(it) }
 
-                        is EmergencyCsvParser.Result.Malformed -> {
-                            lastError = parsed.reason
-                            CollectorLog.d("Emergency source $url rejected: ${parsed.reason}")
+        // Read every source sequentially in its configured order.
+        // The app attempts to fetch from inside its own active tunnel first,
+        // and then intelligently falls back to the smart open path.
+        for (rawUrl in urls) {
+            val url = SourceUrl.normalizeEmergencyUrl(rawUrl)
+            var fetchedSuccess = false
+
+            // Phase 1: Try inside the tunnel created by the app itself
+            if (tunnelFetcher != null) {
+                CollectorLog.d("Attempting emergency source fetch via app's own tunnel: $url")
+                when (val tunnelFetched = tunnelFetcher.fetch(url)) {
+                    is EmergencySourceFetcher.FetchResult.Success -> {
+                        when (
+                            val parsed = EmergencyCsvParser.parse(tunnelFetched.body, SourceIdentity.EMERGENCY_TAG)
+                        ) {
+                            is EmergencyCsvParser.Result.Valid,
+                            is EmergencyCsvParser.Result.Partial,
+                            -> {
+                                val records = EmergencyCsvParser.recordsOrEmpty(parsed)
+                                if (records.isNotEmpty()) {
+                                    collected.addAll(records)
+                                    fetchedSuccess = true
+                                    CollectorLog.d("Emergency source $url fetched via app tunnel (${records.size} records)")
+                                } else {
+                                    CollectorLog.d("Emergency source $url tunnel body parsed 0 records; trying open path")
+                                }
+                            }
+                            is EmergencyCsvParser.Result.Malformed -> {
+                                CollectorLog.d("Emergency source $url tunnel body rejected: ${parsed.reason}; trying open path")
+                            }
                         }
                     }
+                    is EmergencySourceFetcher.FetchResult.HttpError -> {
+                        CollectorLog.d("Emergency source $url tunnel HTTP ${tunnelFetched.status}; trying open path")
+                    }
+                    is EmergencySourceFetcher.FetchResult.NetworkError -> {
+                        CollectorLog.d("Emergency source $url tunnel network error: ${tunnelFetched.reason}; trying open path")
+                    }
+                    is EmergencySourceFetcher.FetchResult.TooLarge -> {
+                        CollectorLog.d("Emergency source $url tunnel body too large; trying open path")
+                    }
                 }
+            }
 
-                is EmergencySourceFetcher.FetchResult.HttpError -> {
-                    lastError = "HTTP ${fetched.status}"
-                    CollectorLog.d("Emergency source $url answered HTTP ${fetched.status}")
-                }
+            // Phase 2: If tunnel was unavailable or failed, intelligently fetch via open path
+            if (!fetchedSuccess) {
+                val openHttp = runCatching { openFetcherProvider() }.getOrNull()
+                val openFetcher = openHttp?.let { EmergencySourceFetcher(it) } ?: EmergencySourceFetcher()
+                CollectorLog.d("Fetching emergency source via open path: $url")
 
-                is EmergencySourceFetcher.FetchResult.NetworkError -> {
-                    lastError = fetched.reason
-                    CollectorLog.d("Emergency source $url unreachable: ${fetched.reason}")
-                }
+                when (val fetched = openFetcher.fetch(url)) {
+                    is EmergencySourceFetcher.FetchResult.Success -> {
+                        when (
+                            val parsed = EmergencyCsvParser.parse(fetched.body, SourceIdentity.EMERGENCY_TAG)
+                        ) {
+                            is EmergencyCsvParser.Result.Valid,
+                            is EmergencyCsvParser.Result.Partial,
+                            -> {
+                                val records = EmergencyCsvParser.recordsOrEmpty(parsed)
+                                collected.addAll(records)
+                                CollectorLog.d("Emergency source $url fetched via open path (${records.size} records)")
+                            }
 
-                is EmergencySourceFetcher.FetchResult.TooLarge -> {
-                    lastError = "Response too large"
-                    CollectorLog.d(
-                        "Emergency source $url body of ${fetched.length} chars exceeds " +
-                            "${EmergencySourceFetcher.MAX_BODY_CHARS}",
-                    )
+                            is EmergencyCsvParser.Result.Malformed -> {
+                                lastError = parsed.reason
+                                CollectorLog.d("Emergency source $url rejected: ${parsed.reason}")
+                            }
+                        }
+                    }
+
+                    is EmergencySourceFetcher.FetchResult.HttpError -> {
+                        lastError = "HTTP ${fetched.status}"
+                        CollectorLog.d("Emergency source $url answered HTTP ${fetched.status}")
+                    }
+
+                    is EmergencySourceFetcher.FetchResult.NetworkError -> {
+                        lastError = fetched.reason
+                        CollectorLog.d("Emergency source $url unreachable: ${fetched.reason}")
+                    }
+
+                    is EmergencySourceFetcher.FetchResult.TooLarge -> {
+                        lastError = "Response too large"
+                        CollectorLog.d(
+                            "Emergency source $url body of ${fetched.length} chars exceeds " +
+                                "${EmergencySourceFetcher.MAX_BODY_CHARS}",
+                        )
+                    }
                 }
             }
         }
