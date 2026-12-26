@@ -58,7 +58,9 @@ data class ConnectionConfig(
     // Split routing is opt-in; defaults preserve the historical route set.
     val splitRoutingEnabled: Boolean = false,
     // Numeric IPv4/IPv6 CIDRs that should bypass the VPN when enabled.
-    val bypassRoutes: List<Route> = emptyList()
+    val bypassRoutes: List<Route> = emptyList(),
+    // Verify the peer TLS certificate against trusted system CAs. Secure by default.
+    val checkServerCert: Boolean = true
 ) : Parcelable {
 
     constructor(parcel: Parcel) : this(
@@ -102,7 +104,8 @@ data class ConnectionConfig(
             }
         },
         splitRoutingEnabled = parcel.readByte() != 0.toByte(),
-        bypassRoutes = parcel.createTypedArrayList(Route.CREATOR) ?: emptyList()
+        bypassRoutes = parcel.createTypedArrayList(Route.CREATOR) ?: emptyList(),
+        checkServerCert = parcel.readByte() != 0.toByte()
     )
 
     override fun writeToParcel(parcel: Parcel, flags: Int) {
@@ -145,6 +148,7 @@ data class ConnectionConfig(
         })
         parcel.writeByte(if (splitRoutingEnabled) 1 else 0)
         parcel.writeTypedList(bypassRoutes)
+        parcel.writeByte(if (checkServerCert) 1 else 0)
     }
 
     override fun describeContents(): Int = 0
