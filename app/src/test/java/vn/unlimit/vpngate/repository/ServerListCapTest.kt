@@ -47,7 +47,6 @@ class ServerListCapTest {
     fun the_manual_import_quota_is_one_tenth() {
         for (cap in listOf(10, 17, 100, 500, 500, 1000, 2000)) {
             ServerListCap.resolver = { cap }
-            assertEquals("manual quota for cap $cap", manualServerQuota(cap), ServerListCap.manualQuota())
             // The 90% network reservation rounds UP, so the manual quota is floor(10%).
             assertEquals(RESERVED_CAPACITY_PERCENT, 90)
             assertEquals(manualServerQuota(cap), ServerListCap.manualQuota())
