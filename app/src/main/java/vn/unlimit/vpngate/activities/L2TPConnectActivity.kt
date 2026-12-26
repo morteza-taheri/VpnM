@@ -27,7 +27,7 @@ class L2TPConnectActivity : AppCompatActivity() {
             e.printStackTrace()
         }
         val dataUtil = (application as vn.unlimit.vpngate.App).dataUtil!!
-        val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
+        val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, DataUtil.DEFAULT_USE_DOMAIN_TO_CONNECT)
         setContent {
             VpnGateTheme {
                 L2tpConnectScreen(
