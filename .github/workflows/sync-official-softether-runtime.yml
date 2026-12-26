@@ -1,0 +1,53 @@
+name: Sync official SoftEther ARM64 runtime from VpnM-G main
+
+on:
+  push:
+    branches:
+      - feature/ui-visual-refresh-test
+    paths:
+      - .github/workflows/sync-official-softether-runtime.yml
+
+permissions:
+  contents: write
+
+jobs:
+  import-runtime:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout destination branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/ui-visual-refresh-test
+          fetch-depth: 0
+
+      - name: Download official runtime from VpnM-G main
+        shell: bash
+        run: |
+          set -euo pipefail
+          base="https://raw.githubusercontent.com/morteza-taheri/VpnM-G/main"
+          declare -A expected=(
+            ["SoftEtherClient/src/main/assets/hamcore.se2"]="2d3fac468528aff502193c3410c8623ad383a36f"
+            ["SoftEtherClient/src/main/jniLibs/arm64-v8a/libcedar.so"]="855f003e04dfedeb0bd4d6e66941073cf3f5d8c6"
+            ["SoftEtherClient/src/main/jniLibs/arm64-v8a/libmayaqua.so"]="d79ff9fb7ed99d7a55a57966410f4f94132734c5"
+            ["SoftEtherClient/src/main/jniLibs/arm64-v8a/libsoftether.so"]="efb19904592f3c2216bcf5a48843e768d7b309fb"
+          )
+          for path in "${!expected[@]}"; do
+            mkdir -p "$(dirname "$path")"
+            curl --fail --location --retry 3 --retry-all-errors "$base/$path" -o "$path"
+            actual="$(git hash-object "$path")"
+            if [[ "$actual" != "${expected[$path]}" ]]; then
+              echo "::error::Source blob mismatch for $path: $actual"
+              exit 1
+            fi
+            echo "Verified VpnM-G/main blob $actual: $path"
+          done
+
+      - name: Commit runtime to destination branch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add SoftEtherClient/src/main/assets/hamcore.se2 SoftEtherClient/src/main/jniLibs/arm64-v8a/libcedar.so SoftEtherClient/src/main/jniLibs/arm64-v8a/libmayaqua.so SoftEtherClient/src/main/jniLibs/arm64-v8a/libsoftether.so
+          git commit -m "feat(softether): import official ARM64 runtime from VpnM-G main"
+          git push origin HEAD:feature/ui-visual-refresh-test
