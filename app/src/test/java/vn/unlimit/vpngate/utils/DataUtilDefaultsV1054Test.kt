@@ -132,6 +132,29 @@ class DataUtilDefaultsV1054Test {
         assertEquals(10, dataUtil().getAutoModeTimeoutSeconds())
     }
 
+    @Test
+    fun `domain connection defaults to enabled for fresh installs`() {
+        assertTrue(DataUtil.DEFAULT_USE_DOMAIN_TO_CONNECT)
+        assertTrue(
+            dataUtil().getBooleanSetting(
+                DataUtil.USE_DOMAIN_TO_CONNECT,
+                DataUtil.DEFAULT_USE_DOMAIN_TO_CONNECT,
+            ),
+        )
+    }
+
+    @Test
+    fun `an explicit disabled domain preference remains respected`() {
+        val util = dataUtil()
+        util.setBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
+        assertFalse(
+            util.getBooleanSetting(
+                DataUtil.USE_DOMAIN_TO_CONNECT,
+                DataUtil.DEFAULT_USE_DOMAIN_TO_CONNECT,
+            ),
+        )
+    }
+
     // ── PART 2.4: a stored choice always wins ─────────────────────────────
 
     @Test
