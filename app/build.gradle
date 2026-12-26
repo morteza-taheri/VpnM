@@ -30,7 +30,7 @@ android {
         jniLibs {
             // Compact test APK uses modern compressed native-library packaging.
             // Preserve legacy extraction behavior for all ordinary builds.
-            useLegacyPackaging = !project.hasProperty("compactApk")
+            useLegacyPackaging = project.hasProperty("compactApk")
         }
     }
     // ── BLOCK v1.0.77: per-ABI release packaging, opt-in only ────────────
@@ -169,6 +169,9 @@ android {
             // Compact debug is R8/resource-shrunk and ARM64-only, while retaining
             // the debug signing path so fork builds remain installable.
             if (project.hasProperty("compactApk")) {
+                // Non-debuggable debug-signed variant: R8 optimization is disabled
+                // by AGP for debuggable variants, even when minifyEnabled is true.
+                debuggable false
                 minifyEnabled true
                 shrinkResources true
                 proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
