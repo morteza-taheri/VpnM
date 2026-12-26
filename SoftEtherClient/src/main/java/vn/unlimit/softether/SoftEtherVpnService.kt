@@ -33,6 +33,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -186,6 +189,11 @@ class SoftEtherVpnService : VpnService() {
             private set
         var lastTrafficSnapshot: SoftEtherTrafficSnapshot = SoftEtherTrafficSnapshot.EMPTY
             private set
+        private val _runtimeTelemetry = MutableStateFlow<SoftEtherRuntimeTelemetry?>(null)
+        val runtimeTelemetry: StateFlow<SoftEtherRuntimeTelemetry?> = _runtimeTelemetry.asStateFlow()
+        @Volatile
+        var connectedSinceMs: Long = 0L
+            private set
         var mDisplaySpeed: Boolean = true
 
         private val stateListeners = mutableListOf<StateListener>()
@@ -323,10 +331,19 @@ class SoftEtherVpnService : VpnService() {
 
         private fun notifyListeners(state: String, assignedIp: String) {
             currentState = state
+            connectedSinceMs = when {
+                state == STATE_CONNECTED && connectedSinceMs == 0L -> System.currentTimeMillis()
+                state == STATE_DISCONNECTED || state == STATE_ERROR -> 0L
+                else -> connectedSinceMs
+            }
             currentAssignedIp = assignedIp
             mainHandler.post {
                 stateListeners.forEach { it.onSoftEtherStateChanged(state, assignedIp) }
             }
+        }
+
+        internal fun publishRuntimeTelemetry(telemetry: SoftEtherRuntimeTelemetry?) {
+            _runtimeTelemetry.value = telemetry
         }
 
         private fun notifyTrafficListeners(snapshot: SoftEtherTrafficSnapshot) {
@@ -632,8 +649,17 @@ class SoftEtherVpnService : VpnService() {
         return null
     }
 
+    override fun onRevoke() {
+        Log.w(TAG, "VPN permission revoked; stopping SoftEther service and clearing notification")
+        mIsUserDisconnect = false
+        cancelPendingStateUpdate()
+        stopVpn(disconnectByError = false)
+    }
+
     override fun onDestroy() {
         super.onDestroy()
+        publishRuntimeTelemetry(null)
+        connectedSinceMs = 0L
         cancelPendingStateUpdate()
         Log.d(TAG, "Service destroyed")
         
