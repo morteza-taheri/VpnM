@@ -110,6 +110,14 @@ internal fun checkPreferences(prefs: SharedPreferences): String? {
         if (it < 1) return "Retry Count must be a positive integer"
     }
 
+    getIntPrefValue(OscPrefKey.SSL_CONNECT_TIMEOUT_SEC, prefs).also {
+        if (it !in 5..60) return "Connect timeout must be between 5 and 60 seconds"
+    }
+
+    getIntPrefValue(OscPrefKey.PPP_ECHO_INTERVAL_SEC, prefs).also {
+        if (it !in 10..120) return "Keep-alive echo interval must be between 10 and 120 seconds"
+    }
+
     val doSaveLog = getBooleanPrefValue(OscPrefKey.LOG_DO_SAVE_LOG, prefs)
     val logDir = getURIPrefValue(OscPrefKey.LOG_DIR, prefs)
     if (doSaveLog && logDir == null) return "No log directory was selected"
