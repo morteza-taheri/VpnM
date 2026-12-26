@@ -56,6 +56,8 @@ class HistoryReadBoundTest {
             timeoutMs: Long,
         ): AutoModeController.AttemptOutcome = AutoModeController.AttemptOutcome.TUNNEL_UP
 
+        override suspend fun isOwnTunnelEstablished(): Boolean = true
+
         override fun log(message: String) {
             logs += message
         }
