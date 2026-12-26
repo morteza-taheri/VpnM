@@ -70,7 +70,9 @@ data class RedirectPolicy(
         fun forEmergency(identity: SourceIdentity): RedirectPolicy {
             val authorities = mutableSetOf(identity.authority)
             val host = identity.host.lowercase()
-            if (host == "github.com" || host == "www.github.com" || host == "raw.githubusercontent.com") {
+            if (identity.port == null &&
+                (host == "github.com" || host == "www.github.com" || host == "raw.githubusercontent.com")
+            ) {
                 authorities.add("github.com")
                 authorities.add("www.github.com")
                 authorities.add("raw.githubusercontent.com")
