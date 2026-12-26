@@ -22,6 +22,7 @@ import java.util.Date;
 import java.util.LinkedList;
 import java.util.Locale;
 import java.util.concurrent.Callable;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Future;
@@ -61,7 +62,12 @@ public class OpenVPNThread implements Runnable {
     }
 
     public void stopProcess() {
-        mProcess.destroy();
+        // ProcessBuilder.start() can fail before mProcess is assigned.
+        // The startup error path also calls stopProcess(), so tolerate that state.
+        Process process = mProcess;
+        if (process != null) {
+            process.destroy();
+        }
     }
 
     void setReplaceConnection()
@@ -204,7 +210,23 @@ public class OpenVPNThread implements Runnable {
         return lbpath;
     }
 
+    /**
+     * Wait for the process stdin stream. The startup reader cancels this future
+     * when process creation or pipe setup fails before the stream is published.
+     * FutureTask.get()
+     * reports that state with an unchecked CancellationException, which used to
+     * escape OpenVPNService's checked-exception handler and crash its command
+     * HandlerThread. Normalize cancellation to ExecutionException so the service
+     * follows its existing startup-failure cleanup path instead.
+     */
     public OutputStream getOpenVPNStdin() throws ExecutionException, InterruptedException {
-        return mStreamFuture.get();
+        try {
+            return mStreamFuture.get();
+        } catch (CancellationException cancelled) {
+            throw new ExecutionException(
+                    "OpenVPN process was cancelled before its stdin stream became available",
+                    cancelled
+            );
+        }
     }
 }
