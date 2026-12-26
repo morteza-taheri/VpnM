@@ -589,7 +589,7 @@ class SoftEtherVpnService : VpnService() {
             .setAutoCancel(true)
             .setContentIntent(contentPendingIntent)
 
-        notificationManager.notify(NOTIFICATION_CHANNEL_ERROR_ID.hashCode(), builder.build())
+        safeNotify(notificationManager, NOTIFICATION_CHANNEL_ERROR_ID.hashCode(), builder.build())
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -1554,7 +1554,7 @@ if (sessionPolicy.isRunning) {
             .build()
 
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        notificationManager.notify(DISCONNECTED_NOTIFICATION_ID, notification)
+        safeNotify(notificationManager, DISCONNECTED_NOTIFICATION_ID, notification)
     }
 
     /**
@@ -1880,13 +1880,28 @@ if (sessionPolicy.isRunning) {
             getString(R.string.softether_notification_title_notconnect)
         }
 
+        val showTimer = currentState == STATE_CONNECTED && connectedSinceMs > 0L
         val builder = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
+            .setSubText("SoftEther")
             .setContentTitle(notificationTitle)
             .setContentText(content)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(content))
             .setSmallIcon(R.drawable.ic_notification)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setColor(0xFF1565C0.toInt())
             .setContentIntent(contentPendingIntent)
             .setOngoing(true)
             .setAutoCancel(false)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setLocalOnly(true)
+            .setShowWhen(showTimer)
+            .setUsesChronometer(showTimer)
+            .apply {
+                if (showTimer) setWhen(connectedSinceMs)
+            }
 
         if (showDisconnectAction) {
             val disconnectIntent = Intent(this, SoftEtherVpnService::class.java).apply {
@@ -1906,11 +1921,23 @@ if (sessionPolicy.isRunning) {
         return builder.build()
     }
 
+    private fun safeNotify(manager: NotificationManager, id: Int, notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                this,
+                android.Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        runCatching { manager.notify(id, notification) }
+    }
+
     private fun updateNotification(content: String, showDisconnectAction: Boolean = true) {
         if (isServiceDestroyed || sessionPolicy.isStopping) return
         val notification = createNotification(content, showDisconnectAction)
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        notificationManager.notify(NOTIFICATION_ID, notification)
+        safeNotify(notificationManager, NOTIFICATION_ID, notification)
     }
 
     private fun handleTrafficUpdate(snapshot: SoftEtherTrafficSnapshot) {
