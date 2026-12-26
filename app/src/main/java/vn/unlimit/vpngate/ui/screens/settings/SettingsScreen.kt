@@ -308,6 +308,7 @@ fun SettingsScreen(
     // REMOVED. Collector routing is fully automatic; the collector measures
     // which transport works instead of asking the user to declare it.
     var softetherMaxConnections by remember { mutableStateOf(dataUtil.getSoftEtherMaxConnections()) }
+    var softetherCheckServerCert by remember { mutableStateOf(dataUtil.getSoftEtherCheckServerCert()) }
     // Scheduled server list refresh interval, in hours (1..24, default 12).
     var serverUpdateInterval by remember {
         mutableStateOf(dataUtil.getServerListUpdateIntervalHours())
@@ -570,6 +571,17 @@ fun SettingsScreen(
                         ),
                         icon = Icons.Outlined.Hub,
                         onClick = { showSoftetherConnectionsPicker = true },
+                    )
+                    SettingDivider()
+                    SettingSwitchRow(
+                        title = stringResource(R.string.setting_softether_check_cert_label),
+                        subtitle = stringResource(R.string.setting_softether_check_cert_desc),
+                        icon = Icons.Outlined.Hub,
+                        checked = softetherCheckServerCert,
+                        onChecked = {
+                            softetherCheckServerCert = it
+                            dataUtil.setSoftEtherCheckServerCert(it)
+                        },
                     )
                     SettingDivider()
                     SettingActionRow(
