@@ -60,6 +60,7 @@ class AutoModeHistoryRecordingTest {
         val failing = mutableSetOf<String>()
         val outcomeScripts = mutableMapOf<Pair<String, AutoModeProtocol>, ArrayDeque<AutoModeController.AttemptOutcome>>()
         var onConnect: (() -> Unit)? = null
+        private var ownTunnelUp = false
 
         /** Per-(host, protocol) scripted outcomes, consumed in order. */
         fun script(host: String, protocol: AutoModeProtocol, vararg outcomes: AutoModeController.AttemptOutcome) {
@@ -67,6 +68,7 @@ class AutoModeHistoryRecordingTest {
         }
 
         override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol) {
+            ownTunnelUp = false
             connects += candidate.hostname to protocol
             logs += "connect:${candidate.hostname}"
             onConnect?.invoke()
@@ -87,10 +89,18 @@ class AutoModeHistoryRecordingTest {
         ): AutoModeController.AttemptOutcome {
             val host = logs.lastOrNull { it.startsWith("connect:") }?.removePrefix("connect:") ?: return AutoModeController.AttemptOutcome.TIMED_OUT
             val script = outcomeScripts[host to protocol]
-            if (script != null && script.isNotEmpty()) return script.removeFirst()
-            return if (host in failing) AutoModeController.AttemptOutcome.TIMED_OUT
-            else AutoModeController.AttemptOutcome.TUNNEL_UP
+            val outcome = if (script != null && script.isNotEmpty()) {
+                script.removeFirst()
+            } else if (host in failing) {
+                AutoModeController.AttemptOutcome.TIMED_OUT
+            } else {
+                AutoModeController.AttemptOutcome.TUNNEL_UP
+            }
+            ownTunnelUp = outcome == AutoModeController.AttemptOutcome.TUNNEL_UP
+            return outcome
         }
+
+        override suspend fun isOwnTunnelEstablished(): Boolean = ownTunnelUp
 
         override fun log(message: String) {
             logs += message
