@@ -408,4 +408,6 @@
     <string name="openvpn_profile_batch_current">Máy chủ hiện tại: %1$s</string>
 
     <string name="openvpn_profile_batch_cancelled">Đã hủy cập nhật; các cấu hình tải thành công vẫn được giữ lại.</string>
+    <string name="setting_softether_check_cert_label">Xác minh chứng chỉ TLS của máy chủ</string>
+    <string name="setting_softether_check_cert_desc">Kiểm tra chứng chỉ máy chủ bằng CA đáng tin cậy của Android (mặc định bật). Tắt tùy chọn này có rủi ro: ghim dấu vân tay vẫn hoạt động, nhưng TOFU ở lần kết nối đầu tiên không thể xác minh danh tính máy chủ một cách độc lập.</string>
 </resources>
