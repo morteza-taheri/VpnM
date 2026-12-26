@@ -311,30 +311,35 @@ jobs:
           path: app/build/outputs/apk/pro/debug/app-pro-debug.apk
           if-no-files-found: error
 
-      - name: Build and Python-compress compact ARM64 Pro APK
-        # R8 is enabled on this non-debuggable variant. Python's zipfile/zlib
-        # recompresses the APK payload; zipalign and apksigner then restore a
-        # correctly aligned, installable APK signature.
+      - name: Build and Python-compress signed compact ARM64 Pro Release APK
+        if: ${{ env.KEYSTORE_PASSPHRASE != '' }}
+        # Build with the original release key, then recompress and re-sign with
+        # that same key. This artifact can update the existing installed app.
         run: |
           set -euo pipefail
-          ./gradlew :app:assembleProDebug -PcompactApk
-          python3 - <<'PY'
-          import zipfile
+          VERSION="$(sed -n 's/^[[:space:]]*versionName "\([^"]*\)".*/\1/p' app/build.gradle | head -n1)"
+          CODE="$(sed -n 's/^[[:space:]]*versionCode \([0-9]*\).*/\1/p' app/build.gradle | head -n1)"
+          echo "APK_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "APK_CODE=$CODE" >> "$GITHUB_ENV"
+          NAME="VpnM-$VERSION-code$CODE-arm64-compact.apk"
+          mkdir -p apk-artifacts
+          ./gradlew :app:assembleProRelease -Parm64Only -PcompactApk -PofficialBuild
+          python3 - "$NAME" <<'PY'
+          import sys, zipfile
           from pathlib import Path
-          source = Path("app/build/outputs/apk/pro/debug/app-pro-debug.apk")
-          target = Path("apk-artifacts/VpnM-2.4.42-code177-arm64-compact.apk")
-          target.parent.mkdir(parents=True, exist_ok=True)
+          name = sys.argv[1]
+          source = Path("app/build/outputs/apk/pro/release/app-pro-release.apk")
+          target = Path("apk-artifacts") / name
           with zipfile.ZipFile(source, "r") as zin, zipfile.ZipFile(
               target, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
           ) as zout:
               for item in zin.infolist():
-                  name = item.filename
-                  upper = name.upper()
-                  # Discard stale v1 signatures; the APK is re-signed below.
-                  if name.startswith("META-INF/") and upper.endswith((".RSA", ".DSA", ".EC", ".SF")):
+                  entry = item.filename
+                  upper = entry.upper()
+                  if entry.startswith("META-INF/") and upper.endswith((".RSA", ".DSA", ".EC", ".SF")):
                       continue
-                  data = zin.read(name)
-                  info = zipfile.ZipInfo(name, item.date_time)
+                  data = zin.read(entry)
+                  info = zipfile.ZipInfo(entry, item.date_time)
                   info.comment = item.comment
                   info.extra = b""
                   info.external_attr = item.external_attr
@@ -342,43 +347,70 @@ jobs:
                   info.create_system = item.create_system
                   info.compress_type = zipfile.ZIP_DEFLATED
                   zout.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
-          print(f"Python/zlib compressed APK: {target.stat().st_size} bytes")
           with zipfile.ZipFile(target) as z:
               bad = z.testzip()
               if bad:
                   raise SystemExit(f"Corrupt ZIP entry after compression: {bad}")
-              entries = sorted(((i.file_size, i.compress_size, i.filename) for i in z.infolist()), reverse=True)
-              print("Largest APK entries (raw / compressed):")
-              for raw, packed, name in entries[:30]:
-                  print(f"{raw:>12} / {packed:>12}  {name}")
+          print(f"Recompressed APK: {target.stat().st_size} bytes")
           PY
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
           BT="$(find "$SDK/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
           ZIPALIGN="$BT/zipalign"
           APKSIGNER="$BT/apksigner"
-          KEYSTORE="$HOME/.android/debug.keystore"
-          [ -f "$KEYSTORE" ] || KEYSTORE="/root/.android/debug.keystore"
+          AAPT="$BT/aapt"
+          KEYSTORE="keyStore/release.jks"
           test -x "$ZIPALIGN"
           test -x "$APKSIGNER"
+          test -x "$AAPT"
           test -f "$KEYSTORE"
-          "$ZIPALIGN" -f -v 4 apk-artifacts/VpnM-2.4.42-code177-arm64-compact.apk apk-artifacts/aligned.apk
-          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-key-alias androiddebugkey \
-            --ks-pass pass:android --key-pass pass:android \
-            --out apk-artifacts/VpnM-2.4.42-code177-arm64-compact-signed.apk apk-artifacts/aligned.apk
-          "$APKSIGNER" verify --verbose --print-certs apk-artifacts/VpnM-2.4.42-code177-arm64-compact-signed.apk
-          mv apk-artifacts/VpnM-2.4.42-code177-arm64-compact-signed.apk apk-artifacts/VpnM-2.4.42-code177-arm64-compact.apk
-          SIZE=$(stat -c%s apk-artifacts/VpnM-2.4.42-code177-arm64-compact.apk)
-          echo "Final signed compact APK size: $SIZE bytes"
+          "$ZIPALIGN" -f -v 4 "apk-artifacts/$NAME" apk-artifacts/aligned.apk
+          export APKSIGNER_KS_PASS="$SIGN_KEY_PASSWORD"
+          export APKSIGNER_KEY_PASS="$SIGN_KEY_PASSWORD"
+          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-key-alias key_pro \
+            --ks-pass env:APKSIGNER_KS_PASS --key-pass env:APKSIGNER_KEY_PASS \
+            --out "apk-artifacts/signed-$NAME" apk-artifacts/aligned.apk
+          mv "apk-artifacts/signed-$NAME" "apk-artifacts/$NAME"
+          "$APKSIGNER" verify --verbose --print-certs "apk-artifacts/$NAME" | tee apk-artifacts/signature-verification.txt
+          "$ZIPALIGN" -c -v 4 "apk-artifacts/$NAME"
+          BADGING="$("$AAPT" dump badging "apk-artifacts/$NAME")"
+          echo "$BADGING" | grep -F "package: name='vn.unlimit.vpngatepro' versionCode='$CODE' versionName='$VERSION'"
+          unzip -Z1 "apk-artifacts/$NAME" | grep -q '^lib/arm64-v8a/libopenvpn.so$'
+          unzip -Z1 "apk-artifacts/$NAME" | grep -q '^lib/arm64-v8a/libosslutil.so$'
+          unzip -Z1 "apk-artifacts/$NAME" | grep -q '^lib/arm64-v8a/libovpnutil.so$'
+          unzip -Z1 "apk-artifacts/$NAME" | grep -q '^lib/arm64-v8a/libcedar.so$'
+          unzip -Z1 "apk-artifacts/$NAME" | grep -q '^lib/arm64-v8a/libmayaqua.so$'
+          unzip -Z1 "apk-artifacts/$NAME" | grep -q '^lib/arm64-v8a/libsoftether.so$'
+          if unzip -Z1 "apk-artifacts/$NAME" | grep -q 'libsoftether_legacy.so'; then
+            echo "::error::Compact ARM64 APK unexpectedly contains the legacy SoftEther library."
+            exit 1
+          fi
+          SIZE="$(stat -c%s "apk-artifacts/$NAME")"
+          SHA256="$(sha256sum "apk-artifacts/$NAME" | awk '{print $1}')"
+          CERT="$(grep -m1 'Signer #1 certificate SHA-256 digest:' apk-artifacts/signature-verification.txt | sed 's/^[[:space:]]*//')"
+          {
+            printf 'versionName=%s\n' "$VERSION"
+            printf 'versionCode=%s\n' "$CODE"
+            printf 'branch=%s\n' "$GITHUB_REF_NAME"
+            printf 'commit=%s\n' "$GITHUB_SHA"
+            printf 'sizeBytes=%s\n' "$SIZE"
+            printf 'sha256=%s\n' "$SHA256"
+            printf 'signingCertificate=%s\n' "$CERT"
+            printf 'abi=arm64-v8a\n'
+          } > "apk-artifacts/VpnM-$VERSION-code$CODE-BUILD-INFO.txt"
+          echo "Final signed compact ARM64 Release APK size: $SIZE bytes"
           if [ "$SIZE" -gt 16777216 ]; then
-            echo "::error::Compressed compact APK exceeds the requested 16 MiB limit."
+            echo "::error::Compact Release APK exceeds the requested 16 MiB limit."
             exit 1
           fi
 
-      - name: Upload compact ARM64 Pro Debug APK
+      - name: Upload compact ARM64 Pro Release APK
+        if: ${{ success() && env.KEYSTORE_PASSPHRASE != '' }}
         uses: actions/upload-artifact@v7
         with:
-          name: vpnm-pro-arm64-compact-debug-apk
-          path: apk-artifacts/VpnM-2.4.42-code177-arm64-compact.apk
+          name: vpnm-pro-arm64-compact-release-apk
+          path: |
+            apk-artifacts/VpnM-${{ env.APK_VERSION }}-code${{ env.APK_CODE }}-arm64-compact.apk
+            apk-artifacts/VpnM-${{ env.APK_VERSION }}-code${{ env.APK_CODE }}-BUILD-INFO.txt
           if-no-files-found: error
 
       - name: Upload unit-test reports
