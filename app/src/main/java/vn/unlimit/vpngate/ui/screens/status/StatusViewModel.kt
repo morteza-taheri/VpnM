@@ -896,7 +896,7 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
         }
 
         val serverName = mVpnGateConnection!!.getName(!useTcp, true)
-        val useDomainToConnect = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
+        val useDomainToConnect = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, DataUtil.DEFAULT_USE_DOMAIN_TO_CONNECT)
         val serverHost = if (useDomainToConnect && mVpnGateConnection!!.calculateHostName.isNotEmpty()) {
             mVpnGateConnection!!.calculateHostName
         } else {
@@ -1011,7 +1011,7 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
         if (mVpnGateConnection == null) return
         val excludedApps = instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList()
         val excludedPackageNames = excludedApps.map { it.packageName }.toSet()
-        val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
+        val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, DataUtil.DEFAULT_USE_DOMAIN_TO_CONNECT)
         val sstpHost = mVpnGateConnection!!.calculateHostName
         prefs.edit {
             putString(OscPrefKey.HOME_HOSTNAME.toString(), sstpHost)
