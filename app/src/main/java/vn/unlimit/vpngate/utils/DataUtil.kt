@@ -971,20 +971,28 @@ class DataUtil(context: Context?) {
          * use their own defaults below; an explicit saved choice always wins.
          */
         val DEFAULT_AUTO_PROTOCOL_PRIORITY: List<AutoModeProtocol> = listOf(
-            AutoModeProtocol.SOFTETHER_UDP,
+            AutoModeProtocol.OPENVPN_TCP,
             AutoModeProtocol.OPENVPN_UDP,
+            AutoModeProtocol.SOFTETHER_TCP,
+            AutoModeProtocol.SOFTETHER_UDP,
             AutoModeProtocol.MS_SSTP,
         )
 
-        /** Wi-Fi default: OpenVPN UDP only. */
+        /** Wi-Fi and cellular share the same approved protocol priority. */
         val DEFAULT_AUTO_PROTOCOL_PRIORITY_WIFI: List<AutoModeProtocol> = listOf(
+            AutoModeProtocol.OPENVPN_TCP,
             AutoModeProtocol.OPENVPN_UDP,
+            AutoModeProtocol.SOFTETHER_TCP,
+            AutoModeProtocol.SOFTETHER_UDP,
+            AutoModeProtocol.MS_SSTP,
         )
 
-        /** Cellular default: SoftEther UDP, OpenVPN UDP, Microsoft SSTP. */
+        /** Cellular default matches Wi-Fi; L2TP/IPsec remains opt-in. */
         val DEFAULT_AUTO_PROTOCOL_PRIORITY_CELLULAR: List<AutoModeProtocol> = listOf(
-            AutoModeProtocol.SOFTETHER_UDP,
+            AutoModeProtocol.OPENVPN_TCP,
             AutoModeProtocol.OPENVPN_UDP,
+            AutoModeProtocol.SOFTETHER_TCP,
+            AutoModeProtocol.SOFTETHER_UDP,
             AutoModeProtocol.MS_SSTP,
         )
 
