@@ -38,8 +38,10 @@ class AutoModeNextServerIdentityTest {
         val timeouts = mutableListOf<Long>()
         /** Fired after each recorded budget, so a test can change the setting mid-run. */
         var onAwaitTunnel: ((Long) -> Unit)? = null
+        private var ownTunnelUp = false
 
         override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol) {
+            ownTunnelUp = false
             connects += candidate.hostname to protocol
             logs += "connect:${candidate.hostname}"
         }
@@ -53,8 +55,11 @@ class AutoModeNextServerIdentityTest {
             onAwaitTunnel?.invoke(timeoutMs)
             val host = logs.lastOrNull { it.startsWith("connect:") }
                 ?.removePrefix("connect:") ?: return false
-            return host !in failing
+            ownTunnelUp = host !in failing
+            return ownTunnelUp
         }
+
+        override suspend fun isOwnTunnelEstablished(): Boolean = ownTunnelUp
 
         override fun log(message: String) {
             logs += message
