@@ -5,11 +5,13 @@ import android.net.TrafficStats
 import android.os.Process
 import android.util.Log
 import org.softether.android.SeConfig
+import org.softether.android.newInnerMac
 import org.softether.android.SeNative
 import vn.unlimit.softether.model.AuthMethod
 import vn.unlimit.softether.model.ConnectionConfig
 import vn.unlimit.softether.model.ConnectionState
 import vn.unlimit.softether.model.Route
+import vn.unlimit.softether.model.UdpAccelerationPolicy
 import vn.unlimit.softether.security.ServerKey
 import vn.unlimit.softether.security.TofuDecision
 import vn.unlimit.softether.security.VerifyResult
@@ -110,22 +112,10 @@ internal object OfficialSoftEtherEngine {
         se.user = config.username
         se.pass = config.password
         se.authTypeOverride = authTypeOverride
-        se.encrypt = true
-        se.compress = false
         se.dhcp = true
         se.useIpv4 = true
         se.useIpv6 = false
-        // Certificate verification is enabled by default. An explicit user preference
-        // may disable CA validation only while the separate endpoint pinning policy remains active.
-        se.checkServerCert = config.checkServerCert
-        se.halfConnection = !fullDuplex
-        se.maxConnection = config.maxConnections.coerceIn(1, 32)
-        se.disableNatTraversal = false
-        se.noUdpAcceleration = !config.useUdp && config.udpPort <= 0 && !config.udpOnly
-        se.noRoutingTracking = true
-        se.additionalConnectionInterval = 1
-        se.macAddress = deriveStableMac(config.serverHost, config.serverPort)
-        se.randomMacPerConnect = false
+        applyTuningOptions(se, config, fullDuplex)
 
         Log.d(
             TAG,
@@ -135,6 +125,31 @@ internal object OfficialSoftEtherEngine {
         )
         return se.toCfg()
     }
+
+    internal fun applyTuningOptions(se: SeConfig, config: ConnectionConfig, fullDuplex: Boolean) {
+        val tryUdpAccel = shouldEnableUdpAcceleration(config)
+        se.encrypt = true
+        // Keep TLS CA validation tied to the explicit user preference; never weaken it implicitly.
+        se.checkServerCert = config.checkServerCert
+        se.compress = config.useCompression
+        se.halfConnection = !fullDuplex
+        se.maxConnection = config.maxConnections.coerceIn(1, 32)
+        se.disableNatTraversal = config.disableNatTraversal
+        se.noUdpAcceleration = !tryUdpAccel
+        se.noRoutingTracking = config.noRoutingTracking
+        se.additionalConnectionInterval = config.additionalConnectionIntervalSec.coerceIn(1, 30)
+        se.randomMacPerConnect = config.randomMacPerConnect
+        se.macAddress = if (config.randomMacPerConnect) newInnerMac()
+            else deriveStableMac(config.serverHost, config.serverPort)
+    }
+
+    internal fun shouldEnableUdpAcceleration(config: ConnectionConfig): Boolean =
+        when (config.udpAccelerationPolicy) {
+            UdpAccelerationPolicy.AUTO -> true
+            UdpAccelerationPolicy.ONLY_ADVERTISED_UDP ->
+                config.useUdp || config.udpPort > 0 || config.udpOnly
+            UdpAccelerationPolicy.OFF -> false
+        }
 
     /**
      * Map native status text from `SeNative.nativeGetStatusText` to VpnM's
