@@ -533,7 +533,7 @@ class OkHttpFetcher(
                 return@withContext null
             }
             val port = if (uri.port > 0) uri.port else 80
-            var socket: Socket? = null
+            val socketRef = java.util.concurrent.atomic.AtomicReference<Socket?>()
             val job = kotlinx.coroutines.currentCoroutineContext()[kotlinx.coroutines.Job]
             // Resolve on the same Network as the socket. InetSocketAddress(host,
             // port) would invoke the process-wide resolver before the bound
@@ -543,7 +543,7 @@ class OkHttpFetcher(
                 invokeImmediately = true,
             ) { cause ->
                 if (cause is kotlinx.coroutines.CancellationException) {
-                    runCatching { socket?.close() }
+                    runCatching { socketRef.get()?.close() }
                 }
             }
             try {
@@ -554,17 +554,17 @@ class OkHttpFetcher(
                     // Publish the in-flight socket before connect(): the
                     // cancellation handler must be able to close a blocking
                     // connect attempt as well as a connected socket.
-                    socket = candidate
+                    socketRef.set(candidate)
                     try {
                         candidate.connect(InetSocketAddress(address, port), 10_000)
                         break
                     } catch (e: IOException) {
                         lastConnectError = e
-                        if (socket === candidate) socket = null
+                        socketRef.compareAndSet(candidate, null)
                         runCatching { candidate.close() }
                     }
                 }
-                val activeSocket = socket ?: throw (lastConnectError
+                val activeSocket = socketRef.get() ?: throw (lastConnectError
                     ?: IOException("DNS returned no connectable address for ${uri.host}"))
                 activeSocket.soTimeout = 15_000
                 activeSocket.tcpNoDelay = true
@@ -640,15 +640,16 @@ class OkHttpFetcher(
                         initialUrl, current, status, headers["content-type"], null, chain.toList(),
                     )
                 }
+                val contentLength = headers["content-length"]?.toLongOrNull()
                 val encodedBody = when {
                     headers["transfer-encoding"]?.contains("chunked", true) == true ->
                         readChunkedBody(input, MAX_RESPONSE_BYTES) ?: return@withContext null
-                    headers["content-length"]?.toLongOrNull()?.let { it > MAX_RESPONSE_BYTES } == true ->
+                    contentLength != null && (contentLength < 0L || contentLength > MAX_RESPONSE_BYTES) ->
                         return@withContext null
-                    headers["content-length"]?.toLongOrNull()?.let { it >= 0L } != null ->
+                    contentLength != null ->
                         readFixedBody(
                             input,
-                            headers["content-length"]!!.toLong(),
+                            contentLength,
                             MAX_RESPONSE_BYTES,
                         ) ?: return@withContext null
                     else -> readUntilEof(input, MAX_RESPONSE_BYTES) ?: return@withContext null
@@ -669,7 +670,7 @@ class OkHttpFetcher(
                 return@withContext null
             } finally {
                 cancellation?.dispose()
-                runCatching { socket?.close() }
+                runCatching { socketRef.getAndSet(null)?.close() }
             }
         }
         @Suppress("UNREACHABLE_CODE")
