@@ -13,9 +13,8 @@ import java.io.File
  * `nativeSetMaxConnection`, and the login PACK sent a literal `4`, so the server
  * was asked for 4 connections whatever the user picked. Both are fixed here.
  *
- * The fresh-install default stays at 8; the selectable/native ceiling is 32.
- * Data-plane quality above 8 remains an operator measurement, because ramp-up
- * can starve the data plane on some devices. Tests pin the full setting-to-socket path.
+ * The fresh-install default is 16; the selectable/native ceiling is 32.
+ * Tests pin the full setting-to-socket path.
  */
 class SoftEtherMaxConnectionsTest {
 
@@ -37,8 +36,8 @@ class SoftEtherMaxConnectionsTest {
     private val selectable = intArrayOf(1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32)
 
     @Test
-    fun default_isEight_operatorDecision_v1_0_80() {
-        assertEquals(8, baseConfig().maxConnections)
+    fun default_isSixteen() {
+        assertEquals(16, baseConfig().maxConnections)
     }
 
     @Test
@@ -65,19 +64,53 @@ class SoftEtherMaxConnectionsTest {
     fun corruptValue_isNeutralizedAtUseSite_fallsBackToDefault() {
         // DataUtil.getSoftEtherMaxConnections() clamps to 1..MAX before use.
         val corrupt = baseConfig(0)
-        val applied = if (corrupt.maxConnections in 1..32) corrupt.maxConnections else 8
-        assertEquals(8, applied)
+        val applied = if (corrupt.maxConnections in 1..32) corrupt.maxConnections else 16
+        assertEquals(16, applied)
         val negative = baseConfig(-3)
         val appliedNegative =
-            if (negative.maxConnections in 1..32) negative.maxConnections else 8
-        assertEquals(8, appliedNegative)
+            if (negative.maxConnections in 1..32) negative.maxConnections else 16
+        assertEquals(16, appliedNegative)
     }
 
     @Test
     fun appSettingBounds_matchTheNativeLimit() {
-        assertEquals(8, vn.unlimit.vpngate.utils.DataUtil.DEFAULT_SOFTETHER_MAX_CONNECTIONS)
+        assertEquals(16, vn.unlimit.vpngate.utils.DataUtil.DEFAULT_SOFTETHER_MAX_CONNECTIONS)
         assertEquals(32, vn.unlimit.vpngate.utils.DataUtil.MAX_SOFTETHER_CONNECTIONS)
-        assertEquals(8, baseConfig().maxConnections)
+        assertEquals(16, baseConfig().maxConnections)
+    }
+
+    @Test
+    fun dataUtilMtuConstantsIncludeRecommendedDefault() {
+        assertEquals(1400, vn.unlimit.vpngate.utils.DataUtil.DEFAULT_SOFTETHER_MTU)
+        assertTrue(
+            vn.unlimit.vpngate.utils.DataUtil.SOFTETHER_MTU_OPTIONS.contains(
+                vn.unlimit.vpngate.utils.DataUtil.DEFAULT_SOFTETHER_MTU,
+            ),
+        )
+        assertEquals(
+            listOf(1280, 1360, 1400, 1420, 1500),
+            vn.unlimit.vpngate.utils.DataUtil.SOFTETHER_MTU_OPTIONS,
+        )
+        assertTrue(
+            vn.unlimit.vpngate.utils.DataUtil.SOFTETHER_MAX_CONNECTIONS_OPTIONS.contains(
+                vn.unlimit.vpngate.utils.DataUtil.DEFAULT_SOFTETHER_MAX_CONNECTIONS,
+            ),
+        )
+        assertTrue(
+            vn.unlimit.vpngate.utils.DataUtil.SOFTETHER_CONN_INTERVAL_OPTIONS.contains(
+                vn.unlimit.vpngate.utils.DataUtil.DEFAULT_SOFTETHER_CONN_INTERVAL_SEC,
+            ),
+        )
+        assertTrue(
+            vn.unlimit.vpngate.utils.DataUtil.SOFTETHER_KEEP_ALIVE_OPTIONS.contains(
+                vn.unlimit.vpngate.utils.DataUtil.DEFAULT_SOFTETHER_KEEP_ALIVE_SEC,
+            ),
+        )
+        assertTrue(
+            vn.unlimit.vpngate.utils.DataUtil.SOFTETHER_CONNECT_TIMEOUT_OPTIONS.contains(
+                vn.unlimit.vpngate.utils.DataUtil.DEFAULT_SOFTETHER_CONNECT_TIMEOUT_SEC,
+            ),
+        )
     }
 
     /**
