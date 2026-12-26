@@ -468,7 +468,7 @@
     <string name="setting_softether_random_mac_label">MAC ảo ngẫu nhiên</string>
     <string name="setting_softether_random_mac_desc">Tạo MAC mới mỗi lần kết nối thay vì giữ cố định theo máy chủ.</string>
     <string name="setting_softether_keep_alive_label">Chu kỳ Keep-Alive</string>
-    <string name="setting_softether_keep_alive_desc">Giữ kết nối NAT không bị ngắt khi chờ. Giảm xuống 20–30 giây nếu dữ liệu di động hay rớt mạng.</string>
+    <string name="setting_softether_keep_alive_desc">Điều chỉnh chu kỳ giám sát trạng thái kết nối cục bộ của VpnM. Nhịp heartbeat gốc của SoftEther được quản lý riêng; tùy chọn này không đảm bảo gửi gói giữ NAT.</string>
     <string name="setting_softether_connect_timeout_label">Thời gian chờ kết nối (thủ công)</string>
     <string name="setting_softether_connect_timeout_desc">Giới hạn chờ cho kết nối thủ công. Chế độ tự động có ngân sách thời gian riêng.</string>
     <string name="setting_softether_reset_defaults">Đặt lại mặc định SoftEther</string>
