@@ -32,11 +32,13 @@ class AutoModeNetworkGuardTest {
         val logs = mutableListOf<String>()
         val connects = mutableListOf<Pair<String?, AutoModeProtocol>>()
         val failing = mutableSetOf<String>()
+        private var ownTunnelUp = false
 
         /** Fired with the running connect count, so a test can flip state mid-run. */
         var onConnect: ((Int) -> Unit)? = null
 
         override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol) {
+            ownTunnelUp = false
             connects += candidate.hostname to protocol
             logs += "connect:${candidate.hostname}"
             onConnect?.invoke(connects.size)
@@ -63,14 +65,18 @@ class AutoModeNetworkGuardTest {
             if (online != null) {
                 val deadline = System.nanoTime() + timeoutMs * 1_000_000
                 while (online() && System.nanoTime() < deadline) delay(10)
+                ownTunnelUp = false
                 return AutoModeController.AttemptOutcome.TIMED_OUT
             }
-            return if (awaitTunnel(protocol, timeoutMs)) {
+            ownTunnelUp = awaitTunnel(protocol, timeoutMs)
+            return if (ownTunnelUp) {
                 AutoModeController.AttemptOutcome.TUNNEL_UP
             } else {
                 AutoModeController.AttemptOutcome.TIMED_OUT
             }
         }
+
+        override suspend fun isOwnTunnelEstablished(): Boolean = ownTunnelUp
 
         override fun log(message: String) {
             logs += message
