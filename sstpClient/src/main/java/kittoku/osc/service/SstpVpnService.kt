@@ -142,6 +142,14 @@ class SstpVpnService : VpnService() {
             manager.cancel(NOTIFICATION_CRITICAL_ID)
         }
 
+        fun cancelActiveNotifications(context: Context) {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            manager.cancel(NOTIFICATION_DISCONNECT_ID)
+            manager.cancel(NOTIFICATION_RECONNECT_ID)
+            manager.cancel(NOTIFICATION_ERROR_ID)
+            manager.cancel(NOTIFICATION_CRITICAL_ID)
+        }
+
         private val trafficListeners = mutableListOf<TrafficListener>()
         private val mainHandler = Handler(Looper.getMainLooper())
 
@@ -697,6 +705,8 @@ class SstpVpnService : VpnService() {
     }
 
     internal fun close() {
+        isServiceActive = false
+        isSessionActive = false
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
             stopForeground(STOP_FOREGROUND_REMOVE)
         } else {
@@ -737,8 +747,22 @@ class SstpVpnService : VpnService() {
 
         scope.cancel()
 
-        setRootState(false)
-        prefs.unregisterOnSharedPreferenceChangeListener(listener)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+        } else {
+            @Suppress("DEPRECATION")
+            stopForeground(true)
+        }
+        if (::notificationManager.isInitialized) {
+            cancelNotification(NOTIFICATION_DISCONNECT_ID)
+            cancelNotification(NOTIFICATION_RECONNECT_ID)
+        }
+        if (::prefs.isInitialized) {
+            setStringPrefValue("", OscPrefKey.HOME_CONNECTED_IP, prefs)
+            setRootState(false)
+            prefs.unregisterOnSharedPreferenceChangeListener(listener)
+        }
+        super.onDestroy()
     }
 
     @Synchronized
@@ -787,7 +811,7 @@ class SstpVpnService : VpnService() {
         lastPublishedAtMs = now
         notifyTrafficListeners(snapshot)
 
-        if (mDisplaySpeed && currentConnectedIp.isNotEmpty()) {
+        if (isServiceActive && controller != null && mDisplaySpeed && currentConnectedIp.isNotEmpty()) {
             updateForegroundNotification()
         }
     }
