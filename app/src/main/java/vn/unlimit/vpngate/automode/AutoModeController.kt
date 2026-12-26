@@ -3501,7 +3501,7 @@ enum class AttemptOutcome {
                     continue
                 }
                 val remainingAfterConnectMs = remainingProtocolBudgetMs()
-                val outcome = if (connectCompleted && remainingAfterConnectMs > 0L) {
+                var outcome = if (connectCompleted && remainingAfterConnectMs > 0L) {
                     adapter.awaitArmedOutcome(protocol, remainingAfterConnectMs)
                 } else {
                     AttemptOutcome.TIMED_OUT
@@ -3542,8 +3542,17 @@ enum class AttemptOutcome {
                 }
 
                 if (outcome == AttemptOutcome.TUNNEL_UP) {
-                    connectedProtocol = protocol
-                    break
+                    if (adapter.isOwnTunnelEstablished()) {
+                        connectedProtocol = protocol
+                        break
+                    }
+                    adapter.log(
+                        "[AUTO] Tunnel watcher reported TUNNEL_UP, but VpnM ownership " +
+                                "was not verified; classifying as UNATTRIBUTED_ERROR",
+                    )
+                    // A module/TUN notification is only a candidate signal. Keep the
+                    // attempt suspect until the app's own VPN interface is verified.
+                    outcome = AttemptOutcome.UNATTRIBUTED_ERROR
                 }
 
                 // v1.0.53 (§1.6.45) TASK B.6: the data does not carry what this
@@ -3868,16 +3877,23 @@ enum class AttemptOutcome {
                         return
                     }
                     if (retryOutcome == AttemptOutcome.TUNNEL_UP) {
-                        connectedProtocol = protocol
-                        break
+                        if (adapter.isOwnTunnelEstablished()) {
+                            connectedProtocol = protocol
+                            break
+                        }
+                        adapter.log(
+                            "[AUTO] Post-slot retry reported TUNNEL_UP without verified " +
+                                    "VpnM ownership; treating it as suspect",
+                        )
+                    } else {
+                        // The slot was free and the attempt still did not come up. That IS a
+                        // genuine failure of this protocol, so fall through to the normal
+                        // failure path and let the rotation continue.
+                        adapter.log(
+                            "[AUTO] Attempt after the slot was released did not come up " +
+                                    "(${retryOutcome.name}); moving on",
+                        )
                     }
-                    // The slot was free and the attempt still did not come up. That IS a
-                    // genuine failure of this protocol, so fall through to the normal
-                    // failure path and let the rotation continue.
-                    adapter.log(
-                        "[AUTO] Attempt after the slot was released did not come up " +
-                                "(${retryOutcome.name}); moving on",
-                    )
                 }
 
                 // Stage 2F-F.28 Fix C + H: before declaring failure, check
