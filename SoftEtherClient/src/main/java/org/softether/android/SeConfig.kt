@@ -72,7 +72,7 @@ data class SeConfig(
     var routesAuto6: Boolean = true,
     var manualRoutes6: String = "",
     var ignoreRoutes6: String = "",
-    var checkServerCert: Boolean = false,
+    var checkServerCert: Boolean = true,
     var proxyHost: String = "",
     var proxyPort: Int = 0,
     var triples: Array<String>? = null,
@@ -264,7 +264,7 @@ data class SeConfig(
             c.macAddress = normalizeMac(get(ao + "MacAddress"))
             c.randomMacPerConnect =
                 get(ao + "RandomMacPerConnect", "bool")?.toBooleanStrictOrNull() ?: false
-            c.checkServerCert = get(acc + "CheckServerCert", "bool")?.toBooleanStrictOrNull() ?: false
+            c.checkServerCert = get(acc + "CheckServerCert", "bool")?.toBooleanStrictOrNull() ?: true
 
             val pt = get(co + "ProxyType", "uint")?.toIntOrNull() ?: 0
             c.proxyHost = if (pt != 0) get(co + "ProxyName") ?: "" else ""
