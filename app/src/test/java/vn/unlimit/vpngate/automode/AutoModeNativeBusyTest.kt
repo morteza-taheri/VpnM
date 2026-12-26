@@ -137,7 +137,7 @@ class AutoModeNativeBusyTest {
             else -> AutoModeController.AttemptOutcome.TIMED_OUT
         }
 
-        override suspend fun isOwnTunnelEstablished(): Boolean = false
+        override suspend fun isOwnTunnelEstablished(): Boolean = tunnelUp
 
         override fun log(message: String) {
             logs += message
