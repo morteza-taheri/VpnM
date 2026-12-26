@@ -76,10 +76,10 @@ target_link_libraries(softether_legacy
 
 # Link prebuilt OpenSSL if available
 if(USE_PREBUILT_OPENSSL)
-    target_link_libraries(softether ${OPENSSL_LIBRARIES})
+    target_link_libraries(softether_legacy ${OPENSSL_LIBRARIES})
 else()
     # Fallback to system OpenSSL
-    target_link_libraries(softether ssl crypto)
+    target_link_libraries(softether_legacy ssl crypto)
 endif()
 
 # Compiler flags
