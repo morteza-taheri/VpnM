@@ -544,4 +544,6 @@
     <string name="server_action_delete_hint">حذف دائمی و عدم نمایش در بروزرسانی‌های بعدی</string>
     <string name="server_favourite_add">افزودن به منتخب‌ها</string>
     <string name="server_favourite_remove">حذف از منتخب‌ها</string>
+    <string name="setting_softether_check_cert_label">اعتبارسنجی گواهی TLS سرور</string>
+    <string name="setting_softether_check_cert_desc">گواهی سرور را با مراجع معتبر اندروید بررسی می‌کند (پیش‌فرض روشن). خاموش‌کردن آن پرریسک است؛ پین اثرانگشت باقی می‌ماند، اما اعتماد در اتصال اول در برابر حملهٔ واسط تضمین مستقل ندارد.</string>
 </resources>
