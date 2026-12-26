@@ -354,7 +354,7 @@ object EmergencyCsvParser {
         // §18 unit normalization, identical to the canonical parser: the
         // feed publishes bps, the model stores Mbps.
         val speedBps = VpnUtil.toFloat(field("Speed"))
-        if (speedBps > 0) {
+        if (speedBps.isFinite() && speedBps > 0) {
             VpnRecords.setField(server, "performance.speedMbps", speedBps / 1_000_000.0, SOURCE_TAG)
         }
 
@@ -376,7 +376,7 @@ object EmergencyCsvParser {
 
         // API Uptime is milliseconds in the current feed (§18).
         val uptimeMs = VpnUtil.toFloat(field("Uptime"))
-        if (uptimeMs > 0) {
+        if (uptimeMs.isFinite() && uptimeMs > 0) {
             VpnRecords.setField(server, "performance.uptimeDays", uptimeMs / 86_400_000.0, SOURCE_TAG)
         }
 
@@ -385,7 +385,7 @@ object EmergencyCsvParser {
         }
 
         val totalTraffic = VpnUtil.toFloat(field("TotalTraffic"))
-        if (totalTraffic > 0) {
+        if (totalTraffic.isFinite() && totalTraffic > 0) {
             VpnRecords.setField(
                 server,
                 "performance.totalTrafficGB",
@@ -772,7 +772,7 @@ object EmergencyCsvParser {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return
         val parsed = trimmed.toDoubleOrNull()
-        if (parsed == null) {
+        if (parsed == null || !parsed.isFinite()) {
             issues.add(Issue.NON_NUMERIC_VALUE)
             return
         }
