@@ -39,6 +39,31 @@ object NotificationPolicy {
         }
     }
 
+    /**
+     * Keep stale notifications from inactive VPN stacks from remaining visible
+     * after the app-wide tracker confirms which protocol owns the active tunnel.
+     *
+     * This only clears notifications; it does not stop or disconnect services.
+     */
+    fun enforceSingleActiveTunnelNotification(context: Context, activeProtocol: String) {
+        val appContext = context.applicationContext
+        AutoModeNotifier.clear(appContext)
+        when (activeProtocol) {
+            "OpenVPN" -> {
+                SoftEtherVpnService.cancelActiveNotifications(appContext)
+                SstpVpnService.cancelActiveNotifications(appContext)
+            }
+            "SoftEther" -> {
+                OpenVPNService.cancelActiveNotifications(appContext)
+                SstpVpnService.cancelActiveNotifications(appContext)
+            }
+            "SSTP" -> {
+                OpenVPNService.cancelActiveNotifications(appContext)
+                SoftEtherVpnService.cancelActiveNotifications(appContext)
+            }
+        }
+    }
+
     fun autoModeProgressEnabled(dataUtil: DataUtil): Boolean =
         dataUtil.getBooleanSetting(
             DataUtil.SETTING_NOTIFY_AUTO_MODE_PROGRESS,
