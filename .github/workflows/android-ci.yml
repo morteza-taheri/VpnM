@@ -318,6 +318,24 @@ jobs:
         run: |
           set -euo pipefail
           ./gradlew :app:assembleProDebug -PcompactApk
+          echo "===== APK size breakdown (largest entries) ====="
+          python3 - <<'PY'
+          import zipfile
+          from pathlib import Path
+          apk = Path("app/build/outputs/apk/pro/debug/app-pro-debug.apk")
+          with zipfile.ZipFile(apk) as z:
+              entries = sorted(((i.file_size, i.compress_size, i.filename) for i in z.infolist()), reverse=True)
+              for raw, packed, name in entries[:50]:
+                  print(f"{raw:>12} raw  {packed:>12} packed  {name}")
+              print("===== Native libraries by ABI =====")
+              totals = {}
+              for raw, packed, name in entries:
+                  if name.startswith("lib/"):
+                      abi = name.split("/")[1]
+                      totals[abi] = totals.get(abi, 0) + raw
+              for abi, size in sorted(totals.items()):
+                  print(f"{abi}: {size} bytes uncompressed native payload")
+          PY
           mkdir -p apk-artifacts
           cp app/build/outputs/apk/pro/debug/app-pro-debug.apk \
             apk-artifacts/VpnM-2.4.41-code176-arm64-compact-debug.apk
