@@ -59,6 +59,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.net.toUri
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import vn.unlimit.vpngate.R
 import vn.unlimit.vpngate.state.GlobalVpnTracker
@@ -115,8 +116,11 @@ fun StatusScreen(
     LaunchedEffect(Unit) { viewModel.start(excludeAppsManager) }
 
     val lastServer = viewModel.dataUtil.lastVPNConnection
-    val tracker = GlobalVpnTracker.vpnState.value
+    val tracker by GlobalVpnTracker.vpnState.collectAsStateWithLifecycle()
+    val softEtherTelemetry by vn.unlimit.softether.SoftEtherVpnService.runtimeTelemetry.collectAsStateWithLifecycle()
     val isUp = tracker.status == vn.unlimit.vpngate.state.VpnConnectionStatus.CONNECTED
+    val isSoftEther = (tracker.protocol ?: viewModel.currentProtocolLabel())
+        .contains("softether", ignoreCase = true)
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -162,6 +166,7 @@ fun StatusScreen(
                     ip = tracker.serverIp ?: lastServer?.ip ?: "",
                     protocol = tracker.protocol ?: viewModel.currentProtocolLabel(),
                     assignedIp = tracker.assignedIp ?: "",
+                    softEtherTelemetry = if (isUp && isSoftEther) softEtherTelemetry else null,
                     showCheckIp = state.showCheckIp,
                     onCheckIp = {
                         try {
@@ -254,6 +259,7 @@ private fun ConnectionCard(
     ip: String,
     protocol: String,
     assignedIp: String,
+    softEtherTelemetry: vn.unlimit.softether.SoftEtherRuntimeTelemetry?,
     showCheckIp: Boolean,
     onCheckIp: () -> Unit,
 ) {
@@ -400,6 +406,84 @@ private fun ConnectionCard(
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                         )
+                    }
+                }
+            }
+
+            if (softEtherTelemetry != null) {
+                Spacer(modifier = Modifier.height(10.dp))
+                val udpText = when {
+                    softEtherTelemetry.udpAccelActive == true ->
+                        stringResource(R.string.status_softether_udp_active)
+                    softEtherTelemetry.udpAccelActive == false ->
+                        stringResource(R.string.status_softether_udp_inactive)
+                    softEtherTelemetry.udpAccelPolicyName == vn.unlimit.softether.model.UdpAccelerationPolicy.OFF.name ->
+                        stringResource(R.string.status_softether_udp_disabled)
+                    else ->
+                        stringResource(R.string.status_softether_udp_unreported)
+                }
+                val udpTint = when {
+                    softEtherTelemetry.udpAccelActive == true -> ExtendedTheme.autoConnected
+                    softEtherTelemetry.udpAccelPolicyName == vn.unlimit.softether.model.UdpAccelerationPolicy.OFF.name ->
+                        MaterialTheme.colorScheme.outline
+                    else -> MaterialTheme.colorScheme.secondary
+                }
+                val connText = if (softEtherTelemetry.activeConnections != null) {
+                    stringResource(
+                        R.string.status_softether_connections_live,
+                        softEtherTelemetry.activeConnections!!,
+                        softEtherTelemetry.requestedConnections,
+                    )
+                } else {
+                    stringResource(
+                        R.string.status_softether_connections_requested,
+                        softEtherTelemetry.requestedConnections,
+                    )
+                }
+                Surface(
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.surfaceContainerHigh,
+                    border = BorderStroke(0.5.dp, ExtendedTheme.cardBorder),
+                    modifier = Modifier.fillMaxWidth(),
+                ) {
+                    Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)) {
+                        Text(
+                            text = stringResource(R.string.status_softether_telemetry_title),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Spacer(modifier = Modifier.height(6.dp))
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            TelemetryBadge(
+                                label = "${stringResource(R.string.status_softether_udp_accel)}: $udpText",
+                                tint = udpTint,
+                            )
+                            TelemetryBadge(
+                                label = "${stringResource(R.string.status_softether_connections)}: $connText",
+                                tint = MaterialTheme.colorScheme.primary,
+                            )
+                            softEtherTelemetry.fullDuplexApplied?.let { full ->
+                                TelemetryBadge(
+                                    label = stringResource(
+                                        if (full) R.string.status_softether_mode_full
+                                        else R.string.status_softether_mode_half,
+                                    ),
+                                    tint = MaterialTheme.colorScheme.tertiary,
+                                )
+                            }
+                            if (softEtherTelemetry.effectiveMtu > 0) {
+                                TelemetryBadge(
+                                    label = stringResource(
+                                        R.string.status_softether_mtu,
+                                        softEtherTelemetry.effectiveMtu,
+                                    ),
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -642,6 +726,27 @@ private fun InfoLine(
             textAlign = TextAlign.End,
             maxLines = 1,
             overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun TelemetryBadge(
+    label: String,
+    tint: Color,
+) {
+    Surface(
+        shape = RoundedCornerShape(8.dp),
+        color = tint.copy(alpha = 0.14f),
+        border = BorderStroke(0.5.dp, tint.copy(alpha = 0.35f)),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Medium),
+            color = tint,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
         )
     }
 }
