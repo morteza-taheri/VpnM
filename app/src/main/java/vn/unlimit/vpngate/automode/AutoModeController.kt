@@ -2249,6 +2249,10 @@ enum class AttemptOutcome {
         // attempts would stay deprioritised after the user pressed the button
         // again, which is not what "start" means.
         synchronized(reconnectLock) { attemptsPerProtocol.clear() }
+        // Wedge exclusions are session-scoped: retain them during automatic
+        // recovery, but clear them when this method is called for a fresh
+        // user-initiated start.
+        wedgeTracker.reset()
         recoveryPolicy.reset()
         pendingReconnectServer = null
     }
@@ -4505,6 +4509,11 @@ enum class AttemptOutcome {
     @androidx.annotation.VisibleForTesting
     internal fun wedgeCountFor(candidate: AutoModeCandidate): Int =
         wedgeTracker.countFor(wedgeKey(candidate))
+
+    @androidx.annotation.VisibleForTesting
+    internal fun recordWedgeForTests(candidate: AutoModeCandidate) {
+        recordWedge(candidate, wedgeKey(candidate))
+    }
 
     /**
      * FIX-2: the single funnel for Auto Mode's **terminal give-up** caused by this
