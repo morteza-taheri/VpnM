@@ -90,14 +90,17 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
     private val sslPort = getIntPrefValue(OscPrefKey.SSL_PORT, bridge.prefs)
     private val selectedVersion = getStringPrefValue(OscPrefKey.SSL_VERSION, bridge.prefs)
     private val enabledSuites = getSetPrefValue(OscPrefKey.SSL_SUITES, bridge.prefs)
+    private val doTcpNoDelay = getBooleanPrefValue(OscPrefKey.SSL_TCP_NODELAY, bridge.prefs)
+    private val connectTimeoutSec = getIntPrefValue(OscPrefKey.SSL_CONNECT_TIMEOUT_SEC, bridge.prefs).coerceIn(5, 60)
 
     internal fun initialize() {
         jobInitialize = bridge.service.scope.launch(bridge.handler) {
             // SEC-F12: bound the whole setup, not each read. On expiry close
             // the socket so a blocked read cannot keep the coroutine alive;
             // the normal 1s data-plane timeout is applied only after success.
+            val deadlineMs = (connectTimeoutSec * 1000L * 3L).coerceAtLeast(SETUP_DEADLINE_MS)
             try {
-                withTimeout(SETUP_DEADLINE_MS) {
+                withTimeout(deadlineMs) {
                     if (!establishSSL()) return@withTimeout
                     if (!establishHttp()) return@withTimeout
                     bridge.controlMailbox.send(ControlMessage(Where.SSL, Result.PROCEEDED))
@@ -206,12 +209,14 @@ internal class SSLTerminal(private val bridge: SharedBridge) {
         }
         val socketPort = if (doUseProxy) getIntPrefValue(OscPrefKey.PROXY_PORT, bridge.prefs) else sslPort
         socket = Socket().also {
+            val timeoutMs = connectTimeoutSec * 1000
+            it.tcpNoDelay = doTcpNoDelay
             // BLOCK v1.0.78: bounded connect, and a read timeout BEFORE the
             // handshake (the old code only set soTimeout after the SSTP HTTP
             // setup, so a peer that accepted the TCP connection and then went
             // silent blocked this thread indefinitely).
-            it.connect(java.net.InetSocketAddress(socketHostname, socketPort), CONNECT_TIMEOUT_MS)
-            it.soTimeout = HANDSHAKE_TIMEOUT_MS
+            it.connect(java.net.InetSocketAddress(socketHostname, socketPort), timeoutMs)
+            it.soTimeout = timeoutMs
             socketInputStream = it.getInputStream()
             socketOutputStream = it.getOutputStream()
         }
