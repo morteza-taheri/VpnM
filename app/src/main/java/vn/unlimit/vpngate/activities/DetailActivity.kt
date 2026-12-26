@@ -1554,6 +1554,7 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
                 maxConnections = dataUtil.getSoftEtherMaxConnections(),
                 splitRoutingEnabled = SplitRoutingSettings.enabled(dataUtil),
                 bypassRoutes = SplitRoutingSettings.softEtherBypassRoutes(dataUtil, applicationContext),
+                checkServerCert = dataUtil.getSoftEtherCheckServerCert(),
             )
 
             val isStartUpDetail = dataUtil.getIntSetting(DataUtil.SETTING_STARTUP_SCREEN, 0) == 0
