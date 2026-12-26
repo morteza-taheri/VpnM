@@ -598,6 +598,13 @@ enum class AttemptOutcome {
      * instead of silently expensive.
      */
     MISSING_CONFIG,
+
+    /**
+     * A module reported TUNNEL_UP, but the system VPN owner check could not attribute
+     * the active interface to this app. This is a suspect/neutral outcome: never success,
+     * never a server-health verdict, and never a timeout wedge.
+     */
+    UNATTRIBUTED_ERROR,
 }
 
     companion object {
