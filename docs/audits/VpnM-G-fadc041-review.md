@@ -101,8 +101,15 @@ These are targeted changes preserving the destination's existing native SHA-256 
 
 ### Remaining source changes not yet ported
 
-The remaining SSTP additions in the 20-file source commit are still under dependency-aware review: `SstpSettingsSection.kt`, `SstpSettings.kt`, supporting SSTP preference/terminal changes, localization, and tests. The earlier 13-file SoftEther tuning commit `fadc041` also remains only partially ported. Do not describe the complete source branch as merged until these are reconciled and CI passes.
+The SSTP additions from the 20-file source commit have now been ported selectively: `SstpSettingsSection.kt`, `SstpSettings.kt`, preference keys/defaults and bounds, configurable SSTP echo interval, TCP_NODELAY and connect timeout, SettingsScreen wiring, localization, and tests. The app's forced IPv6-on override was removed; Auto Mode now preserves the per-device ULA and records the SSTP server name. These changes still require CI and physical validation. The earlier 13-file SoftEther tuning commit `fadc041` remains only partially ported: the advanced SoftEther settings component and its tuning fields have not yet been imported. Do not describe the complete source branch as merged until those are reconciled and CI passes.
 
 ### Current destination CI
 
 Run `51949919379` is building commit `b78f090064f5d47f1b1aad576c84de626980f158`. At the last check it was still in progress and had no published artifacts. No new installable APK has been claimed.
+
+
+## Integration progress — SSTP portion
+
+The SSTP settings work from `73749ee` is now present on `feature/ui-visual-refresh-test` as a selective port. The source files were not copied over existing destination files wholesale; existing destination-specific DNS resolution, route ownership, and lifecycle logic were retained. The SoftEther advanced-tuning UI remains pending because the source Keep-Alive control currently only records a send timestamp in Kotlin while describing transmission as native-handled; no matching native interval configuration was verified. Do not expose it as a working packet-frequency control until the native path is traced and tested.
+
+The latest CI run observed during this integration was `51950310117`; it was still in progress and had not yet published artifacts. The installable build version remains `2.4.45 (180)`; a new installable build must first bump versionCode to a unique value above 180.
