@@ -130,6 +130,14 @@ class SstpVpnService : VpnService() {
             manager.cancel(NOTIFICATION_DISCONNECT_ID)
         }
 
+        fun cancelActiveNotifications(context: Context) {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            manager.cancel(NOTIFICATION_DISCONNECT_ID)
+            manager.cancel(NOTIFICATION_RECONNECT_ID)
+            manager.cancel(NOTIFICATION_ERROR_ID)
+            manager.cancel(NOTIFICATION_CRITICAL_ID)
+        }
+
         private val trafficListeners = mutableListOf<TrafficListener>()
         private val mainHandler = Handler(Looper.getMainLooper())
 
