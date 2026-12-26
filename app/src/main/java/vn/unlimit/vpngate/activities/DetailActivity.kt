@@ -796,25 +796,40 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
         }, 500)
     }
 
+    private fun isSoftEtherRunning(): Boolean =
+        isSoftEtherConnected || isSoftEtherConnecting ||
+            (SoftEtherVpnService.currentState != SoftEtherVpnService.STATE_DISCONNECTED &&
+                SoftEtherVpnService.currentState != SoftEtherVpnService.STATE_ERROR)
+
+    private fun isSstpRunning(): Boolean =
+        isSSTPConnected || SstpVpnService.isSessionActive ||
+            (this::prefs.isInitialized && prefs.getBoolean(OscPrefKey.ROOT_STATE.toString(), false))
+
     private fun handleConnection(useUdp: Boolean) {
-        if (isSSTPConnected) {
+        NotificationPolicy.enforceSingleActiveTunnelNotification(this, "OpenVPN")
+        val needToStopSstp = isSstpRunning()
+        if (needToStopSstp) {
+            isSSTPConnected = false
+            isSSTPConnectOrDisconnecting = false
             startVpnSSTPService(ACTION_VPN_DISCONNECT)
         }
-        val needToStopSoftEther = isSoftEtherConnected || isSoftEtherConnecting
+        val needToStopSoftEther = isSoftEtherRunning()
         if (needToStopSoftEther) {
             disconnectSoftEther()
         }
+        val needDelay = needToStopSoftEther || needToStopSstp
+        val delayMs = if (needToStopSoftEther) 1000L else 500L
         if (checkStatus()) {
             stopVpn()
             update { it.copy(showCheckIp = false) }
             Handler(Looper.getMainLooper()).postDelayed(
                 { prepareVpn(useUdp) },
-                if (needToStopSoftEther) 1000L else 500L,
+                delayMs,
             )
         } else {
-            if (needToStopSoftEther) {
+            if (needDelay) {
                 update { it.copy(showCheckIp = false) }
-                Handler(Looper.getMainLooper()).postDelayed({ prepareVpn(useUdp) }, 1000L)
+                Handler(Looper.getMainLooper()).postDelayed({ prepareVpn(useUdp) }, delayMs)
             } else {
                 prepareVpn(useUdp)
             }
@@ -955,7 +970,12 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
 
     private fun connectSSTPVPN() {
         dataUtil.setStringSetting(DataUtil.LAST_CONNECT_METHOD, "sstp")
-        val needToStopSoftEther = isSoftEtherConnected || isSoftEtherConnecting
+        NotificationPolicy.enforceSingleActiveTunnelNotification(this, "SSTP")
+        val needToStopOpenVpn = checkStatus()
+        if (needToStopOpenVpn) {
+            stopVpn()
+        }
+        val needToStopSoftEther = isSoftEtherRunning()
         if (needToStopSoftEther) {
             disconnectSoftEther()
         }
@@ -990,12 +1010,17 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
                 statusText = getString(R.string.sstp_connecting),
             )
         }
-        if (needToStopSoftEther) {
+        val delayMs = when {
+            needToStopSoftEther -> 1000L
+            needToStopOpenVpn -> 500L
+            else -> 0L
+        }
+        if (delayMs > 0L) {
             Handler(mainLooper).postDelayed({
                 if (!isFinishing && !isDestroyed) {
                     startVpnSSTPService(ACTION_VPN_CONNECT)
                 }
-            }, 1000L)
+            }, delayMs)
         } else {
             startVpnSSTPService(ACTION_VPN_CONNECT)
         }
@@ -1241,12 +1266,17 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
 
     private fun stopVpn() {
         ProfileManager.setConntectedVpnProfileDisconnected(this)
-        if (mVPNService != null) {
+        val service = mVPNService
+        if (service != null) {
             try {
-                mVPNService!!.stopVPN(false)
+                service.stopVPN(false)
+                return
             } catch (e: RemoteException) {
                 VpnStatus.logException(e)
             }
+        }
+        runCatching {
+            startService(Intent(this, OpenVPNService::class.java).setAction(OpenVPNService.DISCONNECT_VPN))
         }
     }
 
