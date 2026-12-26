@@ -3605,6 +3605,27 @@ val sstp = AutoModeCandidate(
     }
 
     @Test
+    fun postSlotTunnelUpSignalWithoutOwnedVpnIsNotAccepted() = runBlocking {
+        adapter.autoOwnTunnelOnTunnelUp = false
+        adapter.scriptBusy(false, true)
+        val c = controller(
+            servers = listOf(server("unowned-after-slot")),
+            timeout = 300,
+        )
+        c.start()
+        val terminal = c.awaitTerminal()
+
+        assertFalse(
+            "post-slot TUNNEL_UP without VpnM ownership must not be accepted: $terminal",
+            terminal is AutoModeState.Connected,
+        )
+        assertTrue(
+            "the unverified retry must be diagnosed: ${adapter.logs}",
+            adapter.logs.any { it.contains("Post-slot retry reported TUNNEL_UP without verified") },
+        )
+    }
+
+    @Test
     fun nativeBusyWithOwnTunnelUpIsTreatedAsConnected() = runBlocking {
         adapter.scriptBusy("own-tunnel", false)
         adapter.ownTunnelOnNextConnect = true
