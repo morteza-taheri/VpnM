@@ -964,17 +964,23 @@ class AndroidConnectionAdapter(
             throw AutoModeController.VpnPermissionMissingException()
         }
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-        prefs.edit()
+        val editor = prefs.edit()
             .putString(OscPrefKey.HOME_HOSTNAME.toString(), conn.calculateHostName)
             .putString(OscPrefKey.HOME_COUNTRY.toString(), conn.countryShort?.uppercase() ?: "")
+            .putString(OscPrefKey.HOME_SERVER_NAME.toString(), conn.getName(false))
             .putString(OscPrefKey.HOME_USERNAME.toString(), "vpn")
             .putString(OscPrefKey.HOME_PASSWORD.toString(), "vpn")
             .putString(OscPrefKey.SSL_PORT.toString(), conn.sstpConnectPort.toString())
-            // v1.0.87: written on EVERY SSTP connect, including the empty value,
-            // so a stale address from a previous server can never be dialled.
+            // Always replace a stale resolved address, including with an empty value.
             .putString(OscPrefKey.HOME_HOSTNAME_IP.toString(), resolvedAddress.orEmpty())
             .putStringSet(OscPrefKey.ROUTE_EXCLUDED_APPS.toString(), emptySet())
-            .apply()
+        if (prefs.getString(OscPrefKey.HOME_ULA_V6.toString(), "").isNullOrEmpty()) {
+            editor.putString(
+                OscPrefKey.HOME_ULA_V6.toString(),
+                vn.unlimit.vpngate.utils.Ipv6Ula.getOrDerive(context),
+            )
+        }
+        editor.apply()
         SplitRoutingSettings.applySstp(dataUtil, context)
         SstpVpnService.notificationTargetActivity =
             vn.unlimit.vpngate.activities.MainActivity::class.java
