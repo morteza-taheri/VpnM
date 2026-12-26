@@ -34,6 +34,16 @@ android {
         }
     }
 
+    if (project.hasProperty("compactApk")) {
+        packagingOptions {
+            jniLibs {
+                // Compact ARM64 builds use the official SoftEther 5.2 engine.
+                // Keep the legacy native backend in normal/debug multi-ABI builds.
+                excludes += ['**/libsoftether_legacy.so']
+            }
+        }
+    }
+
     sourceSets {
         // Hev is deliberately packaged into the instrumentation APK only.
         // The production SoftEtherClient AAR and VpnM APK remain Hev-free.
