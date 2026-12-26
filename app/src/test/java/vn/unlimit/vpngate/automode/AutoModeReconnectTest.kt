@@ -54,10 +54,12 @@ class AutoModeReconnectTest {
     private class FakeAdapter : AutoModeController.ConnectionAdapter {
         val logs = mutableListOf<String>()
         val failing = mutableSetOf<String>()
+        private var ownTunnelUp = false
         /** Every connect() the controller actually invoked, with its protocol. */
         val connects = mutableListOf<Pair<String?, AutoModeProtocol>>()
 
         override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol) {
+            ownTunnelUp = false
             logs += "connect:${candidate.hostname}"
             connects += candidate.hostname to protocol
         }
@@ -69,8 +71,11 @@ class AutoModeReconnectTest {
         override suspend fun awaitTunnel(protocol: AutoModeProtocol, timeoutMs: Long): Boolean {
             val hostname = logs.lastOrNull { it.startsWith("connect:") }
                 ?.removePrefix("connect:") ?: return false
-            return hostname !in failing
+            ownTunnelUp = hostname !in failing
+            return ownTunnelUp
         }
+
+        override suspend fun isOwnTunnelEstablished(): Boolean = ownTunnelUp
 
         override fun log(message: String) {
             logs += message
