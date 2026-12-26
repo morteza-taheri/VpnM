@@ -962,7 +962,7 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
         val excludedApps = App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList()
         val excludedPackageNames = excludedApps.map { it.packageName }.toSet()
 
-        val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
+        val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, DataUtil.DEFAULT_USE_DOMAIN_TO_CONNECT)
         val sstpHost = mVpnGateConnection!!.calculateHostName
         prefs.edit {
             putString(OscPrefKey.HOME_HOSTNAME.toString(), sstpHost)
@@ -1512,7 +1512,7 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
             }
 
             val serverName = mVpnGateConnection!!.getName(!useTcp, true)
-            val useDomainToConnect = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
+            val useDomainToConnect = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, DataUtil.DEFAULT_USE_DOMAIN_TO_CONNECT)
             val serverHost = if (useDomainToConnect && mVpnGateConnection!!.calculateHostName.isNotEmpty()) {
                 mVpnGateConnection!!.calculateHostName
             } else {
