@@ -127,7 +127,22 @@ class AutoModeControllerTest {
         @Volatile
         var ownTunnelEstablished = false
 
+        @Volatile
+        var ownTunnelOnNextConnect = false
+
+        @Volatile
+        var autoOwnTunnelOnTunnelUp = true
+
         override suspend fun isOwnTunnelEstablished(): Boolean = ownTunnelEstablished
+
+        private fun markOwnedIfUp(
+            outcome: AutoModeController.AttemptOutcome,
+        ): AutoModeController.AttemptOutcome {
+            if (outcome == AutoModeController.AttemptOutcome.TUNNEL_UP && autoOwnTunnelOnTunnelUp) {
+                ownTunnelEstablished = true
+            }
+            return outcome
+        }
 
         override suspend fun awaitNativeSlotRelease(timeoutMs: Long): Boolean {
             slotWaits++
@@ -137,6 +152,8 @@ class AutoModeControllerTest {
         }
 
         override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol) {
+            ownTunnelEstablished = ownTunnelOnNextConnect
+            ownTunnelOnNextConnect = false
             logs += "connect:${candidate.hostname}"
             connects += candidate.hostname to protocol
             if (permissionMissing) throw AutoModeController.VpnPermissionMissingException()
@@ -234,19 +251,23 @@ class AutoModeControllerTest {
             // multi-protocol test can drive each protocol's outcome independently.
             val perProtocol = protocolOutcomeQueues[hostname to protocol]
             if (perProtocol != null && perProtocol.isNotEmpty()) {
-                return perProtocol.removeFirst()
+                return markOwnedIfUp(perProtocol.removeFirst())
             }
             val queue = nativeBusyQueues[hostname]
             if (queue != null && queue.isNotEmpty()) {
-                return if (queue.removeFirst()) {
-                    AutoModeController.AttemptOutcome.TUNNEL_UP
-                } else {
-                    AutoModeController.AttemptOutcome.NATIVE_BUSY
-                }
+                return markOwnedIfUp(
+                    if (queue.removeFirst()) {
+                        AutoModeController.AttemptOutcome.TUNNEL_UP
+                    } else {
+                        AutoModeController.AttemptOutcome.NATIVE_BUSY
+                    },
+                )
             }
             val up = awaitTunnel(protocol, timeoutMs)
-            return if (up) AutoModeController.AttemptOutcome.TUNNEL_UP
-            else AutoModeController.AttemptOutcome.TIMED_OUT
+            return markOwnedIfUp(
+                if (up) AutoModeController.AttemptOutcome.TUNNEL_UP
+                else AutoModeController.AttemptOutcome.TIMED_OUT,
+            )
         }
 
         /** Stage 2F-F.28AL-Y: enqueue a scripted outcome sequence for a hostname. */
@@ -3564,9 +3585,29 @@ val sstp = AutoModeCandidate(
      * been recorded on the way in.
      */
     @Test
+    fun tunnelUpSignalWithoutOwnedVpnIsNotAcceptedAsSuccess() = runBlocking {
+        adapter.autoOwnTunnelOnTunnelUp = false
+        val c = controller(
+            servers = listOf(server("unowned-up")),
+            timeout = 300,
+        )
+        c.start()
+        val terminal = c.awaitTerminal()
+
+        assertFalse(
+            "TUNNEL_UP without VpnM ownership must not be accepted: $terminal",
+            terminal is AutoModeState.Connected,
+        )
+        assertTrue(
+            "the suspect signal must be visible in the diagnostic log: ${adapter.logs}",
+            adapter.logs.any { it.contains("ownership was not verified") },
+        )
+    }
+
+    @Test
     fun nativeBusyWithOwnTunnelUpIsTreatedAsConnected() = runBlocking {
         adapter.scriptBusy("own-tunnel", false)
-        adapter.ownTunnelEstablished = true
+        adapter.ownTunnelOnNextConnect = true
         val tracker = WedgeTracker()
         val target = server("own-tunnel")
         val c = controller(servers = listOf(target), timeout = 300, wedgeTracker = tracker)
