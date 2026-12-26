@@ -894,6 +894,7 @@ class AndroidConnectionAdapter(
         )
         SoftEtherVpnService.notificationTargetActivity =
             vn.unlimit.vpngate.activities.MainActivity::class.java
+        NotificationPolicy.enforceSingleActiveTunnelNotification(context, "SoftEther")
         val intent = Intent(context, SoftEtherVpnService::class.java).apply {
             action = SoftEtherVpnService.ACTION_CONNECT
             putExtra(SoftEtherVpnService.EXTRA_CONFIG, config)
@@ -958,6 +959,7 @@ class AndroidConnectionAdapter(
             profile.mDNS1 = resolvePrimaryDns()
             profile.mDNS2 = resolveSecondaryDns()
             ProfileManager.setTemporaryProfile(context, profile)
+            NotificationPolicy.enforceSingleActiveTunnelNotification(context, "OpenVPN")
             VPNLaunchHelper.startOpenVpn(profile, context, null, true)
             dataUtil.setBooleanSetting(DataUtil.LAST_CONNECT_USE_UDP, useUdp)
             dataUtil.setStringSetting(DataUtil.LAST_CONNECT_METHOD, "openvpn")
@@ -994,6 +996,7 @@ class AndroidConnectionAdapter(
         SstpVpnService.notificationTargetActivity =
             vn.unlimit.vpngate.activities.MainActivity::class.java
         NotificationPolicy.applyNotificationPreferences(dataUtil, context)
+        NotificationPolicy.enforceSingleActiveTunnelNotification(context, "SSTP")
         val intent = Intent(context, SstpVpnService::class.java).setAction(ACTION_VPN_CONNECT)
         startForegroundCompatible(intent, SstpVpnService::class.java)
         dataUtil.setStringSetting(DataUtil.LAST_CONNECT_METHOD, "sstp")
