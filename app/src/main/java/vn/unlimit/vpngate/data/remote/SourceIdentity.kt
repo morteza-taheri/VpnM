@@ -248,7 +248,7 @@ object SourceUrl {
     }
 
     private val GITHUB_BLOB_OR_RAW_RE = Regex(
-        "^https?://(?:www\\.)?github\\.com/([^/]+)/([^/]+)/(?:blob|raw)/(.*)$",
+        "^https?://(?:www\\.)?github\\.com/([^/]+)/([^/]+)/(?:blob|raw)/(.+)$",
         RegexOption.IGNORE_CASE,
     )
 
@@ -260,7 +260,8 @@ object SourceUrl {
      */
     fun normalizeEmergencyUrl(rawUrl: String): String {
         val trimmed = rawUrl.trim()
-        val match = GITHUB_BLOB_OR_RAW_RE.matchEntire(trimmed) ?: return trimmed
+        val withoutFragment = trimmed.substringBefore('#')
+        val match = GITHUB_BLOB_OR_RAW_RE.matchEntire(withoutFragment) ?: return trimmed
         val (owner, repo, path) = match.destructured
         return "https://raw.githubusercontent.com/$owner/$repo/$path"
     }
