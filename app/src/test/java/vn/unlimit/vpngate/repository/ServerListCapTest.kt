@@ -30,7 +30,7 @@ class ServerListCapTest {
         assertEquals(2000, DataUtil.MAX_SERVER_LIST_CAP)
         // No Android instance in a JVM test -> the resolver falls back to DEFAULT.
         assertEquals(500, ServerListCap.current())
-        assertEquals(250, ServerListCap.manualQuota())
+        assertEquals(50, ServerListCap.manualQuota())
     }
 
     @Test
@@ -44,14 +44,14 @@ class ServerListCapTest {
     }
 
     @Test
-    fun the_manual_import_quota_is_exactly_half() {
+    fun the_manual_import_quota_is_one_tenth() {
         for (cap in listOf(10, 17, 100, 500, 500, 1000, 2000)) {
             ServerListCap.resolver = { cap }
-            assertEquals("manual quota for cap $cap", cap / 2, ServerListCap.manualQuota())
-            // An odd capacity rounds the reserved share UP, so the manual
-            // quota is floor(cap / 2) in both paths.
-            assertEquals(cap / 2, manualServerQuota(cap))
-            assertEquals((cap + 1) / 2, reservedCapacity(cap))
+            assertEquals("manual quota for cap $cap", manualServerQuota(cap), ServerListCap.manualQuota())
+            // The 90% network reservation rounds UP, so the manual quota is floor(10%).
+            assertEquals(RESERVED_CAPACITY_PERCENT, 90)
+            assertEquals(manualServerQuota(cap), ServerListCap.manualQuota())
+            assertEquals(cap - manualServerQuota(cap), reservedCapacity(cap))
         }
     }
 
