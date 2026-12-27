@@ -27,7 +27,7 @@ class SoftEtherSpeedTuningTest {
         assertTrue(cfg.noRoutingTracking)
         assertFalse(cfg.randomMacPerConnect)
         assertEquals(1, cfg.additionalConnectionIntervalSec)
-        assertTrue(cfg.checkServerCert)
+        assertFalse(cfg.checkServerCert)
     }
 
     @Test
@@ -167,9 +167,9 @@ class SoftEtherSpeedTuningTest {
     }
 
     @Test
-    fun tlsCertificateVerificationDefaultsToTrueAndPropagates() {
+    fun tlsCertificateVerificationDefaultsToDisabledAndPropagates() {
         val defaultSe = org.softether.android.SeConfig()
-        assertTrue(defaultSe.checkServerCert)
+        assertFalse(defaultSe.checkServerCert)
 
         val parsedWithoutFlag = org.softether.android.SeConfig.fromTriples(
             arrayOf(
@@ -178,7 +178,7 @@ class SoftEtherSpeedTuningTest {
                 "vpn.example.opengw.net",
             ),
         )
-        assertTrue(parsedWithoutFlag.checkServerCert)
+        assertFalse(parsedWithoutFlag.checkServerCert)
 
         val se = org.softether.android.SeConfig()
         val verifyOffCfg = ConnectionConfig(
