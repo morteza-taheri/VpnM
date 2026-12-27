@@ -68,8 +68,8 @@ class OpenVpnSettingsTest {
         assertTrue(profile.mUseDefaultRoutev6)
         assertTrue(profile.mBlockUnusedAddressFamilies)
         assertEquals(App.VPN_PROFILE_COMPAT_MODE_24X, profile.mCompatMode)
-        assertTrue(profile.mExpectTLSCert)
-        assertTrue(profile.mCheckRemoteCN)
+        assertFalse(profile.mExpectTLSCert)
+        assertFalse(profile.mCheckRemoteCN)
         assertFalse(profile.mUseLegacyProvider)
     }
 
