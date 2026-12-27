@@ -32,6 +32,15 @@ internal object OfficialSoftEtherEngine {
     private const val TAG = "OfficialSoftEtherEngine"
     private const val SE5_TOFU_PREFS = "tls_server_fingerprints_se5"
 
+    /**
+     * The official Cedar engine can authenticate only after its TLS handshake.
+     * Its TOFU check therefore cannot protect credentials on first use. Use it
+     * only when CA-chain verification is explicitly enabled; otherwise retain
+     * the legacy engine, which enforces an existing TOFU pin before auth packets.
+     */
+    internal fun shouldUseOfficialEngine(checkServerCert: Boolean, nativeAvailable: Boolean): Boolean =
+        checkServerCert && nativeAvailable
+
     data class TrafficBaseline(
         val rxBytes: Long,
         val txBytes: Long,
