@@ -586,13 +586,13 @@ class AutoModeNativeBusyTest {
         // on the adapter's dispatcher; nothing in the contract requires them to share a
         // thread. Keeping the default intact preserves "a genuine failure still waits".
         //
-        // v1.0.31 (AUTOCONNECT-FIX, D-1): the fallback became 12_000L, the shipped
+        // v1.0.31 (AUTOCONNECT-FIX, D-1): the fallback became 10_000L, the shipped
         // Settings default, instead of 25_000L. Three figures used to describe this one
-        // setting (25 s here, 12 s in DataUtil, 5 s in the spec) and nothing pinned any
+        // setting (25 s here, 10 s in DataUtil, 5 s in the spec) and nothing pinned any
         // of them, so the drift was invisible. The assertion is kept — with the corrected
         // value — precisely so it stays a guard against the three drifting apart again.
         //
-        // v1.0.52 (§1.6.44) TASK B.2 moved the shipped default 12 s -> 8 s.
+        // v1.0.52 (§1.6.44) TASK B.2 moved the shipped default 10 s default.
         // Fresh installs use 12 s; explicit stored values remain user-controlled.
         assertEquals(12_000L, AutoModeController.DEFAULT_ATTEMPT_TIMEOUT_MS)
     }
