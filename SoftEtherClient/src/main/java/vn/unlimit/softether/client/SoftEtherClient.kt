@@ -33,13 +33,32 @@ class SoftEtherClient {
     @Volatile
     var externalHandle: Long = 0
 
+    @Volatile
+    private var legacyNativeLoaded: Boolean = false
+
     init {
+        // The official Cedar JNI bridge and VpnM's legacy JNI bridge are separate
+        // libraries. Load both: certificate-check-disabled sessions intentionally
+        // use the legacy engine, even when the official libraries are present.
         try {
-            if (!org.softether.android.SeNative.ensureLoaded()) {
-                System.loadLibrary("softether_legacy")
-            }
+            System.loadLibrary("softether_legacy")
+            legacyNativeLoaded = true
         } catch (e: UnsatisfiedLinkError) {
-            Log.w(tag, "Native softether library unavailable in this build: ${e.message}")
+            Log.w(tag, "Legacy SoftEther JNI library unavailable: ${e.message}")
+        }
+
+        // Load/validate the official engine independently; never let its presence
+        // suppress loading the legacy bridge.
+        runCatching { org.softether.android.SeNative.ensureLoaded() }
+    }
+
+    fun requireLegacyNativeAvailable() {
+        if (!legacyNativeLoaded) {
+            throw UnsatisfiedLinkError(
+                "Legacy SoftEther JNI library is not packaged. " +
+                    "This connection requires the legacy engine because CA certificate " +
+                    "verification is disabled or the official engine is unavailable."
+            )
         }
     }
 
