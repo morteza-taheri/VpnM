@@ -180,7 +180,7 @@ class ManualServerQuotaTest {
             "a full quota must not look like success",
             store.add(host(250), "443", VpnProtocolNames.SSTP, null, null),
         )
-        assertEquals(50, dao.count())
+        assertEquals(250, dao.count())
     }
 
     // ======================================================== D. duplicate
@@ -195,7 +195,7 @@ class ManualServerQuotaTest {
 
         assertTrue("a duplicate edit must still be stored, got $outcome", outcome is AddOutcome.Stored)
         assertTrue("and it must be reported as an update", (outcome as AddOutcome.Stored).updated)
-        assertEquals("no extra record", 50, dao.count())
+        assertEquals("no extra record", 250, dao.count())
         assertEquals(
             "the edit landed on the existing row",
             "Home",
@@ -208,7 +208,7 @@ class ManualServerQuotaTest {
     @Test
     fun `E the reserved share follows the configured capacity`() {
         val expected = mapOf(
-            100 to (50 to 50),
+            100 to (90 to 10),
             250 to (225 to 25),
             500 to (450 to 50),
             501 to (451 to 50),
