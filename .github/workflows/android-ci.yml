@@ -382,6 +382,31 @@ jobs:
           mv "apk-artifacts/signed-$NAME" "apk-artifacts/$NAME"
           "$APKSIGNER" verify --verbose --print-certs "apk-artifacts/$NAME" | tee apk-artifacts/signature-verification.txt
           "$ZIPALIGN" -c -v 4 "apk-artifacts/$NAME"
+          # Regression guard: Android 11+ rejects APKs whose resources.arsc
+          # entry is compressed or not 4-byte aligned (PackageInstaller -124).
+          python3 - "apk-artifacts/$NAME" <<'PY'
+          import struct
+          import sys
+          import zipfile
+
+          apk = sys.argv[1]
+          with zipfile.ZipFile(apk, "r") as archive:
+              entry = archive.getinfo("resources.arsc")
+              if entry.compress_type != zipfile.ZIP_STORED:
+                  raise SystemExit("resources.arsc must be ZIP_STORED for Android 11+")
+              with open(apk, "rb") as handle:
+                  handle.seek(entry.header_offset)
+                  header = handle.read(30)
+                  if len(header) != 30 or header[:4] != b"PK\\x03\\x04":
+                      raise SystemExit("Invalid local ZIP header for resources.arsc")
+                  name_len, extra_len = struct.unpack_from("<HH", header, 26)
+                  data_offset = entry.header_offset + 30 + name_len + extra_len
+                  if data_offset % 4:
+                      raise SystemExit(
+                          f"resources.arsc data is not 4-byte aligned: offset={data_offset}"
+                      )
+          print("Verified resources.arsc is uncompressed and 4-byte aligned.")
+          PY
           BADGING="$("$AAPT" dump badging "apk-artifacts/$NAME")"
           echo "$BADGING" | grep -F "package: name='vn.unlimit.vpngatepro' versionCode='$CODE' versionName='$VERSION'"
           python3 - "apk-artifacts/$NAME" <<'PY'
