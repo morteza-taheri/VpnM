@@ -134,9 +134,12 @@ class EmergencyCsvParserTest {
         val server = validRecords(result).single()
         val performance = VpnRecords.performance(server)
 
-        assertNull(performance["speedMbps"])
-        assertNull(performance["uptimeDays"])
-        assertNull(performance["totalTrafficGB"])
+        // VpnRecords.newServer() initializes absent numeric performance fields
+        // to zero. The parser must leave those defaults intact rather than
+        // importing NaN or infinities from the optional CSV columns.
+        assertEquals(0.0, VpnRecords.num(performance["speedMbps"]), 0.0)
+        assertEquals(0.0, VpnRecords.num(performance["uptimeDays"]), 0.0)
+        assertEquals(0.0, VpnRecords.num(performance["totalTrafficGB"]), 0.0)
     }
 
     @Test
