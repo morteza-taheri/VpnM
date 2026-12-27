@@ -248,7 +248,7 @@ object SourceUrl {
     }
 
     private val GITHUB_BLOB_OR_RAW_RE = Regex(
-        "^https?://(?:www\\.)?github\\.com/([^/]+)/([^/]+)/(?:blob|raw)/(.+)$",
+        "^https?://(?:www\\.)?github\\.com/([^/]+)/([^/]+)/(?:blob|raw)/(.+[^/])$",
         RegexOption.IGNORE_CASE,
     )
 
