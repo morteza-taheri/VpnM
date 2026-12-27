@@ -80,7 +80,7 @@ class OfficialSoftEtherEngineTest {
 
     @Test
     fun tlsCertificateVerificationDefaultsToDisabledAndCanBeEnabledExplicitly() {
-        assertTrue(ConnectionConfig(
+        assertFalse(ConnectionConfig(
             serverHost = "vpn.example.net",
             username = "vpn",
             password = "vpn",
