@@ -319,6 +319,11 @@ class SstpVpnService : VpnService() {
             if (key == OscPrefKey.HOME_CONNECTED_IP.name) {
                 val connectedIp = getStringPrefValue(OscPrefKey.HOME_CONNECTED_IP, prefs)
                 if (connectedIp != "") {
+                    // Ignore late preference broadcasts after the SSTP service/controller
+                    // has already been torn down; otherwise a stale IP can resurrect UI state.
+                    if (!isServiceActive || controller == null) {
+                        return@OnSharedPreferenceChangeListener
+                    }
                     mWasConnected = true
                     if (connectedSinceMs == 0L) connectedSinceMs = System.currentTimeMillis()
                     currentConnectedIp = connectedIp
@@ -748,6 +753,11 @@ class SstpVpnService : VpnService() {
         if (::notificationManager.isInitialized) {
             cancelNotification(NOTIFICATION_DISCONNECT_ID)
             cancelNotification(NOTIFICATION_RECONNECT_ID)
+        } else {
+            (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.let {
+                it.cancel(NOTIFICATION_DISCONNECT_ID)
+                it.cancel(NOTIFICATION_RECONNECT_ID)
+            }
         }
         if (::prefs.isInitialized) {
             setStringPrefValue("", OscPrefKey.HOME_CONNECTED_IP, prefs)
