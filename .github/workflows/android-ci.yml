@@ -416,10 +416,10 @@ jobs:
               missing = sorted(required - names)
               if missing:
                   raise SystemExit("Missing required ARM64 native libraries: " + ", ".join(missing))
-              legacy = sorted(name for name in names if name.endswith("/libsoftether_legacy.so"))
-              if legacy:
-                  raise SystemExit("Compact ARM64 APK unexpectedly contains legacy SoftEther: " + ", ".join(legacy))
-          print("Verified all required ARM64 OpenVPN and official SoftEther native libraries.")
+              legacy = "lib/arm64-v8a/libsoftether_legacy.so"
+              if legacy not in names:
+                  raise SystemExit("Missing required ARM64 legacy SoftEther JNI library: " + legacy)
+          print("Verified all required ARM64 OpenVPN, official SoftEther, and legacy SoftEther JNI libraries.")
           PY
           SIZE="$(stat -c%s "apk-artifacts/$NAME")"
           SHA256="$(sha256sum "apk-artifacts/$NAME" | awk '{print $1}')"
