@@ -348,8 +348,15 @@ jobs:
                   info.external_attr = item.external_attr
                   info.internal_attr = item.internal_attr
                   info.create_system = item.create_system
-                  info.compress_type = zipfile.ZIP_DEFLATED
-                  zout.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
+                  # Android 11+ requires resources.arsc to be STORED (not
+                  # DEFLATED). zipalign below then aligns its data on a 4-byte
+                  # boundary. Compressing this entry causes install parse error -124.
+                  if entry == "resources.arsc":
+                      info.compress_type = zipfile.ZIP_STORED
+                      zout.writestr(info, data, compress_type=zipfile.ZIP_STORED)
+                  else:
+                      info.compress_type = zipfile.ZIP_DEFLATED
+                      zout.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
           with zipfile.ZipFile(target) as z:
               bad = z.testzip()
               if bad:
