@@ -592,7 +592,7 @@ class DataUtil(context: Context?) {
     }
 
     fun getSoftEtherCheckServerCert(): Boolean =
-        getBooleanSetting(SETTING_SOFTETHER_CHECK_SERVER_CERT, true)
+        getBooleanSetting(SETTING_SOFTETHER_CHECK_SERVER_CERT, false)
 
     fun setSoftEtherCheckServerCert(enabled: Boolean) {
         setBooleanSetting(SETTING_SOFTETHER_CHECK_SERVER_CERT, enabled)
@@ -610,7 +610,7 @@ class DataUtil(context: Context?) {
         setSoftEtherAdditionalConnectionIntervalSec(DEFAULT_SOFTETHER_CONN_INTERVAL_SEC)
         setSoftEtherKeepAliveIntervalSec(DEFAULT_SOFTETHER_KEEP_ALIVE_SEC)
         setSoftEtherConnectTimeoutSec(DEFAULT_SOFTETHER_CONNECT_TIMEOUT_SEC)
-        setSoftEtherCheckServerCert(true)
+        setSoftEtherCheckServerCert(false)
     }
 
     /**
