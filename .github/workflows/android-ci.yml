@@ -311,100 +311,32 @@ jobs:
           path: app/build/outputs/apk/pro/debug/app-pro-debug.apk
           if-no-files-found: error
 
-      - name: Build and Python-compress signed compact ARM64 Pro Release APK
+      - name: Build standard signed ARM64-only Pro Release APK (no recompression)
         if: ${{ env.KEYSTORE_PASSPHRASE != '' }}
-        # Build with the original release key, then recompress and re-sign with
-        # that same key. This artifact can update the existing installed app.
+        # Use Gradle's ordinary release packaging and signing. Do not run the
+        # Python ZIP recompression step and do not enable compactApk/useLegacyPackaging.
+        # This preserves standard Android native-library compression/packaging.
         run: |
           set -euo pipefail
           VERSION="$(sed -n 's/^[[:space:]]*versionName "\([^"]*\)".*/\1/p' app/build.gradle | head -n1)"
           CODE="$(sed -n 's/^[[:space:]]*versionCode \([0-9]*\).*/\1/p' app/build.gradle | head -n1)"
           echo "APK_VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "APK_CODE=$CODE" >> "$GITHUB_ENV"
-          NAME="VpnM-$VERSION-code$CODE-arm64-compact.apk"
+          NAME="VpnM-$VERSION-code$CODE-arm64-v8a.apk"
           mkdir -p apk-artifacts
-          ./gradlew :app:assembleProRelease -Parm64Only -PcompactApk -PofficialBuild
-          python3 - "$NAME" <<'PY'
-          import sys, zipfile
-          from pathlib import Path
-          name = sys.argv[1]
-          source = Path("app/build/outputs/apk/pro/release/app-pro-release.apk")
-          target = Path("apk-artifacts") / name
-          with zipfile.ZipFile(source, "r") as zin, zipfile.ZipFile(
-              target, "w", compression=zipfile.ZIP_DEFLATED, compresslevel=9
-          ) as zout:
-              for item in zin.infolist():
-                  entry = item.filename
-                  upper = entry.upper()
-                  if entry.startswith("META-INF/") and (
-                      upper == "META-INF/MANIFEST.MF"
-                      or upper.endswith((".RSA", ".DSA", ".EC", ".SF"))
-                  ):
-                      continue
-                  data = zin.read(entry)
-                  info = zipfile.ZipInfo(entry, item.date_time)
-                  info.comment = item.comment
-                  info.extra = b""
-                  info.external_attr = item.external_attr
-                  info.internal_attr = item.internal_attr
-                  info.create_system = item.create_system
-                  # Android 11+ requires resources.arsc to be STORED (not
-                  # DEFLATED). zipalign below then aligns its data on a 4-byte
-                  # boundary. Compressing this entry causes install parse error -124.
-                  if entry == "resources.arsc":
-                      info.compress_type = zipfile.ZIP_STORED
-                      zout.writestr(info, data, compress_type=zipfile.ZIP_STORED)
-                  else:
-                      info.compress_type = zipfile.ZIP_DEFLATED
-                      zout.writestr(info, data, compress_type=zipfile.ZIP_DEFLATED, compresslevel=9)
-          with zipfile.ZipFile(target) as z:
-              bad = z.testzip()
-              if bad:
-                  raise SystemExit(f"Corrupt ZIP entry after compression: {bad}")
-          print(f"Recompressed APK: {target.stat().st_size} bytes")
-          PY
+          ./gradlew :app:assembleProRelease -Parm64Only -PofficialBuild
+          SOURCE="app/build/outputs/apk/pro/release/app-pro-release.apk"
+          cp "$SOURCE" "apk-artifacts/$NAME"
           SDK="${ANDROID_HOME:-${ANDROID_SDK_ROOT}}"
           BT="$(find "$SDK/build-tools" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n1)"
-          ZIPALIGN="$BT/zipalign"
-          APKSIGNER="$BT/apksigner"
-          AAPT="$BT/aapt"
-          KEYSTORE="keyStore/release.jks"
-          test -x "$ZIPALIGN"
-          test -x "$APKSIGNER"
-          test -x "$AAPT"
-          test -f "$KEYSTORE"
-          "$ZIPALIGN" -f -v 4 "apk-artifacts/$NAME" apk-artifacts/aligned.apk
-          export APKSIGNER_KS_PASS="$SIGN_KEY_PASSWORD"
-          export APKSIGNER_KEY_PASS="$SIGN_KEY_PASSWORD"
-          "$APKSIGNER" sign --ks "$KEYSTORE" --ks-key-alias key_pro \
-            --ks-pass env:APKSIGNER_KS_PASS --key-pass env:APKSIGNER_KEY_PASS \
-            --out "apk-artifacts/signed-$NAME" apk-artifacts/aligned.apk
-          mv "apk-artifacts/signed-$NAME" "apk-artifacts/$NAME"
-          "$APKSIGNER" verify --verbose --print-certs "apk-artifacts/$NAME" | tee apk-artifacts/signature-verification.txt
-          "$ZIPALIGN" -c -v 4 "apk-artifacts/$NAME"
-          # Regression guard: Android 11+ requires resources.arsc to be stored.
-          # zipalign -c -v 4 above is the authoritative alignment check; do not
-          # recalculate local ZIP offsets with Python after APK Signing Block insertion.
-          python3 - "apk-artifacts/$NAME" <<'PY'
-          import sys
-          import zipfile
-
-          apk = sys.argv[1]
-          with zipfile.ZipFile(apk, "r") as archive:
-              entry = archive.getinfo("resources.arsc")
-              if entry.compress_type != zipfile.ZIP_STORED:
-                  raise SystemExit("resources.arsc must be ZIP_STORED for Android 11+")
-          print("Verified resources.arsc is uncompressed; zipalign verified 4-byte alignment.")
-          PY
-          BADGING="$("$AAPT" dump badging "apk-artifacts/$NAME")"
+          "$BT/apksigner" verify --verbose --print-certs "apk-artifacts/$NAME" | tee apk-artifacts/signature-verification.txt
+          "$BT/zipalign" -c -v 4 "apk-artifacts/$NAME"
+          BADGING="$("$BT/aapt" dump badging "apk-artifacts/$NAME")"
           echo "$BADGING" | grep -F "package: name='vn.unlimit.vpngatepro' versionCode='$CODE' versionName='$VERSION'"
           python3 - "apk-artifacts/$NAME" <<'PY'
-          import sys
-          import zipfile
-
-          apk = sys.argv[1]
-          with zipfile.ZipFile(apk, "r") as archive:
-              names = set(archive.namelist())
+          import sys, zipfile
+          with zipfile.ZipFile(sys.argv[1], "r") as z:
+              names = set(z.namelist())
               required = {
                   "lib/arm64-v8a/libopenvpn.so",
                   "lib/arm64-v8a/libosslutil.so",
@@ -412,25 +344,17 @@ jobs:
                   "lib/arm64-v8a/libcedar.so",
                   "lib/arm64-v8a/libmayaqua.so",
                   "lib/arm64-v8a/libsoftether.so",
+                  "lib/arm64-v8a/libsoftether_legacy.so",
               }
               missing = sorted(required - names)
               if missing:
                   raise SystemExit("Missing required ARM64 native libraries: " + ", ".join(missing))
-              legacy = "lib/arm64-v8a/libsoftether_legacy.so"
-              if legacy not in names:
-                  raise SystemExit("Missing required ARM64 legacy SoftEther JNI library: " + legacy)
-          print("Verified all required ARM64 OpenVPN, official SoftEther, and legacy SoftEther JNI libraries.")
+          print("Verified all required ARM64 native libraries.")
           PY
           SIZE="$(stat -c%s "apk-artifacts/$NAME")"
           SHA256="$(sha256sum "apk-artifacts/$NAME" | awk '{print $1}')"
           CERT="$(grep -m1 'Signer #1 certificate SHA-256 digest:' apk-artifacts/signature-verification.txt | sed 's/^[[:space:]]*//' || true)"
-          if [ -z "$CERT" ]; then
-            CERT="$(keytool -list -v -keystore "$KEYSTORE" -storepass "$SIGN_KEY_PASSWORD" -alias key_pro | sed -n 's/^[[:space:]]*SHA256:[[:space:]]*/SHA-256: /p' | head -n1)"
-          fi
-          if [ -z "$CERT" ]; then
-            echo "::error::Could not determine the release signing certificate fingerprint."
-            exit 1
-          fi
+          test -n "$CERT"
           {
             printf 'versionName=%s\n' "$VERSION"
             printf 'versionCode=%s\n' "$CODE"
@@ -440,22 +364,9 @@ jobs:
             printf 'sha256=%s\n' "$SHA256"
             printf 'signingCertificate=%s\n' "$CERT"
             printf 'abi=arm64-v8a\n'
+            printf 'recompression=disabled\n'
           } > "apk-artifacts/VpnM-$VERSION-code$CODE-BUILD-INFO.txt"
-          echo "Final signed compact ARM64 Release APK size: $SIZE bytes"
-          if [ "$SIZE" -gt 16777216 ]; then
-            echo "::error::Compact Release APK exceeds the requested 16 MiB limit."
-            exit 1
-          fi
-
-      - name: Upload compact ARM64 Pro Release APK
-        if: ${{ success() && env.KEYSTORE_PASSPHRASE != '' }}
-        uses: actions/upload-artifact@v7
-        with:
-          name: vpnm-pro-arm64-compact-release-apk
-          path: |
-            apk-artifacts/VpnM-${{ env.APK_VERSION }}-code${{ env.APK_CODE }}-arm64-compact.apk
-            apk-artifacts/VpnM-${{ env.APK_VERSION }}-code${{ env.APK_CODE }}-BUILD-INFO.txt
-          if-no-files-found: error
+          echo "Standard signed ARM64 Release APK size: $SIZE bytes"
 
       - name: Upload unit-test reports
         if: always()
