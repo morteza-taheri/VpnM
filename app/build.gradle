@@ -164,8 +164,8 @@ android {
             // cancellable sequential batch progress.
             // v2.4.42 (177) — Python/zlib-compressed, R8-optimized compact ARM64 test package.
             // v2.4.44 (179) — imported UI refresh and NetworkSpace regression fix.
-            versionCode 186
-            versionName "2.4.51"
+            versionCode 187
+            versionName "2.4.52"
         }
     }
 
