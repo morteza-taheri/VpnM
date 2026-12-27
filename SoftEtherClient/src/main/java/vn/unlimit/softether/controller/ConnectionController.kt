@@ -104,8 +104,14 @@ class ConnectionController(
     @Volatile
     private var officialMonitorJob: Job? = null
     private var keepAliveManager: KeepAliveManager? = null
+    // SEC-02: official SoftEther must not send credentials before the post-connect TOFU check.
+    // Require CA-chain validation for that engine; untrusted/self-signed VPN Gate endpoints
+    // remain on the legacy engine, whose native TOFU pin is enforced before authentication.
     private val officialEngineActive: Boolean
-        get() = OfficialSoftEtherEngine.isAvailable()
+        get() = OfficialSoftEtherEngine.shouldUseOfficialEngine(
+            checkServerCert = config.checkServerCert,
+            nativeAvailable = OfficialSoftEtherEngine.isAvailable(),
+        )
     // True while a connect flow owns the native handle (performConnect alive).
     // Deliberately NOT derived from currentState: disconnect() resets the state
     // to DISCONNECTED immediately, but the blocked nativeConnectWithHub JNI
