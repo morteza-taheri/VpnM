@@ -359,6 +359,10 @@ class VpnM24x10TaskTest {
 
         override suspend fun awaitTunnel(protocol: AutoModeProtocol, timeoutMs: Long): Boolean = true
 
+        // A positive watcher result is not sufficient: the controller also
+        // verifies that the tunnel belongs to this app before publishing Connected.
+        override suspend fun isOwnTunnelEstablished(): Boolean = true
+
         override suspend fun disconnect() = Unit
 
         override fun log(message: String) = Unit
