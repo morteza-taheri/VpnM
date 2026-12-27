@@ -49,6 +49,8 @@ class AutoModeWedgeSessionTest {
         attemptTimeoutMsProvider = { 100 },
         autoReconnectEnabled = { true },
         reconnectInitialDelayMs = 0,
+        // Each test owns an isolated session ledger; the production default is process-scoped.
+        wedgeTracker = WedgeTracker(),
     )
 
     @Test
