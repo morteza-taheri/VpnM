@@ -118,6 +118,7 @@ import vn.unlimit.vpngate.repository.ManualCsvImport
 import vn.unlimit.vpngate.repository.ServerListUpdateScheduler
 import vn.unlimit.vpngate.utils.DataUtil
 import vn.unlimit.vpngate.utils.NotificationPolicy
+import vn.unlimit.vpngate.utils.OpenVpnSettings
 import vn.unlimit.vpngate.utils.DnsPresets
 import vn.unlimit.vpngate.utils.IranIpRulesRepository
 import kotlinx.coroutines.CancellationException
@@ -568,6 +569,13 @@ fun SettingsScreen(
                     )
                     SettingDivider()
                     SstpSettingsSection(
+                        onFeedback = { message ->
+                            scope.launch { snackbarHostState.showSnackbar(message) }
+                        },
+                    )
+                    SettingDivider()
+                    OpenVpnSettingsSection(
+                        dataUtil = dataUtil,
                         onFeedback = { message ->
                             scope.launch { snackbarHostState.showSnackbar(message) }
                         },
