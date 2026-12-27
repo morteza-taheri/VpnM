@@ -28,7 +28,7 @@ data class OpenVpnSettingsState(
     val dataCiphersPreset: String = OpenVpnSettings.DATA_CIPHERS_PROFILE,
     val useLegacyProvider: Boolean = OpenVpnSettings.DEFAULT_USE_LEGACY_PROVIDER,
     val tlsCertProfile: String = OpenVpnSettings.TLS_CERT_PROFILE_DEFAULT,
-    val serverCertVerifyMode: String = OpenVpnSettings.SERVER_CERT_VERIFY_PROFILE,
+    val serverCertVerifyMode: String = OpenVpnSettings.SERVER_CERT_VERIFY_DISABLE,
     val customDirectives: String = "",
 )
 
@@ -423,14 +423,14 @@ object OpenVpnSettings {
     }
 
     fun getServerCertVerifyMode(dataUtil: DataUtil): String {
-        val raw = dataUtil.getStringSetting(KEY_SERVER_CERT_VERIFY, SERVER_CERT_VERIFY_PROFILE)
-        return if (raw in SERVER_CERT_VERIFY_OPTIONS) raw!! else SERVER_CERT_VERIFY_PROFILE
+        val raw = dataUtil.getStringSetting(KEY_SERVER_CERT_VERIFY, SERVER_CERT_VERIFY_DISABLE)
+        return if (raw in SERVER_CERT_VERIFY_OPTIONS) raw!! else SERVER_CERT_VERIFY_DISABLE
     }
 
     fun setServerCertVerifyMode(dataUtil: DataUtil, mode: String) {
         dataUtil.setStringSetting(
             KEY_SERVER_CERT_VERIFY,
-            if (mode in SERVER_CERT_VERIFY_OPTIONS) mode else SERVER_CERT_VERIFY_PROFILE,
+            if (mode in SERVER_CERT_VERIFY_OPTIONS) mode else SERVER_CERT_VERIFY_DISABLE,
         )
     }
 
@@ -469,7 +469,7 @@ object OpenVpnSettings {
         setDataCiphersPreset(dataUtil, DATA_CIPHERS_PROFILE)
         setUseLegacyProvider(dataUtil, DEFAULT_USE_LEGACY_PROVIDER)
         setTlsCertProfile(dataUtil, TLS_CERT_PROFILE_DEFAULT)
-        setServerCertVerifyMode(dataUtil, SERVER_CERT_VERIFY_PROFILE)
+        setServerCertVerifyMode(dataUtil, SERVER_CERT_VERIFY_DISABLE)
         setCustomDirectives(dataUtil, "")
         return load(dataUtil)
     }
