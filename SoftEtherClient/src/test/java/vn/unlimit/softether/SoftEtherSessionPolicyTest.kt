@@ -20,6 +20,12 @@ import vn.unlimit.softether.model.ConnectionState
  */
 class SoftEtherSessionPolicyTest {
 
+    @Test
+    fun `server certificate verification remains disabled by default for VPN Gate compatibility`() {
+        val config = vn.unlimit.softether.model.ConnectionConfig(serverHost = "vpn.example")
+        assertFalse("server certificate verification default must remain disabled", config.checkServerCert)
+    }
+
     // ---------------------------------------------------------------- TEST A
 
     @Test
