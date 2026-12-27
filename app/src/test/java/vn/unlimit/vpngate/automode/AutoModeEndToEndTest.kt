@@ -275,8 +275,10 @@ class AutoModeEndToEndTest {
             val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
             val timeouts = mutableListOf<Long>()
             val protocols = mutableListOf<AutoModeProtocol>()
+            var ownTunnelUp = false
             val adapter = object : AutoModeController.ConnectionAdapter {
                 override suspend fun connect(candidate: AutoModeCandidate, protocol: AutoModeProtocol) {
+                    ownTunnelUp = false
                     protocols += protocol
                     kotlinx.coroutines.delay(100L) // connect setup consumes this protocol's own deadline
                 }
@@ -285,8 +287,10 @@ class AutoModeEndToEndTest {
                     timeouts += timeoutMs
                     // First protocol fails; the second succeeds. Both must receive
                     // the full configured budget rather than sharing one server timer.
-                    return timeouts.size == 2
+                    ownTunnelUp = timeouts.size == 2
+                    return ownTunnelUp
                 }
+                override suspend fun isOwnTunnelEstablished(): Boolean = ownTunnelUp
                 override fun log(message: String) = Unit
             }
             val controller = AutoModeController(
