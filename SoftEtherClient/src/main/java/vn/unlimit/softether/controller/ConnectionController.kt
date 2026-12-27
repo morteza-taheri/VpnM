@@ -495,6 +495,9 @@ class ConnectionController(
             if (officialEngineActive) {
                 officialDialAndAttachTun(flow, isReconnect = false)
             } else {
+                // Do not enter an unresolved JNI call when the compact artifact
+                // omitted the legacy bridge. The client checks availability first.
+                client.requireLegacyNativeAvailable()
                 val created = client.nativeCreate()
                 // Publish to the flow first: teardown uses this to shut the socket down even
                 // if the assignment to `nativeHandle` below is still in flight.
