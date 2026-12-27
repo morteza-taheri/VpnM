@@ -42,7 +42,7 @@ class OpenVpnSettingsTest {
         val prefs = newPrefs()
         val dataUtil = DataUtil(prefs)
 
-        assertFalse(DataUtil.DEFAULT_SOFTETHER_CHECK_SERVER_CERT)
+        // The default is verified through the public DataUtil getter below.
         assertFalse(dataUtil.getSoftEtherCheckServerCert())
 
         dataUtil.setSoftEtherCheckServerCert(true)
