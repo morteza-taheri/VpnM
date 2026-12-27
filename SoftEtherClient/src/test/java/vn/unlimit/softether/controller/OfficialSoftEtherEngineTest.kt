@@ -79,18 +79,18 @@ class OfficialSoftEtherEngineTest {
     }
 
     @Test
-    fun tlsCertificateVerificationDefaultsToTrueAndCanOnlyBeDisabledExplicitly() {
+    fun tlsCertificateVerificationDefaultsToDisabledAndCanBeEnabledExplicitly() {
         assertTrue(ConnectionConfig(
             serverHost = "vpn.example.net",
             username = "vpn",
             password = "vpn",
         ).checkServerCert)
-        assertTrue(SeConfig().checkServerCert)
+        assertFalse(SeConfig().checkServerCert)
 
         val parsedWithoutFlag = SeConfig.fromTriples(arrayOf(
             "AccountDatabase/Account0/ClientOption/Hostname", "string", "vpn.example.net",
         ))
-        assertTrue(parsedWithoutFlag.checkServerCert)
+        assertFalse(parsedWithoutFlag.checkServerCert)
 
         val nativeConfig = SeConfig()
         OfficialSoftEtherEngine.applyTuningOptions(
