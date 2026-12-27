@@ -18,6 +18,13 @@ class OfficialSoftEtherEngineTest {
     }
 
     @Test
+    fun officialEngineRequiresExplicitCaValidationBecauseTofuRunsAfterAuthentication() {
+        assertFalse(OfficialSoftEtherEngine.shouldUseOfficialEngine(checkServerCert = false, nativeAvailable = true))
+        assertFalse(OfficialSoftEtherEngine.shouldUseOfficialEngine(checkServerCert = true, nativeAvailable = false))
+        assertTrue(OfficialSoftEtherEngine.shouldUseOfficialEngine(checkServerCert = true, nativeAvailable = true))
+    }
+
+    @Test
     fun prefixFromMaskConvertsStandardMasks() {
         assertEquals(24, OfficialSoftEtherEngine.prefixFromMask("255.255.255.0"))
         assertEquals(16, OfficialSoftEtherEngine.prefixFromMask("255.255.0.0"))
