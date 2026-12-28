@@ -1534,48 +1534,6 @@ enum class AttemptOutcome {
     }
 
     /**
-     * Handle a persistent loss of the physical uplink while Auto Mode owns a
-     * connected tunnel. This is deliberately separate from
-     * [reportArmedTunnelLoss]: an internet outage is not evidence that the
-     * selected VPN server is defective and must not consume its retry budget
-     * or quarantine it.
-     *
-     * The epoch and state checks protect an explicit Stop and a newer session
-     * from a delayed watcher tick. The existing network-retry owner is reused
-     * after teardown; no second reconnect loop is introduced.
-     */
-    private suspend fun handleConnectedPhysicalNetworkLoss(expectedEpoch: Int) {
-        if (expectedEpoch != sessionEpoch.get() || _state.value !is AutoModeState.Connected) {
-            adapter.log("[AUTO] Ignoring physical-network loss from an ended session")
-            return
-        }
-        if (!lossReported.compareAndSet(false, true)) {
-            adapter.log("[AUTO] Physical-network loss already being handled")
-            return
-        }
-
-        adapter.log(
-            "[AUTO] Physical uplink remained unavailable for " +
-                "${CONNECTED_NETWORK_LOSS_GRACE_MS}ms; disconnecting tunnel without server penalty",
-        )
-        connectedWatcher?.cancel()
-        connectedWatcher = null
-        stopLivenessProbe()
-        TunnelStateWatcher.onTunnelLost = null
-        connectedProtocolForHistory = null
-        connectedNetworkSnapshot = null
-        connectedCandidate = null
-        withContext(NonCancellable) { adapter.disconnect() }
-        if (expectedEpoch != sessionEpoch.get()) {
-            adapter.log("[AUTO] Physical-network teardown completed after session ended; retry suppressed")
-            return
-        }
-        setState(AutoModeState.Error(ERROR_NO_NETWORK))
-        job = null
-        scheduleNetworkRetry()
-    }
-
-    /**
      * BLOCK v1.0.80: after a run stopped because the device had no network, wait
      * for connectivity and start again — without the user having to press
      * anything.
@@ -1731,6 +1689,48 @@ enum class AttemptOutcome {
         connectedNetworkSnapshot = null
         noteTunnelUptime(dropped, droppedProtocol)
         launchRecovery(dropped, droppedProtocol, expectedEpoch)
+    }
+
+    /**
+     * Handle a persistent loss of the physical uplink while Auto Mode owns a
+     * connected tunnel. This is deliberately separate from
+     * [reportArmedTunnelLoss]: an internet outage is not evidence that the
+     * selected VPN server is defective and must not consume its retry budget
+     * or quarantine it.
+     *
+     * The epoch and state checks protect an explicit Stop and a newer session
+     * from a delayed watcher tick. The existing network-retry owner is reused
+     * after teardown; no second reconnect loop is introduced.
+     */
+    private suspend fun handleConnectedPhysicalNetworkLoss(expectedEpoch: Int) {
+        if (expectedEpoch != sessionEpoch.get() || _state.value !is AutoModeState.Connected) {
+            adapter.log("[AUTO] Ignoring physical-network loss from an ended session")
+            return
+        }
+        if (!lossReported.compareAndSet(false, true)) {
+            adapter.log("[AUTO] Physical-network loss already being handled")
+            return
+        }
+
+        adapter.log(
+            "[AUTO] Physical uplink remained unavailable for " +
+                "${CONNECTED_NETWORK_LOSS_GRACE_MS}ms; disconnecting tunnel without server penalty",
+        )
+        connectedWatcher?.cancel()
+        connectedWatcher = null
+        stopLivenessProbe()
+        TunnelStateWatcher.onTunnelLost = null
+        connectedProtocolForHistory = null
+        connectedNetworkSnapshot = null
+        connectedCandidate = null
+        withContext(NonCancellable) { adapter.disconnect() }
+        if (expectedEpoch != sessionEpoch.get()) {
+            adapter.log("[AUTO] Physical-network teardown completed after session ended; retry suppressed")
+            return
+        }
+        setState(AutoModeState.Error(ERROR_NO_NETWORK))
+        job = null
+        scheduleNetworkRetry()
     }
 
     /**
