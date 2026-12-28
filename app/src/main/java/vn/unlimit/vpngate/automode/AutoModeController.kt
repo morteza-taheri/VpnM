@@ -831,6 +831,13 @@ enum class AttemptOutcome {
          */
         const val NETWORK_RETRY_WINDOW_MS: Long = 10 * 60 * 1000L
         const val NETWORK_RETRY_POLL_MS: Long = 2_000L
+
+        /**
+         * A short physical-uplink outage is normal during Wi-Fi/mobile handover.
+         * Only a continuously unavailable validated uplink beyond this grace
+         * tears down an established Auto Mode tunnel.
+         */
+        const val CONNECTED_NETWORK_LOSS_GRACE_MS: Long = 8_000L
     }
 
     /**
@@ -1448,12 +1455,38 @@ enum class AttemptOutcome {
         connectedWatcher = scope.launch {
             val graceMs = rampupGraceMsProvider()
             val graceUntil = connectedAt + graceMs
+            var physicalLossStartedAt: Long? = null
             if (graceMs > 0) {
                 adapter.log("[AUTO] Liveness grace ${graceMs / 1000}s while the multi-connection ramp-up settles")
             }
             while (currentCoroutineContext().isActive) {
                 kotlinx.coroutines.delay(1000)
                 if (_state.value !is AutoModeState.Connected) break
+
+                // A tunnel can remain reported CONNECTED while its physical
+                // uplink has disappeared. Give network handover a grace period;
+                // a brief Wi-Fi/mobile transition must not be treated as a
+                // failed server or trigger an unnecessary reconnect.
+                if (!isNetworkAvailable()) {
+                    val now = System.currentTimeMillis()
+                    val since = physicalLossStartedAt
+                    if (since == null) {
+                        physicalLossStartedAt = now
+                        adapter.log(
+                            "[AUTO] Physical uplink unavailable; allowing " +
+                                "${CONNECTED_NETWORK_LOSS_GRACE_MS / 1000}s for network handover",
+                        )
+                    } else if (now - since >= CONNECTED_NETWORK_LOSS_GRACE_MS) {
+                        handleConnectedPhysicalNetworkLoss(watcherEpoch)
+                        break
+                    }
+                    continue
+                } else if (physicalLossStartedAt != null) {
+                    val outageMs = System.currentTimeMillis() - physicalLossStartedAt!!
+                    adapter.log("[AUTO] Physical uplink restored after ${outageMs}ms; keeping tunnel")
+                    physicalLossStartedAt = null
+                }
+
                 if (!GlobalVpnTracker.isConnected) {
                     // A-4 (path B): passive 1 s poll. Deliberately still a poll
                     // — it is the only detector that works when nothing else
@@ -1498,6 +1531,48 @@ enum class AttemptOutcome {
                 }
             }
         }
+    }
+
+    /**
+     * Handle a persistent loss of the physical uplink while Auto Mode owns a
+     * connected tunnel. This is deliberately separate from
+     * [reportArmedTunnelLoss]: an internet outage is not evidence that the
+     * selected VPN server is defective and must not consume its retry budget
+     * or quarantine it.
+     *
+     * The epoch and state checks protect an explicit Stop and a newer session
+     * from a delayed watcher tick. The existing network-retry owner is reused
+     * after teardown; no second reconnect loop is introduced.
+     */
+    private suspend fun handleConnectedPhysicalNetworkLoss(expectedEpoch: Int) {
+        if (expectedEpoch != sessionEpoch.get() || _state.value !is AutoModeState.Connected) {
+            adapter.log("[AUTO] Ignoring physical-network loss from an ended session")
+            return
+        }
+        if (!lossReported.compareAndSet(false, true)) {
+            adapter.log("[AUTO] Physical-network loss already being handled")
+            return
+        }
+
+        adapter.log(
+            "[AUTO] Physical uplink remained unavailable for " +
+                "${CONNECTED_NETWORK_LOSS_GRACE_MS}ms; disconnecting tunnel without server penalty",
+        )
+        connectedWatcher?.cancel()
+        connectedWatcher = null
+        stopLivenessProbe()
+        TunnelStateWatcher.onTunnelLost = null
+        connectedProtocolForHistory = null
+        connectedNetworkSnapshot = null
+        connectedCandidate = null
+        withContext(NonCancellable) { adapter.disconnect() }
+        if (expectedEpoch != sessionEpoch.get()) {
+            adapter.log("[AUTO] Physical-network teardown completed after session ended; retry suppressed")
+            return
+        }
+        setState(AutoModeState.Error(ERROR_NO_NETWORK))
+        job = null
+        scheduleNetworkRetry()
     }
 
     /**
