@@ -1560,7 +1560,7 @@ enum class AttemptOutcome {
         scheduleNetworkRetry()
     }
 
-    private fun scheduleNetworkRetry() {
+    private fun scheduleNetworkRetry(expectedSessionEpoch: Int? = null) {
         if (!autoReconnectEnabled()) {
             adapter.log("[AUTO] No network; Auto-Reconnect is off, not waiting for it")
             return
@@ -1572,7 +1572,11 @@ enum class AttemptOutcome {
         // `isActive` check below and the `start()` call has no suspension
         // point — a stop landing there left the retry free to reconnect the
         // tunnel the user had just disconnected.
-        val epoch = sessionEpoch.get()
+        val epoch = expectedSessionEpoch ?: sessionEpoch.get()
+        if (sessionEpoch.get() != epoch) {
+            adapter.log("[AUTO] Session ended before network retry could be armed; dropping retry")
+            return
+        }
         networkRetryJob = scope.launch {
             adapter.log(
                 "[AUTO] No network; waiting up to ${NETWORK_RETRY_WINDOW_MS / 60_000} min " +
@@ -1716,7 +1720,11 @@ enum class AttemptOutcome {
             "[AUTO] Physical uplink remained unavailable for " +
                 "${CONNECTED_NETWORK_LOSS_GRACE_MS}ms; disconnecting tunnel without server penalty",
         )
-        connectedWatcher?.cancel()
+        // This handler is invoked by connectedWatcher itself. Cancelling that
+        // same Job here would cancel the coroutine that must publish ERROR_NO_NETWORK
+        // and arm the retry after the NonCancellable teardown.
+        val callerJob = currentCoroutineContext()[Job]
+        if (connectedWatcher !== callerJob) connectedWatcher?.cancel()
         connectedWatcher = null
         stopLivenessProbe()
         TunnelStateWatcher.onTunnelLost = null
@@ -1730,7 +1738,7 @@ enum class AttemptOutcome {
         }
         setState(AutoModeState.Error(ERROR_NO_NETWORK))
         job = null
-        scheduleNetworkRetry()
+        scheduleNetworkRetry(expectedSessionEpoch = expectedEpoch)
     }
 
     /**
