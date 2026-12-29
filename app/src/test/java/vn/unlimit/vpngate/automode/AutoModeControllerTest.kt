@@ -4877,4 +4877,46 @@ val sstp = AutoModeCandidate(
          * D1 promises was silently reverted. This pins the corrected behaviour.
          */
 
+
+    @Test
+    fun sameServerProtocolRotationRespectsConfiguredOrderAndAvoidsLiveProtocol() {
+        val configured = listOf(
+            AutoModeProtocol.SOFTETHER_TCP,
+            AutoModeProtocol.SOFTETHER_UDP,
+            AutoModeProtocol.OPENVPN_TCP,
+        )
+        assertEquals(
+            AutoModeProtocol.SOFTETHER_UDP,
+            nextProtocolForSameServer(configured, AutoModeProtocol.SOFTETHER_TCP, emptySet()),
+        )
+        assertEquals(
+            AutoModeProtocol.OPENVPN_TCP,
+            nextProtocolForSameServer(
+                configured,
+                AutoModeProtocol.SOFTETHER_TCP,
+                setOf(AutoModeProtocol.SOFTETHER_UDP),
+            ),
+        )
+        assertEquals(
+            AutoModeProtocol.SOFTETHER_UDP,
+            nextProtocolForSameServer(
+                configured,
+                AutoModeProtocol.SOFTETHER_TCP,
+                setOf(AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.OPENVPN_TCP),
+            ),
+        )
+    }
+
+    @Test
+    fun sameServerProtocolRotationReturnsNullWithoutAnAlternative() {
+        assertNull(
+            nextProtocolForSameServer(
+                listOf(AutoModeProtocol.SOFTETHER_TCP),
+                AutoModeProtocol.SOFTETHER_TCP,
+                emptySet(),
+            ),
+        )
+        assertNull(nextProtocolForSameServer(emptyList(), AutoModeProtocol.SOFTETHER_TCP, emptySet()))
+    }
+
 }
