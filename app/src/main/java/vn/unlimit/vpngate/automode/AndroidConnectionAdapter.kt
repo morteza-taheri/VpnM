@@ -811,6 +811,16 @@ class AndroidConnectionAdapter(
         // NAT-T rendezvous. Passing seUdpPort here would put a UDP port — or
         // 0/UNKNOWN — into a TCP field. 0 = no TCP listener published.
         val serverPort = conn.seTcpPort
+        if (serverPort <= 0) {
+            lastMissingConfig = true
+            Log.w(TAG, "Refusing SoftEther (useTcp=$useTcp) for ${conn.hostName}: no valid TCP control port (seTcpPort=$serverPort)")
+            return
+        }
+        if (!useTcp && !(conn.seUdpSupported || conn.seUdpPort > 0)) {
+            lastMissingConfig = true
+            Log.w(TAG, "Refusing SoftEther UDP for ${conn.hostName}: UDP is not supported by this server")
+            return
+        }
         val serverName = conn.getName(!useTcp, true)
         val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, DataUtil.DEFAULT_USE_DOMAIN_TO_CONNECT)
         val serverHost = if (useDomain && conn.calculateHostName.isNotEmpty()) {
@@ -912,6 +922,12 @@ class AndroidConnectionAdapter(
             Log.w(TAG, "VPN permission not granted; cannot connect in background")
             throw AutoModeController.VpnPermissionMissingException()
         }
+        val requiredPort = if (useUdp) conn.udpPort else conn.tcpPort
+        if (requiredPort <= 0) {
+            lastMissingConfig = true
+            Log.w(TAG, "Refusing OpenVPN (useUdp=$useUdp) for ${conn.hostName}: invalid port ($requiredPort)")
+            return
+        }
         // Auto Mode is cache-only for OpenVPN: profile acquisition belongs to
         // the explicit/manual connection flow. Never download a profile here.
         val data = conn.getOpenVpnConfigDataString(useUdp)
@@ -973,6 +989,11 @@ class AndroidConnectionAdapter(
         if (VpnService.prepare(context) != null) {
             Log.w(TAG, "VPN permission not granted; cannot connect in background")
             throw AutoModeController.VpnPermissionMissingException()
+        }
+        if (conn.isSSTPSupport != 1 || conn.sstpConnectPort <= 0) {
+            lastMissingConfig = true
+            Log.w(TAG, "Refusing MS-SSTP for ${conn.hostName}: supported=${conn.isSSTPSupport}, port=${conn.sstpConnectPort}")
+            return
         }
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
         val editor = prefs.edit()
