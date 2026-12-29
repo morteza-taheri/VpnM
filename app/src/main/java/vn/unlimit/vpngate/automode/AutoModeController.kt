@@ -25,37 +25,6 @@ import vn.unlimit.vpngate.history.throughputSampleKey
 import vn.unlimit.vpngate.state.GlobalVpnTracker
 import vn.unlimit.vpngate.state.VpnConnectionStatus
 
-/**
- * Auto Mode orchestration core (Â§27): a thin layer on top of the app's
- * existing connection stack. It never opens tunnels itself â€” the
- * [ConnectionAdapter] drives the real services â€” it only filters and
- * orders candidates, tries them one by one (Â§9), enforces one-attempt-
- * per-server (Â§10), waits for a *verified tunnel* (Â§14) with a
- * timeout (Â§11) and exposes a StateFlow for the UI.
- *
- * Pure JVM: unit-testable without Android.
- */
-/**
- * Select the next protocol for a deliberate same-server protocol switch.
- *
- * [supported] must already be filtered through [AutoModeController.usableProtocols],
- * so this helper cannot introduce a disabled, unsupported, or non-automatable
- * transport. The caller maintains [tried] for the current server/session.
- *
- * Returns null when there is no alternative to the live protocol. Once every
- * alternative has been tried, the sequence wraps in the user's configured order,
- * but never selects [current] while another option exists.
- */
-internal fun nextProtocolForSameServer(
-    supported: List<AutoModeProtocol>,
-    current: AutoModeProtocol?,
-    tried: Set<AutoModeProtocol>,
-): AutoModeProtocol? {
-    if (supported.size <= 1) return null
-    return supported.firstOrNull { it != current && it !in tried }
-        ?: supported.firstOrNull { it != current }
-}
-
 class AutoModeController(
     private val scope: CoroutineScope,
     private val adapter: ConnectionAdapter,
