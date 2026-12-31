@@ -73,6 +73,7 @@ class TunnelLivenessProbe(
     private val probePort: Int = DEFAULT_PROBE_PORT,
     private val probeTimeoutMs: Int = DEFAULT_PROBE_TIMEOUT_MS,
     private val intervalMs: Long = DEFAULT_INTERVAL_MS,
+    private val probeAction: (suspend () -> Boolean)? = null,
 ) {
     /**
      * BLOCK v1.0.81 (review finding #2): every endpoint a probe may use.
@@ -204,12 +205,34 @@ class TunnelLivenessProbe(
     }
 
     /**
+     * Run a single liveness probe immediately (used after Wi-Fi <-> Cellular handover
+     * to verify whether the existing tunnel can still carry traffic on the new link).
+     * Records proof if successful.
+     */
+    suspend fun probeNow(): Boolean {
+        val alive = probeOnce()
+        if (alive) {
+            lastProofAtMs = System.currentTimeMillis()
+        }
+        return alive
+    }
+
+    /**
      * One connect+close round trip, trying each target in turn.
      *
      * Returns false on any failure, which is the normal state while the network
      * is down and must not throw.
      */
     private suspend fun probeOnce(): Boolean = probeLock.withLock {
+        probeAction?.let { action ->
+            return@withLock try {
+                action()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                false
+            }
+        }
         withContext(Dispatchers.IO) {
             for ((host, port) in targets) {
                 if (host.isBlank() || port <= 0 || port > 65535) continue

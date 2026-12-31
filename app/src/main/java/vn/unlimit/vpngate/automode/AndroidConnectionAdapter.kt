@@ -164,8 +164,15 @@ class AndroidConnectionAdapter(
         // certificate verification on the hostname. Runs off the main thread
         // and never throws; null means "not resolved", which restores the
         // previous behaviour.
+        val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
         val sstpAddress = if (protocol == AutoModeProtocol.MS_SSTP) {
-            runCatching { SstpHostResolver.resolve(conn.calculateHostName) }.getOrNull()
+            if (useDomain && conn.calculateHostName.isNotEmpty()) {
+                // Domain mode: leave HOME_HOSTNAME_IP blank so SSLTerminal dials the hostname directly.
+                null
+            } else {
+                conn.ip?.takeIf { it.isNotBlank() }
+                    ?: runCatching { SstpHostResolver.resolve(conn.calculateHostName) }.getOrNull()
+            }
         } else {
             null
         }
@@ -213,6 +220,23 @@ class AndroidConnectionAdapter(
             ProfileManager.setConntectedVpnProfileDisconnected(context)
             startService(OpenVPNService.DISCONNECT_VPN, OpenVPNService::class.java)
             startService(ACTION_VPN_DISCONNECT, SstpVpnService::class.java)
+        }
+
+        /**
+         * Ensure only one VPN service can run at a time by issuing background-safe
+         * teardown intents to the two stacks that are NOT [target].
+         */
+        private fun stopOtherStacks(target: AutoModeProtocol) {
+            if (!isSoftEtherProtocol(target)) {
+                startService(SoftEtherVpnService.ACTION_DISCONNECT, SoftEtherVpnService::class.java)
+            }
+            if (!isOpenVpnProtocol(target)) {
+                ProfileManager.setConntectedVpnProfileDisconnected(context)
+                startService(OpenVPNService.DISCONNECT_VPN, OpenVPNService::class.java)
+            }
+            if (target != AutoModeProtocol.MS_SSTP) {
+                startService(ACTION_VPN_DISCONNECT, SstpVpnService::class.java)
+            }
         }
 
         /**
@@ -796,17 +820,24 @@ class AndroidConnectionAdapter(
         }
 
         val isUdpOnly = conn.isUdpOnly
-        // serverPort is the server's TCP listener port for EVERY transport.
-        // The native stack uses it only for the TCP connect and the login
-        // PACK (ctx->port is read by transport_thread_tcp alone), and
-        // SoftEther UDP accelerates over that same TCP control channel while
-        // the UDP endpoint is learned from the server's Welcome PACK or the
-        // NAT-T rendezvous. Passing seUdpPort here would put a UDP port — or
-        // 0/UNKNOWN — into a TCP field. 0 = no TCP listener published.
         val serverPort = conn.seTcpPort
+        if (serverPort <= 0) {
+            lastMissingConfig = true
+            Log.w(TAG, "Refusing SoftEther (useTcp=$useTcp) for ${conn.hostName}: no valid TCP control port (seTcpPort=$serverPort)")
+            return
+        }
+        if (!useTcp && !(conn.seUdpSupported || conn.seUdpPort > 0)) {
+            lastMissingConfig = true
+            Log.w(TAG, "Refusing SoftEther UDP for ${conn.hostName}: UDP is not supported by this server")
+            return
+        }
         val serverName = conn.getName(!useTcp, true)
         val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
-        val serverHost = if (useDomain) conn.calculateHostName else conn.ip ?: return
+        val serverHost = if (useDomain && conn.calculateHostName.isNotEmpty()) {
+            conn.calculateHostName
+        } else {
+            conn.ip?.takeIf { it.isNotBlank() } ?: conn.calculateHostName.ifEmpty { return }
+        }
 
         // Stage 2F-F.28AL-AUTOCONNECT-BUG-FIX (BUG 3): plumb the user's
         // per-attempt timeout into the native connect so the parallel race is
@@ -857,22 +888,34 @@ class AndroidConnectionAdapter(
             dnsServer = resolvePrimaryDns(),
             secondaryDnsServer = resolveSecondaryDns(),
             routes = listOf(Route("0.0.0.0", 0)),
-            mtu = 1500,
+            mtu = dataUtil.getSoftEtherMtu(),
             useTcp = useTcp,
+            useUdp = !useTcp,
             udpPort = conn.seUdpPort,
             udpOnly = isUdpOnly,
             connectTimeoutMs = nativeConnectTimeoutMs.toInt(),
+            keepAliveIntervalMs = dataUtil.getSoftEtherKeepAliveIntervalSec() * 1000,
             clientProductName = "VPN Gate Connector Pro",
             clientVersion = BuildConfig.VERSION_NAME,
             clientBuild = BuildConfig.VERSION_CODE,
             maxConnections = dataUtil.getSoftEtherMaxConnections(),
+            fullDuplex = dataUtil.getSoftEtherFullDuplexOverride(),
             excludedApps = (App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList())
                 .map { it.packageName },
             splitRoutingEnabled = SplitRoutingSettings.enabled(dataUtil),
             bypassRoutes = SplitRoutingSettings.softEtherBypassRoutes(dataUtil, context),
+            udpAccelerationPolicy = dataUtil.getSoftEtherUdpAccelerationPolicy(),
+            useCompression = dataUtil.getSoftEtherUseCompression(),
+            disableNatTraversal = dataUtil.getSoftEtherDisableNatTraversal(),
+            noRoutingTracking = dataUtil.getSoftEtherNoRoutingTracking(),
+            randomMacPerConnect = dataUtil.getSoftEtherRandomMacPerConnect(),
+            additionalConnectionIntervalSec = dataUtil.getSoftEtherAdditionalConnectionIntervalSec(),
+            checkServerCert = dataUtil.getSoftEtherCheckServerCert(),
         )
         SoftEtherVpnService.notificationTargetActivity =
             vn.unlimit.vpngate.activities.MainActivity::class.java
+        stopOtherStacks(if (useTcp) AutoModeProtocol.SOFTETHER_TCP else AutoModeProtocol.SOFTETHER_UDP)
+        NotificationPolicy.enforceSingleActiveTunnelNotification(context, "SoftEther")
         val intent = Intent(context, SoftEtherVpnService::class.java).apply {
             action = SoftEtherVpnService.ACTION_CONNECT
             putExtra(SoftEtherVpnService.EXTRA_CONFIG, config)
@@ -889,6 +932,12 @@ class AndroidConnectionAdapter(
         if (VpnService.prepare(context) != null) {
             Log.w(TAG, "VPN permission not granted; cannot connect in background")
             throw AutoModeController.VpnPermissionMissingException()
+        }
+        val requiredPort = if (useUdp) conn.udpPort else conn.tcpPort
+        if (requiredPort <= 0) {
+            lastMissingConfig = true
+            Log.w(TAG, "Refusing OpenVPN (useUdp=$useUdp) for ${conn.hostName}: invalid port ($requiredPort)")
+            return
         }
         // Auto Mode is cache-only for OpenVPN: profile acquisition belongs to
         // the explicit/manual connection flow. Never download a profile here.
@@ -936,7 +985,10 @@ class AndroidConnectionAdapter(
             profile.mOverrideDNS = true
             profile.mDNS1 = resolvePrimaryDns()
             profile.mDNS2 = resolveSecondaryDns()
+            vn.unlimit.vpngate.utils.OpenVpnSettings.applyToProfile(dataUtil, profile, useUdp)
             ProfileManager.setTemporaryProfile(context, profile)
+            stopOtherStacks(if (useUdp) AutoModeProtocol.OPENVPN_UDP else AutoModeProtocol.OPENVPN_TCP)
+            NotificationPolicy.enforceSingleActiveTunnelNotification(context, "OpenVPN")
             VPNLaunchHelper.startOpenVpn(profile, context, null, true)
             dataUtil.setBooleanSetting(DataUtil.LAST_CONNECT_USE_UDP, useUdp)
             dataUtil.setStringSetting(DataUtil.LAST_CONNECT_METHOD, "openvpn")
@@ -951,10 +1003,16 @@ class AndroidConnectionAdapter(
             Log.w(TAG, "VPN permission not granted; cannot connect in background")
             throw AutoModeController.VpnPermissionMissingException()
         }
+        if (conn.isSSTPSupport != 1 || conn.sstpConnectPort <= 0) {
+            lastMissingConfig = true
+            Log.w(TAG, "Refusing MS-SSTP for ${conn.hostName}: supported=${conn.isSSTPSupport}, port=${conn.sstpConnectPort}")
+            return
+        }
         val prefs = PreferenceManager.getDefaultSharedPreferences(context)
-        prefs.edit()
+        val editor = prefs.edit()
             .putString(OscPrefKey.HOME_HOSTNAME.toString(), conn.calculateHostName)
             .putString(OscPrefKey.HOME_COUNTRY.toString(), conn.countryShort?.uppercase() ?: "")
+            .putString(OscPrefKey.HOME_SERVER_NAME.toString(), conn.getName(false))
             .putString(OscPrefKey.HOME_USERNAME.toString(), "vpn")
             .putString(OscPrefKey.HOME_PASSWORD.toString(), "vpn")
             .putString(OscPrefKey.SSL_PORT.toString(), conn.sstpConnectPort.toString())
@@ -962,11 +1020,19 @@ class AndroidConnectionAdapter(
             // so a stale address from a previous server can never be dialled.
             .putString(OscPrefKey.HOME_HOSTNAME_IP.toString(), resolvedAddress.orEmpty())
             .putStringSet(OscPrefKey.ROUTE_EXCLUDED_APPS.toString(), emptySet())
-            .apply()
+        if (prefs.getString(OscPrefKey.HOME_ULA_V6.toString(), "").isNullOrEmpty()) {
+            editor.putString(
+                OscPrefKey.HOME_ULA_V6.toString(),
+                vn.unlimit.vpngate.utils.Ipv6Ula.getOrDerive(context),
+            )
+        }
+        editor.apply()
         SplitRoutingSettings.applySstp(dataUtil, context)
         SstpVpnService.notificationTargetActivity =
             vn.unlimit.vpngate.activities.MainActivity::class.java
         NotificationPolicy.applyNotificationPreferences(dataUtil, context)
+        stopOtherStacks(AutoModeProtocol.MS_SSTP)
+        NotificationPolicy.enforceSingleActiveTunnelNotification(context, "SSTP")
         val intent = Intent(context, SstpVpnService::class.java).setAction(ACTION_VPN_CONNECT)
         startForegroundCompatible(intent, SstpVpnService::class.java)
         dataUtil.setStringSetting(DataUtil.LAST_CONNECT_METHOD, "sstp")
