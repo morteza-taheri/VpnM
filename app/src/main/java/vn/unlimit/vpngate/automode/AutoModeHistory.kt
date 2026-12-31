@@ -9,17 +9,17 @@ import vn.unlimit.vpngate.history.ServerWifiSsidHistoryView
  *
  * ## Where it sits, and why that is the whole design
  *
- * The pipeline is unchanged:
+ * The pipeline ranks strictly from recorded past history (no feed speed/ping/score, no probe RTT):
  *
  * ```
- * withActiveRtt → sortedWith(byQuality) → [RTT pass] → [HISTORY pass] → reachability gate → servers
+ * withMeasuredThroughput → sortedWith(byQuality [recorded traffic]) → [HISTORY pass] → reachability gate → servers
  * ```
  *
- * The history pass only ever permutes candidates that `byQuality` already
- * declared **equal** (the same `runStart..runEnd` window the RTT pass uses), so:
+ * The history pass only ever permutes candidates whose recorded real-traffic
+ * aggregates tie in `byQuality` (the same `runStart..runEnd` window), so:
  *
- *  - a server with history can never outrank a server with better current
- *    quality — quality stays the sole ranking authority;
+ *  - observed traffic sessions/bytes/rates lead, and persisted history/SSID
+ *    outcomes break ties inside equal traffic windows;
  *  - the reachability gate still runs afterwards and returns a *subsequence*, so
  *    a historical success can never re-admit an endpoint the probe removed;
  *  - Protocol Priority is untouched: this orders **servers**, never protocols.

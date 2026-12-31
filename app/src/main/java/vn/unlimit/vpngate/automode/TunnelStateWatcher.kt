@@ -83,6 +83,16 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
         onTunnelLost?.invoke()
     }
 
+    /**
+     * Called when ConnectivityManager confirms all system VPN transports are gone.
+     * Clears [connectedStack] before invoking [onTunnelLost] so a late per-stack
+     * disconnect event cannot double-report the same drop.
+     */
+    fun notifySystemVpnLost() {
+        connectedStack = null
+        onTunnelLost?.invoke()
+    }
+
     fun attach(context: android.content.Context) {
         if (prefs != null) return
         prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
@@ -108,8 +118,10 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
         // Stage 2F-F.28AA: drop any armed waiter. A detach must not leave a completion
         // able to resume a wait whose caller is gone. The high-water mark is cleared too:
         // it is per-watcher state, and nothing may be compared against a stale baseline.
-        armedTeardown = null
-        lastTeardownAttemptId = 0
+        synchronized(teardownLock) {
+            armedTeardown = null
+            lastTeardownAttemptId = 0
+        }
     }
 
     /** Arm the watcher for one attempt of [protocol]. */
@@ -131,6 +143,9 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
         // Replay is safe to repeat — every consumer completes a
         // CompletableDeferred, which ignores a second completion.
         if (shouldReplayConnectedOnArm(protocol, currentServiceState())) {
+            if (isSoftEtherProtocol(protocol)) {
+                connectedStack = Stack.SOFTETHER
+            }
             onUp(protocol)
         }
     }
@@ -193,6 +208,8 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
         val onResult: (TeardownCompletion) -> Unit,
     )
 
+    private val teardownLock = Any()
+
     @Volatile
     private var armedTeardown: TeardownWaiter? = null
 
@@ -231,7 +248,9 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
      * makes a stray production call a no-op rather than a correctness hole.
      */
     fun rewindTeardownSequenceForTests() {
-        if (armedTeardown == null) lastTeardownAttemptId = 0
+        synchronized(teardownLock) {
+            if (armedTeardown == null) lastTeardownAttemptId = 0
+        }
     }
 
     /**
@@ -260,7 +279,9 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
         // the same reason [stateProvider] exists. The refusal is still observable: the caller
         // receives no completion and reports its existing "not confirmed" outcome.
         if (expectedAttemptId <= 0) return token
-        armedTeardown = TeardownWaiter(token, expectedAttemptId, onResult)
+        synchronized(teardownLock) {
+            armedTeardown = TeardownWaiter(token, expectedAttemptId, onResult)
+        }
         return token
     }
 
@@ -271,9 +292,11 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
      * that has since been armed.
      */
     fun disarmTeardown(token: Long) {
-        val current = armedTeardown
-        if (current != null && current.token == token) {
-            armedTeardown = null
+        synchronized(teardownLock) {
+            val current = armedTeardown
+            if (current != null && current.token == token) {
+                armedTeardown = null
+            }
         }
     }
 
@@ -295,21 +318,25 @@ object TunnelStateWatcher : SoftEtherVpnService.StateListener, VpnStatus.StateLi
      * that re-arms cannot be satisfied twice by the same signal.
      */
     private fun deliver(result: TeardownCompletion) {
-        val waiter = armedTeardown ?: return
+        val waiter = synchronized(teardownLock) {
+            val current = armedTeardown ?: return@synchronized null
 
-        // Identity. Everything else below is a secondary filter; this is the gate.
-        if (result.attemptId != waiter.expectedAttemptId) return
+            // Identity. Everything else below is a secondary filter; this is the gate.
+            if (result.attemptId != current.expectedAttemptId) return@synchronized null
 
-        // Secondary stale protection, kept because it remains logically valid: a waiter is
-        // only ever armed for an id the service has not emitted yet, so this can only reject
-        // a replay of something already delivered. Advancing the mark here — and only here —
-        // is what stops an unconsumed completion from poisoning a future waiter.
-        if (TeardownCompletion.isSequenced(result)) {
-            if (result.attemptId <= lastTeardownAttemptId) return
-            lastTeardownAttemptId = result.attemptId
-        }
+            // Secondary stale protection, kept because it remains logically valid: a waiter is
+            // only ever armed for an id the service has not emitted yet, so this can only reject
+            // a replay of something already delivered. Advancing the mark here — and only here —
+            // is what stops an unconsumed completion from poisoning a future waiter.
+            if (TeardownCompletion.isSequenced(result)) {
+                if (result.attemptId <= lastTeardownAttemptId) return@synchronized null
+                lastTeardownAttemptId = result.attemptId
+            }
 
-        armedTeardown = null
+            armedTeardown = null
+            current
+        } ?: return
+
         waiter.onResult(result)
     }
 
