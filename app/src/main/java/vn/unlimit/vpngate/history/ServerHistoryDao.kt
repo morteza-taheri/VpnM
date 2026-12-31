@@ -117,6 +117,30 @@ interface ServerHistoryDao {
     )
     fun performanceViews(networkType: String): List<ServerPerformanceView>
 
+    /**
+     * Most recent traffic-qualified (hostName, protocol) sessions for a physical
+     * network type (e.g. CELLULAR or WIFI), ordered newest first.
+     */
+    @Query(
+        "SELECT hostName AS hostName, protocol AS protocol, MAX(createdAt) AS lastSuccessAt " +
+            "FROM server_history_event WHERE eventType = 'THROUGHPUT_SAMPLE' " +
+            "AND trafficSessionQualified = 1 AND networkType = :networkType AND protocol IS NOT NULL " +
+            "GROUP BY hostName, protocol ORDER BY lastSuccessAt DESC LIMIT :limit",
+    )
+    fun recentQualifiedSessionsForNetwork(networkType: String, limit: Int = 100): List<NetworkProtocolSuccessView>
+
+    /**
+     * Most recent traffic-qualified (hostName, protocol) sessions for one exact
+     * consented Wi-Fi SSID, ordered newest first.
+     */
+    @Query(
+        "SELECT hostName AS hostName, protocol AS protocol, MAX(createdAt) AS lastSuccessAt " +
+            "FROM server_history_event WHERE eventType = 'THROUGHPUT_SAMPLE' " +
+            "AND trafficSessionQualified = 1 AND networkType = 'WIFI' AND wifiSsid = :ssid " +
+            "AND protocol IS NOT NULL GROUP BY hostName, protocol ORDER BY lastSuccessAt DESC LIMIT :limit",
+    )
+    fun recentQualifiedSessionsForWifiSsid(ssid: String, limit: Int = 100): List<NetworkProtocolSuccessView>
+
     // ---------------------------------------------------------------------
     // Reads used by the recorder and by diagnosis.
     // ---------------------------------------------------------------------
@@ -183,19 +207,35 @@ interface ServerHistoryDao {
     )
     fun countQualifiedTrafficSession(token: String): Int
 
-    /** Keep only the latest five throughput windows per server/protocol/network, across SSIDs. */
+    /** Keep only the latest five unqualified throughput windows per server/protocol/network, across SSIDs. */
     @Query(
         "DELETE FROM server_history_event WHERE eventType = 'THROUGHPUT_SAMPLE' " +
+            "AND trafficSessionQualified = 0 " +
             "AND hostName = :hostName AND protocol = :protocol AND networkType = :networkType " +
             "AND id NOT IN (SELECT id FROM server_history_event WHERE eventType = 'THROUGHPUT_SAMPLE' " +
+            "AND trafficSessionQualified = 0 " +
             "AND hostName = :hostName AND protocol = :protocol AND networkType = :networkType " +
             "ORDER BY createdAt DESC, id DESC LIMIT 5)",
     )
     fun pruneThroughputSamples(hostName: String, protocol: String, networkType: String)
 
-    // Qualified SSID evidence is stored in server_history_wifi_ssid. The
-    // event rows are a bounded idempotency/diagnostic window; old unqualified
-    // samples also expire after the short retention window.
+    /** Keep only the single newest qualified marker per (server, protocol, network, ssid). */
+    @Query(
+        "DELETE FROM server_history_event WHERE eventType = 'THROUGHPUT_SAMPLE' " +
+            "AND trafficSessionQualified = 1 " +
+            "AND hostName = :hostName AND protocol = :protocol AND networkType = :networkType " +
+            "AND IFNULL(wifiSsid, '') = IFNULL(:wifiSsid, '') " +
+            "AND id NOT IN (SELECT id FROM server_history_event WHERE eventType = 'THROUGHPUT_SAMPLE' " +
+            "AND trafficSessionQualified = 1 " +
+            "AND hostName = :hostName AND protocol = :protocol AND networkType = :networkType " +
+            "AND IFNULL(wifiSsid, '') = IFNULL(:wifiSsid, '') " +
+            "ORDER BY createdAt DESC, id DESC LIMIT 1)",
+    )
+    fun pruneQualifiedThroughputSamples(hostName: String, protocol: String, networkType: String, wifiSsid: String?)
+
+    // Qualified SSID evidence is stored in server_history_wifi_ssid and retained
+    // as one latest qualified marker per (host, protocol, network, ssid) above.
+    // Old unqualified samples expire after the short retention window.
     @Query("DELETE FROM server_history_event WHERE eventType = 'THROUGHPUT_SAMPLE' AND trafficSessionQualified = 0 AND createdAt < :before")
     fun pruneOldThroughputSamples(before: Long)
 
@@ -273,6 +313,14 @@ interface ServerHistoryDao {
                 ),
             )
             pruneThroughputSamples(record.hostName, protocol, record.networkType.name)
+            if (record.trafficSessionQualified) {
+                pruneQualifiedThroughputSamples(
+                    record.hostName,
+                    protocol,
+                    record.networkType.name,
+                    record.wifiSsid?.takeIf { record.networkType == NetworkType.WIFI },
+                )
+            }
             pruneOldThroughputSamples(record.at - 7L * 24L * 60L * 60L * 1000L)
             pruneDiagnosticEvents(record.hostName)
             return
@@ -369,4 +417,77 @@ interface ServerHistoryDao {
         markSeen(hostNames, marker)
         incrementMissedRefresh(marker)
     }
+
+    // ---------------------------------------------------------------------
+    // Full backup export / restore helpers.
+    // ---------------------------------------------------------------------
+
+    @Query("SELECT * FROM server_history_summary")
+    fun allSummaries(): List<ServerHistorySummary>
+
+    @Query("SELECT * FROM server_history_protocol")
+    fun allProtocolSummaries(): List<ServerProtocolSummary>
+
+    @Query("SELECT * FROM server_history_event ORDER BY createdAt ASC, id ASC")
+    fun allEvents(): List<ServerHistoryEvent>
+
+    @Query("SELECT * FROM server_performance_summary")
+    fun allPerformanceSummaries(): List<ServerPerformanceSummary>
+
+    @Query("SELECT * FROM server_history_wifi_ssid")
+    fun allWifiSsidSummaries(): List<ServerHistoryWifiSsidSummary>
+
+    @Query("DELETE FROM server_history_summary")
+    fun clearSummaries()
+
+    @Query("DELETE FROM server_history_protocol")
+    fun clearProtocolSummaries()
+
+    @Query("DELETE FROM server_history_event")
+    fun clearEvents()
+
+    @Query("DELETE FROM server_performance_summary")
+    fun clearPerformanceSummaries()
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun insertSummaries(rows: List<ServerHistorySummary>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun insertProtocolSummaries(rows: List<ServerProtocolSummary>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun insertEvents(rows: List<ServerHistoryEvent>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun insertPerformanceSummaries(rows: List<ServerPerformanceSummary>)
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun insertWifiSsidSummaries(rows: List<ServerHistoryWifiSsidSummary>)
+
+    @Transaction
+    fun replaceAllHistory(
+        summaries: List<ServerHistorySummary>,
+        protocols: List<ServerProtocolSummary>,
+        events: List<ServerHistoryEvent>,
+        performance: List<ServerPerformanceSummary>,
+        wifiSsids: List<ServerHistoryWifiSsidSummary>,
+    ) {
+        clearSummaries()
+        clearProtocolSummaries()
+        clearEvents()
+        clearPerformanceSummaries()
+        clearWifiSsidSummaries()
+        if (summaries.isNotEmpty()) insertSummaries(summaries)
+        if (protocols.isNotEmpty()) insertProtocolSummaries(protocols)
+        if (events.isNotEmpty()) insertEvents(events)
+        if (performance.isNotEmpty()) insertPerformanceSummaries(performance)
+        if (wifiSsids.isNotEmpty()) insertWifiSsidSummaries(wifiSsids)
+    }
 }
+
+/** Narrow read model for recent traffic-qualified (host, protocol) successes on a network source. */
+data class NetworkProtocolSuccessView(
+    val hostName: String,
+    val protocol: String,
+    val lastSuccessAt: Long,
+)
