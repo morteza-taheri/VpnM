@@ -33,6 +33,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
 import java.io.IOException
 import java.util.concurrent.ConcurrentHashMap
@@ -116,6 +119,13 @@ class SoftEtherVpnService : VpnService() {
             manager.cancel(DISCONNECTED_NOTIFICATION_ID)
         }
 
+        fun cancelActiveNotifications(context: Context) {
+            val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager ?: return
+            manager.cancel(NOTIFICATION_ID)
+            manager.cancel(DISCONNECTED_NOTIFICATION_ID)
+            manager.cancel(NOTIFICATION_CHANNEL_ERROR_ID.hashCode())
+        }
+
         /**
          * Stage 2F-F.28Y: how long teardown waits for native cleanup to be *confirmed*
          * before it reports teardown complete anyway.
@@ -178,6 +188,11 @@ class SoftEtherVpnService : VpnService() {
         var currentTrafficSnapshot: SoftEtherTrafficSnapshot = SoftEtherTrafficSnapshot.EMPTY
             private set
         var lastTrafficSnapshot: SoftEtherTrafficSnapshot = SoftEtherTrafficSnapshot.EMPTY
+            private set
+        private val _runtimeTelemetry = MutableStateFlow<SoftEtherRuntimeTelemetry?>(null)
+        val runtimeTelemetry: StateFlow<SoftEtherRuntimeTelemetry?> = _runtimeTelemetry.asStateFlow()
+        @Volatile
+        var connectedSinceMs: Long = 0L
             private set
         var mDisplaySpeed: Boolean = true
 
@@ -317,6 +332,11 @@ class SoftEtherVpnService : VpnService() {
         private fun notifyListeners(state: String, assignedIp: String) {
             currentState = state
             currentAssignedIp = assignedIp
+            connectedSinceMs = when {
+                state == STATE_CONNECTED && connectedSinceMs == 0L -> System.currentTimeMillis()
+                state == STATE_DISCONNECTED || state == STATE_ERROR -> 0L
+                else -> connectedSinceMs
+            }
             mainHandler.post {
                 stateListeners.forEach { it.onSoftEtherStateChanged(state, assignedIp) }
             }
@@ -330,6 +350,10 @@ class SoftEtherVpnService : VpnService() {
             mainHandler.post {
                 trafficListeners.forEach { it.onSoftEtherTrafficUpdated(snapshot) }
             }
+        }
+
+        internal fun publishRuntimeTelemetry(telemetry: SoftEtherRuntimeTelemetry?) {
+            _runtimeTelemetry.value = telemetry
         }
     }
 
@@ -475,14 +499,25 @@ class SoftEtherVpnService : VpnService() {
         }
     }
 
+    @Volatile
+    private var isServiceDestroyed = false
+
     override fun onCreate() {
         super.onCreate()
+        isServiceDestroyed = false
         Log.d(TAG, "Service created")
         // Only the channel is created here. This method runs inside the
         // startForegroundService() window, so no other binder round trip (the
         // network callback registration talks to ConnectivityService) belongs
         // on this path; it moved to startVpn() (upstream 9a7d17b).
         createNotificationChannel()
+    }
+
+    override fun onRevoke() {
+        Log.w(TAG, "VPN permission revoked; stopping SoftEther service and clearing notification")
+        mIsUserDisconnect = false
+        cancelPendingStateUpdate()
+        stopVpn(disconnectByError = false)
     }
 
     private fun triggerDisconnectNotification() {
@@ -509,15 +544,14 @@ class SoftEtherVpnService : VpnService() {
                 description = getString(R.string.softether_channel_description_error)
                 enableVibration(true)
                 vibrationPattern = longArrayOf(0, 250, 250, 250)
-                
-                // Set sound
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
+
                 val soundUri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
                 setSound(soundUri, AudioAttributes.Builder()
                     .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
                     .setUsage(AudioAttributes.USAGE_NOTIFICATION)
                     .build())
-                
-                // Force show lights as well for visibility
+
                 enableLights(true)
                 lightColor = android.graphics.Color.RED
             }
@@ -552,17 +586,25 @@ class SoftEtherVpnService : VpnService() {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val errorText = getString(R.string.softether_notification_disconnected_error)
         val builder = NotificationCompat.Builder(this, channelId)
             .setSmallIcon(R.drawable.ic_notification)
+            .setSubText(getString(R.string.softether_vpn_service))
             .setContentTitle(getString(R.string.softether_channel_name_error))
-            .setContentText(getString(R.string.softether_notification_disconnected_error))
-            .setPriority(NotificationCompat.PRIORITY_MAX)
+            .setContentText(errorText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(errorText))
+            .setCategory(NotificationCompat.CATEGORY_ERROR)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPriority(NotificationCompat.PRIORITY_HIGH)
+            .setColor(0xFFD32F2F.toInt())
             .setDefaults(Notification.DEFAULT_ALL)
             .setVibrate(longArrayOf(0, 250, 250, 250)) // Explicitly set on builder too for pre-O
+            .setOnlyAlertOnce(true)
+            .setLocalOnly(true)
             .setAutoCancel(true)
             .setContentIntent(contentPendingIntent)
 
-        notificationManager.notify(NOTIFICATION_CHANNEL_ERROR_ID.hashCode(), builder.build())
+        safeNotify(notificationManager, NOTIFICATION_CHANNEL_ERROR_ID.hashCode(), builder.build())
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -626,9 +668,15 @@ class SoftEtherVpnService : VpnService() {
     }
 
     override fun onDestroy() {
+        isServiceDestroyed = true
         super.onDestroy()
         cancelPendingStateUpdate()
         Log.d(TAG, "Service destroyed")
+        ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.cancel(NOTIFICATION_ID)
+        if (currentState != STATE_DISCONNECTED && currentState != STATE_ERROR) {
+            sendConnectionStateBroadcast(STATE_DISCONNECTED)
+        }
         
         // Cancel any ongoing connection attempt
         connectionJob?.cancel()
@@ -648,6 +696,7 @@ class SoftEtherVpnService : VpnService() {
         tunOwnership.releaseAll()
         
         unregisterNetworkReceiver()
+        publishRuntimeTelemetry(null)
         notifyTrafficListeners(SoftEtherTrafficSnapshot.EMPTY)
         // NonCancellable: serviceScope is cancelled right below, but this
         // cleanup must still run to free the native connection.
@@ -957,6 +1006,7 @@ if (sessionPolicy.isRunning) {
 
         Log.d(TAG, "Starting VPN with config: ${config.serverHost}:${config.serverPort}")
         lastTrafficSnapshot = SoftEtherTrafficSnapshot.EMPTY
+        publishRuntimeTelemetry(null)
         notifyTrafficListeners(SoftEtherTrafficSnapshot.EMPTY)
 
         // Store session name for use in notifications
@@ -1372,7 +1422,11 @@ if (sessionPolicy.isRunning) {
 
         // Send disconnect/error broadcast immediately so the UI reacts right away
         sendConnectionStateBroadcast(if (disconnectByError) STATE_ERROR else STATE_DISCONNECTED)
+        publishRuntimeTelemetry(null)
         notifyTrafficListeners(SoftEtherTrafficSnapshot.EMPTY)
+
+        // Cancel any queued rate-limited notification update before tearing down UI state.
+        cancelPendingStateUpdate()
 
         // Cancel the connection coroutine so it won't interfere
         connectionJob?.cancel()
@@ -1386,6 +1440,7 @@ if (sessionPolicy.isRunning) {
         // right away.
         showDisconnectedNotification()
         ServiceCompat.stopForeground(this, ServiceCompat.STOP_FOREGROUND_REMOVE)
+        (getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager)?.cancel(NOTIFICATION_ID)
 
         // Snapshot references and clear them immediately so onDestroy()
         // won't try to free the same resources concurrently.
@@ -1502,17 +1557,24 @@ if (sessionPolicy.isRunning) {
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
 
+        val disconnectedText = getString(R.string.softether_disconnected)
         val notification = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
+            .setSubText(getString(R.string.softether_vpn_service))
             .setContentTitle(getString(R.string.softether_vpn_service))
-            .setContentText(getString(R.string.softether_disconnected))
+            .setContentText(disconnectedText)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(disconnectedText))
             .setSmallIcon(R.drawable.ic_notification)
+            .setCategory(NotificationCompat.CATEGORY_STATUS)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setColor(0xFF1565C0.toInt())
+            .setLocalOnly(true)
             .setContentIntent(contentPendingIntent)
             .setOngoing(false)  // Dismissable
             .setAutoCancel(true)  // Auto-dismiss when tapped
             .build()
 
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        notificationManager.notify(DISCONNECTED_NOTIFICATION_ID, notification)
+        safeNotify(notificationManager, DISCONNECTED_NOTIFICATION_ID, notification)
     }
 
     /**
@@ -1765,15 +1827,30 @@ if (sessionPolicy.isRunning) {
         return "fd00::$groups"
     }
 
+    private fun safeNotify(manager: NotificationManager, id: Int, notification: Notification) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU &&
+            ContextCompat.checkSelfPermission(
+                this,
+                android.Manifest.permission.POST_NOTIFICATIONS,
+            ) != PackageManager.PERMISSION_GRANTED
+        ) {
+            return
+        }
+        runCatching { manager.notify(id, notification) }
+    }
+
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             val channel = NotificationChannel(
                 NOTIFICATION_CHANNEL_ID,
-                "SoftEther VPN",
+                getString(R.string.softether_vpn_service),
                 NotificationManager.IMPORTANCE_LOW
             ).apply {
-                description = "SoftEther VPN connection status"
+                description = getString(R.string.softether_vpn_connection_status)
                 setShowBadge(false)
+                enableLights(false)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_PRIVATE
             }
 
             val notificationManager = getSystemService(NotificationManager::class.java)
@@ -1797,8 +1874,12 @@ if (sessionPolicy.isRunning) {
             .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(getString(R.string.softether_notification_title_notconnect))
             .setContentText(getString(R.string.softether_connecting))
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
             .setOngoing(true)
             .setAutoCancel(false)
+            .setSilent(true)
+            .setLocalOnly(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
             .setShowWhen(false)
             .build()
@@ -1838,13 +1919,30 @@ if (sessionPolicy.isRunning) {
             getString(R.string.softether_notification_title_notconnect)
         }
 
+        val showTimer = currentState == STATE_CONNECTED && connectedSinceMs > 0L
         val builder = NotificationCompat.Builder(this, NOTIFICATION_CHANNEL_ID)
+            .setSubText("SoftEther")
             .setContentTitle(notificationTitle)
             .setContentText(content)
+            .setStyle(NotificationCompat.BigTextStyle().bigText(content))
             .setSmallIcon(R.drawable.ic_notification)
+            .setCategory(NotificationCompat.CATEGORY_SERVICE)
+            .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setColor(0xFF1565C0.toInt())
             .setContentIntent(contentPendingIntent)
             .setOngoing(true)
             .setAutoCancel(false)
+            .setOnlyAlertOnce(true)
+            .setSilent(true)
+            .setLocalOnly(true)
+            .setShowWhen(showTimer)
+            .setUsesChronometer(showTimer)
+            .apply {
+                if (showTimer) {
+                    setWhen(connectedSinceMs)
+                }
+            }
 
         if (showDisconnectAction) {
             val disconnectIntent = Intent(this, SoftEtherVpnService::class.java).apply {
@@ -1865,15 +1963,18 @@ if (sessionPolicy.isRunning) {
     }
 
     private fun updateNotification(content: String, showDisconnectAction: Boolean = true) {
+        if (isServiceDestroyed || sessionPolicy.isStopping) return
         val notification = createNotification(content, showDisconnectAction)
         val notificationManager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        notificationManager.notify(NOTIFICATION_ID, notification)
+        safeNotify(notificationManager, NOTIFICATION_ID, notification)
     }
 
     private fun handleTrafficUpdate(snapshot: SoftEtherTrafficSnapshot) {
         accumulatePersistedTraffic(snapshot.diffInBytes, snapshot.diffOutBytes)
         notifyTrafficListeners(snapshot)
-        if (currentState == STATE_CONNECTED && mDisplaySpeed) {
+        if (!isServiceDestroyed && !sessionPolicy.isStopping && controller != null &&
+            currentState == STATE_CONNECTED && mDisplaySpeed
+        ) {
             updateNotification(formatTrafficSnapshot(snapshot))
         }
     }
