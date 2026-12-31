@@ -19,10 +19,10 @@ import vn.unlimit.vpngate.App
 object ServerListCap {
 
     const val MIN: Int = 10
-    const val MAX: Int = 2000
+    const val MAX: Int = 5000
     // Keep the initial retained list manageable while allowing expansion
     // when the user needs more candidates. Configurable within [MIN, MAX].
-    const val DEFAULT: Int = 500
+    const val DEFAULT: Int = 1500
 
     /** Injected by tests; production falls through to the app's DataUtil. */
     @Volatile

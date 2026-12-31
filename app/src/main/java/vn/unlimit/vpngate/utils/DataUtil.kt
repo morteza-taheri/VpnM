@@ -43,7 +43,7 @@ class DataUtil(context: Context?) {
         try {
             mContext = context
             sharedPreferencesSetting = mContext!!.getSharedPreferences(
-                "vpn_setting_data_" + BuildConfig.FLAVOR,
+                "vpn_setting_data_pro",
                 Context.MODE_PRIVATE
             )
             gson = Gson()
@@ -474,9 +474,7 @@ class DataUtil(context: Context?) {
     }
 
     // SoftEther client concurrent TCP connections (1..32, native MAX_SE_CONNECTIONS).
-    //
-    // The app and native layers both default to 8. The protocol/native ceiling
-    // is 32; users may select any supported value from 1..32.
+    // Default is 16 to better saturate high-RTT mobile and broadband links.
     fun getSoftEtherMaxConnections(): Int =
         getIntSetting(SETTING_SOFTETHER_MAX_CONNECTIONS, DEFAULT_SOFTETHER_MAX_CONNECTIONS)
             .coerceIn(1, MAX_SOFTETHER_CONNECTIONS)
@@ -485,10 +483,143 @@ class DataUtil(context: Context?) {
         setIntSetting(SETTING_SOFTETHER_MAX_CONNECTIONS, value.coerceIn(1, MAX_SOFTETHER_CONNECTIONS))
     }
 
+    fun getSoftEtherUdpAccelerationPolicy(): vn.unlimit.softether.model.UdpAccelerationPolicy {
+        val raw = getStringSetting(
+            SETTING_SOFTETHER_UDP_ACCEL_POLICY,
+            vn.unlimit.softether.model.UdpAccelerationPolicy.AUTO.name,
+        ) ?: return vn.unlimit.softether.model.UdpAccelerationPolicy.AUTO
+        return runCatching {
+            vn.unlimit.softether.model.UdpAccelerationPolicy.valueOf(raw)
+        }.getOrDefault(vn.unlimit.softether.model.UdpAccelerationPolicy.AUTO)
+    }
+
+    fun setSoftEtherUdpAccelerationPolicy(policy: vn.unlimit.softether.model.UdpAccelerationPolicy) {
+        setStringSetting(SETTING_SOFTETHER_UDP_ACCEL_POLICY, policy.name)
+    }
+
+    fun getSoftEtherDuplexPolicy(): vn.unlimit.softether.model.DuplexPolicy {
+        val raw = getStringSetting(
+            SETTING_SOFTETHER_DUPLEX_POLICY,
+            vn.unlimit.softether.model.DuplexPolicy.AUTO_FULL.name,
+        ) ?: return vn.unlimit.softether.model.DuplexPolicy.AUTO_FULL
+        return runCatching {
+            vn.unlimit.softether.model.DuplexPolicy.valueOf(raw)
+        }.getOrDefault(vn.unlimit.softether.model.DuplexPolicy.AUTO_FULL)
+    }
+
+    fun setSoftEtherDuplexPolicy(policy: vn.unlimit.softether.model.DuplexPolicy) {
+        setStringSetting(SETTING_SOFTETHER_DUPLEX_POLICY, policy.name)
+    }
+
+    fun getSoftEtherFullDuplexOverride(): Boolean? = when (getSoftEtherDuplexPolicy()) {
+        vn.unlimit.softether.model.DuplexPolicy.AUTO_FULL -> null
+        vn.unlimit.softether.model.DuplexPolicy.FULL -> true
+        vn.unlimit.softether.model.DuplexPolicy.HALF -> false
+    }
+
+    fun getSoftEtherMtu(): Int {
+        val stored = getIntSetting(SETTING_SOFTETHER_MTU, DEFAULT_SOFTETHER_MTU)
+        return if (stored in SOFTETHER_MTU_OPTIONS) stored else DEFAULT_SOFTETHER_MTU
+    }
+
+    fun setSoftEtherMtu(value: Int) {
+        val valid = if (value in SOFTETHER_MTU_OPTIONS) value else DEFAULT_SOFTETHER_MTU
+        setIntSetting(SETTING_SOFTETHER_MTU, valid)
+    }
+
+    fun getSoftEtherUseCompression(): Boolean =
+        getBooleanSetting(SETTING_SOFTETHER_USE_COMPRESSION, false)
+
+    fun setSoftEtherUseCompression(enabled: Boolean) {
+        setBooleanSetting(SETTING_SOFTETHER_USE_COMPRESSION, enabled)
+    }
+
+    fun getSoftEtherDisableNatTraversal(): Boolean =
+        getBooleanSetting(SETTING_SOFTETHER_DISABLE_NAT_TRAVERSAL, false)
+
+    fun setSoftEtherDisableNatTraversal(disabled: Boolean) {
+        setBooleanSetting(SETTING_SOFTETHER_DISABLE_NAT_TRAVERSAL, disabled)
+    }
+
+    fun getSoftEtherNoRoutingTracking(): Boolean =
+        getBooleanSetting(SETTING_SOFTETHER_NO_ROUTING_TRACKING, true)
+
+    fun setSoftEtherNoRoutingTracking(disabled: Boolean) {
+        setBooleanSetting(SETTING_SOFTETHER_NO_ROUTING_TRACKING, disabled)
+    }
+
+    fun getSoftEtherRandomMacPerConnect(): Boolean =
+        getBooleanSetting(SETTING_SOFTETHER_RANDOM_MAC_PER_CONNECT, false)
+
+    fun setSoftEtherRandomMacPerConnect(enabled: Boolean) {
+        setBooleanSetting(SETTING_SOFTETHER_RANDOM_MAC_PER_CONNECT, enabled)
+    }
+
+    fun getSoftEtherAdditionalConnectionIntervalSec(): Int {
+        val stored = getIntSetting(
+            SETTING_SOFTETHER_ADDITIONAL_CONN_INTERVAL_SEC,
+            DEFAULT_SOFTETHER_CONN_INTERVAL_SEC,
+        )
+        return if (stored in SOFTETHER_CONN_INTERVAL_OPTIONS) stored else DEFAULT_SOFTETHER_CONN_INTERVAL_SEC
+    }
+
+    fun setSoftEtherAdditionalConnectionIntervalSec(seconds: Int) {
+        val valid = if (seconds in SOFTETHER_CONN_INTERVAL_OPTIONS) seconds else DEFAULT_SOFTETHER_CONN_INTERVAL_SEC
+        setIntSetting(SETTING_SOFTETHER_ADDITIONAL_CONN_INTERVAL_SEC, valid)
+    }
+
+    fun getSoftEtherKeepAliveIntervalSec(): Int {
+        val stored = getIntSetting(
+            SETTING_SOFTETHER_KEEP_ALIVE_INTERVAL_SEC,
+            DEFAULT_SOFTETHER_KEEP_ALIVE_SEC,
+        )
+        return if (stored in SOFTETHER_KEEP_ALIVE_OPTIONS) stored else DEFAULT_SOFTETHER_KEEP_ALIVE_SEC
+    }
+
+    fun setSoftEtherKeepAliveIntervalSec(seconds: Int) {
+        val valid = if (seconds in SOFTETHER_KEEP_ALIVE_OPTIONS) seconds else DEFAULT_SOFTETHER_KEEP_ALIVE_SEC
+        setIntSetting(SETTING_SOFTETHER_KEEP_ALIVE_INTERVAL_SEC, valid)
+    }
+
+    fun getSoftEtherConnectTimeoutSec(): Int {
+        val stored = getIntSetting(
+            SETTING_SOFTETHER_CONNECT_TIMEOUT_SEC,
+            DEFAULT_SOFTETHER_CONNECT_TIMEOUT_SEC,
+        )
+        return if (stored in SOFTETHER_CONNECT_TIMEOUT_OPTIONS) stored else DEFAULT_SOFTETHER_CONNECT_TIMEOUT_SEC
+    }
+
+    fun setSoftEtherConnectTimeoutSec(seconds: Int) {
+        val valid = if (seconds in SOFTETHER_CONNECT_TIMEOUT_OPTIONS) seconds else DEFAULT_SOFTETHER_CONNECT_TIMEOUT_SEC
+        setIntSetting(SETTING_SOFTETHER_CONNECT_TIMEOUT_SEC, valid)
+    }
+
+    fun getSoftEtherCheckServerCert(): Boolean =
+        getBooleanSetting(SETTING_SOFTETHER_CHECK_SERVER_CERT, DEFAULT_SOFTETHER_CHECK_SERVER_CERT)
+
+    fun setSoftEtherCheckServerCert(enabled: Boolean) {
+        setBooleanSetting(SETTING_SOFTETHER_CHECK_SERVER_CERT, enabled)
+    }
+
+    fun resetSoftEtherDefaults() {
+        setSoftEtherMaxConnections(DEFAULT_SOFTETHER_MAX_CONNECTIONS)
+        setSoftEtherUdpAccelerationPolicy(vn.unlimit.softether.model.UdpAccelerationPolicy.AUTO)
+        setSoftEtherDuplexPolicy(vn.unlimit.softether.model.DuplexPolicy.AUTO_FULL)
+        setSoftEtherMtu(DEFAULT_SOFTETHER_MTU)
+        setSoftEtherUseCompression(false)
+        setSoftEtherDisableNatTraversal(false)
+        setSoftEtherNoRoutingTracking(true)
+        setSoftEtherRandomMacPerConnect(false)
+        setSoftEtherAdditionalConnectionIntervalSec(DEFAULT_SOFTETHER_CONN_INTERVAL_SEC)
+        setSoftEtherKeepAliveIntervalSec(DEFAULT_SOFTETHER_KEEP_ALIVE_SEC)
+        setSoftEtherConnectTimeoutSec(DEFAULT_SOFTETHER_CONNECT_TIMEOUT_SEC)
+        setSoftEtherCheckServerCert(DEFAULT_SOFTETHER_CHECK_SERVER_CERT)
+    }
+
     /**
      * BLOCK v1.0.86: the user-configurable server-list ceiling. Clamped at the
      * boundary so a corrupt preference can never make the retention cap 0 or
-     * 2 000 000. Default 500, range 10..2000.
+     * 2 000 000. Default 1500, range 10..5000.
      */
     fun getServerListCap(): Int =
         getIntSetting(SETTING_SERVER_LIST_CAP, DEFAULT_SERVER_LIST_CAP)
@@ -499,6 +630,27 @@ class DataUtil(context: Context?) {
             SETTING_SERVER_LIST_CAP,
             value.coerceIn(MIN_SERVER_LIST_CAP, MAX_SERVER_LIST_CAP),
         )
+    }
+
+    /** ISO-2 country codes excluded from Auto Mode selection only (kept visible for manual use). */
+    fun getAutoModeExcludedCountries(): Set<String> {
+        val raw = getStringSetting(SETTING_AUTO_MODE_EXCLUDED_COUNTRIES, "").orEmpty()
+        if (raw.isBlank()) return emptySet()
+        return raw.split(',')
+            .map { it.trim().uppercase(java.util.Locale.ROOT) }
+            .filter { it.isNotEmpty() }
+            .toCollection(LinkedHashSet())
+    }
+
+    /** Persist the set of ISO-2 country codes excluded from Auto Mode selection. */
+    fun setAutoModeExcludedCountries(codes: Set<String>) {
+        val normalized = codes
+            .map { it.trim().uppercase(java.util.Locale.ROOT) }
+            .filter { it.isNotEmpty() }
+            .distinct()
+            .sorted()
+            .joinToString(",")
+        setStringSetting(SETTING_AUTO_MODE_EXCLUDED_COUNTRIES, normalized)
     }
 
     fun hasAds(): Boolean {
@@ -809,9 +961,9 @@ class DataUtil(context: Context?) {
     const val SETTING_SPLIT_ROUTING_BYPASS_CIDRS: String = "SETTING_SPLIT_ROUTING_BYPASS_CIDRS"
     const val SETTING_SPLIT_ROUTING_USE_IRAN_IPS: String = "SETTING_SPLIT_ROUTING_USE_IRAN_IPS"
     const val MAX_SPLIT_ROUTING_CIDRS: Int = 256
-    const val DEFAULT_SERVER_LIST_CAP: Int = 500
+    const val DEFAULT_SERVER_LIST_CAP: Int = 1500
     const val MIN_SERVER_LIST_CAP: Int = 10
-    const val MAX_SERVER_LIST_CAP: Int = 2000
+    const val MAX_SERVER_LIST_CAP: Int = 5000
         const val SETTING_NOTIFY_SPEED: String = "SETTING_NOTIFY_SPEED"
         const val SETTING_NOTIFY_DISCONNECT_ERRORS: String = "SETTING_NOTIFY_DISCONNECT_ERRORS"
         const val SETTING_NOTIFY_AUTO_MODE_PROGRESS: String = "SETTING_NOTIFY_AUTO_MODE_PROGRESS"
@@ -820,6 +972,8 @@ class DataUtil(context: Context?) {
         const val SETTING_AUTO_PROTOCOL_PRIORITY_CELLULAR: String = "SETTING_AUTO_PROTOCOL_PRIORITY_CELLULAR"
         const val SETTING_AUTO_MODE_TIMEOUT_SECONDS: String = "SETTING_AUTO_MODE_TIMEOUT_SECONDS"
         const val SETTING_AUTO_MODE_COUNTRY: String = "SETTING_AUTO_MODE_COUNTRY"
+        /** Comma-separated ISO-2 country codes excluded from Auto Mode only (still visible in server list). */
+        const val SETTING_AUTO_MODE_EXCLUDED_COUNTRIES: String = "SETTING_AUTO_MODE_EXCLUDED_COUNTRIES"
 
         /**
          * Auto Mode per-protocol reconnect-attempt limit. See
@@ -888,6 +1042,17 @@ class DataUtil(context: Context?) {
          */
         const val SETTING_AUTO_RECONNECT_IN_AUTO_MODE: String = "SETTING_AUTO_RECONNECT_IN_AUTO_MODE"
         const val SETTING_SOFTETHER_MAX_CONNECTIONS: String = "SETTING_SOFTETHER_MAX_CONNECTIONS"
+        const val SETTING_SOFTETHER_UDP_ACCEL_POLICY: String = "SETTING_SOFTETHER_UDP_ACCEL_POLICY"
+        const val SETTING_SOFTETHER_DUPLEX_POLICY: String = "SETTING_SOFTETHER_DUPLEX_POLICY"
+        const val SETTING_SOFTETHER_MTU: String = "SETTING_SOFTETHER_MTU"
+        const val SETTING_SOFTETHER_USE_COMPRESSION: String = "SETTING_SOFTETHER_USE_COMPRESSION"
+        const val SETTING_SOFTETHER_DISABLE_NAT_TRAVERSAL: String = "SETTING_SOFTETHER_DISABLE_NAT_TRAVERSAL"
+        const val SETTING_SOFTETHER_NO_ROUTING_TRACKING: String = "SETTING_SOFTETHER_NO_ROUTING_TRACKING"
+        const val SETTING_SOFTETHER_RANDOM_MAC_PER_CONNECT: String = "SETTING_SOFTETHER_RANDOM_MAC_PER_CONNECT"
+        const val SETTING_SOFTETHER_ADDITIONAL_CONN_INTERVAL_SEC: String = "SETTING_SOFTETHER_ADDITIONAL_CONN_INTERVAL_SEC"
+        const val SETTING_SOFTETHER_KEEP_ALIVE_INTERVAL_SEC: String = "SETTING_SOFTETHER_KEEP_ALIVE_INTERVAL_SEC"
+        const val SETTING_SOFTETHER_CONNECT_TIMEOUT_SEC: String = "SETTING_SOFTETHER_CONNECT_TIMEOUT_SEC"
+        const val SETTING_SOFTETHER_CHECK_SERVER_CERT: String = "SETTING_SOFTETHER_CHECK_SERVER_CERT"
 
         /**
          * Default for "Enable speed/statistics in notify".
@@ -902,29 +1067,22 @@ class DataUtil(context: Context?) {
 
         /**
          * Default target number of concurrent SoftEther TCP connections.
-         *
-         * The app and native connection config both default to 8. The hard
-         * upper bound is the native `MAX_SE_CONNECTIONS` (32).
+         * Increased from 8 -> 16 to better saturate high-RTT links; native ceiling is 32.
          */
+        const val DEFAULT_SOFTETHER_MAX_CONNECTIONS: Int = 16
+        val SOFTETHER_MAX_CONNECTIONS_OPTIONS: List<Int> = listOf(1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32)
+        const val DEFAULT_SOFTETHER_MTU: Int = 1400
+        val SOFTETHER_MTU_OPTIONS: List<Int> = listOf(1280, 1360, 1400, 1420, 1500)
+        const val DEFAULT_SOFTETHER_CONN_INTERVAL_SEC: Int = 1
+        val SOFTETHER_CONN_INTERVAL_OPTIONS: List<Int> = listOf(1, 2, 3, 5, 10)
+        const val DEFAULT_SOFTETHER_KEEP_ALIVE_SEC: Int = 60
+        val SOFTETHER_KEEP_ALIVE_OPTIONS: List<Int> = listOf(10, 20, 30, 45, 60, 90, 120)
+        const val DEFAULT_SOFTETHER_CONNECT_TIMEOUT_SEC: Int = 30
+        val SOFTETHER_CONNECT_TIMEOUT_OPTIONS: List<Int> = listOf(15, 20, 30, 45, 60)
+        const val DEFAULT_SOFTETHER_CHECK_SERVER_CERT: Boolean = false
         /**
-         * BLOCK v1.0.80: the default moves 4 -> 8 (operator decision) now that the
-         * setting is fully wired — 8 is the highest value the multi-connection
-         * transport has actually carried at 0 % packet loss, and a fresh install
-         * asks for the same value the native layer would fall back to.
-         */
-        const val DEFAULT_SOFTETHER_MAX_CONNECTIONS: Int = 8
-        /**
-         * BLOCK v1.0.80: 32 — the SoftEther protocol's documented maximum, and the
+         * 32 — the SoftEther protocol's documented maximum, and the
          * value the native layer accepts (MAX_SE_CONNECTIONS).
-         *
-         * The wiring is proven at any size (8/16/32 all reached the login PACK and
-         * the server accepted them); the data-plane quality above 8 is being
-         * measured by the operator, because ICMP ping is not a valid metric here
-         * (VPN-Gate servers block ICMP — it showed 100 % loss at 8 connections
-         * while HTTP through the same tunnel worked). A high value cannot wedge
-         * the session: the liveness watchdog grants a ramp-up grace scaled to the
-         * connection count and the additional-connect retries back off. Default
-         * stays 4.
          */
         const val MAX_SOFTETHER_CONNECTIONS: Int = 32
 
