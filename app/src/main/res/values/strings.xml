@@ -931,4 +931,8 @@
     <string name="server_list_quick_openvpn">OpenVPN</string>
     <string name="server_list_quick_softether">SoftEther</string>
     <string name="server_list_quick_sstp">SSTP</string>
+    <!-- Reachability sort and filter -->
+    <string name="sort_reachability">Quick-check reachability (best servers first)</string>
+    <string name="filter_only_reachable">Only servers reachable in the latest quick check</string>
+    <string name="empty_reachable_filter_result">No servers were reachable in the latest quick check. Run a check from the server-list toolbar.</string>
 </resources>
