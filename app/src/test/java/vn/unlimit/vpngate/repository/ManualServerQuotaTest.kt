@@ -463,6 +463,25 @@ class ManualServerQuotaTest {
     )
 
     @Test
+    fun `an unreadable imported CSV store fails closed without overwriting the file`() = runBlocking {
+        val file = tempFolder.newFile("corrupt-import.json")
+        val corrupt = "{ definitely-not-json"
+        file.writeText(corrupt)
+        val store = ManualImportStore(file)
+        val admission = ManualServerAdmission(
+            quota = 3,
+            totalCapacity = 30,
+            count = { store.countForAdmission() },
+        )
+
+        val decision = admission.admit(requested = { 1 }) { allowance -> allowance }
+
+        assertEquals(0, decision.value)
+        assertTrue(decision.quotaBlocked)
+        assertEquals("the original corrupt file remains available for recovery", corrupt, file.readText())
+    }
+
+    @Test
     fun `the import surface is bounded by the same quota`() = runBlocking {
         val file = tempFolder.newFile("imported.json")
         val store = ManualImportStore(file)
