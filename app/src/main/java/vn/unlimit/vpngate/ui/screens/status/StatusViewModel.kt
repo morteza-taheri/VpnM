@@ -131,6 +131,8 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
     private lateinit var prefs: SharedPreferences
     private lateinit var prefsListener: SharedPreferences.OnSharedPreferenceChangeListener
     private lateinit var excludeAppsManager: vn.unlimit.vpngate.utils.ExcludeAppsManager
+    private var isStarted = false
+    private var isServiceBound = false
 
     // Results of the ActivityResult launchers — surfaced back to the screen
     // via the activity, which forwards here.
@@ -197,12 +199,16 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
                 }
             }
         })
-        initSSTP()
-        bindData()
-        excludeAppsManager.updateExcludeAppsButtonText { text ->
-            // Count is embedded in the localized text; also expose the raw count.
+        excludeAppsManager.updateExcludeAppsButtonText { _ ->
             update { it.copy(excludedAppsCount = excludeAppsManager.getExcludedAppsCount()) }
         }
+        if (isStarted) {
+            bindData()
+            return
+        }
+        isStarted = true
+        initSSTP()
+        bindData()
         registerListeners()
         bindService()
 
@@ -231,17 +237,23 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     override fun onCleared() {
+        handler.removeCallbacksAndMessages(null)
         try {
-            VpnStatus.removeStateListener(stateListener)
-            VpnStatus.removeByteCountListener(byteCountListener)
-            SoftEtherVpnService.removeStateListener(softEtherStateListener)
-            SoftEtherVpnService.removeTrafficListener(softEtherTrafficListener)
-            SstpVpnService.removeTrafficListener(sstpTrafficListener)
-            if (this::prefs.isInitialized) {
-                prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
+            if (isStarted) {
+                VpnStatus.removeStateListener(stateListener)
+                VpnStatus.removeByteCountListener(byteCountListener)
+                SoftEtherVpnService.removeStateListener(softEtherStateListener)
+                SoftEtherVpnService.removeTrafficListener(softEtherTrafficListener)
+                SstpVpnService.removeTrafficListener(sstpTrafficListener)
+                if (this::prefs.isInitialized) {
+                    prefs.unregisterOnSharedPreferenceChangeListener(prefsListener)
+                }
             }
             TotalTraffic.saveTotal(appContext)
-            appContext.unbindService(mConnection)
+            if (isServiceBound) {
+                appContext.unbindService(mConnection)
+                isServiceBound = false
+            }
         } catch (e: Exception) {
             Log.e(TAG, "onCleared cleanup error", e)
         }
@@ -249,6 +261,7 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
     }
 
     fun onResumeActivity() {
+        if (isServiceBound) return
         try {
             val intent = Intent(appContext, OpenVPNService::class.java)
             OpenVPNService.mDisplaySpeed =
@@ -258,7 +271,7 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
             SstpVpnService.mDisplaySpeed =
                 dataUtil.getBooleanSetting(DataUtil.SETTING_NOTIFY_SPEED, DataUtil.DEFAULT_NOTIFY_SPEED)
             intent.action = OpenVPNService.START_SERVICE
-            appContext.bindService(intent, mConnection, Context.BIND_AUTO_CREATE)
+            isServiceBound = appContext.bindService(intent, mConnection, Context.BIND_AUTO_CREATE)
         } catch (ex: Exception) {
             ex.printStackTrace()
         }
@@ -267,7 +280,10 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
     fun onPauseActivity() {
         try {
             TotalTraffic.saveTotal(appContext)
-            appContext.unbindService(mConnection)
+            if (isServiceBound) {
+                appContext.unbindService(mConnection)
+                isServiceBound = false
+            }
         } catch (e: Exception) {
             e.printStackTrace()
         }
@@ -897,10 +913,11 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
 
         val serverName = mVpnGateConnection!!.getName(!useTcp, true)
         val useDomainToConnect = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
-        val serverHost = if (useDomainToConnect) {
+        val serverHost = if (useDomainToConnect && mVpnGateConnection!!.calculateHostName.isNotEmpty()) {
             mVpnGateConnection!!.calculateHostName
         } else {
-            mVpnGateConnection!!.ip!!
+            mVpnGateConnection!!.ip?.takeIf { it.isNotBlank() }
+                ?: mVpnGateConnection!!.calculateHostName.ifEmpty { return }
         }
         val isUdpOnly = mVpnGateConnection!!.isUdpOnly
         // serverPort is the server's TCP listener port for EVERY transport
@@ -922,16 +939,29 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
             dnsServer = resolvePrimaryDns(),
             secondaryDnsServer = resolveSecondaryDns(),
             routes = listOf(vn.unlimit.softether.model.Route("0.0.0.0", 0)),
-            mtu = 1500,
+            mtu = dataUtil.getSoftEtherMtu(),
             useTcp = useTcp,
+            useUdp = !useTcp,
             udpPort = mVpnGateConnection!!.seUdpPort,
             udpOnly = isUdpOnly,
+            connectTimeoutMs = dataUtil.getSoftEtherConnectTimeoutSec() * 1000,
+            keepAliveIntervalMs = dataUtil.getSoftEtherKeepAliveIntervalSec() * 1000,
             clientProductName = "VPN Gate Connector Pro",
             clientVersion = BuildConfig.VERSION_NAME,
             clientBuild = BuildConfig.VERSION_CODE,
             maxConnections = dataUtil.getSoftEtherMaxConnections(),
+            fullDuplex = dataUtil.getSoftEtherFullDuplexOverride(),
             excludedApps = (App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList())
                 .map { it.packageName },
+            splitRoutingEnabled = vn.unlimit.vpngate.utils.SplitRoutingSettings.enabled(dataUtil),
+            bypassRoutes = vn.unlimit.vpngate.utils.SplitRoutingSettings.softEtherBypassRoutes(dataUtil, appContext),
+            udpAccelerationPolicy = dataUtil.getSoftEtherUdpAccelerationPolicy(),
+            useCompression = dataUtil.getSoftEtherUseCompression(),
+            disableNatTraversal = dataUtil.getSoftEtherDisableNatTraversal(),
+            noRoutingTracking = dataUtil.getSoftEtherNoRoutingTracking(),
+            randomMacPerConnect = dataUtil.getSoftEtherRandomMacPerConnect(),
+            additionalConnectionIntervalSec = dataUtil.getSoftEtherAdditionalConnectionIntervalSec(),
+            checkServerCert = dataUtil.getSoftEtherCheckServerCert(),
         )
         val isStartUpDetail = dataUtil.getIntSetting(DataUtil.SETTING_STARTUP_SCREEN, 0) == 0
         SoftEtherVpnService.notificationTargetActivity =
@@ -997,16 +1027,29 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
         if (mVpnGateConnection == null) return
         val excludedApps = instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList()
         val excludedPackageNames = excludedApps.map { it.packageName }.toSet()
+        val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
+        val sstpHost = mVpnGateConnection!!.calculateHostName
         prefs.edit {
-            putString(OscPrefKey.HOME_HOSTNAME.toString(), mVpnGateConnection!!.calculateHostName)
+            putString(OscPrefKey.HOME_HOSTNAME.toString(), sstpHost)
+            putString(
+                OscPrefKey.HOME_HOSTNAME_IP.toString(),
+                if (useDomain && sstpHost.isNotEmpty()) "" else mVpnGateConnection!!.ip.orEmpty(),
+            )
             putString(
                 OscPrefKey.HOME_COUNTRY.toString(),
                 mVpnGateConnection!!.countryShort?.uppercase() ?: "",
             )
+            putString(OscPrefKey.HOME_SERVER_NAME.toString(), mVpnGateConnection!!.getName(false))
             putString(OscPrefKey.HOME_USERNAME.toString(), "vpn")
             putString(OscPrefKey.HOME_PASSWORD.toString(), "vpn")
             putString(OscPrefKey.SSL_PORT.toString(), mVpnGateConnection!!.sstpConnectPort.toString())
             putStringSet(OscPrefKey.ROUTE_EXCLUDED_APPS.toString(), excludedPackageNames)
+            if (prefs.getString(OscPrefKey.HOME_ULA_V6.toString(), "").isNullOrEmpty()) {
+                putString(
+                    OscPrefKey.HOME_ULA_V6.toString(),
+                    vn.unlimit.vpngate.utils.Ipv6Ula.getOrDerive(appContext),
+                )
+            }
         }
         update {
             it.copy(
@@ -1088,11 +1131,7 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
                 Log.w(TAG, "loadVpnProfile: no server selected")
                 return false
             }
-            val data = if (useUdp) {
-                connection.openVpnConfigDataUdp
-            } else {
-                connection.openVpnConfigData
-            }
+            val data = connection.getOpenVpnConfigDataString(useUdp)
             if (data.isNullOrEmpty()) {
                 // A stored server may carry an OpenVPN port but no profile.
                 // Report an unloadable profile instead of throwing.
@@ -1106,13 +1145,16 @@ class StatusViewModel(application: Application) : AndroidViewModel(application) 
             if (vpnProfile!!.mServerIdentityWarning) {
                 Log.w(TAG, "SEC-F5: OpenVPN profile has no server identity verification")
             }
-            vpnProfile!!.mName = connection.getName(useUdp)
-            vpnProfile?.mCompatMode = App.VPN_PROFILE_COMPAT_MODE_24X
-            excludeAppsManager.configureSplitTunneling(vpnProfile)
-            vpnProfile!!.mOverrideDNS = true
-            vpnProfile!!.mDNS1 = resolvePrimaryDns()
-            vpnProfile!!.mDNS2 = resolveSecondaryDns()
-            ProfileManager.setTemporaryProfile(appContext, vpnProfile)
+            val loadedProfile = vpnProfile!!
+            loadedProfile.mName = connection.getName(useUdp)
+            loadedProfile.mCompatMode = App.VPN_PROFILE_COMPAT_MODE_24X
+            vn.unlimit.vpngate.utils.SplitRoutingSettings.applyOpenVpn(dataUtil, appContext)
+            excludeAppsManager.configureSplitTunneling(loadedProfile)
+            loadedProfile.mOverrideDNS = true
+            loadedProfile.mDNS1 = resolvePrimaryDns()
+            loadedProfile.mDNS2 = resolveSecondaryDns()
+            vn.unlimit.vpngate.utils.OpenVpnSettings.applyToProfile(dataUtil, loadedProfile, useUdp)
+            ProfileManager.setTemporaryProfile(appContext, loadedProfile)
         } catch (e: IOException) {
             e.printStackTrace()
             return false
