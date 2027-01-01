@@ -220,6 +220,7 @@ class App : Application() {
         // for speed (Settings > Developer Mode).
         vn.unlimit.vpngate.data.model.CollectorLog.sink = { Log.d("VpnGateCollector", it) }
         vn.unlimit.vpngate.data.model.CollectorLog.enabled = dataUtil!!.getDeveloperMode()
+        vn.unlimit.vpngate.automode.AutoModeLogStore.setUiCoalesceIntervalMs(180L)
         vn.unlimit.vpngate.automode.AutoModeLogStore.setPaused(!dataUtil!!.getDeveloperMode())
         // Initialize global VPN connection state tracker before any background network jobs
         vn.unlimit.vpngate.state.GlobalVpnTracker.init(this)
@@ -229,10 +230,18 @@ class App : Application() {
         // any VpnM screen returns to the foreground so the opt-in never remains
         // enabled after Android has withdrawn the required permission.
         registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            private var startedActivities = 0
+
             override fun onActivityCreated(activity: android.app.Activity, state: android.os.Bundle?) = Unit
-            override fun onActivityStarted(activity: android.app.Activity) = Unit
+            override fun onActivityStarted(activity: android.app.Activity) {
+                startedActivities++
+                vn.unlimit.vpngate.automode.AutoModeModuleLogTap.setForegroundActive(startedActivities > 0)
+            }
             override fun onActivityPaused(activity: android.app.Activity) = Unit
-            override fun onActivityStopped(activity: android.app.Activity) = Unit
+            override fun onActivityStopped(activity: android.app.Activity) {
+                startedActivities = (startedActivities - 1).coerceAtLeast(0)
+                vn.unlimit.vpngate.automode.AutoModeModuleLogTap.setForegroundActive(startedActivities > 0)
+            }
             override fun onActivitySaveInstanceState(activity: android.app.Activity, state: android.os.Bundle) = Unit
             override fun onActivityDestroyed(activity: android.app.Activity) = Unit
             override fun onActivityResumed(activity: android.app.Activity) {
