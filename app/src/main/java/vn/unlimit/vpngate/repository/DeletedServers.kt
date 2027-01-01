@@ -76,6 +76,16 @@ object DeletedServers {
         }
     }
 
+    /** Replaces all deleted-host tombstones and persists them. */
+    fun setAll(hosts: Collection<String>) {
+        ensureInitialised()
+        synchronized(this) {
+            val next = normalise(hosts)
+            cached = next
+            prefs?.edit()?.putStringSet(KEY_SET, next)?.apply()
+        }
+    }
+
     /** Drops rows whose host has been deleted. */
     fun <T> filter(rows: Iterable<T>, hostOf: (T) -> String?): List<T> {
         ensureInitialised()

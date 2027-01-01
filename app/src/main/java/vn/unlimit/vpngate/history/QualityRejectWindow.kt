@@ -50,6 +50,12 @@ class QualityRejectWindow(
         return true
     }
 
+    /** Clears all remembered quality-rejection timestamps. */
+    @Synchronized
+    fun clear() {
+        lastRecordedAt.clear()
+    }
+
     /** Test-only: the number of live (un-pruned) keys. */
     internal fun trackedKeyCount(): Int = lastRecordedAt.size
 

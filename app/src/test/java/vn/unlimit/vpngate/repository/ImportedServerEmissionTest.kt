@@ -39,6 +39,8 @@ class ImportedServerEmissionTest {
 
         override suspend fun upsert(item: ManualServerEntity): Long = 1L
         override suspend fun deleteById(id: Long) = Unit
+        override suspend fun insertAll(items: List<ManualServerEntity>) = Unit
+        override suspend fun deleteAll() = Unit
     }
 
     private fun legacyRow(host: String, enabled: Boolean = true) = ManualServerEntity(

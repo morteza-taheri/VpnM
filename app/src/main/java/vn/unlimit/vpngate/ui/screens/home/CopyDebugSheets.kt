@@ -38,6 +38,9 @@ import vn.unlimit.vpngate.repository.VpnServerRepository
 @Composable
 fun CopySheet(
     connection: VPNGateConnection,
+    isFavourite: Boolean = false,
+    onToggleFavourite: (() -> Unit)? = null,
+    onOpenDetails: (() -> Unit)? = null,
     onCopyIp: () -> Unit,
     onCopyHostname: () -> Unit,
     onDebugInfo: () -> Unit,

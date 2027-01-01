@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 /**
@@ -46,6 +47,20 @@ interface ManualServerDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(item: ManualServerEntity): Long
 
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<ManualServerEntity>)
+
     @Query("DELETE FROM manual_server WHERE id = :id")
     suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM manual_server")
+    suspend fun deleteAll()
+
+    @Transaction
+    suspend fun replaceAll(items: List<ManualServerEntity>) {
+        deleteAll()
+        if (items.isNotEmpty()) {
+            insertAll(items)
+        }
+    }
 }

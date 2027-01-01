@@ -49,6 +49,25 @@ class ManualImportStore(private val file: File) {
     fun items(): List<VPNGateItem> = synchronized(lock) { read() }
 
     /**
+     * Strict persisted count for the shared manual-quota gate.
+     *
+     * Unlike [items], this must not translate malformed JSON or an I/O failure
+     * into an empty list: doing so would undercount imported rows and could
+     * admit records beyond the combined quota. A missing file is genuinely
+     * empty; an unreadable existing file throws so admission fails closed.
+     */
+    internal fun countForAdmission(): Int = synchronized(lock) { readStrict().size }
+
+    private fun readStrict(): List<VPNGateItem> {
+        if (!file.exists()) return emptyList()
+        check(file.isFile) { "Manual-import path exists but is not a regular file" }
+        val json = file.readText(Charsets.UTF_8)
+        if (json.isBlank()) return emptyList()
+        val type = object : TypeToken<List<VPNGateItem>>() {}.type
+        return gson.fromJson<List<VPNGateItem>>(json, type).orEmpty()
+    }
+
+    /**
      * Merges [items] into the store by `hostName`.
      *
      * @return how many rows were new and how many replaced an existing row, so
@@ -142,8 +161,8 @@ class ManualImportStore(private val file: File) {
             updated = updated,
             quotaRejected = (newRows - added).coerceAtLeast(0),
             manualCount = decision.manualCount,
-            quota = admission.quota,
-            totalCapacity = admission.totalCapacity,
+            quota = decision.quota,
+            totalCapacity = decision.totalCapacity,
             persisted = persisted,
         )
     }
@@ -160,6 +179,18 @@ class ManualImportStore(private val file: File) {
     fun clear(): Boolean = synchronized(lock) {
         if (!file.exists()) return false
         file.delete()
+    }
+
+    /** Atomically replaces all imported rows (used by full app backup restore). */
+    fun replaceAll(items: List<VPNGateItem>): Boolean = synchronized(lock) {
+        val unique = VPNGateItem.dedupeForStorage(
+            items.filter { it.hostName.isNotBlank() },
+        )
+        if (unique.isEmpty()) {
+            if (file.exists()) file.delete() else true
+        } else {
+            write(unique)
+        }
     }
 
     data class AddResult(

@@ -281,6 +281,9 @@ private class FakeEmergencySourceDao(
         return flowOf(rows.toList())
     }
 
+    override suspend fun listAll(): List<EmergencySourceConfigEntity> =
+        rows.toList()
+
     override suspend fun listEnabled(): List<EmergencySourceConfigEntity> =
         rows.filter { it.enabled }
 
@@ -303,6 +306,14 @@ private class FakeEmergencySourceDao(
 
     override suspend fun deleteByUrl(url: String) {
         rows.removeAll { it.url == url }
+    }
+
+    override suspend fun insertAll(items: List<EmergencySourceConfigEntity>) {
+        items.forEach { upsert(it) }
+    }
+
+    override suspend fun deleteAll() {
+        rows.clear()
     }
 }
 

@@ -88,4 +88,36 @@ class AutoModeLogStoreTest {
         assertEquals(2000, lines.size)
         assertEquals(2000, lines.map { it.text }.toSet().size)
     }
+
+    @Test
+    fun pauseListenerTracksPauseTransitionsAndStopsDuplicateNotifications() {
+        val observed = mutableListOf<Boolean>()
+        val listener: (Boolean) -> Unit = { observed.add(it) }
+        try {
+            AutoModeLogStore.setPaused(false)
+            AutoModeLogStore.addPauseListener(listener)
+            AutoModeLogStore.setPaused(false) // no-op
+            AutoModeLogStore.setPaused(true)
+            AutoModeLogStore.setPaused(true) // no-op
+            AutoModeLogStore.setPaused(false)
+
+            assertEquals(listOf(false, true, false), observed)
+        } finally {
+            AutoModeLogStore.removePauseListener(listener)
+            AutoModeLogStore.setPaused(false)
+        }
+    }
+
+    @Test
+    fun filterQueryMatchesCaseInsensitivelyUsingPrecomputedLowerText() {
+        AutoModeLogStore.add(AutoModeLogStore.Source.AUTO, "Handover WiFi -> Cellular Complete")
+        AutoModeLogStore.add(AutoModeLogStore.Source.SOFTETHER, "TLS_HANDSHAKE OK")
+
+        val matches = AutoModeLogStore.filter(
+            lines = AutoModeLogStore.lines.value,
+            query = "handover wifi",
+        )
+        assertEquals(1, matches.size)
+        assertTrue(matches.first().text.contains("Handover"))
+    }
 }

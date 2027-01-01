@@ -209,4 +209,102 @@ class ServerActionsTest {
         val rows = listOf("a", "b")
         assertEquals(rows, DeletedServers.filter(rows) { it })
     }
+
+    private class RecordingDb : java.lang.reflect.InvocationHandler {
+        val statements = mutableListOf<String>()
+        var began = 0
+        var succeeded = 0
+        var ended = 0
+
+        override fun invoke(
+            proxy: Any,
+            method: java.lang.reflect.Method,
+            args: Array<out Any>?,
+        ): Any? = when (method.name) {
+            "beginTransaction" -> { began++; null }
+            "setTransactionSuccessful" -> { succeeded++; null }
+            "endTransaction" -> { ended++; null }
+            "execSQL" -> { statements += args!![0] as String; null }
+            "toString" -> "RecordingDb"
+            "hashCode" -> System.identityHashCode(proxy)
+            "equals" -> proxy === args!![0]
+            else -> when (method.returnType) {
+                Boolean::class.javaPrimitiveType -> false
+                Int::class.javaPrimitiveType -> 0
+                Long::class.javaPrimitiveType -> 0L
+                String::class.java -> ""
+                else -> null
+            }
+        }
+
+        fun asDatabase(): androidx.sqlite.db.SupportSQLiteDatabase =
+            java.lang.reflect.Proxy.newProxyInstance(
+                androidx.sqlite.db.SupportSQLiteDatabase::class.java.classLoader,
+                arrayOf(androidx.sqlite.db.SupportSQLiteDatabase::class.java),
+                this,
+            ) as androidx.sqlite.db.SupportSQLiteDatabase
+    }
+
+    @Test
+    fun `deleteFromDatabases sends server deletes to primary db and history deletes to history db`() {
+        val primary = RecordingDb()
+        val history = RecordingDb()
+
+        ServerActions.deleteFromDatabases(primary.asDatabase(), history.asDatabase(), "vpn123")
+
+        assertEquals(1, primary.began)
+        assertEquals(1, primary.succeeded)
+        assertEquals(1, primary.ended)
+        assertEquals(
+            listOf(
+                "DELETE FROM vpngateitem WHERE hostName = ?",
+                "DELETE FROM manual_server WHERE host = ?",
+            ),
+            primary.statements,
+        )
+
+        assertEquals(1, history.began)
+        assertEquals(1, history.succeeded)
+        assertEquals(1, history.ended)
+        assertEquals(
+            listOf(
+                "DELETE FROM server_history_summary WHERE hostName = ?",
+                "DELETE FROM server_history_protocol WHERE hostName = ?",
+                "DELETE FROM server_history_event WHERE hostName = ?",
+                "DELETE FROM server_performance_summary WHERE hostName = ?",
+                "DELETE FROM server_history_wifi_ssid WHERE hostName = ?",
+            ),
+            history.statements,
+        )
+    }
+
+    @Test
+    fun `purgeFromDatabases sends server deletes to primary db and history deletes to history db`() {
+        val primary = RecordingDb()
+        val history = RecordingDb()
+
+        ServerPurge.purgeFromDatabases(primary.asDatabase(), history.asDatabase(), "vpn-keep")
+
+        assertEquals(1, primary.began)
+        assertEquals(1, primary.succeeded)
+        assertEquals(1, primary.ended)
+        assertEquals(
+            listOf("DELETE FROM vpngateitem WHERE hostName != ?"),
+            primary.statements,
+        )
+
+        assertEquals(1, history.began)
+        assertEquals(1, history.succeeded)
+        assertEquals(1, history.ended)
+        assertEquals(
+            listOf(
+                "DELETE FROM server_history_summary WHERE hostName != ?",
+                "DELETE FROM server_history_protocol WHERE hostName != ?",
+                "DELETE FROM server_history_event WHERE hostName != ?",
+                "DELETE FROM server_performance_summary WHERE hostName != ?",
+                "DELETE FROM server_history_wifi_ssid WHERE hostName != ?",
+            ),
+            history.statements,
+        )
+    }
 }

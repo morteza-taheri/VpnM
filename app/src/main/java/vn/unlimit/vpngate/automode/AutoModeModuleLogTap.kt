@@ -54,12 +54,46 @@ object AutoModeModuleLogTap :
      * attach/detach cycle leaked one `logcat` process that kept running (and
      * kept a pipe open) for the lifetime of the app process.
      */
+    @Volatile
     private var logcatProcess: Process? = null
 
     @Volatile
     private var logcatRunning = false
 
-    private val mainHandler = Handler(Looper.getMainLooper())
+    @Volatile
+    private var attached = false
+
+    @Volatile
+    private var foregroundActive = false
+
+    @Volatile
+    private var autoModeActive = false
+
+    private val pauseListener: (Boolean) -> Unit = { _ ->
+        syncLogcatState()
+    }
+
+    fun setForegroundActive(active: Boolean) {
+        if (foregroundActive == active) return
+        foregroundActive = active
+        syncLogcatState()
+    }
+
+    fun setAutoModeActive(active: Boolean) {
+        if (autoModeActive == active) return
+        autoModeActive = active
+        syncLogcatState()
+    }
+
+    @Synchronized
+    private fun syncLogcatState() {
+        val shouldRun = attached && !AutoModeLogStore.isPaused.value && (foregroundActive || autoModeActive)
+        if (shouldRun) {
+            startLogcatTap()
+        } else {
+            stopLogcatTap()
+        }
+    }
 
     private val sstpStateListener =
         SharedPreferences.OnSharedPreferenceChangeListener { _, key ->
@@ -70,23 +104,26 @@ object AutoModeModuleLogTap :
         }
 
     fun attach(context: Context) {
-        if (prefs != null) return
+        if (attached) return
+        attached = true
         prefs = PreferenceManager.getDefaultSharedPreferences(context.applicationContext)
         prefs?.registerOnSharedPreferenceChangeListener(sstpStateListener)
         SoftEtherVpnService.addStateListener(this)
         VpnStatus.addLogListener(this)
         VpnStatus.addStateListener(this)
-        startLogcatTap()
-        Log.d(TAG, "Module log tap attached")
+        AutoModeLogStore.addPauseListener(pauseListener)
+        Log.d(TAG, "Module log tap attached (paused=${AutoModeLogStore.isPaused.value})")
     }
 
     fun detach() {
+        attached = false
+        AutoModeLogStore.removePauseListener(pauseListener)
         prefs?.unregisterOnSharedPreferenceChangeListener(sstpStateListener)
         prefs = null
         SoftEtherVpnService.removeStateListener(this)
         VpnStatus.removeLogListener(this)
         VpnStatus.removeStateListener(this)
-        stopLogcatTap()
+        syncLogcatState()
     }
 
     // ---- SoftEther: state stream ----
@@ -126,9 +163,16 @@ object AutoModeModuleLogTap :
         val tags = SOFTETHER_TAGS + SSTP_TAGS
         val command = arrayOf("logcat", "-v", "time", "-s") + tags
         logcatThread = Thread({
+            var localProcess: Process? = null
             try {
                 val process = Runtime.getRuntime().exec(command)
+                localProcess = process
                 logcatProcess = process
+                if (!logcatRunning) {
+                    runCatching { process.destroy() }
+                    if (logcatProcess === process) logcatProcess = null
+                    return@Thread
+                }
                 val reader = BufferedReader(InputStreamReader(process.inputStream))
                 while (logcatRunning) {
                     val raw = reader.readLine() ?: break
@@ -148,8 +192,10 @@ object AutoModeModuleLogTap :
                 // BLOCK v1.0.81 (review finding #7): release the child process on
                 // every exit path, including the one where the reader ended on
                 // its own because logcat died.
-                runCatching { logcatProcess?.destroy() }
-                logcatProcess = null
+                runCatching { localProcess?.destroy() }
+                if (localProcess != null && logcatProcess === localProcess) {
+                    logcatProcess = null
+                }
             }
         }, "AutoModeLogcatTap").apply {
             isDaemon = true

@@ -14,6 +14,30 @@ enum class AuthMethod {
 }
 
 /**
+ * Controls whether SoftEther attempts UDP Acceleration for data transport.
+ */
+enum class UdpAccelerationPolicy {
+    /** Always request UDP Acceleration (even on TCP-only servers via TCP control channel). */
+    AUTO,
+    /** Request UDP Acceleration only when the server advertises a UDP port or UDP transport is selected. */
+    ONLY_ADVERTISED_UDP,
+    /** Disable UDP Acceleration and force pure TCP/TLS transport (for restrictive networks). */
+    OFF
+}
+
+/**
+ * Controls SoftEther half/full-duplex negotiation policy.
+ */
+enum class DuplexPolicy {
+    /** Prefer Full-Duplex by default; fall back to Half-Duplex only on severely constrained devices. */
+    AUTO_FULL,
+    /** Always request Full-Duplex (all TCP connections carry both directions). */
+    FULL,
+    /** Always request Half-Duplex (separate directional C2S/S2C connections). */
+    HALF
+}
+
+/**
  * Configuration for SoftEther VPN connection
  */
 data class ConnectionConfig(
@@ -27,7 +51,7 @@ data class ConnectionConfig(
     val prefixLength: Int = 24,
     val dnsServer: String = "8.8.8.8",
     val secondaryDnsServer: String = "8.8.4.4",
-    val mtu: Int = 1500,
+    val mtu: Int = 1400,
     val routes: List<Route> = listOf(Route("0.0.0.0", 0)), // Default route all traffic
     val localAddressV6: String = "",
     val prefixLengthV6: Int = 128,
@@ -51,14 +75,28 @@ data class ConnectionConfig(
     // Target number of concurrent TCP connections requested in the login PACK.
     // The native ceiling is 32; the app's fresh-install default is 8.
     val maxConnections: Int = 8,
-    // Phase 17: manual override for half/full-duplex auto-selection.
-    // null = auto-select by device tier; true = force full-duplex (all BOTH);
+    // Manual override for half/full-duplex auto-selection.
+    // null = auto-select (defaults to Full-Duplex on modern devices); true = force full-duplex;
     // false = force half-duplex (directional C2S/S2C split).
     val fullDuplex: Boolean? = null,
     // Split routing is opt-in; defaults preserve the historical route set.
     val splitRoutingEnabled: Boolean = false,
     // Numeric IPv4/IPv6 CIDRs that should bypass the VPN when enabled.
-    val bypassRoutes: List<Route> = emptyList()
+    val bypassRoutes: List<Route> = emptyList(),
+    // UDP Acceleration policy; defaults to AUTO (try UDP Acceleration even on TCP-only servers).
+    val udpAccelerationPolicy: UdpAccelerationPolicy = UdpAccelerationPolicy.AUTO,
+    // SoftEther payload compression (ClientOption/UseCompress). Default false saves CPU on encrypted/fast links.
+    val useCompression: Boolean = false,
+    // SoftEther NAT Traversal (ClientOption/DisableNatTraversal). Default false keeps NAT-T enabled for CGNAT/mobile.
+    val disableNatTraversal: Boolean = false,
+    // SoftEther routing-table tracking (ClientOption/NoRoutingTracking). Default true is recommended on Android VpnService.
+    val noRoutingTracking: Boolean = true,
+    // Generate a fresh locally-administered virtual MAC per connect instead of a deterministic per-server MAC.
+    val randomMacPerConnect: Boolean = false,
+    // Delay (seconds) between establishing additional parallel TCP connections (1..30, default 1).
+    val additionalConnectionIntervalSec: Int = 1,
+    // Verify server TLS certificate against Android CA store (default false for self-signed VPN Gate servers).
+    val checkServerCert: Boolean = false
 ) : Parcelable {
 
     constructor(parcel: Parcel) : this(
@@ -89,7 +127,9 @@ data class ConnectionConfig(
         country = parcel.readString() ?: "",
         isL2TPSupport = parcel.readByte() != 0.toByte(),
         isSSTPSupport = parcel.readByte() != 0.toByte(),
-        authMethod = AuthMethod.valueOf(parcel.readString() ?: AuthMethod.AUTO.name),
+        authMethod = runCatching {
+            AuthMethod.valueOf(parcel.readString() ?: AuthMethod.AUTO.name)
+        }.getOrDefault(AuthMethod.AUTO),
         clientProductName = parcel.readString() ?: "VPN Gate Connector",
         clientVersion = parcel.readString() ?: "1.0.0",
         clientBuild = parcel.readInt(),
@@ -102,7 +142,16 @@ data class ConnectionConfig(
             }
         },
         splitRoutingEnabled = parcel.readByte() != 0.toByte(),
-        bypassRoutes = parcel.createTypedArrayList(Route.CREATOR) ?: emptyList()
+        bypassRoutes = parcel.createTypedArrayList(Route.CREATOR) ?: emptyList(),
+        udpAccelerationPolicy = runCatching {
+            UdpAccelerationPolicy.valueOf(parcel.readString() ?: UdpAccelerationPolicy.AUTO.name)
+        }.getOrDefault(UdpAccelerationPolicy.AUTO),
+        useCompression = parcel.readByte() != 0.toByte(),
+        disableNatTraversal = parcel.readByte() != 0.toByte(),
+        noRoutingTracking = parcel.readByte() != 0.toByte(),
+        randomMacPerConnect = parcel.readByte() != 0.toByte(),
+        additionalConnectionIntervalSec = parcel.readInt(),
+        checkServerCert = parcel.readByte() != 0.toByte()
     )
 
     override fun writeToParcel(parcel: Parcel, flags: Int) {
@@ -145,6 +194,13 @@ data class ConnectionConfig(
         })
         parcel.writeByte(if (splitRoutingEnabled) 1 else 0)
         parcel.writeTypedList(bypassRoutes)
+        parcel.writeString(udpAccelerationPolicy.name)
+        parcel.writeByte(if (useCompression) 1 else 0)
+        parcel.writeByte(if (disableNatTraversal) 1 else 0)
+        parcel.writeByte(if (noRoutingTracking) 1 else 0)
+        parcel.writeByte(if (randomMacPerConnect) 1 else 0)
+        parcel.writeInt(additionalConnectionIntervalSec)
+        parcel.writeByte(if (checkServerCert) 1 else 0)
     }
 
     override fun describeContents(): Int = 0

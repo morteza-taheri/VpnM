@@ -1,6 +1,7 @@
 package vn.unlimit.vpngate.repository
 
 import android.content.Context
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import vn.unlimit.vpngate.App
@@ -46,17 +47,11 @@ object ServerPurge {
         // interfaces: adding abstract methods there would force every test fake
         // to implement them, and the purge is one atomic maintenance operation
         // rather than part of the repository's normal query surface.
-        val db = app.appDatabase.openHelper.writableDatabase
-        db.beginTransaction()
-        try {
-            db.execSQL("DELETE FROM vpngateitem WHERE hostName != ?", arrayOf<Any>(keep))
-            db.execSQL("DELETE FROM server_history_summary WHERE hostName != ?", arrayOf<Any>(keep))
-            db.execSQL("DELETE FROM server_history_protocol WHERE hostName != ?", arrayOf<Any>(keep))
-            db.execSQL("DELETE FROM server_history_event WHERE hostName != ?", arrayOf<Any>(keep))
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
-        }
+        purgeFromDatabases(
+            primaryDb = app.appDatabase.openHelper.writableDatabase,
+            historyDb = app.serverHistoryDatabase.openHelper.writableDatabase,
+            keep = keep,
+        )
 
         if (keepHost == null) {
             FavouriteServers.clear()
@@ -72,6 +67,34 @@ object ServerPurge {
 
         val after = dao.count()
         Result((before - after).coerceAtLeast(0), keepHost)
+    }
+
+    internal fun purgeFromDatabases(
+        primaryDb: SupportSQLiteDatabase,
+        historyDb: SupportSQLiteDatabase,
+        keep: String,
+    ) {
+        primaryDb.beginTransaction()
+        try {
+            primaryDb.execSQL("DELETE FROM vpngateitem WHERE hostName != ?", arrayOf<Any>(keep))
+            primaryDb.setTransactionSuccessful()
+        } finally {
+            primaryDb.endTransaction()
+        }
+
+        // Since Room v18 (MIGRATION_17_18), all history tables live in the
+        // dedicated ServerHistoryDatabase, never in AppDatabase.
+        historyDb.beginTransaction()
+        try {
+            historyDb.execSQL("DELETE FROM server_history_summary WHERE hostName != ?", arrayOf<Any>(keep))
+            historyDb.execSQL("DELETE FROM server_history_protocol WHERE hostName != ?", arrayOf<Any>(keep))
+            historyDb.execSQL("DELETE FROM server_history_event WHERE hostName != ?", arrayOf<Any>(keep))
+            historyDb.execSQL("DELETE FROM server_performance_summary WHERE hostName != ?", arrayOf<Any>(keep))
+            historyDb.execSQL("DELETE FROM server_history_wifi_ssid WHERE hostName != ?", arrayOf<Any>(keep))
+            historyDb.setTransactionSuccessful()
+        } finally {
+            historyDb.endTransaction()
+        }
     }
 
     /**

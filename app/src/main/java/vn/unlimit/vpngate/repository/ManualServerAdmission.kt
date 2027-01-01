@@ -36,13 +36,21 @@ import kotlinx.coroutines.sync.withLock
  * edit and delete, they just cannot add).
  */
 class ManualServerAdmission(
-    /** Maximum number of user-supplied records, derived from the total capacity. */
-    val quota: Int = ServerListCap.manualQuota(),
-    /** The total server-list capacity this quota was derived from. */
-    val totalCapacity: Int = ServerListCap.current(),
+    /** Optional fixed quota for isolated tests; production resolves it dynamically. */
+    quota: Int? = null,
+    /** Optional fixed capacity for isolated tests; production resolves it dynamically. */
+    totalCapacity: Int? = null,
     /** Authoritative persisted count of user-supplied records (both surfaces). */
     private val count: suspend () -> Int,
 ) {
+    private val quotaOverride = quota
+    private val totalCapacityOverride = totalCapacity
+
+    /** Re-read the setting so a runtime capacity change is effective immediately. */
+    val quota: Int get() = quotaOverride ?: ServerListCap.manualQuota()
+
+    /** Capacity snapshot corresponding to [quota]. */
+    val totalCapacity: Int get() = totalCapacityOverride ?: ServerListCap.current()
 
     /**
      * Runs [write] with the number of **new** records it may add.
@@ -66,12 +74,15 @@ class ManualServerAdmission(
         requested: suspend () -> Int,
         write: suspend (allowance: Int) -> T,
     ): Admitted<T> = lock.withLock {
-        // A count that cannot be read must not become "0 free" (which would
-        // reject every addition) nor "unlimited" (which would break the cap).
-        // Falling back to 0 is the conservative reading: the write itself still
-        // cannot exceed the cap because the quota is only ever a ceiling.
-        val current = runCatching { count() }.getOrDefault(0).coerceAtLeast(0)
-        val remaining = (quota - current).coerceAtLeast(0)
+        // Snapshot both settings once so a concurrent Settings change cannot
+        // make this one admission use two different quota values.
+        val capacityAtStart = totalCapacity
+        val quotaAtStart = quotaOverride ?: manualServerQuota(capacityAtStart)
+        // If the combined persisted count cannot be read, fail closed: treat
+        // the quota as full. Updates (requested == 0) still run, but no new
+        // record is admitted on an unknown count.
+        val current = runCatching { count() }.getOrElse { quotaAtStart }.coerceAtLeast(0)
+        val remaining = (quotaAtStart - current).coerceAtLeast(0)
         val want = runCatching { requested() }.getOrDefault(0).coerceAtLeast(0)
 
         val allowance = if (want == 0) 0 else minOf(want, remaining)
@@ -80,6 +91,8 @@ class ManualServerAdmission(
             value = value,
             manualCount = current + allowance,
             quotaBlocked = want > allowance,
+            quota = quotaAtStart,
+            totalCapacity = capacityAtStart,
         )
     }
 
@@ -91,6 +104,10 @@ class ManualServerAdmission(
         val manualCount: Int,
         /** True when at least one requested new record was refused. */
         val quotaBlocked: Boolean,
+        /** Quota snapshot used for this admission. */
+        val quota: Int,
+        /** Total-capacity snapshot used for this admission. */
+        val totalCapacity: Int,
     )
 
     companion object {
@@ -135,9 +152,10 @@ sealed interface AddOutcome {
 /**
  * The single production admission instance.
  *
- * Shared so every caller serializes on the same lock and every caller derives
- * the quota from the same capacity constant. Tests construct their own
- * instance with a fake count and (when useful) a smaller quota.
+ * Shared so every caller serializes on the same lock. Production reads the
+ * current capacity setting for each admission, so changing the setting takes
+ * effect without rebuilding this process-wide instance. Tests construct their
+ * own instance with a fake count and (when useful) a fixed smaller quota.
  */
 private val productionAdmission: ManualServerAdmission by lazy {
     ManualServerAdmission(count = ::productionManualServerRecordCount)
@@ -151,16 +169,16 @@ internal fun productionManualServerAdmission(): ManualServerAdmission = producti
  * surfaces: `manual_server` rows (enabled or not — a disabled row is still a
  * record the user created) plus imported CSV rows.
  *
- * Never throws: a missing database or an unreadable import file counts as 0,
- * which can only ever make the quota *more* permissive for a single call, never
- * let the total exceed the capacity (the write is still bounded by [quota]).
+ * Storage read failures are allowed to propagate to [ManualServerAdmission.admit],
+ * which treats an unknown combined count as a full quota. That fails closed for
+ * new records while preserving duplicate edits and updates.
  */
 internal suspend fun productionManualServerRecordCount(): Int {
-    val room = runCatching {
-        vn.unlimit.vpngate.App.instance?.manualServerDao?.listAll()?.size
-    }.getOrNull() ?: 0
-    val imported = runCatching {
-        vn.unlimit.vpngate.App.instance?.manualImportStore?.items()?.size
-    }.getOrNull() ?: 0
+    val app = vn.unlimit.vpngate.App.instance
+        ?: error("Application is not initialized; manual quota count is unavailable")
+    val room = app.manualServerDao?.listAll()?.size
+        ?: error("Manual-server database is unavailable; refusing quota admission")
+    val imported = app.manualImportStore?.countForAdmission()
+        ?: error("Manual-import store is unavailable; refusing quota admission")
     return room + imported
 }

@@ -44,4 +44,28 @@ object NotificationPolicy {
             DataUtil.SETTING_NOTIFY_AUTO_MODE_PROGRESS,
             DataUtil.DEFAULT_NOTIFY_AUTO_MODE_PROGRESS,
         )
+
+    /**
+     * Ensures at most one tunnel notification is visible at a time by clearing
+     * Auto Mode scan progress and cancelling active notifications belonging to
+     * any inactive VPN protocol.
+     */
+    fun enforceSingleActiveTunnelNotification(context: Context, activeProtocol: String) {
+        val appContext = context.applicationContext
+        AutoModeNotifier.clear(appContext)
+        when (activeProtocol) {
+            "OpenVPN" -> {
+                SoftEtherVpnService.cancelOptionalNotifications(appContext)
+                SstpVpnService.cancelOptionalNotifications(appContext)
+            }
+            "SoftEther" -> {
+                OpenVPNService.cancelDisconnectNotifications(appContext)
+                SstpVpnService.cancelOptionalNotifications(appContext)
+            }
+            "SSTP" -> {
+                OpenVPNService.cancelDisconnectNotifications(appContext)
+                SoftEtherVpnService.cancelOptionalNotifications(appContext)
+            }
+        }
+    }
 }

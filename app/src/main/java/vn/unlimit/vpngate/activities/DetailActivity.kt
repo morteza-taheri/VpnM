@@ -52,6 +52,10 @@ import vn.unlimit.vpngate.R
 import vn.unlimit.vpngate.models.SstpPortKind
 import vn.unlimit.vpngate.models.VPNGateConnection
 import vn.unlimit.vpngate.repository.VpnServerRepository
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runBlocking
 import vn.unlimit.vpngate.provider.BaseProvider
 import vn.unlimit.vpngate.ui.screens.detail.DetailScreen
@@ -454,15 +458,21 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
                 val useUdp = dataUtil.getBooleanSetting(DataUtil.LAST_CONNECT_USE_UDP, false)
                 if (isCurrent && checkStatus()) {
                     stopVpn()
-                    Handler(mainLooper).postDelayed({ handleConnection(useUdp) }, 500)
+                    uiHandler.postDelayed({
+                        if (!isFinishing && !isDestroyed) handleConnection(useUdp)
+                    }, 500)
                     vpnRestarted = true
                 } else if (isSSTPConnected) {
                     startVpnSSTPService(ACTION_VPN_DISCONNECT)
-                    Handler(mainLooper).postDelayed({ connectSSTPVPN() }, 500)
+                    uiHandler.postDelayed({
+                        if (!isFinishing && !isDestroyed) connectSSTPVPN()
+                    }, 500)
                     vpnRestarted = true
                 } else if (isSoftEtherConnected || isSoftEtherConnecting) {
                     disconnectSoftEther()
-                    Handler(mainLooper).postDelayed({ startSoftEtherConnection(!useUdp) }, 500)
+                    uiHandler.postDelayed({
+                        if (!isFinishing && !isDestroyed) startSoftEtherConnection(!useUdp)
+                    }, 500)
                     vpnRestarted = true
                 }
                 if (vpnRestarted) {
@@ -483,7 +493,19 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
         }
     }
 
+    private val uiHandler = Handler(Looper.getMainLooper())
+    private var isServiceBound = false
+    private val bindOpenVpnRunnable = Runnable {
+        if (!isFinishing && !isDestroyed && !isServiceBound) {
+            val intent = Intent(this, OpenVPNService::class.java)
+            NotificationPolicy.applyNotificationPreferences(dataUtil, this)
+            intent.action = OpenVPNService.START_SERVICE
+            isServiceBound = bindService(intent, mConnection, BIND_AUTO_CREATE)
+        }
+    }
+
     public override fun onDestroy() {
+        uiHandler.removeCallbacksAndMessages(null)
         super.onDestroy()
         VpnStatus.removeStateListener(this)
         VpnStatus.removeByteCountListener(this)
@@ -618,8 +640,12 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
                         showTcpPort = conn.tcpPort > 0,
                         showUdpPort = conn.udpPort > 0,
                         showSstpBadge = conn.isSSTPSupport(),
-                        excludedAppsCount = excludeAppsManager.getExcludedAppsCount(),
                     )
+                }
+                excludeAppsManager.updateExcludedAppsCount { count ->
+                    if (!isFinishing && !isDestroyed) {
+                        update { it.copy(excludedAppsCount = count) }
+                    }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "bindData error", e)
@@ -640,12 +666,8 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
         SoftEtherVpnService.addTrafficListener(softEtherTrafficListener)
         SstpVpnService.addTrafficListener(sstpTrafficListener)
         try {
-            Handler(Looper.getMainLooper()).postDelayed({
-                val intent = Intent(this, OpenVPNService::class.java)
-                NotificationPolicy.applyNotificationPreferences(dataUtil, this)
-                intent.action = OpenVPNService.START_SERVICE
-                bindService(intent, mConnection, BIND_AUTO_CREATE)
-            }, 300)
+            uiHandler.removeCallbacks(bindOpenVpnRunnable)
+            uiHandler.postDelayed(bindOpenVpnRunnable, 300)
             update { it.copy(isImportToOpenVPN = App.isImportToOpenVPN) }
         } catch (e: Exception) {
             Log.e(TAG, "onResume error", e)
@@ -653,13 +675,17 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
     }
 
     public override fun onPause() {
+        uiHandler.removeCallbacksAndMessages(null)
         try {
             super.onPause()
             SoftEtherVpnService.removeStateListener(softEtherStateListener)
             SoftEtherVpnService.removeTrafficListener(softEtherTrafficListener)
             SstpVpnService.removeTrafficListener(sstpTrafficListener)
             TotalTraffic.saveTotal(this)
-            unbindService(mConnection)
+            if (isServiceBound) {
+                unbindService(mConnection)
+                isServiceBound = false
+            }
         } catch (e: Exception) {
             Log.e(TAG, "onPause error", e)
         }
@@ -785,8 +811,8 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
             getString(R.string.saved_ovpn_file_in, "Download/$fileName"),
             Toast.LENGTH_LONG,
         ).show()
-        val handler = Handler(Looper.getMainLooper())
-        handler.postDelayed({
+        uiHandler.postDelayed({
+            if (isFinishing || isDestroyed) return@postDelayed
             val packageManager = packageManager
             val intent = packageManager.getLaunchIntentForPackage("net.openvpn.openvpn")
             if (intent != null) {
@@ -796,25 +822,43 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
         }, 500)
     }
 
+    private fun isSoftEtherRunning(): Boolean =
+        isSoftEtherConnected || isSoftEtherConnecting ||
+            (SoftEtherVpnService.currentState != SoftEtherVpnService.STATE_DISCONNECTED &&
+                SoftEtherVpnService.currentState != SoftEtherVpnService.STATE_ERROR)
+
+    private fun isSstpRunning(): Boolean =
+        isSSTPConnected ||
+            (this::prefs.isInitialized && prefs.getBoolean(OscPrefKey.ROOT_STATE.toString(), false))
+
     private fun handleConnection(useUdp: Boolean) {
-        if (isSSTPConnected) {
+        NotificationPolicy.enforceSingleActiveTunnelNotification(this, "OpenVPN")
+        val needToStopSstp = isSstpRunning()
+        if (needToStopSstp) {
+            isSSTPConnected = false
+            isSSTPConnectOrDisconnecting = false
             startVpnSSTPService(ACTION_VPN_DISCONNECT)
         }
-        val needToStopSoftEther = isSoftEtherConnected || isSoftEtherConnecting
+        val needToStopSoftEther = isSoftEtherRunning()
         if (needToStopSoftEther) {
             disconnectSoftEther()
         }
+        val needDelay = needToStopSoftEther || needToStopSstp
+        val delayMs = if (needToStopSoftEther) 1000L else 500L
         if (checkStatus()) {
             stopVpn()
             update { it.copy(showCheckIp = false) }
-            Handler(Looper.getMainLooper()).postDelayed(
-                { prepareVpn(useUdp) },
-                if (needToStopSoftEther) 1000L else 500L,
+            uiHandler.postDelayed(
+                { if (!isFinishing && !isDestroyed) prepareVpn(useUdp) },
+                delayMs,
             )
         } else {
-            if (needToStopSoftEther) {
+            if (needDelay) {
                 update { it.copy(showCheckIp = false) }
-                Handler(Looper.getMainLooper()).postDelayed({ prepareVpn(useUdp) }, 1000L)
+                uiHandler.postDelayed(
+                    { if (!isFinishing && !isDestroyed) prepareVpn(useUdp) },
+                    delayMs,
+                )
             } else {
                 prepareVpn(useUdp)
             }
@@ -954,27 +998,16 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
     }
 
     private fun connectSSTPVPN() {
+        val connection = mVpnGateConnection ?: return
         dataUtil.setStringSetting(DataUtil.LAST_CONNECT_METHOD, "sstp")
-        val needToStopSoftEther = isSoftEtherConnected || isSoftEtherConnecting
+        NotificationPolicy.enforceSingleActiveTunnelNotification(this, "SSTP")
+        val needToStopOpenVpn = checkStatus()
+        if (needToStopOpenVpn) {
+            stopVpn()
+        }
+        val needToStopSoftEther = isSoftEtherRunning()
         if (needToStopSoftEther) {
             disconnectSoftEther()
-        }
-        val excludedApps = App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList()
-        val excludedPackageNames = excludedApps.map { it.packageName }.toSet()
-
-        prefs.edit {
-            putString(OscPrefKey.HOME_HOSTNAME.toString(), mVpnGateConnection!!.calculateHostName)
-            putString(
-                OscPrefKey.HOME_COUNTRY.toString(),
-                mVpnGateConnection!!.countryShort!!.uppercase(),
-            )
-            putString(OscPrefKey.HOME_SERVER_NAME.toString(), mVpnGateConnection!!.getName(false))
-            putString(OscPrefKey.HOME_USERNAME.toString(), "vpn")
-            putString(OscPrefKey.HOME_PASSWORD.toString(), "vpn")
-            putString(OscPrefKey.SSL_PORT.toString(), mVpnGateConnection!!.sstpConnectPort.toString())
-            putStringSet(OscPrefKey.ROUTE_EXCLUDED_APPS.toString(), excludedPackageNames)
-            putBoolean(OscPrefKey.PPP_IPv6_ENABLED.toString(), true)
-            putString(OscPrefKey.HOME_ULA_V6.toString(), Ipv6Ula.getOrDerive(this@DetailActivity))
         }
         isConnecting = true
         update {
@@ -984,14 +1017,48 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
                 statusText = getString(R.string.sstp_connecting),
             )
         }
-        if (needToStopSoftEther) {
-            Handler(mainLooper).postDelayed({
-                if (!isFinishing && !isDestroyed) {
-                    startVpnSSTPService(ACTION_VPN_CONNECT)
-                }
-            }, 1000L)
-        } else {
-            startVpnSSTPService(ACTION_VPN_CONNECT)
+        lifecycleScope.launch {
+            val excludedPackageNames = withContext(Dispatchers.IO) {
+                (App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList())
+                    .map { it.packageName }
+                    .toSet()
+            }
+            if (isFinishing || isDestroyed) return@launch
+
+            val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
+            val sstpHost = connection.calculateHostName
+            prefs.edit {
+                putString(OscPrefKey.HOME_HOSTNAME.toString(), sstpHost)
+                // Clear stale IP so a previous Auto Mode attempt cannot override domain mode.
+                putString(
+                    OscPrefKey.HOME_HOSTNAME_IP.toString(),
+                    if (useDomain && sstpHost.isNotEmpty()) "" else connection.ip.orEmpty(),
+                )
+                putString(
+                    OscPrefKey.HOME_COUNTRY.toString(),
+                    connection.countryShort.orEmpty().uppercase(),
+                )
+                putString(OscPrefKey.HOME_SERVER_NAME.toString(), connection.getName(false))
+                putString(OscPrefKey.HOME_USERNAME.toString(), "vpn")
+                putString(OscPrefKey.HOME_PASSWORD.toString(), "vpn")
+                putString(OscPrefKey.SSL_PORT.toString(), connection.sstpConnectPort.toString())
+                putStringSet(OscPrefKey.ROUTE_EXCLUDED_APPS.toString(), excludedPackageNames)
+                putString(OscPrefKey.HOME_ULA_V6.toString(), Ipv6Ula.getOrDerive(this@DetailActivity))
+            }
+            val delayMs = when {
+                needToStopSoftEther -> 1000L
+                needToStopOpenVpn -> 500L
+                else -> 0L
+            }
+            if (delayMs > 0L) {
+                uiHandler.postDelayed({
+                    if (!isFinishing && !isDestroyed) {
+                        startVpnSSTPService(ACTION_VPN_CONNECT)
+                    }
+                }, delayMs)
+            } else {
+                startVpnSSTPService(ACTION_VPN_CONNECT)
+            }
         }
     }
 
@@ -1013,6 +1080,9 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
         if (checkStatus()) {
             stopVpn()
         }
+        if (isSoftEtherRunning()) {
+            disconnectSoftEther()
+        }
         val intent = VpnService.prepare(this)
 
         if (intent != null) {
@@ -1032,7 +1102,11 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
         if (isSSTPConnected && sstpHostName != mVpnGateConnection!!.calculateHostName) {
             startVpnSSTPService(ACTION_VPN_DISCONNECT)
             update { it.copy(showCheckIp = false) }
-            Handler(mainLooper).postDelayed({ this.connectSSTPVPN() }, 100)
+            uiHandler.postDelayed({
+                if (!isFinishing && !isDestroyed) {
+                    this.connectSSTPVPN()
+                }
+            }, 100)
         } else if (!isSSTPConnected && !isConnecting) {
             dataUtil.lastVPNConnection = mVpnGateConnection
             startSSTPVPN()
@@ -1213,6 +1287,7 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
             vpnProfile.mDNS2 = resolveSecondaryDns()
             SplitRoutingSettings.applyOpenVpn(dataUtil, applicationContext)
             excludeAppsManager.configureSplitTunneling(vpnProfile)
+            vn.unlimit.vpngate.utils.OpenVpnSettings.applyToProfile(dataUtil, vpnProfile, useUDP)
             ProfileManager.setTemporaryProfile(applicationContext, vpnProfile)
         } catch (e: IOException) {
             Log.e(TAG, "loadVpnProfile error", e)
@@ -1235,12 +1310,17 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
 
     private fun stopVpn() {
         ProfileManager.setConntectedVpnProfileDisconnected(this)
-        if (mVPNService != null) {
+        val service = mVPNService
+        if (service != null) {
             try {
-                mVPNService!!.stopVPN(false)
+                service.stopVPN(false)
+                return
             } catch (e: RemoteException) {
                 VpnStatus.logException(e)
             }
+        }
+        runCatching {
+            startService(Intent(this, OpenVPNService::class.java).setAction(OpenVPNService.DISCONNECT_VPN))
         }
     }
 
@@ -1477,14 +1557,25 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
             return
         }
 
-        if (isSoftEtherConnected || isSoftEtherConnecting) {
+        NotificationPolicy.enforceSingleActiveTunnelNotification(this, "SoftEther")
+        if (isSoftEtherRunning()) {
             disconnectSoftEther()
+        }
+        if (isSstpRunning()) {
+            isSSTPConnected = false
+            isSSTPConnectOrDisconnecting = false
+            startVpnSSTPService(ACTION_VPN_DISCONNECT)
+            lastDisconnectTime = System.currentTimeMillis()
+        }
+        if (checkStatus()) {
+            stopVpn()
+            lastDisconnectTime = System.currentTimeMillis()
         }
 
         val timeSinceDisconnect = System.currentTimeMillis() - lastDisconnectTime
         if (timeSinceDisconnect < disconnectCooldownMS) {
             Log.d(TAG, "Waiting for cooldown period: ${disconnectCooldownMS - timeSinceDisconnect}ms remaining")
-            Handler(mainLooper).postDelayed({
+            uiHandler.postDelayed({
                 if (!isFinishing && !isDestroyed) {
                     continueSoftEtherConnection(useTcp)
                 }
@@ -1498,19 +1589,14 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
         }
 
         try {
-            if (isSSTPConnected) {
-                startVpnSSTPService(ACTION_VPN_DISCONNECT)
-            }
-            if (checkStatus()) {
-                stopVpn()
-            }
 
             val serverName = mVpnGateConnection!!.getName(!useTcp, true)
             val useDomainToConnect = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
-            val serverHost = if (useDomainToConnect) {
+            val serverHost = if (useDomainToConnect && mVpnGateConnection!!.calculateHostName.isNotEmpty()) {
                 mVpnGateConnection!!.calculateHostName
             } else {
-                mVpnGateConnection!!.ip!!
+                mVpnGateConnection!!.ip?.takeIf { it.isNotBlank() }
+                    ?: mVpnGateConnection!!.calculateHostName
             }
             val isUdpOnly = mVpnGateConnection!!.isUdpOnly
             if (isUdpOnly) {
@@ -1533,19 +1619,30 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
                 dnsServer = resolvePrimaryDns(),
                 secondaryDnsServer = resolveSecondaryDns(),
                 routes = listOf(vn.unlimit.softether.model.Route("0.0.0.0", 0)),
-                mtu = 1500,
+                mtu = dataUtil.getSoftEtherMtu(),
                 excludedApps = (App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList())
                     .map { it.packageName },
                 isMetered = false,
                 useTcp = useTcp,
+                useUdp = !useTcp,
                 udpPort = mVpnGateConnection!!.seUdpPort,
                 udpOnly = isUdpOnly,
+                connectTimeoutMs = dataUtil.getSoftEtherConnectTimeoutSec() * 1000,
+                keepAliveIntervalMs = dataUtil.getSoftEtherKeepAliveIntervalSec() * 1000,
                 clientProductName = "VPN Gate Connector Pro",
                 clientVersion = BuildConfig.VERSION_NAME,
                 clientBuild = BuildConfig.VERSION_CODE,
                 maxConnections = dataUtil.getSoftEtherMaxConnections(),
+                fullDuplex = dataUtil.getSoftEtherFullDuplexOverride(),
                 splitRoutingEnabled = SplitRoutingSettings.enabled(dataUtil),
                 bypassRoutes = SplitRoutingSettings.softEtherBypassRoutes(dataUtil, applicationContext),
+                udpAccelerationPolicy = dataUtil.getSoftEtherUdpAccelerationPolicy(),
+                useCompression = dataUtil.getSoftEtherUseCompression(),
+                disableNatTraversal = dataUtil.getSoftEtherDisableNatTraversal(),
+                noRoutingTracking = dataUtil.getSoftEtherNoRoutingTracking(),
+                randomMacPerConnect = dataUtil.getSoftEtherRandomMacPerConnect(),
+                additionalConnectionIntervalSec = dataUtil.getSoftEtherAdditionalConnectionIntervalSec(),
+                checkServerCert = dataUtil.getSoftEtherCheckServerCert(),
             )
 
             val isStartUpDetail = dataUtil.getIntSetting(DataUtil.SETTING_STARTUP_SCREEN, 0) == 0

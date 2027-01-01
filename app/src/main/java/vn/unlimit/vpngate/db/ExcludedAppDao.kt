@@ -19,4 +19,18 @@ interface ExcludedAppDao {
 
     @Query("SELECT COUNT(*) FROM excluded_apps WHERE packageName = :packageName")
     fun isAppExcluded(packageName: String): Int
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    fun insertAll(items: List<ExcludedApp>)
+
+    @Query("DELETE FROM excluded_apps")
+    fun deleteAll()
+
+    @Transaction
+    fun replaceAll(items: List<ExcludedApp>) {
+        deleteAll()
+        if (items.isNotEmpty()) {
+            insertAll(items)
+        }
+    }
 }

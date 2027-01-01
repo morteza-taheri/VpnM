@@ -149,6 +149,7 @@ class App : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        de.blinkt.openvpn.core.GlobalPreferences.setInstance(false, false, false)
         appDatabase = Room.databaseBuilder(applicationContext, AppDatabase::class.java, "vpn_gate_connector")
             .addMigrations(object : androidx.room.migration.Migration(1, 2) {
                 override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
@@ -211,19 +212,36 @@ class App : Application() {
             wifiSsidEnabled = { vn.unlimit.vpngate.history.WifiSsidAccess.isEnabled(this) },
         )
 
-        // Initialize default excluded apps
-        initializeDefaultExcludedApps()
         instance = this
         dataUtil = DataUtil(this)
+
+        // Route collector logs to logcat, gated by Developer Mode: when the
+        // user turns it off, all collector/auto-mode log lines become no-ops
+        // for speed (Settings > Developer Mode).
+        vn.unlimit.vpngate.data.model.CollectorLog.sink = { Log.d("VpnGateCollector", it) }
+        vn.unlimit.vpngate.data.model.CollectorLog.enabled = dataUtil!!.getDeveloperMode()
+        vn.unlimit.vpngate.automode.AutoModeLogStore.setUiCoalesceIntervalMs(180L)
+        vn.unlimit.vpngate.automode.AutoModeLogStore.setPaused(!dataUtil!!.getDeveloperMode())
+        // Initialize global VPN connection state tracker before any background network jobs
+        vn.unlimit.vpngate.state.GlobalVpnTracker.init(this)
+        vn.unlimit.vpngate.automode.TunnelStateWatcher.attach(this)
 
         // Permission revocation is not broadcast to apps. Re-check whenever
         // any VpnM screen returns to the foreground so the opt-in never remains
         // enabled after Android has withdrawn the required permission.
         registerActivityLifecycleCallbacks(object : Application.ActivityLifecycleCallbacks {
+            private var startedActivities = 0
+
             override fun onActivityCreated(activity: android.app.Activity, state: android.os.Bundle?) = Unit
-            override fun onActivityStarted(activity: android.app.Activity) = Unit
+            override fun onActivityStarted(activity: android.app.Activity) {
+                startedActivities++
+                vn.unlimit.vpngate.automode.AutoModeModuleLogTap.setForegroundActive(startedActivities > 0)
+            }
             override fun onActivityPaused(activity: android.app.Activity) = Unit
-            override fun onActivityStopped(activity: android.app.Activity) = Unit
+            override fun onActivityStopped(activity: android.app.Activity) {
+                startedActivities = (startedActivities - 1).coerceAtLeast(0)
+                vn.unlimit.vpngate.automode.AutoModeModuleLogTap.setForegroundActive(startedActivities > 0)
+            }
             override fun onActivitySaveInstanceState(activity: android.app.Activity, state: android.os.Bundle) = Unit
             override fun onActivityDestroyed(activity: android.app.Activity) = Unit
             override fun onActivityResumed(activity: android.app.Activity) {
@@ -265,6 +283,10 @@ class App : Application() {
         // [seedEmergencyDefaultIfNeeded]; this block only supplies the inputs.
         appScope.launch {
             ensureEmergencyDefaultSeeded()
+            // On first launch (or whenever the local server list is completely empty),
+            // automatically pull the emergency server list immediately so users are not
+            // left with an empty list regardless of startup screen.
+            vn.unlimit.vpngate.repository.ServerListUpdates.forAcquisition(this@App).update()
         }
 
         // v1.0.54 (§1.6.50) PART 5: seed the default Excluded Apps list, once
@@ -279,6 +301,7 @@ class App : Application() {
         // wiring.
         appScope.launch {
             runCatching {
+                initializeDefaultExcludedApps()
                 ExcludedAppsSeeder.runIfNeeded(this@App)
             }.onFailure { logW("Default excluded apps seed failed", it) }
         }
@@ -308,16 +331,6 @@ class App : Application() {
             else -> AppCompatDelegate.MODE_NIGHT_YES
         }
         AppCompatDelegate.setDefaultNightMode(themeMode)
-
-        // Route collector logs to logcat, gated by Developer Mode: when the
-        // user turns it off, all collector/auto-mode log lines become no-ops
-        // for speed (Settings > Developer Mode).
-        vn.unlimit.vpngate.data.model.CollectorLog.sink = { Log.d("VpnGateCollector", it) }
-        vn.unlimit.vpngate.data.model.CollectorLog.enabled = dataUtil!!.getDeveloperMode()
-        vn.unlimit.vpngate.automode.AutoModeLogStore.setPaused(!dataUtil!!.getDeveloperMode())
-        // Initialize global VPN connection state tracker
-        vn.unlimit.vpngate.state.GlobalVpnTracker.init(this)
-        vn.unlimit.vpngate.automode.TunnelStateWatcher.attach(this)
 
         // Scheduled server list refresh. isDue() is a cheap persisted check, so
         // calling it on every app start can never produce more than one download

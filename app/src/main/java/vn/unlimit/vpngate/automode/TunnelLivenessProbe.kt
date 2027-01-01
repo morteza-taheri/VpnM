@@ -73,6 +73,8 @@ class TunnelLivenessProbe(
     private val probePort: Int = DEFAULT_PROBE_PORT,
     private val probeTimeoutMs: Int = DEFAULT_PROBE_TIMEOUT_MS,
     private val intervalMs: Long = DEFAULT_INTERVAL_MS,
+    private val probeAction: (suspend () -> Boolean)? = null,
+    private val isScreenOffOrDeviceIdle: () -> Boolean = { false },
 ) {
     /**
      * BLOCK v1.0.81 (review finding #2): every endpoint a probe may use.
@@ -163,27 +165,17 @@ class TunnelLivenessProbe(
         job = scope.launch(Dispatchers.IO) {
             try {
                 while (isActive && myGeneration == generation) {
+                    if (isScreenOffOrDeviceIdle()) {
+                        // In screen-off / deep Doze, AutoModeController pauses silence-budget
+                        // consumption and relies on OS network/tunnel callbacks; avoid spawning
+                        // periodic TCP probe sockets while sleeping.
+                        delay(maxOf(intervalMs, SCREEN_OFF_INTERVAL_MS))
+                        continue
+                    }
                     val alive = probeOnce()
                     if (alive) {
                         lastProofAtMs = System.currentTimeMillis()
                     }
-                    // BLOCK v1.0.81 (review finding #1): a failed probe retries
-                    // quickly instead of waiting a whole interval.
-                    //
-                    // The old code slept [intervalMs] unconditionally, so one
-                    // probe that timed out created a gap of
-                    // `timeout + interval` (3 s + 8 s = 11 s) before the next
-                    // attempt could even start, and up to
-                    // `timeout + interval + timeout` (14 s) before the next
-                    // success could be recorded. With a 15 s silence window
-                    // that left almost no margin, and on a slow-but-working
-                    // link a single timed-out probe could push the gap past
-                    // the window and get a healthy tunnel torn down — the
-                    // exact "connects, then drops for no reason" behaviour.
-                    //
-                    // Retrying after [PROBE_RETRY_MS] bounds the gap caused by
-                    // one failure to `timeout + retry` (5 s), which the 30 s
-                    // silence window absorbs with a wide margin.
                     delay(if (alive) intervalMs else PROBE_RETRY_MS)
                 }
             } finally {
@@ -204,12 +196,34 @@ class TunnelLivenessProbe(
     }
 
     /**
+     * Run a single liveness probe immediately (used after Wi-Fi <-> Cellular handover
+     * to verify whether the existing tunnel can still carry traffic on the new link).
+     * Records proof if successful.
+     */
+    suspend fun probeNow(): Boolean {
+        val alive = probeOnce()
+        if (alive) {
+            lastProofAtMs = System.currentTimeMillis()
+        }
+        return alive
+    }
+
+    /**
      * One connect+close round trip, trying each target in turn.
      *
      * Returns false on any failure, which is the normal state while the network
      * is down and must not throw.
      */
     private suspend fun probeOnce(): Boolean = probeLock.withLock {
+        probeAction?.let { action ->
+            return@withLock try {
+                action()
+            } catch (e: kotlinx.coroutines.CancellationException) {
+                throw e
+            } catch (_: Throwable) {
+                false
+            }
+        }
         withContext(Dispatchers.IO) {
             for ((host, port) in targets) {
                 if (host.isBlank() || port <= 0 || port > 65535) continue
@@ -281,5 +295,6 @@ class TunnelLivenessProbe(
          * watchdog's 30 s window.
          */
         const val DEFAULT_INTERVAL_MS = 8_000L
+        const val SCREEN_OFF_INTERVAL_MS = 15_000L
     }
 }

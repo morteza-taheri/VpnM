@@ -220,6 +220,33 @@ class VPNGateConnectionList : Parcelable {
         return SimpleSQLiteQuery("$selectQuery$orderQuery")
     }
 
+    /**
+     * Executes filter + keyword + sort in a single SQLite query instead of three
+     * sequential full-table deserializations (`advancedFilter` -> `filter` -> `sort`).
+     */
+    fun queryFilteredAndSorted(
+        filter: Filter?,
+        keyword: String?,
+        sortProperty: String?,
+        sortType: Int,
+    ): VPNGateConnectionList {
+        this.filter = filter
+        this.mKeyword = keyword?.takeIf { it.isNotEmpty() }
+        this.sortField = sortProperty?.takeIf { it.isNotEmpty() }
+        this.sortType = sortType
+        val filteredResult: List<VPNGateItem>? = vpnGateItemDao?.filterAndSort(buildQuery())
+        val surviving = filteredResult?.let { rows ->
+            vn.unlimit.vpngate.repository.DeletedServers.filter(rows) { it.hostName }
+        }
+        synchronized(this) {
+            clear()
+            surviving?.forEach {
+                data!!.add(VPNGateConnection().fromVPNGateItem(it))
+            }
+        }
+        return this
+    }
+
     fun advancedFilter(): VPNGateConnectionList {
         val filteredResult: List<VPNGateItem>? = vpnGateItemDao?.filterAndSort(buildQuery())
         synchronized(this) {

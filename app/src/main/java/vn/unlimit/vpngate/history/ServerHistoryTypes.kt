@@ -162,6 +162,7 @@ object HistoryFailureReason {
 
     /** The liveness watchdog saw no proof of life. Attribution unknown. */
     const val LOST_SILENT = "LOST_SILENT"
+    const val LOST_HANDOVER = "LOST_HANDOVER"
 
     /** Anything the current evidence cannot attribute. */
     const val UNKNOWN = "UNKNOWN"

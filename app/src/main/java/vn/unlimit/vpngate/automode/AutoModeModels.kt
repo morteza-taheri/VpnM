@@ -203,6 +203,8 @@ sealed class AutoModeState {
         val total: Int,
         /** BLOCK v1.0.75 (D-3): why this run is up. Set by the controller at start. */
         val origin: ConnectionOrigin = ConnectionOrigin.AUTO_CONNECT,
+        val countryShort: String? = null,
+        val countryLong: String? = null,
     ) : AutoModeState()
 
     data class Connected(
@@ -217,10 +219,22 @@ sealed class AutoModeState {
         val ping: Int,
         /** BLOCK v1.0.75 (D-3): why the tunnel is up. */
         val origin: ConnectionOrigin = ConnectionOrigin.AUTO_CONNECT,
+        val countryShort: String? = null,
+        val countryLong: String? = null,
     ) : AutoModeState()
 
     data class Error(val message: String) : AutoModeState()
 }
+
+/**
+ * Qualified (hostName, protocol) success remembered for the current network source
+ * (either an exact consented Wi-Fi SSID or the physical network type such as Cellular).
+ */
+data class NetworkProtocolSuccess(
+    val hostName: String,
+    val protocolId: String,
+    val lastSuccessAt: Long,
+)
 
 /**
  * BLOCK v1.0.75 (D-3) — the reason the currently displayed tunnel is up.

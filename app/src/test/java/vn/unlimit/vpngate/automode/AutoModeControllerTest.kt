@@ -60,6 +60,7 @@ class AutoModeControllerTest {
          * untouched.
          */
         var trace: MutableList<String>? = null
+        @Volatile
         private var activeWait: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
 
         /**
@@ -1066,7 +1067,15 @@ val sstp = AutoModeCandidate(
         c.setSkipSignal { adapter.skipCurrent() }
         val skipper = CoroutineScope(Dispatchers.Default)
         skipper.launch {
-            kotlinx.coroutines.delay(300)
+            // Wait for the fake adapter to enter its interruptible wait. A
+            // fixed sleep can fire before activeWait is installed, in which
+            // case skipCurrent has nothing to complete and the test hangs
+            // until its 60-second protocol timeout.
+            val waiting = withTimeoutOrNull(2_000) {
+                while (!adapter.hasActiveWait) kotlinx.coroutines.delay(5)
+                true
+            } == true
+            assertTrue("the first protocol must reach its wait before skip", waiting)
             c.skipToNextServer()    // flag first, then the signal fires skipCurrent
         }
         c.start()
@@ -1076,8 +1085,8 @@ val sstp = AutoModeCandidate(
         assertTrue("expected Connected(s2), got $terminal; logs=${adapter.logs.takeLast(25)}", terminal is AutoModeState.Connected)
         assertEquals("s2", (terminal as AutoModeState.Connected).hostname)
         assertTrue(
-            "[AUTO] Protocol skipped by user must be logged; logs=${adapter.logs.takeLast(20)}",
-            adapter.logs.any { it.contains("[AUTO] Protocol skipped by user") },
+            "[AUTO] Server skipped by user must be logged; logs=${adapter.logs.takeLast(20)}",
+            adapter.logs.any { it.contains("[AUTO] Server skipped by user") },
         )
     }
 
@@ -1100,8 +1109,12 @@ val sstp = AutoModeCandidate(
         c.setSkipSignal { adapter.skipCurrent() }
         val skipper = CoroutineScope(Dispatchers.Default)
         skipper.launch {
-            kotlinx.coroutines.delay(300)
-            c.skipToNextServer() // ONE press, while s1/TCP is in flight
+            val waiting = withTimeoutOrNull(2_000) {
+                while (!adapter.hasActiveWait) kotlinx.coroutines.delay(5)
+                true
+            } == true
+            assertTrue("s1/TCP must reach its wait before skip", waiting)
+            c.skipToNextProtocol() // ONE press: cancel s1/TCP, continue with s1/UDP
         }
         c.start()
         val terminal = c.awaitTerminal()
