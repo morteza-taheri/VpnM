@@ -84,6 +84,14 @@ class ManualServerQuotaTest {
             rows.remove(id)
         }
 
+        override suspend fun insertAll(items: List<ManualServerEntity>) {
+            items.forEach { upsert(it) }
+        }
+
+        override suspend fun deleteAll() {
+            rows.clear()
+        }
+
         fun count(): Int = rows.size
     }
 

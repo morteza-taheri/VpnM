@@ -83,6 +83,14 @@ class ManualServerPreservationTest {
         override suspend fun deleteById(id: Long) {
             rows.remove(id)
         }
+
+        override suspend fun insertAll(items: List<ManualServerEntity>) {
+            items.forEach { upsert(it) }
+        }
+
+        override suspend fun deleteAll() {
+            rows.clear()
+        }
     }
 
     private val host = "203.0.113.7"
