@@ -1,5 +1,6 @@
 package vn.unlimit.vpngate.repository
 
+import androidx.sqlite.db.SupportSQLiteDatabase
 import vn.unlimit.vpngate.App
 import vn.unlimit.vpngate.favourites.FavouriteServers
 import vn.unlimit.vpngate.models.VPNGateConnection
@@ -19,7 +20,7 @@ object ServerActions {
      * refresh that is already merging cannot re-insert the row. Raw SQL is used
      * for the Room deletions for the same reason as [ServerPurge]: adding
      * single-row DAO methods would force every test fake to implement them,
-     * and the four deletes belong to one atomic maintenance transaction.
+     * and the deletes belong to atomic maintenance transactions per database.
      *
      * The connected server is intentionally NOT protected here — the user
      * explicitly chose this row, and the tunnel stays up until they disconnect.
@@ -30,24 +31,46 @@ object ServerActions {
         DeletedServers.mark(host)
 
         val app = App.instance ?: return
-        val db = app.appDatabase.openHelper.writableDatabase
-        db.beginTransaction()
-        try {
-            db.execSQL("DELETE FROM vpngateitem WHERE hostName = ?", arrayOf<Any>(host))
-            db.execSQL("DELETE FROM server_history_summary WHERE hostName = ?", arrayOf<Any>(host))
-            db.execSQL("DELETE FROM server_history_protocol WHERE hostName = ?", arrayOf<Any>(host))
-            db.execSQL("DELETE FROM server_history_event WHERE hostName = ?", arrayOf<Any>(host))
-            // A manually entered row keyed by the same host must go too, or it
-            // is re-emitted on the next accepted write.
-            db.execSQL("DELETE FROM manual_server WHERE host = ?", arrayOf<Any>(host))
-            db.setTransactionSuccessful()
-        } finally {
-            db.endTransaction()
-        }
+        deleteFromDatabases(
+            primaryDb = app.appDatabase.openHelper.writableDatabase,
+            historyDb = app.serverHistoryDatabase.openHelper.writableDatabase,
+            host = host,
+        )
 
         importStore?.remove(host)
         val removedStar = FavouriteServers.snapshot().filter { it.equals(host, ignoreCase = true) }
         if (removedStar.isNotEmpty()) FavouriteServers.removeAll(removedStar)
+    }
+
+    internal fun deleteFromDatabases(
+        primaryDb: SupportSQLiteDatabase,
+        historyDb: SupportSQLiteDatabase,
+        host: String,
+    ) {
+        primaryDb.beginTransaction()
+        try {
+            primaryDb.execSQL("DELETE FROM vpngateitem WHERE hostName = ?", arrayOf<Any>(host))
+            // A manually entered row keyed by the same host must go too, or it
+            // is re-emitted on the next accepted write.
+            primaryDb.execSQL("DELETE FROM manual_server WHERE host = ?", arrayOf<Any>(host))
+            primaryDb.setTransactionSuccessful()
+        } finally {
+            primaryDb.endTransaction()
+        }
+
+        // Since Room v18 (MIGRATION_17_18), all history tables live in the
+        // dedicated ServerHistoryDatabase, never in AppDatabase.
+        historyDb.beginTransaction()
+        try {
+            historyDb.execSQL("DELETE FROM server_history_summary WHERE hostName = ?", arrayOf<Any>(host))
+            historyDb.execSQL("DELETE FROM server_history_protocol WHERE hostName = ?", arrayOf<Any>(host))
+            historyDb.execSQL("DELETE FROM server_history_event WHERE hostName = ?", arrayOf<Any>(host))
+            historyDb.execSQL("DELETE FROM server_performance_summary WHERE hostName = ?", arrayOf<Any>(host))
+            historyDb.execSQL("DELETE FROM server_history_wifi_ssid WHERE hostName = ?", arrayOf<Any>(host))
+            historyDb.setTransactionSuccessful()
+        } finally {
+            historyDb.endTransaction()
+        }
     }
 
     /**

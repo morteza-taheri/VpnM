@@ -131,6 +131,24 @@ class ConnectionListViewModel(application: Application) : BaseViewModel(applicat
     val openVpnProfileBatch: StateFlow<OpenVpnProfileBatchProgress>
         get() = openVpnProfileManager.batch
 
+    private val _appUpdateManifest = MutableStateFlow<vn.unlimit.vpngate.update.AppUpdateManifest?>(null)
+    val appUpdateManifest: StateFlow<vn.unlimit.vpngate.update.AppUpdateManifest?> = _appUpdateManifest
+    private var appUpdateCheckStarted = false
+
+    fun checkAppUpdateOnce() {
+        if (appUpdateCheckStarted) return
+        appUpdateCheckStarted = true
+        viewModelScope.launch {
+            val manifest = withContext(Dispatchers.IO) {
+                runCatching {
+                    (vn.unlimit.vpngate.update.AppUpdateChecker().check()
+                        as? vn.unlimit.vpngate.update.AppUpdateDecision.UpdateAvailable)?.manifest
+                }.getOrNull()
+            }
+            _appUpdateManifest.value = manifest
+        }
+    }
+
     fun downloadOpenVpnProfile(connection: VPNGateConnection) {
         openVpnProfileManager.downloadOne(connection)
     }
@@ -212,6 +230,41 @@ class ConnectionListViewModel(application: Application) : BaseViewModel(applicat
                 )
             }
         }
+    }
+
+    private val _emergencyFetchBusy = MutableStateFlow(false)
+    val emergencyFetchBusy: StateFlow<Boolean> = _emergencyFetchBusy
+
+    /** On-demand manual fetch triggered from Settings. */
+    internal suspend fun fetchEmergencyServersNow(
+        sourceUrl: String? = null,
+    ): ServerListUpdates.EmergencyManualFetchResult {
+        if (_emergencyFetchBusy.value) {
+            return ServerListUpdates.EmergencyManualFetchResult(0, 0, 0, error = "Busy")
+        }
+        _emergencyFetchBusy.value = true
+        return try {
+            val result = ServerListUpdates.fetchEmergencyNow(sourceUrl)
+            if (result.totalStored > 0) {
+                refreshFromDatabase()
+                val updatedAt = dataUtil.connectionCacheUpdatedAt
+                if (updatedAt > 0L) lastUpdatedTime.postValue(updatedAt)
+            }
+            result
+        } finally {
+            _emergencyFetchBusy.value = false
+        }
+    }
+
+    /** First-launch helper: fetch emergency servers if all local stores are empty. */
+    suspend fun bootstrapEmergencyIfEmpty(): Int {
+        val count = ServerListUpdates.bootstrapEmergencyIfEmpty()
+        if (count > 0) {
+            refreshFromDatabase()
+            val updatedAt = dataUtil.connectionCacheUpdatedAt
+            if (updatedAt > 0L) lastUpdatedTime.postValue(updatedAt)
+        }
+        return count
     }
 
     // ---------------------------------------------------------------------
@@ -433,16 +486,27 @@ class ConnectionListViewModel(application: Application) : BaseViewModel(applicat
      * list from Room so the row disappears immediately. [DeletedServers]
      * keeps the tombstone so the next accepted refresh cannot bring it back.
      */
-    fun deleteServer(hostName: String, onDone: () -> Unit = {}) {
+    fun deleteServer(
+        hostName: String,
+        onError: (Throwable) -> Unit = {},
+        onDone: () -> Unit = {},
+    ) {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                vn.unlimit.vpngate.repository.ServerActions.delete(
-                    hostName = hostName,
-                    importStore = App.instance?.manualImportStore,
-                )
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    vn.unlimit.vpngate.repository.ServerActions.delete(
+                        hostName = hostName,
+                        importStore = App.instance?.manualImportStore,
+                    )
+                }
             }
-            refreshFromDatabase()
-            onDone()
+            result.onSuccess {
+                refreshFromDatabase()
+                onDone()
+            }.onFailure { err ->
+                Log.e(TAG, "Failed to delete server $hostName", err)
+                onError(err)
+            }
         }
     }
 
