@@ -474,7 +474,7 @@ class DataUtil(context: Context?) {
     }
 
     // SoftEther client concurrent TCP connections (1..32, native MAX_SE_CONNECTIONS).
-    // Default is 16 to better saturate high-RTT mobile and broadband links.
+    // Operator-approved fresh-install default; native ceiling remains 32.
     fun getSoftEtherMaxConnections(): Int =
         getIntSetting(SETTING_SOFTETHER_MAX_CONNECTIONS, DEFAULT_SOFTETHER_MAX_CONNECTIONS)
             .coerceIn(1, MAX_SOFTETHER_CONNECTIONS)
@@ -619,7 +619,7 @@ class DataUtil(context: Context?) {
     /**
      * BLOCK v1.0.86: the user-configurable server-list ceiling. Clamped at the
      * boundary so a corrupt preference can never make the retention cap 0 or
-     * 2 000 000. Default 1500, range 10..5000.
+     * 2 000 000. Default 500, range 10..2000.
      */
     fun getServerListCap(): Int =
         getIntSetting(SETTING_SERVER_LIST_CAP, DEFAULT_SERVER_LIST_CAP)
@@ -961,9 +961,9 @@ class DataUtil(context: Context?) {
     const val SETTING_SPLIT_ROUTING_BYPASS_CIDRS: String = "SETTING_SPLIT_ROUTING_BYPASS_CIDRS"
     const val SETTING_SPLIT_ROUTING_USE_IRAN_IPS: String = "SETTING_SPLIT_ROUTING_USE_IRAN_IPS"
     const val MAX_SPLIT_ROUTING_CIDRS: Int = 256
-    const val DEFAULT_SERVER_LIST_CAP: Int = 1500
+    const val DEFAULT_SERVER_LIST_CAP: Int = 500
     const val MIN_SERVER_LIST_CAP: Int = 10
-    const val MAX_SERVER_LIST_CAP: Int = 5000
+    const val MAX_SERVER_LIST_CAP: Int = 2000
         const val SETTING_NOTIFY_SPEED: String = "SETTING_NOTIFY_SPEED"
         const val SETTING_NOTIFY_DISCONNECT_ERRORS: String = "SETTING_NOTIFY_DISCONNECT_ERRORS"
         const val SETTING_NOTIFY_AUTO_MODE_PROGRESS: String = "SETTING_NOTIFY_AUTO_MODE_PROGRESS"
@@ -1069,7 +1069,7 @@ class DataUtil(context: Context?) {
          * Default target number of concurrent SoftEther TCP connections.
          * Increased from 8 -> 16 to better saturate high-RTT links; native ceiling is 32.
          */
-        const val DEFAULT_SOFTETHER_MAX_CONNECTIONS: Int = 16
+        const val DEFAULT_SOFTETHER_MAX_CONNECTIONS: Int = 8
         val SOFTETHER_MAX_CONNECTIONS_OPTIONS: List<Int> = listOf(1, 2, 3, 4, 5, 6, 8, 10, 12, 16, 20, 24, 32)
         const val DEFAULT_SOFTETHER_MTU: Int = 1400
         val SOFTETHER_MTU_OPTIONS: List<Int> = listOf(1280, 1360, 1400, 1420, 1500)
