@@ -1084,8 +1084,8 @@ val sstp = AutoModeCandidate(
         assertTrue("expected Connected(s2), got $terminal; logs=${adapter.logs.takeLast(25)}", terminal is AutoModeState.Connected)
         assertEquals("s2", (terminal as AutoModeState.Connected).hostname)
         assertTrue(
-            "[AUTO] Protocol skipped by user must be logged; logs=${adapter.logs.takeLast(20)}",
-            adapter.logs.any { it.contains("[AUTO] Protocol skipped by user") },
+            "[AUTO] Server skipped by user must be logged; logs=${adapter.logs.takeLast(20)}",
+            adapter.logs.any { it.contains("[AUTO] Server skipped by user") },
         )
     }
 
