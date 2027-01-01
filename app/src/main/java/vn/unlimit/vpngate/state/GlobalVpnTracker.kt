@@ -354,10 +354,21 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
     }
 
     private var vpnNetworkCallback: ConnectivityManager.NetworkCallback? = null
+    private var physicalNetworkCallback: ConnectivityManager.NetworkCallback? = null
+
+    @Volatile
+    private var lastPhysicalNetworkSnapshot: Pair<Boolean, NetworkType>? = null
 
     /** Physical uplink transition observer consumed by Auto Mode. */
     @Volatile
     var onPhysicalNetworkChanged: ((available: Boolean, networkType: NetworkType) -> Unit)? = null
+        set(value) {
+            field = value
+            // AutoModeEngine installs this listener after tracker.init(). Deliver
+            // the current snapshot immediately so it does not miss the initial
+            // onAvailable event that may have arrived before the listener existed.
+            if (value != null) publishPhysicalNetworkSnapshot(force = true)
+        }
 
     /**
      * R4b: the system VPN [Network] the watcher last saw, or null when there
@@ -693,6 +704,64 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
         SoftEtherVpnService.addStateListener(this)
         VpnStatus.addStateListener(this)
         registerSystemVpnWatcher(context.applicationContext)
+        registerPhysicalNetworkWatcher(context.applicationContext)
+    }
+
+    /**
+     * Observe validated non-VPN uplinks independently from the system-VPN
+     * watcher. Auto Mode uses this signal to react to Wi-Fi/mobile handovers;
+     * without a registered callback its controller hook is never invoked.
+     *
+     * The callback only requests a fresh read. Classification is delegated to
+     * NetworkTypeClassifier, which deliberately reports UNKNOWN when multiple
+     * physical transports make the active path ambiguous.
+     */
+    private fun registerPhysicalNetworkWatcher(context: Context) {
+        val cm = context.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return
+        if (physicalNetworkCallback != null) return
+        try {
+            val request = NetworkRequest.Builder()
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET)
+                .addCapability(NetworkCapabilities.NET_CAPABILITY_NOT_VPN)
+                .build()
+
+            val callback = object : ConnectivityManager.NetworkCallback() {
+                override fun onAvailable(network: Network) {
+                    Log.d("GlobalVpnTracker", "Physical network available: $network")
+                    publishPhysicalNetworkSnapshot()
+                }
+
+                override fun onCapabilitiesChanged(network: Network, capabilities: NetworkCapabilities) {
+                    publishPhysicalNetworkSnapshot()
+                }
+
+                override fun onLost(network: Network) {
+                    Log.d("GlobalVpnTracker", "Physical network lost: $network")
+                    publishPhysicalNetworkSnapshot()
+                }
+            }
+            physicalNetworkCallback = callback
+            cm.registerNetworkCallback(request, callback)
+            // Registration is asynchronous; publish a baseline as well.
+            publishPhysicalNetworkSnapshot(force = true)
+        } catch (e: Exception) {
+            physicalNetworkCallback = null
+            Log.e("GlobalVpnTracker", "Failed to register physical NetworkCallback", e)
+        }
+    }
+
+    private fun publishPhysicalNetworkSnapshot(force: Boolean = false) {
+        val context = appContext ?: return
+        val available = runCatching { currentPhysicalNetwork() != null }.getOrDefault(false)
+        val networkType = vn.unlimit.vpngate.history.NetworkTypeClassifier.current(context)
+        val snapshot = available to networkType
+        if (!force && lastPhysicalNetworkSnapshot == snapshot) return
+        lastPhysicalNetworkSnapshot = snapshot
+        Log.d(
+            "GlobalVpnTracker",
+            "Physical network snapshot: available=$available type=$networkType",
+        )
+        onPhysicalNetworkChanged?.invoke(available, networkType)
     }
 
     private fun registerSystemVpnWatcher(context: Context) {
