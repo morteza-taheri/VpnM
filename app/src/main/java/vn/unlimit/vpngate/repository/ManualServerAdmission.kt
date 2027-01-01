@@ -152,9 +152,10 @@ sealed interface AddOutcome {
 /**
  * The single production admission instance.
  *
- * Shared so every caller serializes on the same lock and every caller derives
- * the quota from the same capacity constant. Tests construct their own
- * instance with a fake count and (when useful) a smaller quota.
+ * Shared so every caller serializes on the same lock. Production reads the
+ * current capacity setting for each admission, so changing the setting takes
+ * effect without rebuilding this process-wide instance. Tests construct their
+ * own instance with a fake count and (when useful) a fixed smaller quota.
  */
 private val productionAdmission: ManualServerAdmission by lazy {
     ManualServerAdmission(count = ::productionManualServerRecordCount)
@@ -168,9 +169,9 @@ internal fun productionManualServerAdmission(): ManualServerAdmission = producti
  * surfaces: `manual_server` rows (enabled or not — a disabled row is still a
  * record the user created) plus imported CSV rows.
  *
- * Never throws: a missing database or an unreadable import file counts as 0,
- * which can only ever make the quota *more* permissive for a single call, never
- * let the total exceed the capacity (the write is still bounded by [quota]).
+ * Storage read failures are allowed to propagate to [ManualServerAdmission.admit],
+ * which treats an unknown combined count as a full quota. That fails closed for
+ * new records while preserving duplicate edits and updates.
  */
 internal suspend fun productionManualServerRecordCount(): Int {
     val app = vn.unlimit.vpngate.App.instance
