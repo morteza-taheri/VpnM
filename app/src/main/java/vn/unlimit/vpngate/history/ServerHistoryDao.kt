@@ -466,6 +466,7 @@ interface ServerHistoryDao {
 
     /** Reset every persisted connection-history table atomically. */
     @Transaction
+    @Transaction
     fun clearAllHistory() {
         clearSummaries()
         clearProtocolSummaries()
