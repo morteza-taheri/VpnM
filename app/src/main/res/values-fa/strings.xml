@@ -386,6 +386,13 @@
     <string name="setting_server_update_interval_1h">هر ساعت</string>
     <string name="setting_server_update_interval_24h">هر روز</string>
     <string name="setting_server_update_interval_168h">هر هفته</string>
+    <string name="setting_reset_history_label">بازنشانی تاریخچهٔ اتصالات سرورها</string>
+    <string name="setting_reset_history_subtitle">سوابق اتصال موفق، ناموفق، زمان‌تمام‌شده، پروتکل‌ها و شبکه‌ها و اطلاعات یادگرفته‌شدهٔ Auto Mode پاک می‌شوند. فهرست سرورها، علاقه‌مندی‌ها و تنظیمات حفظ می‌شوند.</string>
+    <string name="setting_reset_history_confirm">تمام سوابق اتصال سرورها در همهٔ پروتکل‌ها و شبکه‌ها بازنشانی شوند؟ فهرست سرورها، علاقه‌مندی‌ها، برنامه‌های مستثناشده، منابع اضطراری و تنظیمات حفظ خواهند شد.</string>
+    <string name="setting_reset_history_action_label">بازنشانی</string>
+    <string name="setting_reset_history_confirm_action">بازنشانی تاریخچه</string>
+    <string name="setting_reset_history_success">تاریخچهٔ اتصالات سرورها با موفقیت بازنشانی شد</string>
+    <string name="setting_reset_history_error">بازنشانی تاریخچهٔ اتصالات سرورها انجام نشد</string>
     <string name="setting_cache_clear_label">پاک‌سازی کش</string>
     <string name="setting_cache_clear_subtitle">فقط فایل‌های موقت پاک می‌شوند. فهرست سرورها، سرورهای واردشده، منابع اضطراری، برنامه‌های استثنا و تنظیمات حفظ می‌شوند.</string>
     <string name="emergency_source_restore_default">بازگرداندن منبع پیش‌فرض</string>
