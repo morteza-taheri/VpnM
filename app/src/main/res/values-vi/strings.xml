@@ -322,6 +322,13 @@
          the pinned badge, the cache-clear label and the emergency restore button
          in English and Persian only, which left 17 keys rendering in English for
          Vietnamese users and produced 17 new MissingTranslation lint errors. -->
+    <string name="setting_reset_history_label">Đặt lại lịch sử kết nối máy chủ</string>
+    <string name="setting_reset_history_subtitle">Xóa lịch sử kết nối thành công, thất bại, hết thời gian, giao thức, mạng và dữ liệu học được của Auto Mode. Danh sách máy chủ, mục yêu thích và cài đặt được giữ nguyên.</string>
+    <string name="setting_reset_history_confirm">Đặt lại toàn bộ lịch sử kết nối máy chủ trên mọi giao thức và mạng? Danh sách máy chủ, mục yêu thích, ứng dụng loại trừ, nguồn khẩn cấp và cài đặt sẽ được giữ nguyên.</string>
+    <string name="setting_reset_history_action_label">Đặt lại ngay</string>
+    <string name="setting_reset_history_confirm_action">Đặt lại lịch sử</string>
+    <string name="setting_reset_history_success">Đã đặt lại lịch sử kết nối máy chủ</string>
+    <string name="setting_reset_history_error">Không thể đặt lại lịch sử kết nối máy chủ</string>
     <string name="setting_cache_clear_label">Xóa bộ nhớ đệm</string>
     <string name="setting_cache_clear_subtitle">Chỉ xóa các tệp tạm. Danh sách máy chủ, máy chủ đã nhập, nguồn khẩn cấp, ứng dụng bị loại trừ và cài đặt của bạn được giữ nguyên.</string>
     <string name="emergency_source_restore_default">Khôi phục nguồn mặc định</string>
