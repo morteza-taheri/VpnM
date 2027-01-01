@@ -3094,8 +3094,12 @@ enum class AttemptOutcome {
                 }
                 val protocol = AutoModeProtocol.fromId(entry.protocolId) ?: continue
                 val usable = usableProtocols(candidate, priorities)
-                if (protocol in usable) {
-                    return candidate to protocol
+                if (protocol in usable && usable.isNotEmpty()) {
+                    // History identifies a proven-good server, not permission
+                    // to override the user's current protocol priority. The
+                    // fast path must still dial the first currently usable
+                    // protocol in the configured order.
+                    return candidate to usable.first()
                 }
             }
         }
@@ -3107,26 +3111,20 @@ enum class AttemptOutcome {
             .firstOrNull() ?: return null
         val usable = usableProtocols(best, priorities)
         if (usable.isEmpty()) return null
-        return best to orderWithRememberedProtocol(usable, history.viewOf(best)).first()
+        // Keep the configured order authoritative even on the fast path.
+        return best to usable.first()
     }
 
     /**
-     * Promote the remembered healthy protocol (if provided explicitly for this
-     * network/SSID or recorded in [view]) to the front **only** when it is
-     * already in [supported] (i.e. supported by the server, enabled by the user,
-     * and automatable). Disabled or unsupported protocols are never introduced.
+     * Compatibility helper retained for callers/tests: historical success is
+     * server-ranking evidence only. The user's ordered protocol profile is
+     * authoritative, so this function must never reorder [supported].
      */
     internal fun orderWithRememberedProtocol(
         supported: List<AutoModeProtocol>,
         view: ServerHistoryView?,
         preferredProtocol: AutoModeProtocol? = null,
-    ): List<AutoModeProtocol> {
-        val remembered = preferredProtocol
-            ?: view?.lastSuccessProtocol?.let { AutoModeProtocol.fromId(it) }
-            ?: return supported
-        if (remembered !in supported) return supported
-        return listOf(remembered) + supported.filter { it != remembered }
-    }
+    ): List<AutoModeProtocol> = supported
 
     /**
      * F.29 §10: reorder **only within** `[from, to)` — one run of candidates the
