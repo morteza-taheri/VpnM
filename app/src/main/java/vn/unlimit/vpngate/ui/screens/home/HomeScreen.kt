@@ -335,15 +335,12 @@ fun HomeScreen(
             refreshView()
         }
         if (ServerListScreenPolicy.shouldLoadOnOpen(cachedCount)) {
-            val bootstrapped = connectionListViewModel.bootstrapEmergencyIfEmpty()
-            if (bootstrapped > 0) {
-                isError = false
-                noNetwork = false
-                contentVisible = true
-                refreshView()
-            } else {
-                connectionListViewModel.getAPIData()
-            }
+            // getAPIData() is the single acquisition entry point. Its shared
+            // ServerListUpdater already performs the emergency bootstrap rung
+            // when (and only when) the local server store is empty. Calling a
+            // separate bootstrap method here duplicated the acquisition path
+            // and referenced an API that the ViewModel does not expose.
+            connectionListViewModel.getAPIData()
         }
     }
     // A successful API load also flips content visible via the isLoading observer.
