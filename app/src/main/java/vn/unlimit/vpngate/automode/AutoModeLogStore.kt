@@ -1,7 +1,13 @@
 package vn.unlimit.vpngate.automode
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -50,6 +56,33 @@ object AutoModeLogStore {
     @Volatile
     private var paused = false
 
+    @Volatile
+    private var uiCoalesceIntervalMs: Long = 0L
+
+    private val flushScope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var flushJob: Job? = null
+    private var dirty = false
+
+    fun setUiCoalesceIntervalMs(intervalMs: Long) {
+        uiCoalesceIntervalMs = intervalMs.coerceAtLeast(0L)
+        if (uiCoalesceIntervalMs == 0L) {
+            flushPending()
+        }
+    }
+
+    fun flushPending() {
+        val snapshot = synchronized(this) {
+            flushJob?.cancel()
+            flushJob = null
+            if (!dirty) return
+            dirty = false
+            buffer.toList()
+        }
+        _lines.value = snapshot
+    }
+
+    private fun snapshot(): List<Line> = synchronized(this) { buffer.toList() }
+
     fun inferLevel(text: String): Level = inferLevelFromLower(text.lowercase(Locale.ROOT))
 
     private fun inferLevelFromLower(lower: String): Level = when {
@@ -86,6 +119,7 @@ object AutoModeLogStore {
 
     fun add(source: Source, text: String) {
         if (paused || text.isBlank()) return
+        val immediateSnapshot: List<Line>?
         synchronized(this) {
             if (paused) return
             val cleaned = text.replace('\n', ' ').trim()
@@ -101,7 +135,23 @@ object AutoModeLogStore {
                 buffer.removeFirst()
             }
             buffer.addLast(line)
-            _lines.value = buffer.toList()
+            val interval = uiCoalesceIntervalMs
+            if (interval <= 0L) {
+                dirty = false
+                immediateSnapshot = buffer.toList()
+            } else {
+                immediateSnapshot = null
+                dirty = true
+                if (flushJob?.isActive != true) {
+                    flushJob = flushScope.launch {
+                        delay(interval)
+                        flushPending()
+                    }
+                }
+            }
+        }
+        if (immediateSnapshot != null) {
+            _lines.value = immediateSnapshot
         }
     }
 
