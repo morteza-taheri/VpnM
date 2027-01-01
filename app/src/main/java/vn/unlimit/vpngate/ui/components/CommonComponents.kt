@@ -89,6 +89,25 @@ object ProtocolBadges {
     const val L2TP = "L2TP"
     const val SSTP = "SSTP"
     const val SOFTETHER = "SoftEther"
+
+    /** Render only transports explicitly represented by the server record. */
+    fun forConnection(connection: vn.unlimit.vpngate.models.VPNGateConnection): List<String> =
+        buildList {
+            if (connection.tcpPort > 0) add("OpenVPN TCP :${connection.tcpPort}")
+            if (connection.udpPort > 0) add("OpenVPN UDP :${connection.udpPort}")
+            if (connection.seTcpPort > 0) add("SoftEther TCP :${connection.seTcpPort}")
+            if (connection.seUdpSupported) {
+                add(
+                    if (connection.seUdpPort > 0) "SoftEther UDP :${connection.seUdpPort}"
+                    else "SoftEther UDP",
+                )
+            }
+            if (connection.isSSTPSupport()) {
+                val port = connection.sstpConnectPort
+                add(if (port > 0) "SSTP :$port" else "SSTP")
+            }
+            if (connection.isL2TPSupport()) add(L2TP)
+        }
 }
 
 /** Centered full-screen loading state with the app's loading copy. */
