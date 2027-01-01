@@ -350,6 +350,7 @@ fun SettingsScreen(
     var serverListCap by remember { mutableStateOf(dataUtil!!.getServerListCap()) }
     var showServerListCapPicker by remember { mutableStateOf(false) }
     var showPurgeServersConfirm by remember { mutableStateOf(false) }
+    var showResetHistoryConfirm by remember { mutableStateOf(false) }
     var showServerUpdateIntervalPicker by remember { mutableStateOf(false) }
     var showServerUpdateTimeoutPicker by remember { mutableStateOf(false) }
     var settingsReloadKey by remember { mutableIntStateOf(0) }
@@ -383,24 +384,16 @@ fun SettingsScreen(
         "فارسی",
     )
 
-    fun clearListServerCache(showToast: Boolean) {
+    fun resetConnectionHistory() {
         scope.launch {
-            // v1.0.54 (§1.6.47) PART 2.3: the one manual cache control. It
-            // clears transient files only (app cacheDir + a legacy marker) and
-            // has no database access, so the server dataset, imported/manual
-            // servers, emergency sources, excluded apps and settings are all
-            // untouched.
-            val ok = withContext(Dispatchers.IO) { dataUtil.clearTransientCache() }
-            if (ok) {
-                if (showToast) {
-                    Toast.makeText(context, context.getString(R.string.setting_clear_cache_success), Toast.LENGTH_SHORT).show()
-                }
-                withContext(Dispatchers.IO) {
-                    context.sendBroadcast(Intent(BaseProvider.ACTION.ACTION_CLEAR_CACHE))
-                }
-            } else if (showToast) {
-                Toast.makeText(context, context.getString(R.string.setting_clear_cache_error), Toast.LENGTH_SHORT).show()
-            }
+            val ok = vn.unlimit.vpngate.history.ServerHistoryReset.resetAll(context)
+            Toast.makeText(
+                context,
+                context.getString(
+                    if (ok) R.string.setting_reset_history_success else R.string.setting_reset_history_error,
+                ),
+                Toast.LENGTH_SHORT,
+            ).show()
         }
     }
 
@@ -1438,11 +1431,11 @@ fun SettingsScreen(
                     icon = Icons.Outlined.DeleteOutline,
                 ) {
                     SettingActionRow(
-                        title = stringResource(R.string.setting_cache_clear_label),
-                        subtitle = stringResource(R.string.setting_cache_clear_subtitle),
+                        title = stringResource(R.string.setting_reset_history_label),
+                        subtitle = stringResource(R.string.setting_reset_history_subtitle),
                         icon = Icons.Outlined.DeleteOutline,
-                        actionLabel = stringResource(R.string.setting_cache_clear),
-                        onClick = { clearListServerCache(true) },
+                        actionLabel = stringResource(R.string.setting_reset_history_action_label),
+                        onClick = { showResetHistoryConfirm = true },
                     )
                     SettingDivider()
                     SettingActionRow(
@@ -1761,6 +1754,27 @@ fun SettingsScreen(
                 dataUtil.setAutoMaxAttemptsPerServer(values[index])
             },
             onDismiss = { showAutoMaxAttemptsPicker = false },
+        )
+    }
+
+    if (showResetHistoryConfirm) {
+        AlertDialog(
+            onDismissRequest = { showResetHistoryConfirm = false },
+            title = { Text(stringResource(R.string.setting_reset_history_label)) },
+            text = { Text(stringResource(R.string.setting_reset_history_confirm)) },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        showResetHistoryConfirm = false
+                        resetConnectionHistory()
+                    },
+                ) { Text(stringResource(R.string.setting_reset_history_confirm_action)) }
+            },
+            dismissButton = {
+                TextButton(onClick = { showResetHistoryConfirm = false }) {
+                    Text(stringResource(android.R.string.cancel))
+                }
+            },
         )
     }
 
