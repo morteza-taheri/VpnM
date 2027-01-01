@@ -6,6 +6,9 @@ import kotlinx.coroutines.withContext
 import vn.unlimit.vpngate.data.model.CollectorLog
 import vn.unlimit.vpngate.data.model.VpnServerRecord
 import vn.unlimit.vpngate.data.remote.EmergencySourceFetcher
+import vn.unlimit.vpngate.data.remote.HttpFetcher
+import vn.unlimit.vpngate.data.remote.OkHttpFetcher
+import vn.unlimit.vpngate.data.remote.SourceUrl
 import vn.unlimit.vpngate.data.remote.ManualServer
 import vn.unlimit.vpngate.data.remote.ManualServerDao
 import vn.unlimit.vpngate.data.remote.SourceIdentity
@@ -15,6 +18,7 @@ import vn.unlimit.vpngate.merger.VpnServerMerger
 import vn.unlimit.vpngate.models.VPNGateItem
 import vn.unlimit.vpngate.parser.EmergencyCsvParser
 import vn.unlimit.vpngate.ranking.ServerQualityCalculator
+import vn.unlimit.vpngate.state.GlobalVpnTracker
 
 /**
  * The production wiring of [ServerListUpdater].
