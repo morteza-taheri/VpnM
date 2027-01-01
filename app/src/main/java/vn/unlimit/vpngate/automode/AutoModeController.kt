@@ -3791,7 +3791,6 @@ enum class AttemptOutcome {
                         "in ${System.currentTimeMillis() - probeStartedAt}ms",
                 )
             }
-            val hostKeyLower = server.hostname?.trim()?.lowercase().orEmpty()
             val explicitOverrideProtocol = protocolOverrideSnapshot
                 ?.takeIf { it.first == serverKey(server) }
                 ?.second
