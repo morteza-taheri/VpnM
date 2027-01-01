@@ -76,8 +76,8 @@ class ManualServerAdmission(
     ): Admitted<T> = lock.withLock {
         // Snapshot both settings once so a concurrent Settings change cannot
         // make this one admission use two different quota values.
-        val quotaAtStart = quota
         val capacityAtStart = totalCapacity
+        val quotaAtStart = quotaOverride ?: manualServerQuota(capacityAtStart)
         // If the combined persisted count cannot be read, fail closed: treat
         // the quota as full. Updates (requested == 0) still run, but no new
         // record is admitted on an unknown count.
