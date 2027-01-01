@@ -52,6 +52,10 @@ import vn.unlimit.vpngate.R
 import vn.unlimit.vpngate.models.SstpPortKind
 import vn.unlimit.vpngate.models.VPNGateConnection
 import vn.unlimit.vpngate.repository.VpnServerRepository
+import androidx.lifecycle.lifecycleScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.runBlocking
 import vn.unlimit.vpngate.provider.BaseProvider
 import vn.unlimit.vpngate.ui.screens.detail.DetailScreen
@@ -990,6 +994,7 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
     }
 
     private fun connectSSTPVPN() {
+        val connection = mVpnGateConnection ?: return
         dataUtil.setStringSetting(DataUtil.LAST_CONNECT_METHOD, "sstp")
         NotificationPolicy.enforceSingleActiveTunnelNotification(this, "SSTP")
         val needToStopOpenVpn = checkStatus()
@@ -1000,29 +1005,6 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
         if (needToStopSoftEther) {
             disconnectSoftEther()
         }
-        val excludedApps = App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList()
-        val excludedPackageNames = excludedApps.map { it.packageName }.toSet()
-
-        val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
-        val sstpHost = mVpnGateConnection!!.calculateHostName
-        prefs.edit {
-            putString(OscPrefKey.HOME_HOSTNAME.toString(), sstpHost)
-            // Always update HOME_HOSTNAME_IP so a stale IP from a previous Auto Mode run cannot override domain mode.
-            putString(
-                OscPrefKey.HOME_HOSTNAME_IP.toString(),
-                if (useDomain && sstpHost.isNotEmpty()) "" else mVpnGateConnection!!.ip.orEmpty(),
-            )
-            putString(
-                OscPrefKey.HOME_COUNTRY.toString(),
-                mVpnGateConnection!!.countryShort!!.uppercase(),
-            )
-            putString(OscPrefKey.HOME_SERVER_NAME.toString(), mVpnGateConnection!!.getName(false))
-            putString(OscPrefKey.HOME_USERNAME.toString(), "vpn")
-            putString(OscPrefKey.HOME_PASSWORD.toString(), "vpn")
-            putString(OscPrefKey.SSL_PORT.toString(), mVpnGateConnection!!.sstpConnectPort.toString())
-            putStringSet(OscPrefKey.ROUTE_EXCLUDED_APPS.toString(), excludedPackageNames)
-            putString(OscPrefKey.HOME_ULA_V6.toString(), Ipv6Ula.getOrDerive(this@DetailActivity))
-        }
         isConnecting = true
         update {
             it.copy(
@@ -1031,19 +1013,48 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
                 statusText = getString(R.string.sstp_connecting),
             )
         }
-        val delayMs = when {
-            needToStopSoftEther -> 1000L
-            needToStopOpenVpn -> 500L
-            else -> 0L
-        }
-        if (delayMs > 0L) {
-            uiHandler.postDelayed({
-                if (!isFinishing && !isDestroyed) {
-                    startVpnSSTPService(ACTION_VPN_CONNECT)
-                }
-            }, delayMs)
-        } else {
-            startVpnSSTPService(ACTION_VPN_CONNECT)
+        lifecycleScope.launch {
+            val excludedPackageNames = withContext(Dispatchers.IO) {
+                (App.instance?.excludedAppDao?.getAllExcludedApps() ?: emptyList())
+                    .map { it.packageName }
+                    .toSet()
+            }
+            if (isFinishing || isDestroyed) return@launch
+
+            val useDomain = dataUtil.getBooleanSetting(DataUtil.USE_DOMAIN_TO_CONNECT, false)
+            val sstpHost = connection.calculateHostName
+            prefs.edit {
+                putString(OscPrefKey.HOME_HOSTNAME.toString(), sstpHost)
+                // Clear stale IP so a previous Auto Mode attempt cannot override domain mode.
+                putString(
+                    OscPrefKey.HOME_HOSTNAME_IP.toString(),
+                    if (useDomain && sstpHost.isNotEmpty()) "" else connection.ip.orEmpty(),
+                )
+                putString(
+                    OscPrefKey.HOME_COUNTRY.toString(),
+                    connection.countryShort.orEmpty().uppercase(),
+                )
+                putString(OscPrefKey.HOME_SERVER_NAME.toString(), connection.getName(false))
+                putString(OscPrefKey.HOME_USERNAME.toString(), "vpn")
+                putString(OscPrefKey.HOME_PASSWORD.toString(), "vpn")
+                putString(OscPrefKey.SSL_PORT.toString(), connection.sstpConnectPort.toString())
+                putStringSet(OscPrefKey.ROUTE_EXCLUDED_APPS.toString(), excludedPackageNames)
+                putString(OscPrefKey.HOME_ULA_V6.toString(), Ipv6Ula.getOrDerive(this@DetailActivity))
+            }
+            val delayMs = when {
+                needToStopSoftEther -> 1000L
+                needToStopOpenVpn -> 500L
+                else -> 0L
+            }
+            if (delayMs > 0L) {
+                uiHandler.postDelayed({
+                    if (!isFinishing && !isDestroyed) {
+                        startVpnSSTPService(ACTION_VPN_CONNECT)
+                    }
+                }, delayMs)
+            } else {
+                startVpnSSTPService(ACTION_VPN_CONNECT)
+            }
         }
     }
 
