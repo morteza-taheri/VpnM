@@ -183,7 +183,6 @@ fun SettingsScreen(
     // local server list is empty, and fetchable anytime via the manual Fetch button.
     val connectionListViewModel: ConnectionListViewModel = viewModel()
     val emergencySources by connectionListViewModel.emergencySources.collectAsState()
-    val emergencyFetchBusy by connectionListViewModel.emergencyFetchBusy.collectAsState()
     var emergencyUrlInput by remember { mutableStateOf("") }
     var emergencyLabelInput by remember { mutableStateOf("") }
 
@@ -1085,54 +1084,6 @@ fun SettingsScreen(
                             .fillMaxWidth()
                             .padding(horizontal = 16.dp, vertical = 10.dp),
                     )
-                    // Prominent manual Fetch Emergency List button
-                    Box(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 4.dp),
-                    ) {
-                        Button(
-                            enabled = !emergencyFetchBusy,
-                            onClick = {
-                                scope.launch {
-                                    val result = connectionListViewModel.fetchEmergencyServersNow(null)
-                                    val message = when {
-                                        result.fetchedCount > 0 -> context.getString(
-                                            R.string.emergency_fetch_success,
-                                            result.fetchedCount,
-                                            result.totalStored,
-                                        )
-                                        !result.error.isNullOrBlank() -> context.getString(
-                                            R.string.emergency_fetch_failed,
-                                            result.error,
-                                        )
-                                        else -> context.getString(R.string.emergency_fetch_empty)
-                                    }
-                                    snackbarHostState.showSnackbar(message)
-                                }
-                            },
-                            modifier = Modifier.fillMaxWidth(),
-                            shape = RoundedCornerShape(12.dp),
-                        ) {
-                            if (emergencyFetchBusy) {
-                                CircularProgressIndicator(
-                                    modifier = Modifier.size(16.dp),
-                                    strokeWidth = 2.dp,
-                                    color = MaterialTheme.colorScheme.onPrimary,
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(stringResource(R.string.emergency_fetching))
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Outlined.CloudDownload,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp),
-                                )
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(stringResource(R.string.emergency_fetch_now))
-                            }
-                        }
-                    }
                     Spacer(modifier = Modifier.height(6.dp))
                     if (emergencySources.isEmpty()) {
                         Text(
@@ -1174,34 +1125,6 @@ fun SettingsScreen(
                                     }
                                 }
                                 Spacer(modifier = Modifier.width(8.dp))
-                                // Per-source Fetch icon button replaces the old enable/disable Switch
-                                IconButton(
-                                    enabled = !emergencyFetchBusy,
-                                    onClick = {
-                                        scope.launch {
-                                            val result = connectionListViewModel.fetchEmergencyServersNow(source.url)
-                                            val message = when {
-                                                result.fetchedCount > 0 -> context.getString(
-                                                    R.string.emergency_fetch_success,
-                                                    result.fetchedCount,
-                                                    result.totalStored,
-                                                )
-                                                !result.error.isNullOrBlank() -> context.getString(
-                                                    R.string.emergency_fetch_failed,
-                                                    result.error,
-                                                )
-                                                else -> context.getString(R.string.emergency_fetch_empty)
-                                            }
-                                            snackbarHostState.showSnackbar(message)
-                                        }
-                                    },
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.CloudDownload,
-                                        contentDescription = stringResource(R.string.emergency_fetch_source),
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
                                 IconButton(
                                     onClick = {
                                         connectionListViewModel.removeEmergencySource(source.url)
