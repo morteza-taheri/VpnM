@@ -464,6 +464,16 @@ interface ServerHistoryDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     fun insertWifiSsidSummaries(rows: List<ServerHistoryWifiSsidSummary>)
 
+    /** Reset every persisted connection-history table atomically. */
+    @Transaction
+    fun clearAllHistory() {
+        clearSummaries()
+        clearProtocolSummaries()
+        clearEvents()
+        clearPerformanceSummaries()
+        clearWifiSsidSummaries()
+    }
+
     @Transaction
     fun replaceAllHistory(
         summaries: List<ServerHistorySummary>,
