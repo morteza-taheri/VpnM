@@ -1804,9 +1804,9 @@ fun SettingsScreen(
     }
 
     if (showServerListCapPicker) {
-        // Default 1500, range 10..5000. Half of whatever is
-        // chosen becomes the manual/CSV import quota (ServerListCap.manualQuota).
-        val values = listOf(10, 25, 50, 100, 150, 200, 300, 400, 500, 750, 1000, 1500, 2000, 3000, 4000, 5000)
+        // Default 500, range 10..2000. Manual form + CSV import may use
+        // one tenth of the configured ceiling (ServerListCap.manualQuota).
+        val values = listOf(10, 25, 50, 100, 150, 200, 300, 400, 500, 750, 1000, 1500, 2000)
         SingleChoiceDialog(
             title = stringResource(R.string.setting_server_list_cap_label),
             options = values.map {
