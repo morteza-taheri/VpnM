@@ -162,6 +162,18 @@ class ManualImportStore(private val file: File) {
         file.delete()
     }
 
+    /** Atomically replaces all imported rows (used by full app backup restore). */
+    fun replaceAll(items: List<VPNGateItem>): Boolean = synchronized(lock) {
+        val unique = VPNGateItem.dedupeForStorage(
+            items.filter { it.hostName.isNotBlank() },
+        )
+        if (unique.isEmpty()) {
+            if (file.exists()) file.delete() else true
+        } else {
+            write(unique)
+        }
+    }
+
     data class AddResult(
         val added: Int,
         val updated: Int,
