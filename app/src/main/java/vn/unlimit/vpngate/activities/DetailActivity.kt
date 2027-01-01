@@ -640,8 +640,12 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
                         showTcpPort = conn.tcpPort > 0,
                         showUdpPort = conn.udpPort > 0,
                         showSstpBadge = conn.isSSTPSupport(),
-                        excludedAppsCount = excludeAppsManager.getExcludedAppsCount(),
                     )
+                }
+                excludeAppsManager.updateExcludedAppsCount { count ->
+                    if (!isFinishing && !isDestroyed) {
+                        update { it.copy(excludedAppsCount = count) }
+                    }
                 }
             } catch (e: Exception) {
                 Log.e(TAG, "bindData error", e)
