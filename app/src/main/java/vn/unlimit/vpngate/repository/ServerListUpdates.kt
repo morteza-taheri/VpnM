@@ -609,13 +609,13 @@ internal fun withManualRows(
 // -------------------------------------------------------------------------
 
 /**
- * The approved maximum retained server dataset — the **single authoritative
- * capacity value**. `MAX_TOTAL_SERVERS` in the specification is this constant;
- * there is no second copy of the number anywhere in the app.
+ * Default retained-server capacity used when the application setting is not
+ * available (500). The live, user-configurable ceiling is [ServerListCap.current]
+ * and is bounded by [ServerListCap.MIN]..[ServerListCap.MAX].
  *
- * Every other capacity figure (the reserved share, the manual-server quota) is
- * **derived** from it by [reservedCapacity] and [manualServerQuota]. Change this
- * one number and both follow automatically.
+ * Kept as a named default for existing callers/tests; production retention and
+ * manual quota calculations resolve the current setting rather than freezing
+ * this fallback value.
  */
 internal const val MAX_RETAINED_SERVERS: Int = 500
 
