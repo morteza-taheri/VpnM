@@ -60,6 +60,7 @@ class AutoModeControllerTest {
          * untouched.
          */
         var trace: MutableList<String>? = null
+        @Volatile
         private var activeWait: kotlinx.coroutines.CompletableDeferred<Boolean>? = null
 
         /**
