@@ -138,8 +138,8 @@ class ManualServerStore(
         } else {
             AddOutcome.QuotaReached(
                 manualCount = decision.manualCount,
-                quota = admission.quota,
-                totalCapacity = admission.totalCapacity,
+                quota = decision.quota,
+                totalCapacity = decision.totalCapacity,
             )
         }
     }
