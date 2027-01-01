@@ -5240,6 +5240,11 @@ class WedgeTracker {
         wedges.remove(key)
     }
 
+    /** Forget every server's wedge record. */
+    fun clearAll() {
+        wedges.clear()
+    }
+
     /** Drop every record. Test seam only; production never calls this. */
     @androidx.annotation.VisibleForTesting
     fun reset() {
