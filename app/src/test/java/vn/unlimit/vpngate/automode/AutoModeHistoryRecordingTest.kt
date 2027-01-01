@@ -871,6 +871,18 @@ class AutoModeHistoryRecordingTest {
             supported,
             with(c) { c.orderWithRememberedProtocol(supported, null) },
         )
+
+        assertEquals(
+            "only an explicit Next Protocol action may promote a protocol",
+            listOf(AutoModeProtocol.SOFTETHER_UDP, AutoModeProtocol.SOFTETHER_TCP),
+            with(c) {
+                c.orderWithRememberedProtocol(
+                    supported,
+                    view,
+                    preferredProtocol = AutoModeProtocol.SOFTETHER_UDP,
+                )
+            },
+        )
         val disabled = ServerHistoryView(
             hostName = "s1", successCount = 1, failureCount = 0, consecutiveFailures = 0,
             lastSuccessAt = now(), wifiSuccessCount = 1, cellularSuccessCount = 0,
