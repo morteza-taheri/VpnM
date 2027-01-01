@@ -80,14 +80,62 @@ class ServerHistoryRecorderTest {
                 .sortedByDescending { it.createdAt }.take(30).map { it.id }.toSet()
             events.removeAll { it.hostName == hostName && it.eventType != HistoryEventType.THROUGHPUT_SAMPLE.name && it.id !in keep }
         }
+        override fun recentQualifiedSessionsForNetwork(networkType: String, limit: Int): List<NetworkProtocolSuccessView> =
+            events.filter {
+                it.eventType == HistoryEventType.THROUGHPUT_SAMPLE.name &&
+                    it.trafficSessionQualified &&
+                    it.networkType == networkType &&
+                    it.protocol != null
+            }.groupBy { it.hostName to it.protocol!! }
+                .map { (k, rows) -> NetworkProtocolSuccessView(k.first, k.second, rows.maxOf { it.createdAt }) }
+                .sortedByDescending { it.lastSuccessAt }
+                .take(limit)
+
+        override fun recentQualifiedSessionsForWifiSsid(ssid: String, limit: Int): List<NetworkProtocolSuccessView> =
+            events.filter {
+                it.eventType == HistoryEventType.THROUGHPUT_SAMPLE.name &&
+                    it.trafficSessionQualified &&
+                    it.wifiSsid == ssid &&
+                    it.protocol != null
+            }.groupBy { it.hostName to it.protocol!! }
+                .map { (k, rows) -> NetworkProtocolSuccessView(k.first, k.second, rows.maxOf { it.createdAt }) }
+                .sortedByDescending { it.lastSuccessAt }
+                .take(limit)
+
         override fun pruneThroughputSamples(hostName: String, protocol: String, networkType: String) {
             val keep = events.filter {
                 it.hostName == hostName && it.protocol == protocol &&
-                    it.networkType == networkType && it.eventType == HistoryEventType.THROUGHPUT_SAMPLE.name
+                    it.networkType == networkType &&
+                    it.eventType == HistoryEventType.THROUGHPUT_SAMPLE.name &&
+                    !it.trafficSessionQualified
             }.sortedByDescending { it.createdAt }.take(5).map { it.id }.toSet()
             events.removeAll {
                 it.hostName == hostName && it.protocol == protocol &&
-                    it.networkType == networkType && it.eventType == HistoryEventType.THROUGHPUT_SAMPLE.name &&
+                    it.networkType == networkType &&
+                    it.eventType == HistoryEventType.THROUGHPUT_SAMPLE.name &&
+                    !it.trafficSessionQualified &&
+                    it.id !in keep
+            }
+        }
+        override fun pruneQualifiedThroughputSamples(
+            hostName: String,
+            protocol: String,
+            networkType: String,
+            wifiSsid: String?,
+        ) {
+            val keep = events.filter {
+                it.hostName == hostName && it.protocol == protocol &&
+                    it.networkType == networkType &&
+                    (it.wifiSsid ?: "") == (wifiSsid ?: "") &&
+                    it.eventType == HistoryEventType.THROUGHPUT_SAMPLE.name &&
+                    it.trafficSessionQualified
+            }.sortedByDescending { it.createdAt }.take(1).map { it.id }.toSet()
+            events.removeAll {
+                it.hostName == hostName && it.protocol == protocol &&
+                    it.networkType == networkType &&
+                    (it.wifiSsid ?: "") == (wifiSsid ?: "") &&
+                    it.eventType == HistoryEventType.THROUGHPUT_SAMPLE.name &&
+                    it.trafficSessionQualified &&
                     it.id !in keep
             }
         }
@@ -120,6 +168,20 @@ class ServerHistoryRecorderTest {
             ssidSummaries.clear()
             return count
         }
+        override fun allSummaries(): List<ServerHistorySummary> = summaries.values.toList()
+        override fun allProtocolSummaries(): List<ServerProtocolSummary> = protocols.values.toList()
+        override fun allEvents(): List<ServerHistoryEvent> = events.toList()
+        override fun allPerformanceSummaries(): List<ServerPerformanceSummary> = performance.values.toList()
+        override fun allWifiSsidSummaries(): List<ServerHistoryWifiSsidSummary> = ssidSummaries.values.toList()
+        override fun clearSummaries() = summaries.clear()
+        override fun clearProtocolSummaries() = protocols.clear()
+        override fun clearEvents() = events.clear()
+        override fun clearPerformanceSummaries() = performance.clear()
+        override fun insertSummaries(rows: List<ServerHistorySummary>) { rows.forEach { summaries[it.hostName] = it } }
+        override fun insertProtocolSummaries(rows: List<ServerProtocolSummary>) { rows.forEach { protocols[it.hostName to it.protocol] = it } }
+        override fun insertEvents(rows: List<ServerHistoryEvent>) { rows.forEach { insertEvent(it) } }
+        override fun insertPerformanceSummaries(rows: List<ServerPerformanceSummary>) { rows.forEach { performance[Triple(it.hostName, it.protocol, it.networkType)] = it } }
+        override fun insertWifiSsidSummaries(rows: List<ServerHistoryWifiSsidSummary>) { rows.forEach { ssidSummaries[it.hostName to it.wifiSsid] = it } }
         override fun clearWifiSsidValues(): Int = clearEventWifiSsidValues() + clearWifiSsidSummaries()
 
         override fun eventCount(): Long = events.size.toLong()
@@ -574,8 +636,14 @@ class ServerHistoryRecorderTest {
             override fun upsertWifiSsidSummary(row: ServerHistoryWifiSsidSummary) = inner.upsertWifiSsidSummary(row)
             override fun pruneWifiSsidSummaries(hostName: String) = inner.pruneWifiSsidSummaries(hostName)
             override fun pruneDiagnosticEvents(hostName: String) = inner.pruneDiagnosticEvents(hostName)
+            override fun recentQualifiedSessionsForNetwork(networkType: String, limit: Int): List<NetworkProtocolSuccessView> =
+                inner.recentQualifiedSessionsForNetwork(networkType, limit)
+            override fun recentQualifiedSessionsForWifiSsid(ssid: String, limit: Int): List<NetworkProtocolSuccessView> =
+                inner.recentQualifiedSessionsForWifiSsid(ssid, limit)
             override fun pruneThroughputSamples(hostName: String, protocol: String, networkType: String) =
                 inner.pruneThroughputSamples(hostName, protocol, networkType)
+            override fun pruneQualifiedThroughputSamples(hostName: String, protocol: String, networkType: String, wifiSsid: String?) =
+                inner.pruneQualifiedThroughputSamples(hostName, protocol, networkType, wifiSsid)
             override fun pruneOldThroughputSamples(before: Long) = inner.pruneOldThroughputSamples(before)
             override fun summary(hostName: String): ServerHistorySummary? = inner.summary(hostName)
             override fun protocols(hostName: String): List<ServerProtocolSummary> = inner.protocols(hostName)
@@ -597,6 +665,20 @@ class ServerHistoryRecorderTest {
             override fun updateSeenSummaries(hostNames: List<String>, marker: Long): Int =
                 inner.updateSeenSummaries(hostNames, marker)
             override fun incrementMissedRefresh(marker: Long) = inner.incrementMissedRefresh(marker)
+            override fun allSummaries(): List<ServerHistorySummary> = inner.allSummaries()
+            override fun allProtocolSummaries(): List<ServerProtocolSummary> = inner.allProtocolSummaries()
+            override fun allEvents(): List<ServerHistoryEvent> = inner.allEvents()
+            override fun allPerformanceSummaries(): List<ServerPerformanceSummary> = inner.allPerformanceSummaries()
+            override fun allWifiSsidSummaries(): List<ServerHistoryWifiSsidSummary> = inner.allWifiSsidSummaries()
+            override fun clearSummaries() = inner.clearSummaries()
+            override fun clearProtocolSummaries() = inner.clearProtocolSummaries()
+            override fun clearEvents() = inner.clearEvents()
+            override fun clearPerformanceSummaries() = inner.clearPerformanceSummaries()
+            override fun insertSummaries(rows: List<ServerHistorySummary>) = inner.insertSummaries(rows)
+            override fun insertProtocolSummaries(rows: List<ServerProtocolSummary>) = inner.insertProtocolSummaries(rows)
+            override fun insertEvents(rows: List<ServerHistoryEvent>) = inner.insertEvents(rows)
+            override fun insertPerformanceSummaries(rows: List<ServerPerformanceSummary>) = inner.insertPerformanceSummaries(rows)
+            override fun insertWifiSsidSummaries(rows: List<ServerHistoryWifiSsidSummary>) = inner.insertWifiSsidSummaries(rows)
         }
         val spiedSink = RoomServerHistorySink(dao = spied, log = { })
         withContext(Dispatchers.Default) {
@@ -619,7 +701,13 @@ class ServerHistoryRecorderTest {
         override fun upsertWifiSsidSummary(row: ServerHistoryWifiSsidSummary) = throw IllegalStateException("locked")
         override fun pruneWifiSsidSummaries(hostName: String) = throw IllegalStateException("locked")
         override fun pruneDiagnosticEvents(hostName: String) = throw IllegalStateException("locked")
+        override fun recentQualifiedSessionsForNetwork(networkType: String, limit: Int): List<NetworkProtocolSuccessView> =
+            throw IllegalStateException("locked")
+        override fun recentQualifiedSessionsForWifiSsid(ssid: String, limit: Int): List<NetworkProtocolSuccessView> =
+            throw IllegalStateException("locked")
         override fun pruneThroughputSamples(hostName: String, protocol: String, networkType: String) =
+            throw IllegalStateException("locked")
+        override fun pruneQualifiedThroughputSamples(hostName: String, protocol: String, networkType: String, wifiSsid: String?) =
             throw IllegalStateException("locked")
         override fun pruneOldThroughputSamples(before: Long) = throw IllegalStateException("locked")
         override fun summary(hostName: String): ServerHistorySummary? = throw IllegalStateException("locked")
@@ -642,6 +730,20 @@ class ServerHistoryRecorderTest {
         override fun updateSeenSummaries(hostNames: List<String>, marker: Long): Int = throw IllegalStateException("locked")
         override fun incrementMissedRefresh(marker: Long) = throw IllegalStateException("locked")
         override fun insertEvent(row: ServerHistoryEvent) = throw IllegalStateException("locked")
+        override fun allSummaries(): List<ServerHistorySummary> = throw IllegalStateException("locked")
+        override fun allProtocolSummaries(): List<ServerProtocolSummary> = throw IllegalStateException("locked")
+        override fun allEvents(): List<ServerHistoryEvent> = throw IllegalStateException("locked")
+        override fun allPerformanceSummaries(): List<ServerPerformanceSummary> = throw IllegalStateException("locked")
+        override fun allWifiSsidSummaries(): List<ServerHistoryWifiSsidSummary> = throw IllegalStateException("locked")
+        override fun clearSummaries() = throw IllegalStateException("locked")
+        override fun clearProtocolSummaries() = throw IllegalStateException("locked")
+        override fun clearEvents() = throw IllegalStateException("locked")
+        override fun clearPerformanceSummaries() = throw IllegalStateException("locked")
+        override fun insertSummaries(rows: List<ServerHistorySummary>) = throw IllegalStateException("locked")
+        override fun insertProtocolSummaries(rows: List<ServerProtocolSummary>) = throw IllegalStateException("locked")
+        override fun insertEvents(rows: List<ServerHistoryEvent>) = throw IllegalStateException("locked")
+        override fun insertPerformanceSummaries(rows: List<ServerPerformanceSummary>) = throw IllegalStateException("locked")
+        override fun insertWifiSsidSummaries(rows: List<ServerHistoryWifiSsidSummary>) = throw IllegalStateException("locked")
     }
 
     /** A DAO whose write is cancelled, for the cancellation test. */
@@ -657,7 +759,12 @@ class ServerHistoryRecorderTest {
         override fun upsertWifiSsidSummary(row: ServerHistoryWifiSsidSummary) = Unit
         override fun pruneWifiSsidSummaries(hostName: String) = Unit
         override fun pruneDiagnosticEvents(hostName: String) = Unit
+        override fun recentQualifiedSessionsForNetwork(networkType: String, limit: Int): List<NetworkProtocolSuccessView> =
+            emptyList()
+        override fun recentQualifiedSessionsForWifiSsid(ssid: String, limit: Int): List<NetworkProtocolSuccessView> =
+            emptyList()
         override fun pruneThroughputSamples(hostName: String, protocol: String, networkType: String) = Unit
+        override fun pruneQualifiedThroughputSamples(hostName: String, protocol: String, networkType: String, wifiSsid: String?) = Unit
         override fun pruneOldThroughputSamples(before: Long) = Unit
         override fun summary(hostName: String): ServerHistorySummary? = null
         override fun protocols(hostName: String): List<ServerProtocolSummary> = emptyList()
@@ -677,6 +784,20 @@ class ServerHistoryRecorderTest {
         override fun updateSeenSummaries(hostNames: List<String>, marker: Long): Int = 0
         override fun incrementMissedRefresh(marker: Long) = Unit
         override fun insertEvent(row: ServerHistoryEvent) = throw CancellationException("cancelled")
+        override fun allSummaries(): List<ServerHistorySummary> = emptyList()
+        override fun allProtocolSummaries(): List<ServerProtocolSummary> = emptyList()
+        override fun allEvents(): List<ServerHistoryEvent> = emptyList()
+        override fun allPerformanceSummaries(): List<ServerPerformanceSummary> = emptyList()
+        override fun allWifiSsidSummaries(): List<ServerHistoryWifiSsidSummary> = emptyList()
+        override fun clearSummaries() = Unit
+        override fun clearProtocolSummaries() = Unit
+        override fun clearEvents() = Unit
+        override fun clearPerformanceSummaries() = Unit
+        override fun insertSummaries(rows: List<ServerHistorySummary>) = Unit
+        override fun insertProtocolSummaries(rows: List<ServerProtocolSummary>) = Unit
+        override fun insertEvents(rows: List<ServerHistoryEvent>) = Unit
+        override fun insertPerformanceSummaries(rows: List<ServerPerformanceSummary>) = Unit
+        override fun insertWifiSsidSummaries(rows: List<ServerHistoryWifiSsidSummary>) = Unit
     }
     @Test
     fun `an unqualified handshake is persisted without counting success`() {
