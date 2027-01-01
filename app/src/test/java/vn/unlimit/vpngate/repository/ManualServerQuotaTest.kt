@@ -273,7 +273,7 @@ class ManualServerQuotaTest {
         assertEquals(450, reservedCapacity(501))
         assertEquals(51, manualServerQuota(501))
 
-        // Small capacities still reserve something rather than nothing.
+        // Small capacities round the manual allowance upward to one usable slot.
         assertEquals(0, reservedCapacity(1))
         assertEquals(8, reservedCapacity(9))
         assertEquals(0, reservedCapacity(0))
