@@ -178,7 +178,7 @@ internal suspend fun productionManualServerRecordCount(): Int {
         ?: error("Application is not initialized; manual quota count is unavailable")
     val room = app.manualServerDao?.listAll()?.size
         ?: error("Manual-server database is unavailable; refusing quota admission")
-    val imported = app.manualImportStore?.items()?.size
+    val imported = app.manualImportStore?.countForAdmission()
         ?: error("Manual-import store is unavailable; refusing quota admission")
     return room + imported
 }
