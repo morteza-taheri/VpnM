@@ -73,8 +73,8 @@ data class ConnectionConfig(
     val clientVersion: String = "1.0.0",
     val clientBuild: Int = 1,
     // Target number of concurrent TCP connections requested in the login PACK.
-    // The native ceiling is 32; the app's fresh-install default is 16.
-    val maxConnections: Int = 16,
+    // The native ceiling is 32; the app's fresh-install default is 8.
+    val maxConnections: Int = 8,
     // Manual override for half/full-duplex auto-selection.
     // null = auto-select (defaults to Full-Duplex on modern devices); true = force full-duplex;
     // false = force half-duplex (directional C2S/S2C split).
