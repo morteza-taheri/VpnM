@@ -620,37 +620,31 @@ internal fun withManualRows(
 internal const val MAX_RETAINED_SERVERS: Int = 500
 
 /**
- * REQ-RETENTION-002 — the share of the total capacity that is always kept free
- * of manually added servers, in percent.
- *
- * This is a percentage, not a count: the count is
- * `ceil(MAX_RETAINED_SERVERS × 10%)`, so it scales with the capacity above and
- * can never drift out of step with it.
+ * REQ-RETENTION-002 — manual form + CSV import may occupy at most ten percent
+ * of the configured retained-server ceiling. The quota is derived from the
+ * live capacity and rounded upward so even a small configured list has a
+ * usable manual slot.
  */
-internal const val RESERVED_CAPACITY_PERCENT: Int = 50
+internal const val MANUAL_SERVER_QUOTA_PERCENT: Int = 10
 
 /**
- * REQ-RETENTION-002 — the number of slots reserved from manual-server
- * allocation: `ceil(total × 10%)`.
- *
- * Integer arithmetic only — `(total * 10 + 99) / 100` is exactly
- * `ceil(total * 10 / 100)` for every non-negative total, with no floating-point
- * rounding to drift on values such as 501 (→ 51, not 50).
+ * Capacity left for collected/network-feed servers after the manual quota is
+ * reserved. This is derived from the single total-capacity setting.
  */
-internal fun reservedCapacity(total: Int = ServerListCap.current()): Int {
+internal fun reservedCapacity(total: Int = ServerListCap.current()): Int =
+    (total - manualServerQuota(total)).coerceAtLeast(0)
+
+/**
+ * Maximum number of manually added/imported servers:
+ * `ceil(total × 10%)`. Integer arithmetic avoids floating-point rounding.
+ *
+ * Examples: 500 → 50, 501 → 51, 1000 → 100.
+ */
+internal fun manualServerQuota(total: Int = ServerListCap.current()): Int {
     if (total <= 0) return 0
-    val scaled = total.toLong() * RESERVED_CAPACITY_PERCENT
+    val scaled = total.toLong() * MANUAL_SERVER_QUOTA_PERCENT
     return ((scaled + 99) / 100).toInt()
 }
-
-/**
- * REQ-RETENTION-002 — the maximum number of manually added servers:
- * `total − reservedCapacity(total)`.
- *
- * Derived on every call, never stored: 500 → 450, 501 → 450, 1000 → 900.
- */
-internal fun manualServerQuota(total: Int = ServerListCap.current()): Int =
-    (total - reservedCapacity(total)).coerceAtLeast(0)
 
 /**
  * REQ-RET-001 — cap [rows] at [cap] using the approved priority order:
