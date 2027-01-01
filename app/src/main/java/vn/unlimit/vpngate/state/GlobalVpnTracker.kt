@@ -22,6 +22,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import vn.unlimit.softether.SoftEtherVpnService
 import vn.unlimit.softether.TunnelHealth
 import vn.unlimit.vpngate.automode.TunnelStateWatcher
+import vn.unlimit.vpngate.history.NetworkType
 
 /**
  * High-level connection states across all VPN protocols.
@@ -353,6 +354,10 @@ object GlobalVpnTracker : SoftEtherVpnService.StateListener, VpnStatus.StateList
     }
 
     private var vpnNetworkCallback: ConnectivityManager.NetworkCallback? = null
+
+    /** Physical uplink transition observer consumed by Auto Mode. */
+    @Volatile
+    var onPhysicalNetworkChanged: ((available: Boolean, networkType: NetworkType) -> Unit)? = null
 
     /**
      * R4b: the system VPN [Network] the watcher last saw, or null when there
