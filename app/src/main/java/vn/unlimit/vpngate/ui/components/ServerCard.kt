@@ -527,11 +527,7 @@ fun ServerCard(
                     itemVerticalAlignment = Alignment.CenterVertically,
                 ) {
                     protocolBadges.forEach { badge ->
-                        val isOpenVpn = badge.startsWith("OpenVPN", ignoreCase = true)
-                        ProtocolBadge(
-                            text = badge,
-                            leadingIcon = if (isOpenVpn) Icons.Rounded.VpnKey else null,
-                        )
+                        ProtocolBadge(text = badge)
                     }
                     if (supportsOpenVpn && (openVpnReady || openVpnDownloadable)) {
                         OpenVpnProfileStatusPill(
