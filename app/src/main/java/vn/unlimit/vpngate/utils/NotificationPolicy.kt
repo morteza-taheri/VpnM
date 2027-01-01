@@ -55,16 +55,16 @@ object NotificationPolicy {
         AutoModeNotifier.clear(appContext)
         when (activeProtocol) {
             "OpenVPN" -> {
-                SoftEtherVpnService.cancelActiveNotifications(appContext)
-                SstpVpnService.cancelActiveNotifications(appContext)
+                SoftEtherVpnService.cancelOptionalNotifications(appContext)
+                SstpVpnService.cancelOptionalNotifications(appContext)
             }
             "SoftEther" -> {
-                OpenVPNService.cancelActiveNotifications(appContext)
-                SstpVpnService.cancelActiveNotifications(appContext)
+                OpenVPNService.cancelDisconnectNotifications(appContext)
+                SstpVpnService.cancelOptionalNotifications(appContext)
             }
             "SSTP" -> {
-                OpenVPNService.cancelActiveNotifications(appContext)
-                SoftEtherVpnService.cancelActiveNotifications(appContext)
+                OpenVPNService.cancelDisconnectNotifications(appContext)
+                SoftEtherVpnService.cancelOptionalNotifications(appContext)
             }
         }
     }
