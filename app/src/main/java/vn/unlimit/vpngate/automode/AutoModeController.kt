@@ -3520,15 +3520,16 @@ enum class AttemptOutcome {
             }
         }
 
+        // Persisted protocol successes may rank servers by recency, but must
+        // never override the user's configured protocol priority. The protocol
+        // ID is intentionally not used as a per-server preference here.
         val networkProtocolRecencyByHost = LinkedHashMap<String, Long>()
-        val networkPreferredProtocolByHost = LinkedHashMap<String, AutoModeProtocol>()
         if (networkProtocolHistory.isNotEmpty()) {
             for (entry in networkProtocolHistory) {
                 val hostKey = entry.hostName.trim().lowercase()
                 if (hostKey.isEmpty() || networkProtocolRecencyByHost.containsKey(hostKey)) continue
-                val proto = AutoModeProtocol.fromId(entry.protocolId) ?: continue
+                if (AutoModeProtocol.fromId(entry.protocolId) == null) continue
                 networkProtocolRecencyByHost[hostKey] = entry.lastSuccessAt
-                networkPreferredProtocolByHost[hostKey] = proto
             }
         }
 
@@ -3794,12 +3795,10 @@ enum class AttemptOutcome {
             val explicitOverrideProtocol = protocolOverrideSnapshot
                 ?.takeIf { it.first == serverKey(server) }
                 ?.second
-            val preferredForServer = explicitOverrideProtocol
-                ?: networkPreferredProtocolByHost[hostKeyLower]
             val protocolOrder = orderWithRememberedProtocol(
                 supported,
                 history.viewOf(server),
-                preferredProtocol = preferredForServer,
+                preferredProtocol = explicitOverrideProtocol,
             )
             attempt++
             sessionAttempts++
