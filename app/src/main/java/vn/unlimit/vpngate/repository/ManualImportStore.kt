@@ -142,8 +142,8 @@ class ManualImportStore(private val file: File) {
             updated = updated,
             quotaRejected = (newRows - added).coerceAtLeast(0),
             manualCount = decision.manualCount,
-            quota = admission.quota,
-            totalCapacity = admission.totalCapacity,
+            quota = decision.quota,
+            totalCapacity = decision.totalCapacity,
             persisted = persisted,
         )
     }
