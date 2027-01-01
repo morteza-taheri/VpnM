@@ -138,6 +138,40 @@ class ManualServerQuotaTest {
         }
     }
 
+    @Test
+    fun `A production admission re-reads a changed capacity without rebuilding`() = runBlocking {
+        val admission = ManualServerAdmission(count = { 0 })
+        assertEquals(50, admission.quota)
+        assertEquals(500, admission.totalCapacity)
+
+        ServerListCap.resolver = { 1000 }
+        assertEquals(100, admission.quota)
+        assertEquals(1000, admission.totalCapacity)
+
+        val decision = admission.admit(requested = { 1 }) { allowance -> allowance }
+        assertEquals(1, decision.value)
+        assertEquals(100, decision.quota)
+        assertEquals(1000, decision.totalCapacity)
+    }
+
+    @Test
+    fun `A unreadable combined count fails closed but still permits updates`() = runBlocking {
+        val admission = ManualServerAdmission(
+            quota = 3,
+            totalCapacity = 30,
+            count = { error("simulated storage read failure") },
+        )
+
+        val newRecord = admission.admit(requested = { 1 }) { allowance -> allowance }
+        assertEquals("no new record is admitted on an unknown count", 0, newRecord.value)
+        assertEquals("the fallback treats the quota as full", 3, newRecord.manualCount)
+        assertTrue(newRecord.quotaBlocked)
+
+        val update = admission.admit(requested = { 0 }) { allowance -> allowance }
+        assertEquals("existing records can still be edited", 0, update.value)
+        assertFalse(update.quotaBlocked)
+    }
+
     // ========================================================== B. below limit
 
     @Test
