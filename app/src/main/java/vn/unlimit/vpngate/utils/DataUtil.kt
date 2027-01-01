@@ -870,6 +870,14 @@ class DataUtil(context: Context?) {
             ?.apply()
     }
 
+    /** Clears remembered Auto Mode last-success host and protocol preferences. */
+    fun clearAutoLastSuccess() {
+        sharedPreferencesSetting?.edit()
+            ?.remove(AUTO_LAST_SUCCESS_HOST)
+            ?.remove(AUTO_LAST_SUCCESS_PROTOCOL)
+            ?.apply()
+    }
+
     // ── BLOCK v1.0.76 — APP UPDATE CHECKER ───────────────────────────────
 
     /** Last automatic update check (epoch ms; 0 = never checked). */
