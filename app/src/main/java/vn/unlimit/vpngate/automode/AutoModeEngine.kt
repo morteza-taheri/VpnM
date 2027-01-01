@@ -333,6 +333,7 @@ object AutoModeEngine {
             val appContext = vn.unlimit.vpngate.App.instance!!.applicationContext
             created.onStateChange = { state ->
                 _state.value = state
+                AutoModeModuleLogTap.setAutoModeActive(state is AutoModeState.Connecting)
                 when (state) {
                     is AutoModeState.Connected -> {
                         val candidate = AutoModeRun.lastSuccess
