@@ -853,7 +853,7 @@ class AutoModeHistoryRecordingTest {
     }
 
     @Test
-    fun `remembered protocol goes first for a server with history`() {
+    fun `remembered protocol history never overrides configured priority`() {
         val c = controller(newScope(), RecordingAdapter(), emptyList())
         val supported = listOf(AutoModeProtocol.SOFTETHER_TCP, AutoModeProtocol.SOFTETHER_UDP)
         val view = ServerHistoryView(
