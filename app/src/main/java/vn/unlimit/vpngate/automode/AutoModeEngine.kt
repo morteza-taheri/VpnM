@@ -174,7 +174,15 @@ object AutoModeEngine {
                 // VpnM Phase 5: active liveness. A real round trip through the
                 // tunnel proves it still carries traffic, which the passive
                 // stack/OS signals cannot do for a quietly dead tunnel.
-                livenessProbeFactory = { probeScope -> TunnelLivenessProbe(probeScope) },
+                livenessProbeFactory = { probeScope ->
+                    TunnelLivenessProbe(
+                        scope = probeScope,
+                        isScreenOffOrDeviceIdle = {
+                            app.getSystemService(android.os.PowerManager::class.java)
+                                ?.let { it.isDeviceIdleMode || !it.isInteractive } == true
+                        },
+                    )
+                },
                 // Global Tunnel State is the app's single source of truth, so a
                 // manual connection must block Auto Connect from dialling a
                 // second, competing tunnel.

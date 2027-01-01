@@ -1636,7 +1636,11 @@ enum class AttemptOutcome {
                 adapter.log("[AUTO] Liveness grace ${graceMs / 1000}s while the multi-connection ramp-up settles")
             }
             while (currentCoroutineContext().isActive) {
-                kotlinx.coroutines.delay(1000)
+                if (isScreenOffOrDeviceIdle()) {
+                    kotlinx.coroutines.delay(5_000L)
+                } else {
+                    kotlinx.coroutines.delay(1000)
+                }
                 if (_state.value !is AutoModeState.Connected) break
                 if (!GlobalVpnTracker.isConnected) {
                     // A-4 (path B): passive 1 s poll. Deliberately still a poll

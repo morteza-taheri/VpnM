@@ -31,11 +31,15 @@ object AutoModeLogStore {
         val source: Source,
         val text: String,
         val level: Level = inferLevel(text),
+        internal val lowerText: String = text.lowercase(Locale.ROOT),
     )
 
     private const val MAX_LINES = 2000
 
     private val timeFormat = SimpleDateFormat("HH:mm:ss.SSS", Locale.US)
+
+    private val buffer = ArrayDeque<Line>(MAX_LINES)
+    private val pauseListeners = mutableListOf<(Boolean) -> Unit>()
 
     private val _lines = MutableStateFlow<List<Line>>(emptyList())
     val lines: StateFlow<List<Line>> = _lines
@@ -46,39 +50,38 @@ object AutoModeLogStore {
     @Volatile
     private var paused = false
 
-    fun inferLevel(text: String): Level {
-        val lower = text.lowercase(Locale.ROOT)
-        return when {
-            lower.contains("error") ||
-                lower.contains("fail") ||
-                lower.contains("exception") ||
-                lower.contains("fatal") ||
-                lower.contains("denied") ||
-                lower.contains("refused") ||
-                lower.contains("timeout") ||
-                lower.contains("unreachable") ||
-                lower.contains("crash") ||
-                lower.contains("abort") ||
-                lower.startsWith("e/") -> Level.ERROR
-            lower.contains("warn") ||
-                lower.contains("retry") ||
-                lower.contains("reconnect") ||
-                lower.contains("fallback") ||
-                lower.contains("cancel") ||
-                lower.contains("skip") ||
-                lower.startsWith("w/") -> Level.WARN
-            lower.contains("connected") && !lower.contains("disconnected") ||
-                lower.contains("success") ||
-                lower.contains("established") ||
-                lower.contains("authenticated") ||
-                lower.contains("tunnel up") ||
-                lower.contains("ready") -> Level.SUCCESS
-            lower.contains("debug") ||
-                lower.contains("trace") ||
-                lower.startsWith("d/") ||
-                lower.startsWith("v/") -> Level.DEBUG
-            else -> Level.INFO
-        }
+    fun inferLevel(text: String): Level = inferLevelFromLower(text.lowercase(Locale.ROOT))
+
+    private fun inferLevelFromLower(lower: String): Level = when {
+        lower.contains("error") ||
+            lower.contains("fail") ||
+            lower.contains("exception") ||
+            lower.contains("fatal") ||
+            lower.contains("denied") ||
+            lower.contains("refused") ||
+            lower.contains("timeout") ||
+            lower.contains("unreachable") ||
+            lower.contains("crash") ||
+            lower.contains("abort") ||
+            lower.startsWith("e/") -> Level.ERROR
+        lower.contains("warn") ||
+            lower.contains("retry") ||
+            lower.contains("reconnect") ||
+            lower.contains("fallback") ||
+            lower.contains("cancel") ||
+            lower.contains("skip") ||
+            lower.startsWith("w/") -> Level.WARN
+        lower.contains("connected") && !lower.contains("disconnected") ||
+            lower.contains("success") ||
+            lower.contains("established") ||
+            lower.contains("authenticated") ||
+            lower.contains("tunnel up") ||
+            lower.contains("ready") -> Level.SUCCESS
+        lower.contains("debug") ||
+            lower.contains("trace") ||
+            lower.startsWith("d/") ||
+            lower.startsWith("v/") -> Level.DEBUG
+        else -> Level.INFO
     }
 
     fun add(source: Source, text: String) {
@@ -86,18 +89,19 @@ object AutoModeLogStore {
         synchronized(this) {
             if (paused) return
             val cleaned = text.replace('\n', ' ').trim()
+            val lower = cleaned.lowercase(Locale.ROOT)
             val line = Line(
                 timestamp = System.currentTimeMillis(),
                 source = source,
                 text = cleaned,
-                level = inferLevel(cleaned),
+                level = inferLevelFromLower(lower),
+                lowerText = lower,
             )
-            val current = _lines.value
-            _lines.value = if (current.size >= MAX_LINES) {
-                current.takeLast(MAX_LINES - 1) + line
-            } else {
-                current + line
+            while (buffer.size >= MAX_LINES) {
+                buffer.removeFirst()
             }
+            buffer.addLast(line)
+            _lines.value = buffer.toList()
         }
     }
 
@@ -152,6 +156,7 @@ object AutoModeLogStore {
 
     fun clear() {
         synchronized(this) {
+            buffer.clear()
             _lines.value = emptyList()
         }
     }
@@ -188,18 +193,37 @@ object AutoModeLogStore {
             val sourceOk = sources == null || line.source in sources
             val levelOk = levels == null || line.level in levels
             val queryOk = q.isEmpty() ||
-                line.text.lowercase(Locale.ROOT).contains(q) ||
+                line.lowerText.contains(q) ||
                 line.source.name.lowercase(Locale.ROOT).contains(q) ||
                 line.level.name.lowercase(Locale.ROOT).contains(q)
             sourceOk && levelOk && queryOk
         }
     }
 
+    fun addPauseListener(listener: (Boolean) -> Unit) {
+        val current = synchronized(this) {
+            if (listener !in pauseListeners) {
+                pauseListeners.add(listener)
+            }
+            paused
+        }
+        listener(current)
+    }
+
+    fun removePauseListener(listener: (Boolean) -> Unit) {
+        synchronized(this) {
+            pauseListeners.remove(listener)
+        }
+    }
+
     /** Pause/resume live log capture. */
     fun setPaused(value: Boolean) {
-        synchronized(this) {
+        val listeners = synchronized(this) {
+            if (paused == value) return
             paused = value
             _isPaused.value = value
+            pauseListeners.toList()
         }
+        listeners.forEach { it(value) }
     }
 }
