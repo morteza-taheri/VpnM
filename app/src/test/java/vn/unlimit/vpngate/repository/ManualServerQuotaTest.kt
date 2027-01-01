@@ -195,7 +195,7 @@ class ManualServerQuotaTest {
 
     @Test
     fun `D a duplicate submission at the limit consumes no extra slot`() = runBlocking {
-        val dao = FakeDao((0 until 250).map { entity(it) })
+        val dao = FakeDao((0 until 50).map { entity(it) })
         val store = store(dao)
 
         // Same (host, port, protocol) as row 0 — an edit, not a new server.
@@ -406,7 +406,7 @@ class ManualServerQuotaTest {
 
     @Test
     fun `H a rejected addition leaves no partial record`() = runBlocking {
-        val dao = FakeDao((0 until 250).map { entity(it) })
+        val dao = FakeDao((0 until 50).map { entity(it) })
         val before = dao.listAll().map { it.host to it.updatedAt }.toSet()
         val store = store(dao)
 
