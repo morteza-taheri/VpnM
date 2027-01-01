@@ -449,7 +449,7 @@ fun HomeScreen(
                                                         }
                                                         IconButton(
                                                             onClick = {
-                                                                searchState.clearQuery()
+                                                                searchState.closeSearch()
                                                                 refreshView()
                                                             },
                                                             modifier = Modifier.size(48.dp),
