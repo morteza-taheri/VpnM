@@ -67,6 +67,9 @@ class ServerListAcquisitionTest {
         override suspend fun getByHostName(hostName: String): VPNGateItem? =
             items.firstOrNull { it.hostName == hostName }
 
+        override suspend fun findByIpOrHost(ip: String, hostName: String): VPNGateItem? =
+            items.firstOrNull { (ip.isNotEmpty() && it.ip == ip) || (hostName.isNotEmpty() && it.hostName == hostName) }
+
         override suspend fun updateOpenVpnConfig(hostName: String, profile: String): Int {
             var updated = 0
             this.items = this.items.map { item ->
