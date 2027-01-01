@@ -453,6 +453,13 @@
          unchanged — without this message the user cannot tell a failed
          update from a no-op. -->
     <string name="server_list_update_preserved">Server list could not be updated — stored list preserved</string>
+    <string name="setting_reset_history_label">Reset server connection history</string>
+    <string name="setting_reset_history_subtitle">Clears connection successes, failures, timeouts, protocol and network history, and Auto Mode learned exclusions. Your server list, favourites, and settings are kept.</string>
+    <string name="setting_reset_history_confirm">Reset all recorded server connection history across protocols and networks? Your server list, favourites, excluded apps, emergency sources, and settings will be preserved.</string>
+    <string name="setting_reset_history_action_label">Reset now</string>
+    <string name="setting_reset_history_confirm_action">Reset history</string>
+    <string name="setting_reset_history_success">Server connection history reset successfully</string>
+    <string name="setting_reset_history_error">Could not reset server connection history</string>
     <string name="setting_cache_clear_label">Clear cache</string>
     <string name="setting_cache_clear_subtitle">Removes temporary files only. Your server list, imported servers, emergency sources, excluded apps and settings are kept.</string>
     <string name="emergency_source_restore_default">Restore default source</string>
