@@ -501,6 +501,15 @@ object AutoModeEngine {
             if (code.isBlank() || name.isBlank()) null else code to name
         }.distinctBy { it.first }.sortedBy { it.second.lowercase() }
 
+    /** Reset persisted-history-derived and in-memory Auto Mode ranking state. */
+    fun resetConnectionHistory(isTunnelActive: Boolean) {
+        WedgeTracker.process.clearAll()
+        controller?.resetConnectionHistoryState(isTunnelActive = isTunnelActive)
+        if (!isTunnelActive && _state.value !is AutoModeState.Connecting && _state.value !is AutoModeState.Connected) {
+            AutoModeRun.lastSuccess = null
+        }
+    }
+
     const val COUNTRY_RANDOM = "RANDOM"
 
     /** Pure country gate; input order is preserved for the existing ranking policy. */
