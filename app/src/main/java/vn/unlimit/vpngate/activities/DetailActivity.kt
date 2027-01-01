@@ -820,7 +820,7 @@ class DetailActivity : AppCompatActivity(), VpnStatus.StateListener, ByteCountLi
                 SoftEtherVpnService.currentState != SoftEtherVpnService.STATE_ERROR)
 
     private fun isSstpRunning(): Boolean =
-        isSSTPConnected || SstpVpnService.isSessionActive ||
+        isSSTPConnected ||
             (this::prefs.isInitialized && prefs.getBoolean(OscPrefKey.ROOT_STATE.toString(), false))
 
     private fun handleConnection(useUdp: Boolean) {
