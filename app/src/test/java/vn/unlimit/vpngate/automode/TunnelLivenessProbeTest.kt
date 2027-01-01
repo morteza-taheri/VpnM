@@ -6,6 +6,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.runBlocking
+import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
 import org.junit.Test
@@ -204,5 +205,30 @@ class TunnelLivenessProbeTest {
             TunnelLivenessProbe.DEFAULT_INTERVAL_MS + TunnelLivenessProbe.DEFAULT_PROBE_TIMEOUT_MS <
                 TunnelLivenessWatchdog.DEFAULT_SILENCE_TIMEOUT_MS,
         )
+    }
+
+    @Test
+    fun screenOffOrDeviceIdleSkipsProbingUntilDeviceAwakes() = runBlocking {
+        val s = scope()
+        var sleeping = true
+        var probeCount = 0
+        val p = TunnelLivenessProbe(
+            scope = s,
+            intervalMs = 30L,
+            probeAction = {
+                probeCount++
+                true
+            },
+            isScreenOffOrDeviceIdle = { sleeping },
+        )
+        p.start(AutoModeProtocol.SOFTETHER_TCP)
+        try {
+            delay(200)
+            assertEquals(0, probeCount)
+            assertFalse(p.hasProof)
+        } finally {
+            p.stop()
+            s.cancel()
+        }
     }
 }

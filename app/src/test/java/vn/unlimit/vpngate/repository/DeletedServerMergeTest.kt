@@ -37,6 +37,9 @@ class DeletedServerMergeTest {
         override suspend fun getByHostName(hostName: String): VPNGateItem? =
             rows.firstOrNull { it.hostName == hostName }
 
+        override suspend fun findByIpOrHost(ip: String, hostName: String): VPNGateItem? =
+            rows.firstOrNull { (ip.isNotEmpty() && it.ip == ip) || (hostName.isNotEmpty() && it.hostName == hostName) }
+
         override suspend fun updateOpenVpnConfig(hostName: String, profile: String): Int {
             var updated = 0
             this.rows = this.rows.map { item ->
