@@ -860,7 +860,4 @@
     <string name="server_list_quick_openvpn">OpenVPN</string>
     <string name="server_list_quick_softether">SoftEther</string>
     <string name="server_list_quick_sstp">SSTP</string>
-<string name="sort_reachability">نتیجه تست سریع (سالم‌ها اول)</string>
-<string name="filter_only_reachable">فقط سرورهای سالم در تست سریع</string>
-<string name="empty_reachable_filter_result">در آخرین تست سریع هیچ سرور سالمی پیدا نشد. تست را از نوار بالای لیست اجرا کنید.</string>
 </resources>
