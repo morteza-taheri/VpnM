@@ -6,9 +6,6 @@ import kotlinx.coroutines.withContext
 import vn.unlimit.vpngate.data.model.CollectorLog
 import vn.unlimit.vpngate.data.model.VpnServerRecord
 import vn.unlimit.vpngate.data.remote.EmergencySourceFetcher
-import vn.unlimit.vpngate.data.remote.HttpFetcher
-import vn.unlimit.vpngate.data.remote.OkHttpFetcher
-import vn.unlimit.vpngate.data.remote.SourceUrl
 import vn.unlimit.vpngate.data.remote.ManualServer
 import vn.unlimit.vpngate.data.remote.ManualServerDao
 import vn.unlimit.vpngate.data.remote.SourceIdentity
@@ -18,7 +15,6 @@ import vn.unlimit.vpngate.merger.VpnServerMerger
 import vn.unlimit.vpngate.models.VPNGateItem
 import vn.unlimit.vpngate.parser.EmergencyCsvParser
 import vn.unlimit.vpngate.ranking.ServerQualityCalculator
-import vn.unlimit.vpngate.state.GlobalVpnTracker
 
 /**
  * The production wiring of [ServerListUpdater].
@@ -310,126 +306,6 @@ object ServerListUpdates {
         ServerQualityCalculator.scoreAll(valid)
         return valid
     }
-
-    internal suspend fun fetchEmergencyNow(sourceUrl: String? = null): EmergencyManualFetchResult =
-        withContext(Dispatchers.IO) {
-            val app = try {
-                vn.unlimit.vpngate.App.instance
-            } catch (_: Exception) {
-                null
-            } ?: return@withContext EmergencyManualFetchResult(0, 0, 0, error = "App unavailable")
-
-            app.ensureEmergencyDefaultSeeded()
-            val urls = if (!sourceUrl.isNullOrBlank()) {
-                listOf(sourceUrl.trim())
-            } else {
-                app.emergencySourceConfigDao.listEnabled().map { it.url }
-            }
-            if (urls.isEmpty()) {
-                val stored = runCatching { app.vpnGateItemDao.count() }.getOrDefault(0)
-                return@withContext EmergencyManualFetchResult(0, stored, 0, error = "No sources")
-            }
-
-            val (valid, error) = fetchEmergencyFromUrls(urls)
-            if (valid.isEmpty()) {
-                val stored = runCatching { app.vpnGateItemDao.count() }.getOrDefault(0)
-                return@withContext EmergencyManualFetchResult(0, stored, urls.size, error = error)
-            }
-
-            val connectionList = VpnConnectionMapper.toConnectionList(valid)
-            val incoming = connectionList.toVPNGateItems()
-            if (incoming.isEmpty()) {
-                val stored = runCatching { app.vpnGateItemDao.count() }.getOrDefault(0)
-                return@withContext EmergencyManualFetchResult(0, stored, urls.size, error = "No valid rows")
-            }
-
-            val excludeRussia = runCatching {
-                app.dataUtil?.getBooleanSetting(vn.unlimit.vpngate.utils.DataUtil.SETTING_EXCLUDE_RUSSIA, true)
-                    ?: true
-            }.getOrDefault(true)
-            val allowed = ServerCountryPolicy.excludeRussia(incoming, excludeRussia)
-            val manualRows = runCatching {
-                val legacy = ManualServerStore(app.manualServerDao).toItems(
-                    app.manualServerDao.listEnabled().map { ManualServer.fromEntity(it) },
-                )
-                ServerCountryPolicy.excludeRussia(legacy + app.manualImportStore?.items().orEmpty(), excludeRussia)
-            }.getOrDefault(emptyList())
-
-            mergeFallback(
-                dao = app.vpnGateItemDao,
-                incoming = allowed,
-                manualRows = manualRows,
-                now = System.currentTimeMillis(),
-            )
-            if (excludeRussia) {
-                app.vpnGateItemDao.deleteRussianServers()
-            }
-            val totalStored = runCatching { app.vpnGateItemDao.count() }.getOrDefault(allowed.size)
-            if (totalStored > 0) {
-                app.dataUtil?.setConnectionCacheUpdatedAt(System.currentTimeMillis())
-            }
-            EmergencyManualFetchResult(
-                fetchedCount = allowed.size,
-                totalStored = totalStored,
-                sourcesQueried = urls.size,
-                error = null,
-            )
-        }
-
-    /**
-     * First-launch automatic bootstrap: if all local server stores are empty,
-     * immediately fetch the configured emergency server list and persist it.
-     */
-    internal suspend fun bootstrapEmergencyIfEmpty(): Int = withContext(Dispatchers.IO) {
-        val app = try {
-            vn.unlimit.vpngate.App.instance
-        } catch (_: Exception) {
-            null
-        } ?: return@withContext 0
-
-        try {
-            app.ensureEmergencyDefaultSeeded()
-            val storedCount = app.vpnGateItemDao.count()
-            val manualCount = app.manualServerDao.listEnabled().size
-            val importedCount = app.manualImportStore?.items()?.size ?: 0
-            if (!EmergencyBootstrapPolicy.shouldFetch(storedCount, manualCount, importedCount)) {
-                return@withContext 0
-            }
-            val result = fetchEmergencyNow(sourceUrl = null)
-            CollectorLog.d(
-                "First-launch emergency bootstrap: fetched=${result.fetchedCount}, " +
-                    "stored=${result.totalStored}, error=${result.error}",
-            )
-            result.totalStored
-        } catch (e: CancellationException) {
-            throw e
-        } catch (e: Exception) {
-            CollectorLog.d("First-launch emergency bootstrap failed: ${e.message}")
-            0
-        }
-    }
-
-    /**
-     * The bootstrap dataset: enabled user-configured emergency sources,
-     * fetched and parsed into the same `List<VPNGateItem>` shape as the primary
-     * collector. It may be requested only when VPN Gate, enabled legacy manual,
-     * and imported manual stores are all empty.
-     *
-     * This is not a routine fallback after the live collector, cache, or VPN
-     * transport fails. The shared [emergencyRecords] gate rechecks eligibility
-     * immediately before reading source URLs, and requests use the existing
-     * default network routing without a physical-network bypass.
-     *
-     * Returns `null` — never an empty list — whenever there is nothing to
-     * say: no enabled source, an unusable URL, a refused or oversized body,
-     * a body the parser rejects whole, or no record that survives
-     * `validateServers`. `null` is what makes `ServerListUpdater` fall
-     * through to `Preserved`, which keeps the stored list untouched.
-     *
-     * The pipeline is the live one, unchanged (§3.12): parse → merge →
-     * validate → score → map. Nothing is written here — `ServerListUpdater`
-     * owns the single write, and `DatasetIntegrity` judges the result
-     * against what is already stored before it is allowed to happen.
 
     /**
      * The bootstrap dataset: enabled user-configured emergency sources,
