@@ -47,6 +47,14 @@ interface VPNGateItemDao {
     @Query("SELECT * FROM vpngateitem WHERE hostName = :hostName LIMIT 1")
     suspend fun getByHostName(hostName: String): VPNGateItem?
 
+    @Query(
+        "SELECT * FROM vpngateitem " +
+            "WHERE (:ip != '' AND ip = :ip) " +
+            "OR (:hostName != '' AND LOWER(hostName) = LOWER(:hostName)) " +
+            "LIMIT 1",
+    )
+    suspend fun findByIpOrHost(ip: String, hostName: String): VPNGateItem?
+
     /** Persist a profile fetched on demand without replacing the server dataset. */
     @Query("UPDATE vpngateitem SET openVpnConfigData = :profile WHERE hostName = :hostName")
     suspend fun updateOpenVpnConfig(hostName: String, profile: String): Int
