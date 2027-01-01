@@ -2714,6 +2714,22 @@ enum class AttemptOutcome {
     }
 
     /** Â§7 filter + Â§8 ordering. Visible for tests. */
+    /** Clear transient Auto Mode history without interrupting an active attempt. */
+    fun resetConnectionHistoryState(isTunnelActive: Boolean) {
+        quarantine.clear()
+        qualityRejectWindow.clear()
+        wedgeTracker.clearAll()
+        if (!isTunnelActive && !isRunning) {
+            sessionTriedKeys.clear()
+            synchronized(reconnectLock) { attemptsPerProtocol.clear() }
+            currentServerTriedProtocols.clear()
+            currentServerProtocolKey = null
+            preferredProtocolOverride = null
+            recoveryPolicy.reset()
+            connectedCandidate = null
+        }
+    }
+
     fun compatibleServers(
         all: List<AutoModeCandidate>,
         protocol: AutoModeProtocol,
