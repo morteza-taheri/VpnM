@@ -59,7 +59,8 @@ class ManualImportStore(private val file: File) {
     internal fun countForAdmission(): Int = synchronized(lock) { readStrict().size }
 
     private fun readStrict(): List<VPNGateItem> {
-        if (!file.isFile) return emptyList()
+        if (!file.exists()) return emptyList()
+        check(file.isFile) { "Manual-import path exists but is not a regular file" }
         val json = file.readText(Charsets.UTF_8)
         if (json.isBlank()) return emptyList()
         val type = object : TypeToken<List<VPNGateItem>>() {}.type
