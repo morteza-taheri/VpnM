@@ -181,12 +181,12 @@ class ManualServerQuotaTest {
 
     @Test
     fun `C the Boolean form reports the rejection too`() = runBlocking {
-        val dao = FakeDao((0 until 250).map { entity(it) })
+        val dao = FakeDao((0 until 50).map { entity(it) })
         val store = store(dao)
 
         assertFalse(
             "a full quota must not look like success",
-            store.add(host(250), "443", VpnProtocolNames.SSTP, null, null),
+            store.add(host(50), "443", VpnProtocolNames.SSTP, null, null),
         )
         assertEquals(50, dao.count())
     }
@@ -230,7 +230,7 @@ class ManualServerQuotaTest {
     }
 
     @Test
-    fun `E a capacity not divisible by ten rounds the reservation upward`() {
+    fun `E a capacity not divisible by ten rounds the manual quota upward`() {
         // 123 × 10% = 12.3 → 13 manual slots (rounds up).
         assertEquals(110, reservedCapacity(123))
         assertEquals(13, manualServerQuota(123))
@@ -366,7 +366,7 @@ class ManualServerQuotaTest {
 
     @Test
     fun `G an over-cap user can still edit and delete`() = runBlocking {
-        val dao = FakeDao((0 until 260).map { entity(it) })
+        val dao = FakeDao((0 until 60).map { entity(it) })
         val store = store(dao)
 
         // Editing an existing record takes no slot, so it must still work —
@@ -380,7 +380,7 @@ class ManualServerQuotaTest {
 
         val firstId = dao.listAll().first { it.host == host(0) }.id
         store.remove(firstId)
-        assertEquals("deleting is how the user recovers", 259, dao.count())
+        assertEquals("deleting is how the user recovers", 59, dao.count())
     }
 
     // ========================================================= H. concurrency
