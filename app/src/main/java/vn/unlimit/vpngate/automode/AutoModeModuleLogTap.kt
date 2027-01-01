@@ -63,11 +63,35 @@ object AutoModeModuleLogTap :
     @Volatile
     private var attached = false
 
-    private val pauseListener: (Boolean) -> Unit = { isPaused ->
-        if (isPaused) {
-            stopLogcatTap()
-        } else if (attached) {
+    @Volatile
+    private var foregroundActive = false
+
+    @Volatile
+    private var autoModeActive = false
+
+    private val pauseListener: (Boolean) -> Unit = { _ ->
+        syncLogcatState()
+    }
+
+    fun setForegroundActive(active: Boolean) {
+        if (foregroundActive == active) return
+        foregroundActive = active
+        syncLogcatState()
+    }
+
+    fun setAutoModeActive(active: Boolean) {
+        if (autoModeActive == active) return
+        autoModeActive = active
+        syncLogcatState()
+    }
+
+    @Synchronized
+    private fun syncLogcatState() {
+        val shouldRun = attached && !AutoModeLogStore.isPaused.value && (foregroundActive || autoModeActive)
+        if (shouldRun) {
             startLogcatTap()
+        } else {
+            stopLogcatTap()
         }
     }
 
@@ -99,7 +123,7 @@ object AutoModeModuleLogTap :
         SoftEtherVpnService.removeStateListener(this)
         VpnStatus.removeLogListener(this)
         VpnStatus.removeStateListener(this)
-        stopLogcatTap()
+        syncLogcatState()
     }
 
     // ---- SoftEther: state stream ----
