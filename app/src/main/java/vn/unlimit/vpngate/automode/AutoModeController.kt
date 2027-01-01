@@ -3116,15 +3116,19 @@ enum class AttemptOutcome {
     }
 
     /**
-     * Compatibility helper retained for callers/tests: historical success is
-     * server-ranking evidence only. The user's ordered protocol profile is
-     * authoritative, so this function must never reorder [supported].
+     * Keep persisted success history out of protocol ordering: it may rank
+     * servers, but the user's configured protocol profile remains authoritative.
+     * The only permitted promotion is [preferredProtocol], an explicit one-shot
+     * override produced by the user's "Next protocol" action for this server.
      */
     internal fun orderWithRememberedProtocol(
         supported: List<AutoModeProtocol>,
         view: ServerHistoryView?,
         preferredProtocol: AutoModeProtocol? = null,
-    ): List<AutoModeProtocol> = supported
+    ): List<AutoModeProtocol> {
+        val explicit = preferredProtocol?.takeIf { it in supported } ?: return supported
+        return listOf(explicit) + supported.filterNot { it == explicit }
+    }
 
     /**
      * F.29 §10: reorder **only within** `[from, to)` — one run of candidates the
